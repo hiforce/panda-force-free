@@ -37,7 +37,9 @@ Last week, you told PandaForce you’d take your family back to the Pine Loop by
 
 With project memory on, PandaForce can look up the trail you mentioned before checking this weekend’s hours. If you want to see what you said at the time, look up the place or date in the **Memory atlas** and open the source message.
 
-[See how project memory works →](./panda-docs/docs/project-memory.md)
+[See how project memory works →](./panda-docs/docs/project-memory.md) · [Offline demo](./panda-docs/static/demos/project-memory-atlas.html) (download the HTML and open it in a browser)
+
+![Example memory atlas with 108 nodes and 273 links. The selected Pine Loop walk shows its source note and related records.](./panda-docs/static/img/project-memory-atlas-en.webp)
 
 ## Create something fun
 

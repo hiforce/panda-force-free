@@ -37,7 +37,9 @@ _模拟对话截图。截图来自实际界面，项目、消息和测试结果�
 
 开启项目记忆后，PandaForce 可以先找回你提过的路线，再查这周末的开放情况。想看看当时怎么说的，也可以在**记忆星图**里按地点或时间找，点开就是原话。
 
-[项目记忆怎么用 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/project-memory.md)
+[项目记忆怎么用 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/project-memory.md) · [离线交互版](./panda-docs/static/demos/project-memory-atlas.html)（下载 HTML 后用浏览器打开）
+
+![示例记忆星图。108 个节点和 273 条连线，选中松林环线的徒步记录，右侧显示原话与关联记录。](./panda-docs/static/img/project-memory-atlas-zh-CN.webp)
 
 ## 先来做点好玩的
 
