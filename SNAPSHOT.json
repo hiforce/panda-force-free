@@ -408,7 +408,7 @@
     {
       "path": "package.json",
       "bytes": 6898,
-      "sha256": "9b0b0ff4b2869ab9ec1e5174b6b1ab913092c5ac0371e5f5eab1e538f88b29bc",
+      "sha256": "f78091e5db8163279780e1f530aca9635a1e11f7fd07da741c6a0bc196f4a2a4",
       "mode": "100644"
     },
     {
@@ -1721,8 +1721,8 @@
     },
     {
       "path": "release/community/edition.json",
-      "bytes": 72,
-      "sha256": "32c774a319b78a3761eca6703a4cdb5bf3b24986a14d464657f667d8190d4ae2",
+      "bytes": 106,
+      "sha256": "ec06101277ec37289ab1a50055de5b4928111101d655a494aa4d53b2dd504890",
       "mode": "100644"
     },
     {
@@ -11453,8 +11453,8 @@
     },
     {
       "path": "src/server/harness/adapters/acp-session.ts",
-      "bytes": 18528,
-      "sha256": "6dcde5e620892114985e162f7a60126fe2d0dfa58bf1822d9e97199126916aad",
+      "bytes": 20588,
+      "sha256": "fc19618672db0eb86b8323f5c3976e1a6fef6f68bbfb57d89da58f2aa6506109",
       "mode": "100644"
     },
     {
@@ -11465,8 +11465,8 @@
     },
     {
       "path": "src/server/harness/adapters/antigravity.ts",
-      "bytes": 3187,
-      "sha256": "10a17eaf4cd78b300aa9e1acb1c6d6a7341612bb0dada2ffe085e00dde770e92",
+      "bytes": 3608,
+      "sha256": "7cc81d92a1555a5d69b51c9a230e01278df2a28105e77b1db93cb62b15449011",
       "mode": "100644"
     },
     {
@@ -11489,8 +11489,8 @@
     },
     {
       "path": "src/server/harness/adapters/grok.ts",
-      "bytes": 12634,
-      "sha256": "cbe8a568d6b0079bbac839470d89a32c6495481fca1080ccd6b9bfdf455ad9c8",
+      "bytes": 16536,
+      "sha256": "314c4f9ddee263bb79102a09a5b2534b7a160904dbf7597352502499bbd3ba25",
       "mode": "100644"
     },
     {
@@ -11507,8 +11507,8 @@
     },
     {
       "path": "src/server/harness/adapters/zcode.ts",
-      "bytes": 14600,
-      "sha256": "0cb60b72d6af1e88e1053f6d05828f3d41e069457b36d85f94c35f27c4b38216",
+      "bytes": 21041,
+      "sha256": "4f2f9eb33346821a9f05ded553e3f9513a829f1e6932e5fefeff9db9bed09601",
       "mode": "100644"
     },
     {
@@ -19601,8 +19601,8 @@
     },
     {
       "path": "tests/browser/harness-active-composer.e2e.mjs",
-      "bytes": 7284,
-      "sha256": "cb833020ee339ff0b1df1a4799b15ab08bfd18e947b067022d46600585e4f0b7",
+      "bytes": 14908,
+      "sha256": "824233c978fa828b5227d09c50027f0bd3e87c0b6c29abdc82e3cdd4a832a9bb",
       "mode": "100644"
     },
     {
@@ -22259,8 +22259,8 @@
     },
     {
       "path": "tests/support/antigravity-acp-fixture.mjs",
-      "bytes": 11039,
-      "sha256": "1f9c426ecfb112b4b0f4a80445673c5cca31107ae95ea4faa254f19251e8ca07",
+      "bytes": 11577,
+      "sha256": "9abf6659b5bbff031cec76804f4b06d024ad0c3d051ce54b4614064af085880a",
       "mode": "100755"
     },
     {
@@ -22379,8 +22379,8 @@
     },
     {
       "path": "tests/support/grok-acp-fixture.mjs",
-      "bytes": 15197,
-      "sha256": "9ba279d2634084ec4a29275bb8579501b1b25ebbbcc1c3afd2762ff6e66fa671",
+      "bytes": 16830,
+      "sha256": "d99eefa4dd7d262c1e030afab353fe639643ee96d6bea7b72b34464b8a1c7048",
       "mode": "100755"
     },
     {
@@ -22745,8 +22745,8 @@
     },
     {
       "path": "tests/support/zcode-stdio-fixture.mjs",
-      "bytes": 6024,
-      "sha256": "7315652d5132ed1ae2a133ad758f981d1d66e09b0d305cfd4ffa111b2473ed9e",
+      "bytes": 9688,
+      "sha256": "b0847639d6392fac95ca2914b29bf624ba17178548bfa36071f8fb99a9e3e4cb",
       "mode": "100755"
     },
     {
@@ -23939,8 +23939,8 @@
     },
     {
       "path": "tests/unit/harness-runtime.test.ts",
-      "bytes": 102084,
-      "sha256": "559ccac2df2e7e6ec7ed47172bc9408c7f20ada7fcd35dcad030d6ed5cbefd49",
+      "bytes": 106177,
+      "sha256": "bf60cdbda461a7586b759be7d02582d2180bc0acc30dd5940e1f2454b098d862",
       "mode": "100644"
     },
     {
@@ -25240,5 +25240,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "3dc62677e38210ba2e17bbe1a681d4a0ff20f08f5c66bf8a8cdbc9e96488336f"
+  "contentSha256": "03e44ad363f3517e5c92aa1b07765d9d58ae2c7c656edee1a88cc3d878b6de34"
 }

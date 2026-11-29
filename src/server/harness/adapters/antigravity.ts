@@ -26,6 +26,12 @@ export class AntigravityHarnessAgent extends AcpSessionAgent {
       effortId: "thought_level",
       permissionMode,
       permissionModes: host ? ["ask"] : ["ask", "always-approve"],
+      supportsConcurrentPromptSteering: (agent) => {
+        if (agent.name !== "Antigravity ACP Server" || typeof agent.version !== "string") return false;
+        const version = /^(\d+)\.(\d+)\.\d+$/.exec(agent.version);
+        // Antigravity 1.5 added active-turn input through concurrent ACP prompts.
+        return !!version && (Number(version[1]) > 1 || (version[1] === "1" && Number(version[2]) >= 5));
+      },
       ...(scoped
         ? {
             application: scoped.application,

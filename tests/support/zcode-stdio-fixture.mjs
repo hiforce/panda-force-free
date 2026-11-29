@@ -5,11 +5,23 @@ import { join } from "node:path";
 
 const settings = JSON.parse(readFileSync(process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, "utf8"));
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
-let session, taskTools;
+let session, taskTools, pending;
+const eventFor = (turnId) => (type, payload) =>
+  send({ method: "session/event", params: { sessionId: session.sessionId, turnId, type, payload } });
+const complete = ({ event, inputId }, response, resultType = "success") =>
+  event("turn.completed", {
+    inputId,
+    resultType,
+    response,
+    usage: { source: "provider", inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+  });
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (method === "runtime/capabilities") {
     send({ id, result: { sessionWorkspaceRouting: true } });
+  } else if (method === "v4/commands/query" && settings.steering && params.clock) {
+    const results = params.commands.map((key) => ({ key, result: "unknown" }));
+    send({ id, result: { results, clock: { instanceId: "fixture", receivedAt: 0, sentAt: 1 } } });
   } else if (method === "session/create" || method === "session/resume") {
     if (settings.applicationProbe && params.mcpServers) {
       if (params.mode !== "build" || params.mcpServers.length !== 1 || params.mcpServers[0].name !== "panda")
@@ -54,6 +66,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ method: "session/event", params: { sessionId, turnId: nativeTurn, type, payload } });
     send({ id, result: { accepted: true, sessionId } });
     event("turn.started", { inputId });
+    if (settings.steering && params.content.includes("zcode.hold")) {
+      pending = { event, inputId, turnId };
+      continue;
+    }
     if (taskTools?.tools.length && settings.nativeCreationFile && params.content.includes("Produce the native file.")) {
       if (taskTools.tools.some(({ name }) => name === "panda_images_render")) throw Error("Borrowed image renderer");
       const file = params.content.includes("Produce the native image.")
@@ -105,5 +121,79 @@ for await (const line of createInterface({ input: process.stdin })) {
       await waitFor("answer");
     }
     event("turn.completed", { inputId, resultType: "success", response: `Fixture ZCode ${session.mode} active.` });
+  } else if (
+    method === "v4/command" &&
+    settings.steering &&
+    params.sessionId === session?.sessionId &&
+    params.type === "sendText" &&
+    params.payload.requestedDelivery === undefined
+  ) {
+    const { commandId, payload } = params;
+    if (!payload.modelSelection || !payload.text.includes("zcode.hold") || pending)
+      throw Error("Unexpected V4 primary prompt");
+    const turnId = crypto.randomUUID();
+    pending = { inputId: commandId, turnId, event: eventFor(turnId) };
+    send({
+      id,
+      result: {
+        commandId,
+        status: "accepted",
+        result: { type: "inputAccepted", inputId: commandId, delivery: "startNow" },
+      },
+    });
+    pending.event("turn.started", { inputId: commandId });
+  } else if (method === "v4/command" && settings.steering && params.type === "stop") {
+    if (pending) complete(pending, "", "cancelled");
+    pending = undefined;
+    send({ id, result: { commandId: params.commandId, status: "accepted" } });
+  } else if (method === "v4/command" && settings.steering && params.sessionId === session?.sessionId && pending) {
+    const { commandId, type, payload } = params;
+    if (
+      type !== "sendText" ||
+      payload.requestedDelivery !== "guide" ||
+      params.workspace.workspacePath !== session.workspace.workspacePath
+    )
+      throw Error("Expected native guide delivery");
+    const current = pending;
+    if (payload.text.includes("Reject supplement")) {
+      send({ id, result: { commandId, status: "rejected", reasonCode: "guard.fixture" } });
+      continue;
+    }
+    const later = payload.text.includes("After the boundary");
+    const delivery = payload.text.includes("Queue this supplement") ? "queue" : "guide";
+    const items = `queue_${commandId}`;
+    if (later) {
+      complete(current, "Primary response.");
+      const nextTurnId = crypto.randomUUID();
+      pending = { inputId: commandId, event: eventFor(nextTurnId), turnId: nextTurnId };
+      pending.event("turn.started", { inputId: commandId });
+    } else {
+      current.event("turn.steerQueued", { inputId: commandId, pendingInputId: items, delivery });
+    }
+    send({
+      id,
+      result: {
+        commandId,
+        status: "accepted",
+        result: {
+          type: "inputAccepted",
+          inputId: commandId,
+          delivery: later ? "startNow" : "queue",
+        },
+      },
+    });
+    const final = pending;
+    setTimeout(() => {
+      if (pending !== final) return;
+      pending = undefined;
+      if (!later)
+        current.event("turn.steerDrained", {
+          pendingInputIds: [items],
+          drainedInputs: [{ pendingInputId: items, delivery }],
+        });
+      complete(final, "ZCode applied: " + payload.text.split("\n")[0]);
+    }, 150);
+  } else if (method === "session/stop" && pending) {
+    throw Error("V4 foreground work must be stopped through V4");
   } else send({ id, error: { code: -32601, message: "Unexpected fixture request" } });
 }

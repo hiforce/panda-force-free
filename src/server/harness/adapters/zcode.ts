@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { allowsHarnessOutputWrite } from "../workspaces.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
 import { isRecord } from "../../../shared/records.js";
-import { tokenUsage } from "../../../shared/engine/usage.js";
+import { addTokenCounts, tokenUsage } from "../../../shared/engine/usage.js";
 import type { TokenCount } from "../../../shared/engine/types.js";
 import type {
   HarnessAgent,
@@ -11,19 +12,36 @@ import type {
   HarnessApplicationPolicy,
   HarnessNativeSession,
   HarnessPrompt,
+  HarnessSteering,
+  HarnessSteeringInput,
 } from "../ports.js";
-import { HarnessStdioTransport, type HarnessStdioOptions } from "./stdio.js";
+import { HarnessStdioTransport, HarnessTransportError, type HarnessStdioOptions } from "./stdio.js";
 
 const record = (value: unknown) => (isRecord(value) ? value : {});
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const activeMode = (snapshot: Record<string, unknown>) =>
   text(record(record(snapshot.settings).permission).mode) || text(record(snapshot.session).mode);
+function acceptedInput(ack: Record<string, unknown>, commandId: string) {
+  const result = record(ack.result);
+  return (
+    ack.commandId === commandId &&
+    (ack.status === "accepted" || ack.status === "duplicate") &&
+    result.type === "inputAccepted" &&
+    result.inputId === commandId &&
+    ["guide", "queue", "startNow"].includes(text(result.delivery))
+  );
+}
+const rejectedInput = (ack: Record<string, unknown>) => ["rejected", "stale", "noop"].includes(text(ack.status));
+
 type Result = { stopReason: "complete" | "cancelled"; usage?: TokenCount };
 type Turn = {
   inputId: string;
-  started: boolean;
+  v4: boolean;
   nativeId?: string;
   emitted: boolean;
+  result?: Result;
+  usage?: TokenCount;
+  guides: Map<string, { observed: boolean }>;
   emit(event: HarnessAgentEvent): Promise<void>;
   resolve(value: Result): void;
   reject(error: unknown): void;
@@ -36,7 +54,12 @@ export class ZCodeHarnessAgent implements HarnessAgent {
   private discovery?: Promise<HarnessAgentInfo>;
   private session?: HarnessNativeSession;
   private turn?: Turn;
+  private guideSupported = false;
   private cancelled = false;
+  readonly steering: HarnessSteering = {
+    ready: () => this.guideSupported && !this.cancelled && !!this.turn?.nativeId && !this.turn.result,
+    send: (session, input) => this.guide(session, input),
+  };
   private closing?: Promise<void>;
   private readonly approvals = new Map<string, { choices: Map<string, string>; finish(decision: string): void }>();
 
@@ -94,9 +117,18 @@ export class ZCodeHarnessAgent implements HarnessAgent {
   }
 
   initialize() {
-    return (this.discovery ??= this.transport.request("runtime/capabilities").then((value) => {
+    return (this.discovery ??= this.transport.request("runtime/capabilities").then(async (value) => {
       if (record(value).sessionWorkspaceRouting !== true) throw new HarnessError("invalidProtocol", 503);
       this.info.protocol = "zcode-app-server/session-workspace";
+      if (!this.options.application) {
+        const commandId = randomUUID();
+        const reply = record(
+          await this.transport
+            .request("v4/commands/query", { commands: [{ sessionId: null, commandId }], clock: true }, 3000)
+            .catch(() => null),
+        );
+        this.guideSupported = !!text(record(reply.clock).instanceId);
+      }
       return this.info;
     }));
   }
@@ -123,7 +155,7 @@ export class ZCodeHarnessAgent implements HarnessAgent {
             workspace,
             model,
             mode: "build",
-            persistence: "immediate",
+            persistence: this.guideSupported ? "deferred" : "immediate",
             titleGenerationEnabled: false,
             ...(application
               ? {
@@ -165,15 +197,34 @@ export class ZCodeHarnessAgent implements HarnessAgent {
     const turn = this.turn;
     if (method !== "session/event" || !turn || params.sessionId !== this.session?.id) return;
     const payload = record(params.payload);
-    if (typeof payload.inputId === "string" && payload.inputId !== turn.inputId) return;
+    const inputId = text(payload.inputId);
+    if (params.type === "turn.steerQueued") {
+      const guide = turn.guides.get(inputId);
+      if (guide) guide.observed = true;
+      return;
+    }
+    if (params.type === "turn.steerDrained" || params.type === "turn.steerDiscarded") {
+      this.settleQueuedGuides(turn, params.type, payload);
+      return;
+    }
     if (params.type === "turn.started") {
-      if (turn.started || payload.inputId !== turn.inputId) return;
-      turn.started = true;
-      turn.nativeId = text(params.turnId);
+      const guide = turn.guides.get(inputId);
+      const nativeId = text(params.turnId);
+      if (!nativeId || (guide && this.cancelled) || (turn.nativeId && !turn.result)) return;
+      if (!guide && (turn.nativeId || inputId !== turn.inputId)) return;
+      if (guide) {
+        guide.observed = true;
+        turn.guides.delete(inputId);
+        turn.inputId = inputId;
+      }
+      turn.nativeId = nativeId;
+      turn.result = undefined;
+      turn.emitted = false;
       await turn.emit({ type: "activity" });
       return;
     }
-    if (!turn.started || (turn.nativeId && params.turnId !== turn.nativeId)) return;
+    if (!turn.nativeId || turn.result || params.turnId !== turn.nativeId || (inputId && inputId !== turn.inputId))
+      return;
     if (params.type === "model.streaming") {
       if (payload.kind === "reasoning_delta" && text(payload.delta)) await turn.emit({ type: "activity" });
       else if (payload.kind === "text_delta" && typeof payload.delta === "string") {
@@ -201,8 +252,87 @@ export class ZCodeHarnessAgent implements HarnessAgent {
               },
             })?.total
           : undefined;
-      turn.resolve({ stopReason: payload.resultType === "cancelled" ? "cancelled" : "complete", usage });
+      if (usage) turn.usage = addTokenCounts(turn.usage, usage);
+      turn.result = { stopReason: payload.resultType === "cancelled" ? "cancelled" : "complete", usage: turn.usage };
+      this.finishTurnWhenSettled(turn);
     } else if (params.type === "turn.failed") turn.reject(new HarnessError("deliveryUncertain", 409));
+  }
+
+  private settleQueuedGuides(turn: Turn, type: string, payload: Record<string, unknown>) {
+    if ((type === "turn.steerDiscarded" && payload.reason === "promoted") || !Array.isArray(payload.pendingInputIds))
+      return;
+    // Native queue delivery may create a product turn inside the same runtime turn.
+    const pendingIds = new Set(payload.pendingInputIds);
+    for (const [commandId, guide] of turn.guides) {
+      if (pendingIds.has(`queue_${commandId}`)) {
+        guide.observed = true;
+        turn.guides.delete(commandId);
+      }
+    }
+    this.finishTurnWhenSettled(turn);
+  }
+
+  private finishTurnWhenSettled(turn: Turn) {
+    // A guide can become a native follow-up round. Keep receiving its events until it settles.
+    if (turn.result && (!turn.guides.size || this.cancelled || turn.result.stopReason === "cancelled"))
+      turn.resolve(this.cancelled ? { ...turn.result, stopReason: "cancelled" } : turn.result);
+  }
+
+  private async v4Command(
+    session: HarnessNativeSession,
+    commandId: string,
+    type: "sendText" | "stop",
+    payload: Record<string, unknown>,
+  ) {
+    return record(
+      await this.transport.request(
+        "v4/command",
+        {
+          commandId,
+          clientId: "pandaforce",
+          sessionId: session.id,
+          workspace: { workspacePath: session.cwd, workspaceKey: session.cwd },
+          type,
+          issuedAt: Date.now(),
+          payload,
+        },
+        20000,
+      ),
+    );
+  }
+
+  private async guide(session: HarnessNativeSession, input: HarnessSteeringInput) {
+    const turn = this.turn;
+    if (!turn || session.id !== this.session?.id || !this.steering.ready())
+      throw new HarnessPromptError("busy", false, 409);
+    if (input.attachments.length) throw new HarnessPromptError("capabilityUnavailable", false, 409);
+    const commandId = randomUUID();
+    const guide = { observed: false };
+    turn.guides.set(commandId, guide);
+    try {
+      const ack = await this.v4Command(session, commandId, "sendText", {
+        text: input.text,
+        requestedDelivery: "guide",
+      });
+      if (acceptedInput(ack, commandId) || guide.observed) return;
+      if (ack.commandId === commandId && rejectedInput(ack)) throw new HarnessPromptError("busy", false, 409);
+      throw new HarnessPromptError("deliveryUncertain", true, 409);
+    } catch (error) {
+      // The native queue/start event can establish acceptance even if the RPC receipt was lost.
+      if (guide.observed) return;
+      turn.guides.delete(commandId);
+      this.finishTurnWhenSettled(turn);
+      if (error instanceof HarnessPromptError) throw error;
+      if (error instanceof HarnessTransportError) {
+        if (error.nativeCode === -32601) {
+          this.guideSupported = false;
+          throw new HarnessPromptError("capabilityUnavailable", false, 409);
+        }
+        if (error.nativeCode === -32602) throw new HarnessPromptError("invalidInput", false, 409);
+        if (!error.dispatched) throw new HarnessPromptError(error.code, false, 409);
+      }
+      throw new HarnessPromptError("deliveryUncertain", true, 409);
+    }
   }
 
   private async toolUpdate(turn: Turn, payload: Record<string, unknown>) {
@@ -273,24 +403,45 @@ export class ZCodeHarnessAgent implements HarnessAgent {
       throw new HarnessPromptError("capabilityUnavailable", false, 409);
     if (this.cancelled) return { stopReason: "cancelled" as const };
     const done = new Promise<Result>((resolve, reject) => {
-      this.turn = { inputId: input.operationId, started: false, emitted: false, emit, resolve, reject };
+      this.turn = {
+        inputId: input.operationId,
+        v4: this.guideSupported,
+        emitted: false,
+        guides: new Map(),
+        emit,
+        resolve,
+        reject,
+      };
     });
     void done.catch(() => {});
     const timer = setTimeout(() => this.turn?.reject(new HarnessError("timeout", 504)), 30 * 60 * 1000);
     try {
       if (input.beforeDispatch) await input.beforeDispatch();
       if (this.cancelled) return { stopReason: "cancelled" as const };
-      const result = record(
-        await this.transport.request("session/send", {
-          sessionId: session.id,
-          content: this.options.application
-            ? `${this.options.application.instructions}\n\nTask input (JSON string):\n${JSON.stringify(input.text)}`
-            : input.text,
-          inputId: input.operationId,
+      if (this.guideSupported) {
+        // V4 runs let the CLI advance its own queue after the foreground turn ends.
+        const ack = await this.v4Command(session, input.operationId, "sendText", {
+          text: input.text,
           modelSelection: this.selection(input.effort ?? undefined),
-        }),
-      );
-      if (result.accepted !== true || result.sessionId !== session.id) throw new HarnessError("invalidProtocol", 503);
+        });
+        if (!acceptedInput(ack, input.operationId)) {
+          if (ack.commandId === input.operationId && rejectedInput(ack))
+            throw new HarnessPromptError("busy", false, 409);
+          throw new HarnessPromptError("deliveryUncertain", true, 409);
+        }
+      } else {
+        const result = record(
+          await this.transport.request("session/send", {
+            sessionId: session.id,
+            content: this.options.application
+              ? `${this.options.application.instructions}\n\nTask input (JSON string):\n${JSON.stringify(input.text)}`
+              : input.text,
+            inputId: input.operationId,
+            modelSelection: this.selection(input.effort ?? undefined),
+          }),
+        );
+        if (result.accepted !== true || result.sessionId !== session.id) throw new HarnessError("invalidProtocol", 503);
+      }
       return await done;
     } finally {
       clearTimeout(timer);
@@ -303,7 +454,20 @@ export class ZCodeHarnessAgent implements HarnessAgent {
     if (session.id !== this.session?.id) throw new HarnessError("notFound", 404);
     this.cancelled = true;
     for (const pending of this.approvals.values()) pending.finish("deny");
-    if (this.turn) await this.transport.request("session/stop", { sessionId: session.id });
+    const turn = this.turn;
+    if (turn) {
+      if (turn.v4) {
+        try {
+          const commandId = randomUUID();
+          const ack = await this.v4Command(session, commandId, "stop", {});
+          if (ack.commandId !== commandId || !["accepted", "noop"].includes(text(ack.status)))
+            throw new HarnessError("deliveryUncertain", 409);
+        } catch (error) {
+          if (turn.result?.stopReason !== "cancelled") throw error;
+        }
+      } else await this.transport.request("session/stop", { sessionId: session.id });
+      this.finishTurnWhenSettled(turn);
+    }
   }
 
   async respondPermission(id: string, optionId: string | null) {

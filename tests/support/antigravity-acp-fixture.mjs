@@ -16,6 +16,7 @@ if (
 )
   throw Error("Expected an isolated Claude CLI environment");
 const steerable = () => claude && existsSync(path("enable-steering"));
+const concurrent = () => !claude && existsSync(path("enable-steering"));
 const autoApprove = process.argv.slice(3).includes("--dangerously-skip-permissions");
 const provider = claude ? "Claude" : "Antigravity";
 const modelId = claude ? "claude-fixture" : "gemini-fixture";
@@ -86,7 +87,9 @@ for await (const line of createInterface({ input: process.stdin })) {
               agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.110.1" },
               _meta: { steering: { supported: true } },
             }
-          : {}),
+          : concurrent()
+            ? { agentInfo: { name: "Antigravity ACP Server", version: "1.5.14" } }
+            : {}),
         agentCapabilities: {
           ...(claude ? { auth: { status: {} }, mcpCapabilities: { acp: true } } : { mcpCapabilities: { http: true } }),
           sessionCapabilities: { resume: {} },
@@ -147,6 +150,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (!available.mode.some(({ value }) => value === session.mode) || params.sessionId !== session.id)
       throw Error("Wrong native session or mode");
     const text = params.prompt[0].text.split("Current user message:\n").at(-1);
+    if (pending !== undefined && concurrent()) {
+      if (!text.startsWith("Supplement:")) throw Error("Unexpected concurrent prompt");
+      complete("Original response before the supplement settled.");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      pending = id;
+      complete("Fixture applied: " + text);
+      continue;
+    }
     pending = id;
     if (botServer) {
       send({

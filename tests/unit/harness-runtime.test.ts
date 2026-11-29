@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { AcpSessionAgent } from "../../src/server/harness/adapters/acp-session.js";
+import { AntigravityHarnessAgent } from "../../src/server/harness/adapters/antigravity.js";
+import { ZCodeHarnessAgent } from "../../src/server/harness/adapters/zcode.js";
 import { HarnessRegistry } from "../../src/server/harness/registry.js";
 import { HarnessConversations, type HarnessConversationOptions } from "../../src/server/harness/conversations.js";
 import { HarnessStdioTransport } from "../../src/server/harness/adapters/stdio.js";
@@ -635,6 +637,95 @@ test("an advertised ACP steering implementation uses the shared interface and ne
   expect((await run).stopReason).toBe("complete");
   expect(events).toContainEqual({ type: "text", text: "Fixture applied: Use the second detail." });
   expect(agent.steering.ready()).toBe(false);
+}, 15000);
+
+test("Antigravity keeps concurrent native prompt output in the original run after its first response", async () => {
+  const directory = await temporary();
+  await writeFile(join(directory, "signed-in"), "");
+  await writeFile(join(directory, "enable-steering"), "");
+  const agent = new AntigravityHarnessAgent({
+    command: join(import.meta.dir, "../support/antigravity-acp-fixture.mjs"),
+    cwd: directory,
+    env: { HOME: directory, PATH: process.env.PATH },
+  });
+  cleanups.push(() => agent.close());
+  const session = await agent.create(directory);
+  expect(agent.steering.ready()).toBe(false);
+  const events: HarnessAgentEvent[] = [];
+  const run = agent.prompt(
+    session,
+    { text: "antigravity.hold", attachments: [], model: null, effort: null, operationId: "first" },
+    async (event) => {
+      events.push(event);
+    },
+  );
+  void run.catch(() => {});
+  await eventually(async () => events.some(({ type }) => type === "activity"));
+  expect(agent.steering.ready()).toBe(true);
+  const supplement = agent.steering.send(session, { text: "Supplement: use the second detail.", attachments: [] });
+  await expect(supplement).resolves.toBeUndefined();
+  expect((await run).stopReason).toBe("complete");
+  expect(events.filter(({ type }) => type === "text")).toEqual([
+    { type: "text", text: "Original response before the supplement settled." },
+    { type: "text", text: "Fixture applied: Supplement: use the second detail." },
+  ]);
+  expect(agent.steering.ready()).toBe(false);
+  await expect(agent.steering.send(session, { text: "Too late", attachments: [] })).rejects.toMatchObject({
+    code: "busy",
+    dispatched: false,
+  });
+}, 15000);
+
+test("ZCode follows native guide delivery and keeps output from a late follow-up", async () => {
+  const cwd = await temporary();
+  const provider = join(cwd, "provider.json");
+  await writeFile(provider, JSON.stringify({ steering: true }));
+  const agent = new ZCodeHarnessAgent({
+    command: join(import.meta.dir, "../support/zcode-stdio-fixture.mjs"),
+    cwd,
+    env: { PATH: process.env.PATH, HOME: cwd, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: provider },
+    model: "fixture",
+    providerId: "fixture",
+  });
+  cleanups.push(() => agent.close());
+  const session = await agent.create(cwd);
+  expect(agent.steering.ready()).toBe(false);
+
+  for (const [supplement, result, totalTokens] of [
+    ["While the turn is active", ["ZCode applied: While the turn is active"], 15],
+    ["Queue this supplement", ["ZCode applied: Queue this supplement"], 15],
+    ["After the boundary", ["Primary response.", "ZCode applied: After the boundary"], 30],
+  ] as const) {
+    const events: HarnessAgentEvent[] = [];
+    const run = agent.prompt(
+      session,
+      { text: "zcode.hold", attachments: [], model: null, effort: null, operationId: randomUUID() },
+      async (event) => {
+        events.push(event);
+      },
+    );
+    void run.catch(() => {});
+    await eventually(async () => agent.steering.ready());
+    await expect(agent.steering.send(session, { text: "Reject supplement", attachments: [] })).rejects.toMatchObject({
+      code: "busy",
+      dispatched: false,
+    });
+    await agent.steering.send(session, { text: supplement, attachments: [] });
+    expect(await run).toMatchObject({ stopReason: "complete", usage: { totalTokens } });
+    expect(events.flatMap((event) => (event.type === "text" ? [event.text] : []))).toEqual(result);
+    expect(agent.steering.ready()).toBe(false);
+  }
+
+  const stopped = agent.prompt(
+    session,
+    { text: "zcode.hold", attachments: [], model: null, effort: null, operationId: randomUUID() },
+    async () => {},
+  );
+  void stopped.catch(() => {});
+  await eventually(async () => agent.steering.ready());
+  await agent.steering.send(session, { text: "While the turn is active", attachments: [] });
+  await agent.cancel(session);
+  expect((await stopped).stopReason).toBe("cancelled");
 }, 15000);
 
 test("Codex steering is owned, fenced to the active turn and never replayed after an uncertain acknowledgement", async () => {

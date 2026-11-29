@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
 import {
   HarnessError,
   HarnessPromptError,
@@ -13,10 +14,20 @@ import type {
   HarnessNativeSession,
   HarnessPrompt,
   HarnessApplicationPolicy,
+  HarnessSteering,
+  HarnessSteeringInput,
 } from "../ports.js";
-import { HarnessStdioTransport, type HarnessNativeConnection } from "./stdio.js";
+import { HarnessStdioTransport, HarnessTransportError, type HarnessNativeConnection } from "./stdio.js";
 import type { HarnessCredentialLease } from "../auth/contracts.js";
 import { AcpTurnEvents, acpPrompt, acpRecord as record, acpText as text } from "./acp.js";
+
+const interjectMethod = "_x.ai/interject";
+const activeUpdates = new Set(["agent_thought_chunk", "agent_message_chunk", "tool_call", "tool_call_update"]);
+type ActiveGrokPrompt = {
+  started: boolean;
+  interjection?: { id: string; settle(accepted: boolean): void };
+};
+
 /** ACP terminates here. It never exposes a Codex envelope or treats thought chunks as portable context. */
 export class GrokHarnessAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
@@ -44,6 +55,12 @@ export class GrokHarnessAgent implements HarnessAgent {
   private session: HarnessNativeSession | null = null;
   private cancelled = false;
   private emit: ((event: HarnessAgentEvent) => Promise<void>) | null = null;
+  private activePrompt?: ActiveGrokPrompt;
+  private interjectSupported?: boolean;
+  readonly steering: HarnessSteering = {
+    ready: () => this.interjectSupported === true && this.activePrompt?.started === true && !this.cancelled,
+    send: (session, input) => this.interject(session, input),
+  };
   private readonly events = new AcpTurnEvents();
   constructor(
     options: HarnessNativeConnection & {
@@ -190,9 +207,14 @@ export class GrokHarnessAgent implements HarnessAgent {
     return this.open("session/load", cwd, id, options?.permissionMode);
   }
   private async notification(method: string, params: Record<string, unknown>) {
-    if (method !== "session/update" || params.sessionId !== this.session?.id) return;
+    if (params.sessionId !== this.session?.id) return;
+    const interjection = this.activePrompt?.interjection;
+    if (method === "_x.ai/session/interjection" && interjection && params.interjectionId === interjection.id)
+      interjection.settle(true);
+    if (method !== "session/update") return;
     const update = record(params.update),
       kind = update.sessionUpdate;
+    if (this.activePrompt && typeof kind === "string" && activeUpdates.has(kind)) this.activePrompt.started = true;
     if (kind === "available_commands_update") {
       this.info.commands = (Array.isArray(update.availableCommands) ? update.availableCommands : [])
         .map((value) => text(record(value).name))
@@ -200,6 +222,16 @@ export class GrokHarnessAgent implements HarnessAgent {
       return;
     }
     if (this.emit) await this.events.update(update, this.emit);
+  }
+  private async checkInterject() {
+    if (this.application || this.interjectSupported !== undefined) return;
+    // Grok does not advertise this extension. Omitting a session ID cannot deliver input.
+    try {
+      await this.transport.request(interjectMethod, {}, 3000);
+      this.interjectSupported = false;
+    } catch (error) {
+      this.interjectSupported = error instanceof HarnessTransportError && error.nativeCode === -32602;
+    }
   }
   private async preparePrompt(session: HarnessNativeSession, input: HarnessPrompt) {
     const model = input.model ? this.info.models.find((value) => value.id === input.model) : null;
@@ -236,6 +268,7 @@ export class GrokHarnessAgent implements HarnessAgent {
     try {
       await this.credentials?.prepare();
       prompt = await this.preparePrompt(session, input);
+      await this.checkInterject();
       if (input.beforeDispatch) await input.beforeDispatch();
     } catch (error) {
       throw new HarnessPromptError(
@@ -246,6 +279,7 @@ export class GrokHarnessAgent implements HarnessAgent {
     }
     if (this.cancelled) return { stopReason: "cancelled" as const };
     this.emit = emit;
+    this.activePrompt = { started: false };
     try {
       const result = record(
         await this.transport.request(
@@ -277,12 +311,59 @@ export class GrokHarnessAgent implements HarnessAgent {
         return { stopReason: "cancelled" as const };
       throw error;
     } finally {
+      this.activePrompt?.interjection?.settle(false);
+      this.activePrompt = undefined;
       this.emit = null;
       this.events.cancelPermissions();
     }
   }
+  private async interject(session: HarnessNativeSession, input: HarnessSteeringInput) {
+    const active = this.activePrompt;
+    if (!active || active.interjection || !this.steering.ready() || session.id !== this.session?.id)
+      throw new HarnessPromptError("busy", false, 409);
+    // The Grok extension only accepts text and inline images, even when ordinary prompts accept files.
+    const content = await acpPrompt(input, { ...this.info.capabilities, fileInput: false }).catch((error: unknown) => {
+      throw new HarnessPromptError(error instanceof HarnessError ? error.code : "unavailable", false, 409);
+    });
+    if (this.activePrompt !== active || active.interjection || !this.steering.ready())
+      throw new HarnessPromptError("busy", false, 409);
+    const id = randomUUID();
+    const receipt = Promise.withResolvers<boolean>();
+    active.interjection = { id, settle: receipt.resolve };
+    const deadline = setTimeout(() => receipt.resolve(false), 20000);
+    try {
+      const response = record(
+        await this.transport.request(
+          interjectMethod,
+          { sessionId: session.id, text: input.text, interjectionId: id, ...(content.length > 1 ? { content } : {}) },
+          20000,
+        ),
+      );
+      // A queued RPC only confirms the command was submitted. Match the session actor's receipt before recording it.
+      if (
+        (response.status ?? record(response.result).status) !== "queued" ||
+        !(await receipt.promise) ||
+        this.activePrompt !== active ||
+        this.cancelled
+      )
+        throw new HarnessPromptError("deliveryUncertain", true, 409);
+    } catch (error) {
+      if (error instanceof HarnessTransportError && error.nativeCode === -32601) {
+        this.interjectSupported = false;
+        throw new HarnessPromptError("capabilityUnavailable", false, 409);
+      }
+      if (error instanceof HarnessTransportError && error.nativeCode === -32602)
+        throw new HarnessPromptError("invalidInput", false, 409);
+      if (error instanceof HarnessPromptError) throw error;
+      throw new HarnessPromptError("deliveryUncertain", true, 409);
+    } finally {
+      clearTimeout(deadline);
+      active.interjection = undefined;
+    }
+  }
   async cancel(session: HarnessNativeSession) {
     this.cancelled = true;
+    this.activePrompt?.interjection?.settle(false);
     if (session.id !== this.session?.id) throw new HarnessError("notFound", 404);
     this.events.cancelPermissions();
     await this.transport.notify("session/cancel", { sessionId: session.id });

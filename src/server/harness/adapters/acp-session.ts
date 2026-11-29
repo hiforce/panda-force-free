@@ -31,6 +31,7 @@ interface AcpSessionOptions {
   permissionModes: HarnessPermissionMode[];
   nativeModes?: Readonly<Partial<Record<HarnessPermissionMode, string>>>;
   checkAuthStatus?: boolean;
+  supportsConcurrentPromptSteering?(agent: Record<string, unknown>): boolean;
   application?: HarnessApplicationPolicy;
   applicationTransport?: "http";
   applicationMeta?: Record<string, unknown>;
@@ -78,9 +79,15 @@ export class AcpSessionAgent implements HarnessAgent {
   private emit: AcpEmit | null = null;
   private cancelled = false;
   private promptDispatched = false;
-  private steeringSupported = false;
+  private steeringMode: "extension" | "concurrentPrompt" | null = null;
+  private promptStarted = false;
+  private supplementResponse: Promise<Record<string, unknown>> | null = null;
   readonly steering: HarnessSteering = {
-    ready: () => this.steeringSupported && this.promptDispatched && !this.cancelled,
+    ready: () =>
+      this.promptDispatched &&
+      !this.cancelled &&
+      (this.steeringMode === "extension" ||
+        (this.steeringMode === "concurrentPrompt" && this.promptStarted && !this.supplementResponse)),
     send: (session, input) => this.steer(session, input),
   };
   private options: Record<string, unknown>[] = [];
@@ -115,7 +122,11 @@ export class AcpSessionAgent implements HarnessAgent {
       if (result.protocolVersion !== 1) throw new HarnessError("invalidProtocol", 503);
       this.info.protocol = "acp/1";
       const capabilities = record(result.agentCapabilities);
-      this.steeringSupported = !this.settings.application && supportsExplicitActiveSteering(result);
+      if (!this.settings.application) {
+        if (supportsExplicitActiveSteering(result)) this.steeringMode = "extension";
+        else if (this.settings.supportsConcurrentPromptSteering?.(record(result.agentInfo)))
+          this.steeringMode = "concurrentPrompt";
+      }
       const prompts = record(capabilities.promptCapabilities);
       if (
         (this.settings.application || "remoteEndpoint" in this.launch) &&
@@ -280,7 +291,18 @@ export class AcpSessionAgent implements HarnessAgent {
       this.info.commands = (Array.isArray(update.availableCommands) ? update.availableCommands : [])
         .map((command) => text(record(command).name))
         .filter(Boolean);
-    else if (this.emit) await this.events.update(update, this.emit);
+    else if (this.emit) {
+      if (
+        this.steeringMode === "concurrentPrompt" &&
+        this.promptDispatched &&
+        !this.promptStarted &&
+        ["agent_thought_chunk", "agent_message_chunk", "tool_call", "tool_call_update"].includes(
+          text(update.sessionUpdate),
+        )
+      )
+        this.promptStarted = true;
+      await this.events.update(update, this.emit);
+    }
   }
 
   async prompt(session: HarnessNativeSession, input: HarnessPrompt, emit: AcpEmit) {
@@ -306,9 +328,13 @@ export class AcpSessionAgent implements HarnessAgent {
       }
       if (this.cancelled) return { stopReason: "cancelled" as const };
       this.promptDispatched = true;
-      const result = record(
+      const initial = record(
         await this.transport.request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000),
       );
+      this.promptDispatched = false;
+      // Concurrent prompts share the notification stream. Keep it open through the final response.
+      const supplemental = await this.supplementResponse?.catch(() => null);
+      const result = supplemental?.stopReason === "end_turn" ? supplemental : initial;
       if (result.stopReason === "cancelled") return { stopReason: "cancelled" as const };
       if (result.stopReason !== "end_turn") throw new HarnessError("deliveryUncertain", 409);
       const reported = record(result.usage);
@@ -329,6 +355,9 @@ export class AcpSessionAgent implements HarnessAgent {
       throw error;
     } finally {
       this.promptDispatched = false;
+      await this.supplementResponse?.catch(() => {});
+      this.supplementResponse = null;
+      this.promptStarted = false;
       this.emit = null;
       this.events.cancelPermissions();
     }
@@ -340,6 +369,23 @@ export class AcpSessionAgent implements HarnessAgent {
       throw new HarnessPromptError(error instanceof HarnessError ? error.code : "unavailable", false, 409);
     });
     if (!this.steering.ready()) throw new HarnessPromptError("busy", false, 409);
+    if (this.steeringMode === "concurrentPrompt") {
+      const response = this.transport
+        .request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000)
+        .then(record);
+      this.supplementResponse = response;
+      try {
+        const result = await response;
+        if (result.stopReason !== "end_turn") throw new HarnessPromptError("deliveryUncertain", true, 409);
+      } catch (error) {
+        if (error instanceof HarnessTransportError) {
+          if (error.nativeCode === -32602) throw new HarnessPromptError("invalidInput", false, 409);
+          if (!error.dispatched) throw new HarnessPromptError(error.code, false, 409);
+        }
+        throw new HarnessPromptError("deliveryUncertain", true, 409);
+      }
+      return;
+    }
     let result: Record<string, unknown>;
     try {
       result = record(
@@ -355,7 +401,7 @@ export class AcpSessionAgent implements HarnessAgent {
       );
     } catch (error) {
       if (error instanceof HarnessTransportError && error.nativeCode === -32601) {
-        this.steeringSupported = false;
+        this.steeringMode = null;
         throw new HarnessPromptError("capabilityUnavailable", false, 409);
       }
       if (error instanceof HarnessTransportError && error.nativeCode === -32602)

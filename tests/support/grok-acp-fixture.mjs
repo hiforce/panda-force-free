@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { visibleHarnessText } from "../../src/shared/harness/text.js";
 const home = process.env.GROK_HOME;
 if (!home) throw Error("Missing isolated fixture home");
 const models = {
@@ -109,6 +110,36 @@ createInterface({ input: process.stdin }).on(
         }
         session[params.configId] = params.value;
         result = { configOptions: [] };
+      } else if (frame.method === "_x.ai/interject") {
+        const account = JSON.parse(await readFile(join(home, "auth.json"), "utf8"));
+        if (account.fixture?.liveInput !== true) {
+          send({ id: frame.id, error: { code: -32601, message: "Unknown extension" } });
+          return;
+        }
+        if (typeof params.text !== "string" || !active || params.sessionId !== session?.id) {
+          send({ id: frame.id, error: { code: -32602, message: "Invalid params" } });
+          return;
+        }
+        const promptId = active.id;
+        if (typeof params.interjectionId !== "string") throw Error("Missing interjection identifier");
+        const supplement = visibleHarnessText(params.text);
+        if (supplement === "Finish too late.") {
+          send({ id: promptId, result: { stopReason: "end_turn" } });
+          active = null;
+          send({ id: frame.id, result: { result: { status: "queued" } } });
+          return;
+        }
+        if (supplement !== "Finish as revised.") throw Error("Unexpected interjection");
+        send({
+          method: "_x.ai/session/interjection",
+          params: { sessionId: session.id, interjectionId: params.interjectionId, text: params.text },
+        });
+        send({ id: frame.id, result: { result: { status: "queued" } } });
+        await Bun.sleep(150);
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " Revised in the same turn." } });
+        send({ id: promptId, result: { stopReason: "end_turn" } });
+        active = null;
+        return;
       } else if (frame.method === "session/prompt") {
         const account = JSON.parse(await readFile(join(home, "auth.json"), "utf8"));
         if (account.fixture?.rejectPrompt) {
