@@ -108,7 +108,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
         const unrelated = conversation("bob", otherProject);
         const question = "How long is the release artifact retention?";
         for (const { owner, projectId: project } of [source, receiver, alternate, unrelated])
-          await memory.configure(owner, project!, {
+          await memory.policies.configure(owner, project!, {
             revision: 0,
             write: true,
             recall: true,
@@ -118,7 +118,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
           "Private meeting details stay in the transcript.\nProject convention [release]: artifact retention = 30 days";
         await learn(source, raw);
         const [entry] = await memory.catalog(source.owner, projectId);
-        const ask = () => peerStore.transaction((tx) => peer.recall(tx, receiver, question, []));
+        const ask = () => peerStore.transaction((tx) => peer.retrieval.recall(tx, receiver, question, []));
         expect(await ask()).toEqual([]);
         expect((await peer.teamView("bob", projectId, true)).entries).toEqual([]);
         await expect(peer.team.preview("bob", projectId, entry!.id)).rejects.toMatchObject({ code: "notFound" });
@@ -145,19 +145,19 @@ for (const backend of ["SQLite", "MySQL"] as const)
           publications: [],
         });
         expect(await memory.catalog("bob", projectId)).toEqual([]);
-        expect((await peer.exportArchive("bob", projectId)).records).toEqual([]);
-        await expect(peer.sourceLocation("bob", projectId, source.id, messageId)).rejects.toMatchObject({
+        expect((await peer.archives.exportArchive("bob", projectId)).records).toEqual([]);
+        await expect(peer.sourceHistory.sourceLocation("bob", projectId, source.id, messageId)).rejects.toMatchObject({
           status: 404,
         });
 
         const [learnt] = await ask();
         expect(learnt).toMatchObject({ value: "14 days", sources: [], team: true });
         const reference = { id: learnt!.id, version: learnt!.version!, team: true, sources: [], projectId } as const;
-        expect(await peer.bindingIsCurrent(receiver, [reference])).toBe(true);
+        expect(await peer.receipts.bindingIsCurrent(receiver, [reference])).toBe(true);
         access.delete("alice");
         expect((await peer.teamView("bob", projectId, true)).entries).toEqual([]);
         expect(await ask()).toEqual([]);
-        expect(await peer.bindingIsCurrent(receiver, [reference])).toBe(false);
+        expect(await peer.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
         access.add("alice");
 
         await learn(alternate, "Project convention [release]: artifact retention = 45 days");
@@ -165,7 +165,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
         const conflicting = await memory.team.publish("carol", projectId, entry!.id, conflict.token);
         expect((await peer.teamView("bob", projectId, true)).entries).toEqual([]);
         expect(await ask()).toEqual([]);
-        expect(await peer.bindingIsCurrent(receiver, [reference])).toBe(false);
+        expect(await peer.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
         await memory.team.withdraw("carol", projectId, entry!.id, conflicting.revision);
         await expect(memory.team.publish("carol", projectId, entry!.id, conflict.token)).rejects.toMatchObject({
           status: 409,
@@ -175,9 +175,9 @@ for (const backend of ["SQLite", "MySQL"] as const)
         await learn(receiver, "Project convention [release]: artifact retention = 21 days");
         expect(await ask()).toEqual([]);
         expect((await peer.teamView("bob", projectId, true)).entries).toMatchObject([{ value: "14 days" }]);
-        expect(await peer.bindingIsCurrent(receiver, [reference])).toBe(false);
+        expect(await peer.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
         await store.transaction((tx) =>
-          memory.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
+          memory.writer.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
         );
         expect((await peer.teamView("bob", projectId, true)).entries).toEqual([]);
         expect((await memory.teamView("alice", projectId, true)).publications).toMatchObject([{ active: false }]);

@@ -108,6 +108,7 @@ export async function createHarnessFeature(options: {
       : undefined,
     options.sessionMembership,
     options.authorizeProject,
+    (cwd, attachment) => materials.memoryPreview(cwd, attachment),
   );
   const nativeMemory = new NativeMemoryJournal(metadata, history, memory);
   const remotePackages = options.memoryPackageStorage

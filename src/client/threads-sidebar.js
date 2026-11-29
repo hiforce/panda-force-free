@@ -1,7 +1,7 @@
 import { harnessId } from "../shared/harness/presentation.js";
 import { sidebarSessionGroups } from "./sidebar-session-groups.js";
 import { createSidebarSessionBrowser } from "./sidebar-session-browser.js";
-import { errorCode, errorMessage } from "./../shared/errors.js";
+import { errorMessage } from "./../shared/errors.js";
 import { createAnchoredMenu } from "./anchored-menu.js";
 import { closestElement, findElement } from "./dom.js";
 import { request as fetch } from "./http-client.js";
@@ -376,17 +376,6 @@ export function createThreadSidebar({
     }
   }
   async function confirmDeleteThread(thread, returnFocus) {
-    let impact = /** @type {import("../shared/project-memory/contracts.js").MemoryRemovalImpact | null} */ (null);
-    if (harnessId(thread.id)) {
-      try {
-        impact = await rpc("host/thread/memoryRemovalImpact", { threadId: thread.id });
-      } catch (error) {
-        addPersistentError(errorMessage(error) || t("sessions.memoryImpactUnavailable"), {
-          key: `session-delete:${thread.id}`,
-        });
-        return;
-      }
-    }
     const title = titleOf(thread);
     if (
       !(await confirmAction({
@@ -395,17 +384,6 @@ export function createThreadSidebar({
           ? "sessions.deleteHarnessMessage"
           : "sessions.titleAndItsDescendantSessionsWillBePermanentlyDeletedThis",
         values: { title },
-        ...(impact && impact.stops + impact.retains + impact.recovers + impact.pauses > 0
-          ? {
-              detailMessage: "sessions.memoryDeleteImpact",
-              detailValues: {
-                stops: impact.stops,
-                retains: impact.retains,
-                recovers: impact.recovers,
-                pauses: impact.pauses,
-              },
-            }
-          : {}),
         confirmText: "sessions.deleteSession",
         cancelText: "common.cancel",
         returnFocus: () =>
@@ -421,7 +399,7 @@ export function createThreadSidebar({
     )
       return;
     try {
-      await rpc("thread/delete", { threadId: thread.id, ...(impact ? { memoryImpact: impact.token } : {}) });
+      await rpc("thread/delete", { threadId: thread.id });
       removePersistentError(`session-delete:${thread.id}`);
       cleanupDeletedThread(thread.id);
       projectCatalog?.discardHistorySession(thread.id);
@@ -437,10 +415,7 @@ export function createThreadSidebar({
       toast(t("sessions.threadDeleted"));
     } catch (error) {
       console.error("Could not delete thread", error);
-      const message =
-        impact && errorCode(error) === "conflict"
-          ? t("sessions.memoryImpactChanged")
-          : errorMessage(error) || t("errors.couldNotDeleteThread");
+      const message = errorMessage(error) || t("errors.couldNotDeleteThread");
       addPersistentError(message, { key: `session-delete:${thread.id}` });
     }
   }

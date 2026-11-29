@@ -55,16 +55,18 @@ export class ProjectMemorySearch {
     private readonly providers: MemorySearchProviders,
     private readonly snapshot: (owner: string, project: string, salt: string) => Promise<SearchDocument[]>,
     private readonly now: () => number = Date.now,
-    private readonly collection: "conventions" | "materials" = "conventions",
+    private readonly collection: "conventions" | "materials" | "associations" = "conventions",
   ) {
     this.tiers = providers.external ? ["local", "elasticsearch"] : ["local"];
   }
 
   private kind(tier: Tier) {
+    if (this.collection === "associations") return "memory-association-index:" + tier;
     return (this.collection === "materials" ? "memory-material-index:" : "memory-index:") + tier;
   }
 
   private retirementKind(tier: Tier) {
+    if (this.collection === "associations") return "memory-association-retire:" + tier;
     return (this.collection === "materials" ? "memory-material-retire:" : "memory-retire:") + tier;
   }
 

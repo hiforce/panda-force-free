@@ -1,9 +1,10 @@
 import { harnessConversationId, harnessId } from "../../shared/harness/presentation.js";
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
 
-export const memoryMapLayouts = ["network", "timeline", "focus"] as const;
+export const memoryMapLayouts = ["atlas", "classic", "timeline", "focus"] as const;
 export type MemoryMapLayout = (typeof memoryMapLayouts)[number];
-export const memoryMapLayout = (value: unknown) => memoryMapLayouts.find((layout) => layout === value);
+export const memoryMapLayout = (value: unknown) =>
+  value === "network" ? "atlas" : memoryMapLayouts.find((layout) => layout === value);
 
 export type MemoryView = "terrain" | "evidence" | "records";
 export interface MemoryBrowse {

@@ -41,7 +41,7 @@
   "recentTab": "最近",
   "foldersTab": "目錄",
   "browseByFolder": "按工作目錄瀏覽對話",
-  "deleteHarnessMessage": "刪除「{title}」後，將無法在 PandaForce 中開啟或繼續此對話。專案檔案不會被刪除。",
+  "deleteHarnessMessage": "刪除「{title}」後將無法再開啟此對話。專案檔案和已儲存的專案記憶會保留。",
   "memoryDeleteImpact": "刪除對專案記憶的影響：{stops} 項停止取用，{retains} 項仍有依據，{recovers} 項恢復取用，{pauses} 項暫停取用。",
   "memoryImpactUnavailable": "暫時無法預覽記憶影響，請重新開啟刪除對話方塊。",
   "memoryImpactChanged": "專案記憶已變更。請重新開啟刪除對話方塊檢視目前的影響。",

@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { HarnessRun, HarnessMessage } from "../../shared/harness/contracts.js";
+import type { HarnessAttachment, HarnessRun, HarnessMessage } from "../../shared/harness/contracts.js";
+import type { MemoryImagePreview } from "../../shared/project-memory/contracts.js";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 import { memoryLanguageLabel } from "../../shared/project-memory/language.js";
 import type { MemoryOrganizationEntry } from "../../shared/project-memory/organization.js";
 import type { HarnessHistory, HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
 import { decode } from "../harness/records.js";
-import type { RecordedMemoryTurn } from "./backfill.js";
+import { MemoryOrganizationIncomplete, type RecordedMemoryTurn } from "./backfill.js";
 import type { ModelReviewPort } from "./model-review.js";
 import { modelExcerpt, organizationEvidenceExcerpt, organizationSourceExcerpts } from "./model-review.js";
-import { entryId, namespace, type MemoryJob } from "./records.js";
+import { digest, entryId, namespace, type MemoryJob } from "./records.js";
+import { expressedAffect, imageMemoryScore, memoryEpisodes } from "./association.js";
+import { visibleHarnessText } from "../../shared/harness/text.js";
+import { extractMemoryClaims } from "./rules.js";
 
 export interface MemoryOrganizationBoundary {
   owner: string;
@@ -164,6 +168,7 @@ export class MemoryOrganizations {
         if (signal.aborted) {
           next.attempts--;
         } else if (failed) {
+          if (page && (await this.scope(work, tx))) await this.record(tx, work, page.turns);
           if (work.attempts >= maxAttempts) kind = failedKind;
           else delay = 1000 * 2 ** work.attempts;
         } else if (!page || !(await this.scope(work, tx))) {
@@ -189,8 +194,13 @@ export class MemoryOrganizations {
     try {
       const selection = await this.scope(work, reader);
       await finish(selection ? await this.page(work, selection, signal) : undefined);
-    } catch {
-      await finish(undefined, true);
+    } catch (error) {
+      await finish(
+        error instanceof MemoryOrganizationIncomplete
+          ? { nextBytes: work.fromBytes, turns: [...error.episodes] }
+          : undefined,
+        true,
+      );
     }
   }
 }
@@ -205,6 +215,8 @@ export async function organizeHistoryPage(input: {
   nextBytes: number;
   items: ScanItem[];
   selection: RuntimeSelection;
+  projectionOnly?: true;
+  graphOnly?: true;
   history: HarnessHistory;
   reader: Reader;
   models?: ModelReviewPort;
@@ -212,8 +224,10 @@ export async function organizeHistoryPage(input: {
   preferences: () => Promise<{ language: string; revision: string }>;
   signal?: AbortSignal;
   eligible?: () => Promise<boolean>;
+  captureImage?: (attachment: HarnessAttachment) => Promise<MemoryImagePreview | undefined>;
 }): Promise<RecordedMemoryTurn[]> {
-  const accepted = new Map<string, { run: HarnessRun; user: string; item: ScanItem }>();
+  const accepted = new Map<string, { run: HarnessRun; user: string; job: MemoryJob; offset: number }>();
+  const episodes: RecordedMemoryTurn[] = [];
   for (const item of input.items) {
     const { message } = item;
     if (message.runtimeId === "import" || !message.runId) continue;
@@ -221,18 +235,81 @@ export async function organizeHistoryPage(input: {
     if (!excerpts.length) continue;
     const run = decode<HarnessRun>(await input.reader.get(`run:${message.runId}`));
     if (
-      run?.status !== "complete" ||
+      !run ||
+      !["complete", "error", "cancelled", "uncertain"].includes(run.status) ||
       run.owner !== input.owner ||
       run.conversationId !== input.conversationId ||
       run.userMessageId !== message.id
     )
       continue;
+    const job: MemoryJob = {
+      owner: input.owner,
+      projectId: input.projectId,
+      conversationId: input.conversationId,
+      messageId: message.id,
+      seq: message.seq,
+      throughBytes: item.throughBytes,
+      policyRevision: input.policyRevision,
+      generation: input.generation,
+      createdAt: message.createdAt,
+      attempts: 0,
+    };
+    const visible = visibleHarnessText(message.text);
+    const note = excerpts.find((excerpt) => imageMemoryScore(excerpt) >= 75);
+    if (!input.graphOnly && note && input.captureImage && (!input.eligible || (await input.eligible()))) {
+      const text = Array.from(note).slice(0, 220).join("");
+      for (const attachment of message.attachments.filter(({ kind }) => kind === "image").slice(0, 2)) {
+        input.signal?.throwIfAborted();
+        const preview = await input.captureImage(attachment).catch(() => undefined);
+        if (!preview) continue;
+        episodes.push({
+          job,
+          claims: [
+            {
+              key: "visual-memory-" + digest([preview.base64, text]).slice(0, 32),
+              title: Array.from(text).slice(0, 56).join(""),
+              scope: "project",
+              value: text,
+              replaces: false,
+              sourceQuote: text,
+              preview,
+              annotations: {
+                kind: "event",
+                importance: imageMemoryScore(note),
+                keywords: [],
+                aliases: [],
+                path: ["visual"],
+                affect: expressedAffect(note),
+              },
+            },
+          ],
+        });
+      }
+    }
+    let from = 0;
     for (const [index, user] of excerpts.entries()) {
+      const offset = visible.indexOf(user, from);
+      if (offset < 0) continue;
+      from = offset + user.length;
+      const claims = (extractMemoryClaims(user).length ? [] : memoryEpisodes(user)).map(
+        ({ value, annotations, start, end }) => ({
+          key: "episode-" + digest(value).slice(0, 32),
+          scope: "project",
+          value,
+          replaces: false,
+          episode: true as const,
+          annotations,
+          sourceRange: { start: offset + start, end: offset + end },
+          sourceQuote: value,
+        }),
+      );
+      if (!input.graphOnly && claims.length) episodes.push({ job, claims });
+      if (!input.graphOnly && run.status !== "complete") continue;
       const sourceId = index === 0 ? message.id : `${message.id}:${index}`;
-      accepted.set(sourceId, { run, user, item });
+      accepted.set(sourceId, { run, user, job, offset });
     }
   }
-  if (!accepted.size) return [];
+  if (!accepted.size || input.projectionOnly) return episodes;
   if (!input.models?.organize) throw new Error("Memory organization is unavailable.");
 
   const assistantText = new Map([...accepted.values()].map(({ run }) => [run.assistantMessageId, ""]));
@@ -250,7 +327,10 @@ export async function organizeHistoryPage(input: {
   const sources = [...accepted.entries()].map(([id, { run, user }]) => ({
     id,
     user,
-    assistant: modelExcerpt(assistantText.get(run.assistantMessageId) ?? "") ?? undefined,
+    assistant:
+      run.status === "complete"
+        ? (modelExcerpt(assistantText.get(run.assistantMessageId) ?? "") ?? undefined)
+        : undefined,
   }));
   const existing = entries.map((entry) => ({
     ...entry,
@@ -258,32 +338,61 @@ export async function organizeHistoryPage(input: {
   }));
   input.signal?.throwIfAborted();
   if (input.eligible && !(await input.eligible())) return [];
-  const found = await input.models.organize(
-    input.owner,
-    input.selection,
-    { sources, existing, language: { tag: preferences.language, name: memoryLanguageLabel(preferences.language) } },
-    input.signal ?? AbortSignal.timeout(120_000),
-  );
-  return found.map(({ sourceId, expectedVersion, expectedRelations, ...claim }) => {
-    const { message, throughBytes } = accepted.get(sourceId)!.item;
-    const job: MemoryJob = {
-      owner: input.owner,
-      projectId: input.projectId,
-      conversationId: input.conversationId,
-      messageId: message.id,
-      seq: message.seq,
-      throughBytes,
-      policyRevision: input.policyRevision,
-      generation: input.generation,
-      createdAt: message.createdAt,
-      attempts: 0,
-    };
-    return {
-      job,
-      claims: [claim],
-      expected: { id: entryId(claim.key, claim.scope), version: expectedVersion },
-      expectedRelations,
-      languageRevision: preferences.revision,
-    };
-  });
+  const found = await input.models
+    .organize(
+      input.owner,
+      input.selection,
+      {
+        sources,
+        existing,
+        language: { tag: preferences.language, name: memoryLanguageLabel(preferences.language) },
+        ...(input.graphOnly ? { mode: "graph" } : {}),
+      },
+      input.signal ?? AbortSignal.timeout(120_000),
+    )
+    .catch((error: unknown) => {
+      throw new MemoryOrganizationIncomplete(episodes, error);
+    });
+  const priorEntries = new Map(entries.map((entry) => [entryId(entry.key, entry.scope), entry]));
+  return [
+    ...episodes,
+    ...found.flatMap(({ sourceId, expectedVersion, expectedRelations, sourceRange, ...claim }) => {
+      const id = entryId(claim.key, claim.scope);
+      const prior = priorEntries.get(id);
+      if (
+        input.graphOnly &&
+        (!claim.graph ||
+          claim.replaces ||
+          (prior && prior.value !== claim.value && !(prior.event && claim.graph.event)))
+      )
+        return [];
+      const { job, offset, user } = accepted.get(sourceId)!;
+      return [
+        {
+          job,
+          claims: [
+            {
+              ...claim,
+              ...(input.graphOnly && prior?.value === claim.value
+                ? {
+                    title: undefined,
+                    annotations: undefined,
+                    relations: undefined,
+                  }
+                : {}),
+              ...(sourceRange
+                ? {
+                    sourceRange: { start: offset + sourceRange.start, end: offset + sourceRange.end },
+                    sourceQuote: user.slice(sourceRange.start, sourceRange.end),
+                  }
+                : {}),
+            },
+          ],
+          expected: { id, version: expectedVersion },
+          expectedRelations: input.graphOnly && prior?.value === claim.value ? undefined : expectedRelations,
+          languageRevision: preferences.revision,
+        },
+      ];
+    }),
+  ];
 }

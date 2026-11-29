@@ -93,7 +93,7 @@ try {
         page.setDefaultTimeout(24000);
         const origins = new Set();
         page.on("request", (item) => origins.add(item.url()));
-        const route = app.base + "/project?id=" + project.id + "&tab=memory";
+        const route = app.base + "/project?id=" + project.id + "&tab=memory&mapLayout=classic";
         await page.goto(route);
         const picker = page.locator("[data-memory-layout]");
         const scene = page.locator(".memory-terrain-scene");
@@ -101,7 +101,7 @@ try {
         const detail = page.locator("[data-memory-place-detail]");
         const marker = (id) => scene.locator('[data-memory-place="' + id + '"]');
         await marker(profile).waitFor();
-        assert.equal(await picker.inputValue(), "network");
+        assert.equal(await picker.inputValue(), "classic");
         assert.equal(await page.locator("html").getAttribute("data-appearance"), skin);
         await marker(profile).press("Enter");
         async function capture(layout, links) {

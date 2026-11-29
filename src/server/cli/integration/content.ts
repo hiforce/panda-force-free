@@ -25,7 +25,9 @@ export function cliContentCommands(options: {
     spaces: Pick<FileDocumentSpaces, "list">;
     navigation: Pick<FileDocumentNavigation, "tree">;
   }>;
-  memory?: Pick<ProjectMemory, "find" | "registeredBackfill">;
+  memory?: Pick<ProjectMemory, "find"> & {
+    organization: Pick<ProjectMemory["organization"], "registeredBackfill">;
+  };
   authorize(owner: string, project: string): Promise<void>;
   knowledge: Knowledge;
   records: Pick<KnowledgeRecords, "detail">;
@@ -58,10 +60,11 @@ export function cliContentCommands(options: {
             };
           }
           const conversation = cliId(args.id);
-          if (id === "memory.status") return await options.memory.registeredBackfill(owner, project, conversation);
+          if (id === "memory.status")
+            return await options.memory.organization.registeredBackfill(owner, project, conversation);
           if (args.days !== 7 && args.days !== 30) throw new CliError("invalidInput");
           return {
-            task: await options.memory.registeredBackfill(owner, project, conversation, {
+            task: await options.memory.organization.registeredBackfill(owner, project, conversation, {
               days: args.days,
               requestId: args.requestId,
             }),

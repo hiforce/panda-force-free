@@ -1,3 +1,5 @@
+import type { MemoryAtlasKind, MemoryAtlasTopic } from "./atlas.js";
+import type { MemoryEntityKind, MemoryEventState, MemoryGraphRole } from "./graph.js";
 import type { MemoryMaterialHit } from "./materials.js";
 import type { RuntimeSelection } from "../engine/runtime-selection.js";
 
@@ -51,6 +53,15 @@ export interface MemoryIndexStatus {
 
 export const isProjectMemoryScope = (scope: string) => scope === "project" || scope === "user";
 
+export interface MemoryAnnotations {
+  kind: "fact" | "preference" | "decision" | "event";
+  keywords: string[];
+  aliases: string[];
+  path: string[];
+  importance: number;
+  affect?: { positive: number; negative: number };
+}
+
 export interface MemoryEntry {
   id: string;
   key: string;
@@ -63,6 +74,11 @@ export interface MemoryEntry {
   packages?: string[];
   manual?: string[];
   team?: true;
+  annotations?: MemoryAnnotations;
+  episode?: true;
+  entity?: MemoryEntityKind;
+  event?: MemoryEventState;
+  recordedAt?: number;
 }
 
 export interface MemoryTeamPreview {
@@ -174,13 +190,14 @@ export interface MemorySessionDetail {
 
 export const organizedMemoryRelationKinds = ["related", "dependsOn", "refines"] as const;
 export type OrganizedMemoryRelationKind = (typeof organizedMemoryRelationKinds)[number];
-export type MemoryRelationKind = OrganizedMemoryRelationKind | "sameTopic" | "sameSource";
+export type MemoryRelationKind = OrganizedMemoryRelationKind | MemoryGraphRole | "sameTopic" | "sameSource";
 
 export interface MemoryTerrainLink {
   from: string;
   to: string;
   kind: MemoryRelationKind;
   source?: MemoryEntry["sources"][number];
+  quote?: string;
 }
 
 export interface MemoryTerrainPlace {
@@ -188,6 +205,7 @@ export interface MemoryTerrainPlace {
   entry: MemoryEntry;
   depth?: 0 | 1 | 2;
   time?: { at: number; source: boolean };
+  atlas?: { kind: MemoryAtlasKind; topics: MemoryAtlasTopic[] };
 }
 
 export interface MemoryTerrain {
@@ -202,7 +220,15 @@ export interface MemoryTerrain {
 }
 
 export interface MemorySourceLocation {
+  retained?: true;
   title: string | null;
   nativeConversationId?: string;
   message: { id: string; text: string; createdAt: number; sequence: number };
+  previews?: MemoryImagePreview[];
+}
+
+export interface MemoryImagePreview {
+  mimeType: "image/jpeg";
+  base64: string;
+  name: string;
 }

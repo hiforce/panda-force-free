@@ -1,3 +1,4 @@
+import type { MemoryEventState } from "./graph.js";
 import type { OrganizedMemoryRelationKind } from "./contracts.js";
 
 export interface MemoryOrganizationSource {
@@ -13,6 +14,7 @@ export interface MemoryOrganizationRelation {
 }
 
 export interface MemoryOrganizationEntry {
+  event?: MemoryEventState;
   key: string;
   scope: string;
   title?: string;
@@ -22,6 +24,7 @@ export interface MemoryOrganizationEntry {
 }
 
 export interface MemoryOrganizationContext {
+  mode?: "graph";
   job: string;
   language?: { tag: string; name: string };
   sources: readonly MemoryOrganizationSource[];

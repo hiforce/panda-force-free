@@ -23,6 +23,8 @@ type Available = {
 type Scope = Available | { availability: Exclude<MemoryBackfillView["availability"], "available"> };
 type Work = Destination & {
   requestId: string;
+  projectionOnly?: true;
+  graphOnly?: true;
   from: number;
   to: number;
   lower: ProjectSessionCheckpoint;
@@ -37,7 +39,14 @@ type Work = Destination & {
   attempts: number;
   state: MemoryBackfillTask["state"];
 };
-type BackfillRequest = { from?: unknown; to?: unknown; days?: 7 | 30; requestId: unknown };
+type BackfillRequest = {
+  from?: unknown;
+  to?: unknown;
+  days?: 7 | 30;
+  requestId: unknown;
+  projectionOnly?: unknown;
+  graphOnly?: unknown;
+};
 export type RecordedMemoryTurn = {
   job: MemoryJob;
   claims: MemoryClaim[];
@@ -45,6 +54,14 @@ export type RecordedMemoryTurn = {
   expectedRelations?: Array<{ id: string; version: string }>;
   languageRevision?: string;
 };
+export class MemoryOrganizationIncomplete extends Error {
+  constructor(
+    readonly episodes: readonly RecordedMemoryTurn[],
+    cause: unknown,
+  ) {
+    super("Memory organization did not complete", { cause });
+  }
+}
 
 const pendingKind = "project-memory-backfill";
 const receiptKind = "project-memory-backfill-receipt";
@@ -114,6 +131,8 @@ export class MemoryBackfills {
       policyRevision: number;
       items: Array<{ message: HarnessMessage; throughBytes: number }>;
       selection: RuntimeSelection;
+      projectionOnly?: true;
+      graphOnly?: true;
       signal?: AbortSignal;
       eligible: () => Promise<boolean>;
     }) => Promise<RecordedMemoryTurn[]>,
@@ -131,7 +150,7 @@ export class MemoryBackfills {
   }
 
   async start(destination: Destination, request: BackfillRequest): Promise<MemoryBackfillTask> {
-    const { requestId, days } = request;
+    const { requestId, days, projectionOnly, graphOnly } = request;
     const now = this.now();
     const from = days ? now - days * day : request.from;
     const to = days ? now : request.to;
@@ -146,6 +165,9 @@ export class MemoryBackfills {
       to > now + 2 * day ||
       to - from > 30 * day ||
       from < now - 30 * day - 60_000 ||
+      (projectionOnly !== undefined && projectionOnly !== true) ||
+      (graphOnly !== undefined && graphOnly !== true) ||
+      (projectionOnly === true && graphOnly === true) ||
       typeof requestId !== "string" ||
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(requestId)
     )
@@ -159,12 +181,20 @@ export class MemoryBackfills {
       if (prior && (prior.owner !== destination.owner || prior.projectId !== destination.projectId))
         throw new HarnessError("notFound", 404);
       if (prior?.requestId === requestId) {
-        if (days ? prior.to - prior.from !== days * day : prior.from !== from || prior.to !== to)
+        if (
+          prior.projectionOnly !== projectionOnly ||
+          prior.graphOnly !== graphOnly ||
+          (days ? prior.to - prior.from !== days * day : prior.from !== from || prior.to !== to)
+        )
           throw new HarnessError("conflict", 409);
         return stateOf(prior);
       }
       if (prior && current(prior, scope)) {
-        const sameRange = prior.from === from && prior.to === to;
+        const sameRange =
+          prior.from === from &&
+          prior.to === to &&
+          prior.projectionOnly === projectionOnly &&
+          prior.graphOnly === graphOnly;
         if (row?.kind === pendingKind) {
           if (sameRange) return stateOf(prior);
           throw new HarnessError("busy", 409);
@@ -179,6 +209,8 @@ export class MemoryBackfills {
       const work: Work = {
         ...destination,
         requestId,
+        ...(projectionOnly ? { projectionOnly } : {}),
+        ...(graphOnly ? { graphOnly } : {}),
         from,
         to,
         lower: scope.lower,
@@ -293,7 +325,7 @@ export class MemoryBackfills {
         };
         await persist(tx, next, row, now);
       });
-    } catch {
+    } catch (error) {
       await this.metadata.transaction(async (tx) => {
         const row = await tx.get(lease.id);
         const now = this.now();
@@ -302,6 +334,8 @@ export class MemoryBackfills {
           await persist(tx, { ...work, state: "queued", attempts: work.attempts - 1, updatedAt: now }, row, now);
           return;
         }
+        if (error instanceof MemoryOrganizationIncomplete && current(work, await this.scope(work, tx)))
+          await this.record(tx, work, error.episodes);
         const state = work.attempts >= maxAttempts ? "failed" : "queued";
         await persist(
           tx,

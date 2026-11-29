@@ -99,8 +99,8 @@ test("organization uses only completed shared-history turns and never holds a fo
         runId = randomUUID();
       const seq = conversation.lastSeq + 1;
       await metadata.transaction(async (tx) => {
-        const eligible = await memory.scope(conversation);
-        const work = eligible && (await memory.organizationBoundary(tx, eligible, seq));
+        const eligible = await memory.sources.scope(conversation);
+        const work = eligible && (await memory.organization.organizationBoundary(tx, eligible, seq));
         const event: HarnessHistoryEvent = {
           type: "message",
           seq,
@@ -135,15 +135,15 @@ test("organization uses only completed shared-history turns and never holds a fo
           assistantMessageId,
           status: "complete",
         });
-        if (work) await memory.organizations.enqueue(tx, work, conversation.historyBytes, seq);
+        if (work) await memory.organization.queue.enqueue(tx, work, conversation.historyBytes, seq);
       });
     };
-    await memory.configure(owner, projectId, { revision: 0, write: true, recall: true });
+    await memory.policies.configure(owner, projectId, { revision: 0, write: true, recall: true });
     await send("Project convention: old rule = should never be parsed");
     now += 5 * 60_000;
-    await memory.processPending();
+    await memory.organization.processPending();
     expect(seen).toEqual([]);
-    await memory.configure(owner, projectId, {
+    await memory.policies.configure(owner, projectId, {
       revision: 1,
       write: true,
       recall: true,
@@ -156,33 +156,33 @@ test("organization uses only completed shared-history turns and never holds a fo
     metadata = new SQLiteHarnessMetadata(path);
     memory = worker();
     hold = true;
-    const organizing = memory.processPending();
+    const organizing = memory.organization.processPending();
     await waiting.promise;
     await send("Foreground can continue during model execution.");
     hold = false;
     release.resolve();
     await organizing;
     expect((await memory.catalog(owner, projectId))[0]).toMatchObject({ key: "cache-ttl", value: "24 hours" });
-    await memory.processPending();
+    await memory.organization.processPending();
     expect(seen).toEqual([
       ["We agreed to keep the cache for 24 hours.", "Can I ask another question?"],
       ["Foreground can continue during model execution."],
     ]);
     expect((await memory.catalog(owner, projectId))[0]).toMatchObject({ key: "cache-ttl", value: "24 hours" });
     await metadata.transaction((tx) =>
-      memory.configureSource(tx, conversation, { revision: 0, paused: true, revoke: false }),
+      memory.writer.configureSource(tx, conversation, { revision: 0, paused: true, revoke: false }),
     );
     await send("This was sent while memory was paused.");
     await metadata.transaction((tx) =>
-      memory.configureSource(tx, conversation, { revision: 1, paused: false, revoke: false }),
+      memory.writer.configureSource(tx, conversation, { revision: 1, paused: false, revoke: false }),
     );
     await send("This was sent after resuming memory.");
-    const task = await memory.backfills.start(
+    const task = await memory.organization.backfills.start(
       { id, owner, projectId },
       { from: now - 7 * day, to: now + 1, requestId: randomUUID() },
     );
     expect(task.state).toBe("queued");
-    await memory.backfills.processNext();
+    await memory.organization.backfills.processNext();
     expect(seen.at(-1)).toContain("This was sent after resuming memory.");
     expect(seen.at(-1)).not.toContain("This was sent while memory was paused.");
     expect(await memory.catalog(owner, projectId)).toHaveLength(1);

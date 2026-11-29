@@ -41,7 +41,7 @@
   "recentTab": "最近",
   "foldersTab": "目录",
   "browseByFolder": "按工作目录浏览会话",
-  "deleteHarnessMessage": "删除“{title}”后，将无法在 PandaForce 中打开或继续此会话。项目文件不会被删除。",
+  "deleteHarnessMessage": "删除“{title}”后将无法再次打开此会话。项目文件和已保存的项目记忆会保留。",
   "memoryDeleteImpact": "删除对项目记忆的影响：{stops} 条停止取用，{retains} 条仍有依据，{recovers} 条恢复取用，{pauses} 条暂停取用。",
   "memoryImpactUnavailable": "暂时无法预览记忆影响。请重新打开删除对话框。",
   "memoryImpactChanged": "项目记忆已变化。请重新打开删除对话框查看当前影响。",

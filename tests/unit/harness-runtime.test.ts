@@ -555,19 +555,19 @@ test("project memory learns a completed user's convention, scopes recall and ref
 
   await send(source, "Project convention [release]: cache ttl = ignored");
   expect(await memory.catalog(administrator.owner, projectId)).toEqual([]);
-  await memory.configure(administrator.owner, projectId, {
+  await memory.policies.configure(administrator.owner, projectId, {
     revision: 0,
     write: true,
     recall: true,
     model: memoryFixturePolicy,
   });
-  await memory.configure(neighbor.owner, projectId, {
+  await memory.policies.configure(neighbor.owner, projectId, {
     revision: 0,
     write: true,
     recall: true,
     model: memoryFixturePolicy,
   });
-  await memory.configure(administrator.owner, "another-project", {
+  await memory.policies.configure(administrator.owner, "another-project", {
     revision: 0,
     write: true,
     recall: true,
@@ -595,7 +595,17 @@ test("project memory learns a completed user's convention, scopes recall and ref
   expect(prompts.at(-1)!.text).not.toContain("24 hours");
 
   await conversations.delete(administrator, source);
-  await expect(memory.detail(administrator.owner, projectId, memoryId)).rejects.toMatchObject({ code: "notFound" });
+  const retained = (await memory.catalog(administrator.owner, projectId))[0]!;
+  expect(retained.value).toBe("24 hours");
+  await expect(conversations.snapshot(administrator, source)).rejects.toMatchObject({ code: "notFound" });
+  await expect(
+    memory.sourceHistory.sourceLocation(administrator.owner, projectId, source, retained.sources[0]!.messageId),
+  ).resolves.toMatchObject({ retained: true });
+  const impact = await conversations.memoryRemovalImpact(administrator, source);
+  await conversations.configureMemory(administrator, source, { revision: 0, revoke: true, impactToken: impact.token });
+  await expect(memory.sourceHistory.detail(administrator.owner, projectId, memoryId)).rejects.toMatchObject({
+    code: "notFound",
+  });
   expect(await memory.catalog(administrator.owner, projectId)).toEqual([]);
   expect((await conversations.memoryDetails(administrator, release)).recalls).toMatchObject([{ references: [] }]);
   await send(release, "Remind me of the release cache ttl");
@@ -620,35 +630,35 @@ test("project archives preview changes, migrate across stores, recall with opt-i
     await eventually(async () => (await f.memory.catalog(owner, projectId)).some((entry) => entry.value === value));
     return id;
   };
-  await origin.memory.configure(owner, "origin", {
+  await origin.memory.policies.configure(owner, "origin", {
     revision: 0,
     write: true,
     recall: false,
     model: memoryFixturePolicy,
   });
   const source = await learn(origin, "origin", "7 days");
-  const archive = await origin.memory.exportArchive(owner, "origin");
+  const archive = await origin.memory.archives.exportArchive(owner, "origin");
   expect(archive.records).toEqual([{ key: "release-cycle", scope: "project", values: ["7 days"] }]);
   expect(JSON.stringify(archive)).not.toContain(source);
   expect(JSON.stringify(archive)).not.toContain("Project convention");
   const preview = async (project: string) => {
-    const result = await target.memory.archiveImport(owner, project, archive, undefined, authorize);
+    const result = await target.memory.archives.archiveImport(owner, project, archive, undefined, authorize);
     if (!("token" in result)) throw Error("Missing archive preview");
     return result;
   };
   const commit = (project: string, token: string) =>
-    target.memory.archiveImport(owner, project, archive, token, authorize);
+    target.memory.archives.archiveImport(owner, project, archive, token, authorize);
 
   const initial = await preview("target");
   expect(initial.added).toBe(1);
   await expect(
-    target.memory.archiveImport(owner, "target", archive, initial.token, async (_owner, _project, access) => {
+    target.memory.archives.archiveImport(owner, "target", archive, initial.token, async (_owner, _project, access) => {
       if (access === "contribute") throw new HarnessError("forbidden", 403);
     }),
   ).rejects.toMatchObject({ status: 403 });
 
   expect(await target.memory.catalog(owner, "target")).toEqual([]);
-  await target.memory.configure(owner, "target", {
+  await target.memory.policies.configure(owner, "target", {
     revision: 0,
     write: true,
     recall: false,
@@ -663,8 +673,8 @@ test("project archives preview changes, migrate across stores, recall with opt-i
   expect(await target.memory.catalog(owner, "target")).toMatchObject([
     { key: "release-cycle", state: "conflict", packages: [archive.packageId] },
   ]);
-  expect(await target.memory.archiveImports(owner, "target")).toHaveLength(1);
-  await target.memory.withdrawArchive(owner, "target", archive.packageId);
+  expect(await target.memory.archives.archiveImports(owner, "target")).toHaveLength(1);
+  await target.memory.archives.withdrawArchive(owner, "target", archive.packageId);
   expect(await target.memory.catalog(owner, "target")).toMatchObject([{ state: "active", value: "14 days" }]);
   expect((await preview("target")).withdrawn).toBe(true);
   await expect(commit("target", conflict.token)).rejects.toMatchObject({ status: 409 });
@@ -683,7 +693,7 @@ test("project archives preview changes, migrate across stores, recall with opt-i
     return target.prompts.at(-1)!;
   };
   expect((await ask()).text).not.toContain("7 days");
-  await target.memory.configure(owner, "copy", { revision: 0, write: false, recall: true });
+  await target.memory.policies.configure(owner, "copy", { revision: 0, write: false, recall: true });
   const recalled = await ask();
   expect(recalled.text).toContain("7 days");
   expect(recalled.text).toContain(archive.packageId);
@@ -692,18 +702,22 @@ test("project archives preview changes, migrate across stores, recall with opt-i
     references: [{ packages: [archive.packageId] }],
   });
   expect(await target.memory.catalog("another-owner", "copy")).toEqual([]);
-  await target.memory.withdrawArchive(owner, "copy", archive.packageId);
+  await target.memory.archives.withdrawArchive(owner, "copy", archive.packageId);
   const withdrawn = await ask();
   expect(withdrawn.text).not.toContain("7 days");
   expect(withdrawn.session).not.toBe(recalled.session);
 
   await origin.conversations.delete(administrator, source);
-  expect((await origin.memory.exportArchive(owner, "origin")).records).toEqual([]);
-  await expect(origin.memory.archiveImport(owner, "stale", archive, undefined, authorize)).rejects.toMatchObject({
+  expect((await origin.memory.archives.exportArchive(owner, "origin")).records.length).toBeGreaterThan(0);
+  await origin.conversations.configureMemory(administrator, source, { revision: 0, revoke: true });
+  expect((await origin.memory.archives.exportArchive(owner, "origin")).records).toEqual([]);
+  await expect(
+    origin.memory.archives.archiveImport(owner, "stale", archive, undefined, authorize),
+  ).rejects.toMatchObject({
     status: 409,
   });
   await expect(
-    target.memory.archiveImport(owner, "forgery", { ...archive, records: [] }, undefined, authorize),
+    target.memory.archives.archiveImport(owner, "forgery", { ...archive, records: [] }, undefined, authorize),
   ).rejects.toMatchObject({ status: 400 });
 }, 30_000);
 
@@ -718,7 +732,12 @@ test("only the catalog's project binding permits memory, and a first link does n
   const source = (await conversations.create(administrator, { projectId })).conversation.id;
   const target = (await conversations.create(administrator, { projectId })).conversation.id;
   binding.set(source, { projectId, checkpoint: null });
-  await memory.configure(owner, projectId, { revision: 0, write: true, recall: true, model: memoryFixturePolicy });
+  await memory.policies.configure(owner, projectId, {
+    revision: 0,
+    write: true,
+    recall: true,
+    model: memoryFixturePolicy,
+  });
   const send = async (id: string, text: string) => {
     await conversations.submit(administrator, id, { requestId: randomUUID(), text });
     await eventually(async () => (await conversations.snapshot(administrator, id)).run?.status === "complete");
@@ -775,7 +794,12 @@ test("the first durable project checkpoint excludes an in-flight independent tur
       conversations.submit(administrator, id, { text, requestId: randomUUID() });
     const source = (await conversations.create(administrator, {})).conversation.id;
     const target = (await conversations.create(administrator, {})).conversation.id;
-    await memory.configure(owner, project.id, { revision: 0, write: true, recall: true, model: memoryFixturePolicy });
+    await memory.policies.configure(owner, project.id, {
+      revision: 0,
+      write: true,
+      recall: true,
+      model: memoryFixturePolicy,
+    });
     await bind(source);
     await send(source, "Project convention [release]: cache ttl = 24 hours");
     await complete(source);
@@ -841,7 +865,7 @@ test("project memory isolates conflicting values and respects inherited source c
   const first = (await conversations.create(administrator, { projectId })).conversation.id;
   const second = (await conversations.create(administrator, { projectId })).conversation.id;
   const target = (await conversations.create(administrator, { projectId })).conversation.id;
-  await memory.configure(administrator.owner, projectId, {
+  await memory.policies.configure(administrator.owner, projectId, {
     revision: 0,
     write: true,
     recall: true,
@@ -857,11 +881,13 @@ test("project memory isolates conflicting values and respects inherited source c
   await send(second, "Project convention [release]: cache ttl = 7d");
   await eventually(async () => (await entries())[0]?.state === "conflict");
   const id = (await entries())[0]!.id;
-  const detail = () => memory.detail(administrator.owner, projectId, id);
+  const detail = () => memory.sourceHistory.detail(administrator.owner, projectId, id);
   await expect(detail()).rejects.toMatchObject({ code: "notFound" });
   expect(await memory.find(administrator.owner, projectId, "")).toEqual([]);
-  await expect(memory.detail("someone-else", projectId, id)).rejects.toMatchObject({ code: "notFound" });
-  await expect(memory.detail(administrator.owner, "other-project", id)).rejects.toMatchObject({ code: "notFound" });
+  await expect(memory.sourceHistory.detail("someone-else", projectId, id)).rejects.toMatchObject({ code: "notFound" });
+  await expect(memory.sourceHistory.detail(administrator.owner, "other-project", id)).rejects.toMatchObject({
+    code: "notFound",
+  });
   await send(target, "release cache ttl?");
   expect(prompts.at(-1)!.text).not.toContain("Project memory");
   const earlier = await conversations.memoryRemovalImpact(administrator, second);
@@ -907,6 +933,13 @@ test("project memory isolates conflicting values and respects inherited source c
   const removal = await conversations.memoryRemovalImpact(administrator, update);
   expect(removal.stops).toBe(1);
   await conversations.delete(administrator, update, removal.token);
+  expect((await entries())[0]?.value).toBe("48h");
+  const retainedImpact = await conversations.memoryRemovalImpact(administrator, update);
+  await conversations.configureMemory(administrator, update, {
+    revision: 0,
+    revoke: true,
+    impactToken: retainedImpact.token,
+  });
   expect(await entries()).toEqual([]);
   const withdrawn = await detail();
   expect(withdrawn.current).toBeNull();
@@ -938,7 +971,7 @@ test("project memory resumes failed jobs with an expiring claim and bounded retr
   const project = "retry-project";
   const opened = await f.conversations.create(administrator, { projectId: project });
   const id = opened.conversation.id;
-  await memory.configure(administrator.owner, project, {
+  await memory.policies.configure(administrator.owner, project, {
     revision: 0,
     write: true,
     recall: true,
@@ -974,8 +1007,8 @@ test("project memory resumes failed jobs with an expiring claim and bounded retr
     await stageCompletedMemory(tx, memory, next, { id: messageId, runId, seq: 1 });
   });
   now += 5 * 60_000;
-  await memory.processPending();
-  await memory.processPending();
+  await memory.organization.processPending();
+  await memory.organization.processPending();
   expect(reads).toBe(1);
   const delayed = (await f.metadata.list("project-memory-organization"))[0]!;
   expect(delayed.updatedAt).toBeGreaterThan(now);
@@ -983,13 +1016,13 @@ test("project memory resumes failed jobs with an expiring claim and bounded retr
   expect(await due()).toEqual([]);
   for (let iteration = 0; iteration < 3; iteration++) {
     now += 90_000;
-    await memory.processPending();
+    await memory.organization.processPending();
   }
   const source = decode<MemoryConversation>(await f.metadata.read(conversationKey(id)))!;
-  expect(await memory.contributions(source)).toMatchObject({ entries: [], pending: 0, failed: 1 });
+  expect(await memory.organization.contributions(source)).toMatchObject({ entries: [], pending: 0, failed: 1 });
   available = true;
-  expect(await memory.retryFailed(source)).toEqual({ retried: 1 });
-  expect(await memory.retryFailed(source)).toEqual({ retried: 0 });
+  expect(await memory.organization.retryFailed(source)).toEqual({ retried: 1 });
+  expect(await memory.organization.retryFailed(source)).toEqual({ retried: 0 });
   const queued = (await due())[0]!;
   await f.metadata.transaction((tx) =>
     tx.put({ ...queued, updatedAt: now + 30_000, revision: queued.revision + 1 }, queued.revision),
@@ -1006,11 +1039,15 @@ test("project memory resumes failed jobs with an expiring claim and bounded retr
     undefined,
     memoryFixtureOrganizer,
   );
-  await restarted.processPending();
-  expect((await restarted.contributions(source)).pending).toBe(1);
+  await restarted.organization.processPending();
+  expect((await restarted.organization.contributions(source)).pending).toBe(1);
   now += 31_000;
-  await restarted.processPending();
-  expect(await memory.contributions(source)).toMatchObject({ pending: 0, failed: 0, entries: [{ value: "bun test" }] });
+  await restarted.organization.processPending();
+  expect(await memory.organization.contributions(source)).toMatchObject({
+    pending: 0,
+    failed: 0,
+    entries: [{ value: "bun test" }],
+  });
 }, 20000);
 
 test("conversation deletion is owned, idempotent and durable, and fences every history or send entry", async () => {

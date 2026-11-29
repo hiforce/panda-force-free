@@ -138,7 +138,12 @@ for (const storage of ["SQLite", "MySQL"] as const)
           [owner, "another-project"],
           ["other-owner", project],
         ] as const)
-          await memory.configure(who, where, { revision: 0, write: true, recall: true, model: memoryFixturePolicy });
+          await memory.policies.configure(who, where, {
+            revision: 0,
+            write: true,
+            recall: true,
+            model: memoryFixturePolicy,
+          });
         const source = await conversation(owner, project, text);
         const target = await conversation(owner, project);
         await conversation(owner, "another-project", alternative);
@@ -151,15 +156,15 @@ for (const storage of ["SQLite", "MySQL"] as const)
             [owner, "another-project"],
             ["other-owner", project],
           ] as const) {
-            const current = await memory.indexStatus(who, where);
+            const current = await memory.indexes.status(who, where);
             if (current?.backend !== "elasticsearch" || current.state !== "ready") return false;
           }
           return true;
         });
         const query = "What is the cache ttl for release? do not leak this query";
-        const prepared = await memory.prepareRecall(target, query);
+        const prepared = await memory.retrieval.prepareRecall(target, query);
         expect(prepared?.hits.size).toBe(1);
-        expect(await sql.transaction((tx) => memory.recall(tx, target, query, [], prepared))).toMatchObject([
+        expect(await sql.transaction((tx) => memory.retrieval.recall(tx, target, query, [], prepared))).toMatchObject([
           { value: "24 confidential hours", sources: [{ conversationId: source.id }] },
         ]);
         expect(await memory.find(owner, "another-project", "cache ttl")).toMatchObject([
@@ -185,25 +190,25 @@ for (const storage of ["SQLite", "MySQL"] as const)
         expect(outbound).toContain("cach ttl");
 
         es.faults.timedOut = true;
-        const fallback = await memory.prepareRecall(target, query);
+        const fallback = await memory.retrieval.prepareRecall(target, query);
         expect(fallback?.hits.size).toBe(1);
         expect(es.indexes.size).toBe(3);
         await sql.transaction((tx) =>
-          memory.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
+          memory.writer.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
         );
-        expect(await sql.transaction((tx) => memory.recall(tx, target, query, [], prepared))).toEqual([]);
+        expect(await sql.transaction((tx) => memory.retrieval.recall(tx, target, query, [], prepared))).toEqual([]);
         expect(await memory.find(owner, project, "cache ttl")).toEqual([]);
-        expect((await memory.indexStatus(owner, project))?.cleanupPending).toBe(true);
+        expect((await memory.indexes.status(owner, project))?.cleanupPending).toBe(true);
 
         es.faults.timedOut = false;
-        await waitFor(async () => (await memory.indexStatus(owner, project))?.state === "ready");
+        await waitFor(async () => (await memory.indexes.status(owner, project))?.state === "ready");
         time += 65_000;
-        await waitFor(async () => !(await memory.indexStatus(owner, project))?.cleanupPending);
+        await waitFor(async () => !(await memory.indexes.status(owner, project))?.cleanupPending);
         expect(es.indexes.size).toBe(3);
         expect(await memory.find(owner, project, query)).toEqual([]);
 
         const files = (await readdir(localRoot)).filter((f) => f.endsWith(".json"));
-        expect(files).toHaveLength(3);
+        expect(files).toHaveLength(6);
         // Corrupt all derived copies, leaving the source ledger untouched.
         for (const file of files) {
           expect(await readFile(join(localRoot, file), "utf8")).not.toContain("55 independent minutes");
@@ -302,7 +307,12 @@ test.skipIf(!realEndpoint)(
 
     try {
       for (const [who, where] of scopes)
-        await memory.configure(who, where, { revision: 0, write: true, recall: true, model: memoryFixturePolicy });
+        await memory.policies.configure(who, where, {
+          revision: 0,
+          write: true,
+          recall: true,
+          model: memoryFixturePolicy,
+        });
       const conversation = (actor: string, projectId: string, text?: string) =>
         seedConversation({ sql, history, memory, dir }, { owner: actor, projectId, createdAt: now(), text });
       const source = await conversation(owner, project, "项目约定 [release]: 发布缓存 = 24 hours");
@@ -313,7 +323,7 @@ test.skipIf(!realEndpoint)(
       memory.start();
       await waitFor(async () => {
         for (const [who, where] of scopes) {
-          const status = await memory.indexStatus(who, where);
+          const status = await memory.indexes.status(who, where);
           if (status?.backend !== "elasticsearch" || status.state !== "ready") return false;
         }
         return true;
@@ -323,28 +333,28 @@ test.skipIf(!realEndpoint)(
         const results = await memory.find(owner, project, question);
         return results.length && nativeMatches > 0;
       }, 10_000);
-      const prepared = await memory.prepareRecall(target, question);
+      const prepared = await memory.retrieval.prepareRecall(target, question);
       expect(prepared?.hits.size).toBe(1);
-      expect(await sql.transaction((tx) => memory.recall(tx, target, question, [], prepared))).toMatchObject([
+      expect(await sql.transaction((tx) => memory.retrieval.recall(tx, target, question, [], prepared))).toMatchObject([
         { key: "发布缓存", value: "24 hours", sources: [{ conversationId: source.id }] },
       ]);
       expect(new Set(nativeQueries)).toEqual(new Set(["发布缓存"]));
       const relevantQueries = nativeQueries.length;
-      expect((await memory.prepareRecall(otherProject, question))?.hits.size).toBe(0);
-      expect((await memory.prepareRecall(otherOwner, question))?.hits.size).toBe(0);
-      expect((await memory.prepareRecall(target, "unrelated-xyz-987"))?.hits.size).toBe(0);
+      expect((await memory.retrieval.prepareRecall(otherProject, question))?.hits.size).toBe(0);
+      expect((await memory.retrieval.prepareRecall(otherOwner, question))?.hits.size).toBe(0);
+      expect((await memory.retrieval.prepareRecall(target, "unrelated-xyz-987"))?.hits.size).toBe(0);
       expect(nativeQueries).toHaveLength(relevantQueries);
       const [durable] = await sql.list("memory-index:elasticsearch", namespace(owner, project));
       const resource: IndexReference = JSON.parse(durable!.data).published.ref;
       // Stop the projection workers so the remote candidate is provably unchanged when the source is withdrawn.
       await memory.close();
       await sql.transaction((tx) =>
-        memory.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
+        memory.writer.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
       );
       expect(
         await remote.query(resource, "发布缓存", memorySearchAnalyzer, 10, AbortSignal.timeout(5000)),
       ).toHaveLength(1);
-      expect(await sql.transaction((tx) => memory.recall(tx, target, question, [], prepared))).toEqual([]);
+      expect(await sql.transaction((tx) => memory.retrieval.recall(tx, target, question, [], prepared))).toEqual([]);
 
       const reopened = new ProjectMemorySearch(
         sql,

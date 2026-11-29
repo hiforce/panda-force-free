@@ -46,7 +46,7 @@ test("native memory journals completed turns from the enabled interval and resum
   const drain = async () => {
     await journal.close();
     journal = new NativeMemoryJournal(metadata, history, memory, () => now);
-    await memory.processPending();
+    await memory.organization.processPending();
   };
   async function waitForEntries(count: number) {
     for (let index = 0; index < 80; index++) {
@@ -57,7 +57,7 @@ test("native memory journals completed turns from the enabled interval and resum
     return memory.catalog(destination.owner, destination.projectId);
   }
   try {
-    await memory.configure(destination.owner, destination.projectId, {
+    await memory.policies.configure(destination.owner, destination.projectId, {
       revision: 0,
       write: true,
       recall: true,
@@ -109,7 +109,7 @@ test("native memory journals completed turns from the enabled interval and resum
     cause("turn/completed", "resumed", "Project convention: active remark = included");
     await drain();
     expect((await waitForEntries(2)).map(({ key }) => key).sort()).toEqual(["active-remark", "archive-interval"]);
-    const source = await memory.sourceLocation(
+    const source = await memory.sourceHistory.sourceLocation(
       destination.owner,
       destination.projectId,
       entry.conversationId,
@@ -117,7 +117,7 @@ test("native memory journals completed turns from the enabled interval and resum
     );
     expect(source.message.text).toBe("Project convention: archive interval = once a week");
     await expect(
-      memory.sourceLocation("other-owner", destination.projectId, entry.conversationId, entry.messageId),
+      memory.sourceHistory.sourceLocation("other-owner", destination.projectId, entry.conversationId, entry.messageId),
     ).rejects.toMatchObject({ status: 404 });
   } finally {
     await journal.close();

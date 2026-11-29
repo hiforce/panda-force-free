@@ -63,9 +63,9 @@ export class NativeMemoryJournal {
     const id = sourceId(destination.id);
     const source = this.source(destination, decode<NativeSource>(await this.metadata.read(nativeMemoryKey(id))));
     const [policy, config, contributions] = await Promise.all([
-      this.memory.policy(destination.owner, destination.projectId),
-      this.memory.source(id),
-      source ? this.memory.contributions(source) : undefined,
+      this.memory.policies.policy(destination.owner, destination.projectId),
+      this.memory.sources.source(id),
+      source ? this.memory.organization.contributions(source) : undefined,
     ]);
     return {
       revision: config.revision,
@@ -81,7 +81,7 @@ export class NativeMemoryJournal {
       key = nativeMemoryKey(id);
     await this.metadata.transaction(async (tx) => {
       const previous = this.source(destination, decode<NativeSource>(await tx.get(key)));
-      const config = await this.memory.source(id, tx);
+      const config = await this.memory.sources.source(id, tx);
       if (config.revision !== revision) throw new HarnessError("conflict", 409);
       if (previous && (config.pausedAfterSeq === undefined) === enabled) return;
       if (!previous && !enabled) return;
@@ -97,7 +97,7 @@ export class NativeMemoryJournal {
         revision: 0,
         enabledAt: this.now(),
       };
-      await this.memory.configureSource(tx, source, { revision, write: true, paused: !enabled, revoke: false });
+      await this.memory.writer.configureSource(tx, source, { revision, write: true, paused: !enabled, revoke: false });
       delete source.pending;
       if (enabled) source.enabledAt = this.now();
       await save(tx, key, nativeMemoryKind, source.owner, source);
@@ -147,10 +147,10 @@ export class NativeMemoryJournal {
     if (!(await this.metadata.read(key))) return;
     const queued = await this.metadata.transaction(async (tx) => {
       const source = decode<NativeSource>(await tx.get(key));
-      const config = await this.memory.source(id, tx);
+      const config = await this.memory.sources.source(id, tx);
       if (!source || config.write !== true || config.pausedAfterSeq !== undefined || observedAt <= source.enabledAt)
         return false;
-      const scope = await this.memory.scope(source);
+      const scope = await this.memory.sources.scope(source);
       if (!scope || scope.projectId !== source.projectId) return false;
       const runId = identity("native-memory-turn", id, turnId);
       const recordId = "run:" + runId;
@@ -174,7 +174,9 @@ export class NativeMemoryJournal {
       const user = [...captured.values()].filter(({ role }) => role === "user");
       const assistant = [...captured.values()].filter(({ role }) => role === "assistant").at(-1);
       const boundary =
-        terminal && user.length ? await this.memory.organizationBoundary(tx, scope, source.lastSeq + 1) : null;
+        terminal && user.length
+          ? await this.memory.organization.organizationBoundary(tx, scope, source.lastSeq + 1)
+          : null;
       if (!boundary) {
         await save(tx, key, nativeMemoryKind, source.owner, source);
         return false;
@@ -214,7 +216,7 @@ export class NativeMemoryJournal {
       }
       source.historyBytes = await this.history.append(source.owner, source.id, source.historyBytes, events);
       await save(tx, key, nativeMemoryKind, source.owner, source);
-      await this.memory.organizations.enqueue(tx, boundary, source.historyBytes, source.lastSeq);
+      await this.memory.organization.queue.enqueue(tx, boundary, source.historyBytes, source.lastSeq);
       return true;
     });
     if (queued) this.memory.wake();

@@ -90,6 +90,7 @@ export interface HarnessAttachment {
   kind: "image" | "file";
   mimeType: string;
   bytes: number;
+  checksum?: string;
   url?: string;
 }
 export interface HarnessMessage {

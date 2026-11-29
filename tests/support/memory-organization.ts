@@ -48,7 +48,7 @@ export async function runDueMemory(store: HarnessMetadata, memory: ProjectMemory
       await tx.put({ ...prior, revision: prior.revision + 1, updatedAt: 0 }, prior.revision);
     });
   }
-  for (const _unused of jobs) await memory.processPending();
+  for (let index = 0; index < jobs.length; index++) await memory.organization.processPending();
 }
 
 export async function stageCompletedMemory(
@@ -65,7 +65,7 @@ export async function stageCompletedMemory(
     userMessageId: user.id,
     status: "complete",
   });
-  const conversation = await memory.scope({ ...source, historyBytes: fromBytes });
-  const boundary = conversation && (await memory.organizationBoundary(tx, conversation, user.seq));
-  if (boundary) await memory.organizations.enqueue(tx, boundary, source.historyBytes, user.seq);
+  const conversation = await memory.sources.scope({ ...source, historyBytes: fromBytes });
+  const boundary = conversation && (await memory.organization.organizationBoundary(tx, conversation, user.seq));
+  if (boundary) await memory.organization.queue.enqueue(tx, boundary, source.historyBytes, user.seq);
 }

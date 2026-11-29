@@ -68,7 +68,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
       const release = conversation(general.owner);
       const unrelated = conversation("another-author");
       const ask = (prompt: string, session = receiver) =>
-        store.transaction((tx) => memory.recall(tx, session, prompt, []));
+        store.transaction((tx) => memory.retrieval.recall(tx, session, prompt, []));
       const saveConversation = (tx: HarnessMetadataTransaction, source: MemoryConversation) =>
         save(tx, conversationKey(source.id), "conversation", source.owner, source);
       async function evidence(
@@ -134,8 +134,12 @@ for (const backend of ["SQLite", "MySQL"] as const)
             await evidence(tx, source, "private-topic-" + i, "project", "Unrelated private convention");
           }
         });
-        await memory.configure(receiver.owner, project, { revision: 0, write: true, recall: true });
-        await memory.configure(elsewhere.owner, elsewhere.projectId!, { revision: 0, write: true, recall: true });
+        await memory.policies.configure(receiver.owner, project, { revision: 0, write: true, recall: true });
+        await memory.policies.configure(elsewhere.owner, elsewhere.projectId!, {
+          revision: 0,
+          write: true,
+          recall: true,
+        });
         for (const scope of ["project", "release"]) {
           const id = entryId(key, scope);
           const preview = await memory.team.preview(general.owner, project, id);
@@ -168,20 +172,27 @@ for (const backend of ["SQLite", "MySQL"] as const)
         expect(await ask(prompt, elsewhere)).toEqual([]);
 
         clearChecks();
-        expect(await memory.bindingIsCurrent(receiver, [reference])).toBe(true);
+        expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(true);
         expect(sourceChecks).toEqual(new Set([receiver.id, release.id]));
         expect(grantChecks).toEqual([release.id]);
         const runId = randomUUID();
         await writer.transaction((tx) =>
-          memory.recordRecall(tx, receiver, { runId, nativeSessionId: "native", status: "sent", references: [reference] }),
+          memory.receipts.recordRecall(tx, receiver, {
+            runId,
+            nativeSessionId: "native",
+            status: "sent",
+            references: [reference],
+          }),
         );
         clearChecks();
-        expect(await memory.recalls(receiver)).toMatchObject([{ runId, references: [{ id: reference.id, team: true }] }]);
+        expect(await memory.receipts.recalls(receiver)).toMatchObject([
+          { runId, references: [{ id: reference.id, team: true }] },
+        ]);
         expect(sourceChecks).toEqual(new Set([receiver.id, release.id]));
 
         brokenAuthor = release.id;
         expect(await ask(prompt)).toEqual([]);
-        expect(await memory.bindingIsCurrent(receiver, [reference])).toBe(false);
+        expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
         brokenAuthor = unrelated.id;
 
         const conflict = conversation(receiver.owner);
@@ -192,17 +203,17 @@ for (const backend of ["SQLite", "MySQL"] as const)
         clearChecks();
         expect(await ask(prompt)).toEqual([]);
         expect(sourceChecks).toEqual(new Set([receiver.id, general.id, release.id, conflict.id]));
-        expect(await memory.bindingIsCurrent(receiver, [reference])).toBe(false);
+        expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
 
         await writer.transaction(async (tx) => {
-          await memory.configureSource(tx, conflict, { revision: 0, write: null, recall: null, revoke: true });
+          await memory.writer.configureSource(tx, conflict, { revision: 0, write: null, recall: null, revoke: true });
         });
-        expect(await memory.bindingIsCurrent(receiver, [reference])).toBe(true);
+        expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(true);
         await writer.transaction(async (tx) => {
-          await memory.configureSource(tx, release, { revision: 0, write: null, recall: null, revoke: true });
+          await memory.writer.configureSource(tx, release, { revision: 0, write: null, recall: null, revoke: true });
         });
-        expect(await memory.bindingIsCurrent(receiver, [reference])).toBe(false);
-        expect(await memory.recalls(receiver)).toEqual([{ runId, status: "sent", references: [] }]);
+        expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
+        expect(await memory.receipts.recalls(receiver)).toEqual([{ runId, status: "sent", references: [] }]);
         expect(await ask(prompt)).toMatchObject([{ key, scope: "project", value: "48 hours" }]);
       } finally {
         await memory.close();

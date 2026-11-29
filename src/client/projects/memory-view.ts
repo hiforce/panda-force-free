@@ -142,17 +142,22 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
             `<article class="project-memory-entry"><header><h3 data-i18n-ignore>${escape(entry.title ?? memoryDisplayName(entry.key))}</h3>${isProjectMemoryScope(entry.scope) ? "" : `<span data-i18n-ignore>${escape(entry.scope)}</span>`}</header>
       <p>${entry.value === null ? m("projects.memoryHistoryWithdrawn") : `<code data-i18n-ignore>${escape(entry.value)}</code>`}</p>
       ${
-        entry.state === "active" && entry.sources.length
+        entry.state === "active" && entry.sources.length && !entry.episode
           ? `<button type="button" class="wb-button memory-team-action" data-memory-team-publish="${escape(entry.id)}"
         ${messageAttributes("aria-label", "projects.memoryTeamPreview", {}, t)} ${messageAttributes("data-tooltip", "projects.memoryTeamPreview", {}, t)}>
         ${codexIcon("arrowUpRight")}<span class="memory-team-action-label">${m("projects.memoryTeamPreview")}</span></button>`
           : ""
       }
+      ${entry.state === "active" ? toolbarButton("projects.memoryMapOpenEntry", "gitBranch", `data-memory-map-entry="${escape(entry.id)}"`) : ""}
       ${entry.sources.length || entry.packages?.length || entry.manual?.length ? `<details data-memory-sources="${escape(entry.id)}"${openSources.has(entry.id) ? " open" : ""}><summary>${m("projects.memorySources")}</summary>${sourceList(entry)}</details>` : ""}
-      <details data-memory-history="${escape(entry.id)}"><summary>${m("projects.memoryHistory")}</summary>
+      ${
+        entry.episode
+          ? ""
+          : `<details data-memory-history="${escape(entry.id)}"><summary>${m("projects.memoryHistory")}</summary>
         <p data-memory-history-status role="status"></p><ol data-memory-versions></ol>
         <button class="wb-button" type="button" hidden>${m("projects.memoryOlder")}</button>
-      </details></article>`,
+      </details>`
+      }</article>`,
         )
         .join("") ||
         (materials?.hits.length
@@ -395,14 +400,14 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
         rememberMemoryBrowse(project, browse),
       );
       const modes = section.querySelectorAll<HTMLButtonElement>("[data-memory-mode]");
-      const chooseMode = (next: MemoryView) => {
+      const chooseMode = (next: MemoryView, place?: string) => {
         for (const control of modes) control.setAttribute("aria-pressed", String(control.dataset.memoryMode === next));
         records.hidden = next !== "records";
         terrainHost.hidden = !records.hidden;
         if (next === "records") {
           rememberMemoryBrowse(project, { mode: "records" });
           terrain?.hide();
-        } else terrain?.show(next);
+        } else terrain?.show(next, place);
       };
       for (const mode of modes)
         mode.onclick = () => {
@@ -411,6 +416,13 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
           if (mode.dataset.memoryMode === "records") void load();
         };
       chooseMode(initial.mode);
+      records.addEventListener("click", (event) => {
+        const place =
+          event.target instanceof Element
+            ? event.target.closest<HTMLButtonElement>("[data-memory-map-entry]")?.dataset.memoryMapEntry
+            : undefined;
+        if (place) chooseMode("terrain", place);
+      });
       const importPackage = section.querySelector<HTMLButtonElement>("[data-memory-packages-import]")!;
       const exportPackage = section.querySelector<HTMLButtonElement>("[data-memory-packages-export]")!;
       section.addEventListener("click", (event) => {

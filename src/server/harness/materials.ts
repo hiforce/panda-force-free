@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, realpath, type FileHandle } from "node:fs/promises";
-import { basename, join, resolve, isAbsolute } from "node:path";
-import { HarnessError, type HarnessConversation } from "../../shared/harness/contracts.js";
+import { basename, dirname, join, resolve, isAbsolute } from "node:path";
+import { HarnessError, type HarnessAttachment, type HarnessConversation } from "../../shared/harness/contracts.js";
+import type { MemoryImagePreview } from "../../shared/project-memory/contracts.js";
+import sharp from "sharp";
 import type { CreationMaterialPort } from "../creation/materials.js";
 import type { HarnessPrompt } from "./ports.js";
 import type { HarnessPrincipal } from "./registry.js";
@@ -98,11 +100,54 @@ export class HarnessMaterials {
         name,
         path,
         bytes: bytes.length,
+        checksum: digest(bytes),
         mimeType,
         kind: mimeType.startsWith("image/") ? "image" : "file",
         ...(url ? { url } : {}),
       });
     }
     return result;
+  }
+
+  async memoryPreview(cwd: string, attachment: HarnessAttachment): Promise<MemoryImagePreview | undefined> {
+    if (
+      attachment.kind !== "image" ||
+      basename(attachment.name) !== attachment.name ||
+      attachment.name.includes("\\") ||
+      attachment.bytes <= 0 ||
+      attachment.bytes > 12 * 1024 * 1024
+    )
+      return;
+    const workspace = ensureAttachmentWorkspace(cwd, this.options.roots);
+    const folder = join(workspace.input, digest(attachment.id));
+    if ((await realpath(folder).catch(() => null)) !== folder) return;
+    const path = join(folder, attachment.name);
+    if (dirname(path) !== folder) return;
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
+    if (!file) return;
+    try {
+      const metadata = await file.stat();
+      if (!metadata.isFile() || metadata.size !== attachment.bytes) return;
+      const buffer = await file.readFile();
+      if (
+        !attachmentImageType(buffer) ||
+        buffer.length !== attachment.bytes ||
+        !attachment.checksum ||
+        attachment.checksum !== digest(buffer)
+      )
+        return;
+      const data = await sharp(buffer, { limitInputPixels: 30_000_000, failOn: "error" })
+        .rotate()
+        .resize({ width: 256, height: 256, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 46, mozjpeg: true })
+        .timeout({ seconds: 8 })
+        .toBuffer();
+      if (data.length > 24 * 1024) return;
+      return { mimeType: "image/jpeg", base64: data.toString("base64"), name: attachment.name };
+    } catch {
+      return;
+    } finally {
+      await file.close();
+    }
   }
 }

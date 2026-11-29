@@ -74,12 +74,16 @@ export function projectMemoryRoutes(options: {
         try {
           const { owner } = options.principal(context);
           if (context.req.method === "GET") {
-            respondJson(context.res, 200, await options.memory.preferences(owner));
+            respondJson(context.res, 200, await options.memory.policies.preferences(owner));
             return;
           }
           if (!matchesCookieMutationOrigin(context.req)) throw new HarnessError("forbidden", 403);
           const input = await readJsonBody(context.req, 1024);
-          respondJson(context.res, 200, await options.memory.setPreferences(owner, input.revision, input.language));
+          respondJson(
+            context.res,
+            200,
+            await options.memory.policies.setPreferences(owner, input.revision, input.language),
+          );
         } catch (error) {
           const known =
             error instanceof HarnessError
@@ -245,7 +249,14 @@ export function projectMemoryRoutes(options: {
               throw new HarnessError("invalidInput");
             const authorize = async () => {
               await options.authorize(principal.owner, projectId, "read");
-              return options.memory.archiveMaterial(principal.owner, projectId, packageId, material, digest, name);
+              return options.memory.archives.archiveMaterial(
+                principal.owner,
+                projectId,
+                packageId,
+                material,
+                digest,
+                name,
+              );
             };
             const stored = await authorize();
             const read = () =>
@@ -302,7 +313,7 @@ export function projectMemoryRoutes(options: {
             )
               throw new HarnessError("invalidInput");
             const { owner } = principal;
-            const stored = await options.memory.archiveMaterialSource(owner, projectId, packageId, materialId);
+            const stored = await options.memory.archives.archiveMaterialSource(owner, projectId, packageId, materialId);
             const { signal, release } = materialRequestSignal(context);
             try {
               const copy = await options.copies.copy(
@@ -314,7 +325,12 @@ export function projectMemoryRoutes(options: {
                   read: (file) => options.materials!.read(owner, projectId, stored.checksum, file.digest, file.size),
                   async verify() {
                     await options.authorize(owner, projectId, "contribute");
-                    const current = await options.memory.archiveMaterialSource(owner, projectId, packageId, materialId);
+                    const current = await options.memory.archives.archiveMaterialSource(
+                      owner,
+                      projectId,
+                      packageId,
+                      materialId,
+                    );
                     if (stored.checksum !== current.checksum) throw new HarnessError("conflict", 409);
                   },
                 },
@@ -363,7 +379,7 @@ export function projectMemoryRoutes(options: {
           }
           if (action === "memory-export" && !id && context.req.method === "GET") {
             respondJson(context.res, 200, {
-              references: await options.memory.exportCitations(principal.owner, projectId),
+              references: await options.memory.archives.exportCitations(principal.owner, projectId),
             });
             return;
           }
@@ -385,7 +401,11 @@ export function projectMemoryRoutes(options: {
               }
             })();
             await options.authorize(principal.owner, projectId, "read");
-            const archive = await options.memory.exportArchive(principal.owner, projectId, captured?.materials);
+            const archive = await options.memory.archives.exportArchive(
+              principal.owner,
+              projectId,
+              captured?.materials,
+            );
             const name = `panda-project-memory-${archive.packageId.slice(0, 8)}${memoryPackageExtension}`;
             const headers = {
               "content-type": memoryPackageMediaType,
@@ -414,11 +434,11 @@ export function projectMemoryRoutes(options: {
               respondJson(
                 context.res,
                 200,
-                await options.memory.archiveImportRecord(principal.owner, projectId, packageId),
+                await options.memory.archives.archiveImportRecord(principal.owner, projectId, packageId),
               );
               return;
             }
-            const receipts = await options.memory.archiveImports(principal.owner, projectId);
+            const receipts = await options.memory.archives.archiveImports(principal.owner, projectId);
             const history = options.copies
               ? await options.copies.include(principal.owner, projectId, receipts)
               : receipts;
@@ -459,7 +479,7 @@ export function projectMemoryRoutes(options: {
                 : undefined;
               if (opened && requestedToken === undefined) await opened.verify();
               if (opened && requestedToken !== undefined) {
-                const review = await options.memory.archiveImport(
+                const review = await options.memory.archives.archiveImport(
                   principal.owner,
                   projectId,
                   memory,
@@ -472,7 +492,7 @@ export function projectMemoryRoutes(options: {
                   throw new HarnessError("conflict", 409);
                 if (!review.imported) await options.materials!.save(principal.owner, projectId, opened);
               }
-              return options.memory.archiveImport(
+              return options.memory.archives.archiveImport(
                 principal.owner,
                 projectId,
                 memory,
@@ -501,21 +521,23 @@ export function projectMemoryRoutes(options: {
             respondJson(
               context.res,
               200,
-              await options.memory.withdrawArchive(principal.owner, projectId, packageId, options.authorize),
+              await options.memory.archives.withdrawArchive(principal.owner, projectId, packageId, options.authorize),
             );
             return;
           }
           if (action === "memory-index" && !id && context.req.method === "POST") {
-            respondJson(context.res, 202, await options.memory.rebuildIndex(principal.owner, projectId));
+            respondJson(context.res, 202, await options.memory.indexes.rebuild(principal.owner, projectId));
             return;
           }
           if (action === "memory-model-review" && !id && context.req.method === "GET") {
-            respondJson(context.res, 200, { reviews: await options.memory.modelReviews(principal.owner, projectId) });
+            respondJson(context.res, 200, {
+              reviews: await options.memory.organization.modelReviews(principal.owner, projectId),
+            });
             return;
           }
           if (action === "memory-language" && !id) {
             if (context.req.method === "GET") {
-              respondJson(context.res, 200, await options.memory.projectLanguage(principal.owner, projectId));
+              respondJson(context.res, 200, await options.memory.policies.projectLanguage(principal.owner, projectId));
               return;
             }
             if (context.req.method !== "PATCH") throw new HarnessError("notFound", 404);
@@ -525,13 +547,18 @@ export function projectMemoryRoutes(options: {
             respondJson(
               context.res,
               200,
-              await options.memory.setProjectLanguage(principal.owner, projectId, input.revision, input.language),
+              await options.memory.policies.setProjectLanguage(
+                principal.owner,
+                projectId,
+                input.revision,
+                input.language,
+              ),
             );
             return;
           }
           if (action === "memory-policy" && !id && context.req.method !== "POST") {
             if (context.req.method === "GET") {
-              respondJson(context.res, 200, await options.memory.policy(principal.owner, projectId));
+              respondJson(context.res, 200, await options.memory.policies.policy(principal.owner, projectId));
               return;
             }
             const input = await readJsonBody(context.req, 8192);
@@ -544,7 +571,7 @@ export function projectMemoryRoutes(options: {
             respondJson(
               context.res,
               200,
-              await options.memory.configure(principal.owner, projectId, {
+              await options.memory.policies.configure(principal.owner, projectId, {
                 revision: Number(input.revision),
                 write: input.write,
                 recall: input.recall,
@@ -564,8 +591,8 @@ export function projectMemoryRoutes(options: {
               context.res,
               200,
               await (view === "location"
-                ? options.memory.sourceLocation(principal.owner, projectId, conversation, message)
-                : options.memory.sourceMessage(principal.owner, projectId, conversation, message)),
+                ? options.memory.sourceHistory.sourceLocation(principal.owner, projectId, conversation, message)
+                : options.memory.sourceHistory.sourceMessage(principal.owner, projectId, conversation, message)),
             );
             return;
           }
@@ -575,9 +602,11 @@ export function projectMemoryRoutes(options: {
             const place = context.url.searchParams.get("place") ?? undefined;
             const view = context.url.searchParams.get("view");
             const hops = context.url.searchParams.get("hops");
+            const at = context.url.searchParams.get("at");
             if (
-              (view !== null && view !== "overview" && view !== "timeline" && view !== "focus") ||
+              (view !== null && view !== "overview" && view !== "timeline" && view !== "focus" && view !== "atlas") ||
               (hops !== null && (view !== "focus" || (hops !== "1" && hops !== "2"))) ||
+              (at !== null && (!/^\d{1,13}$/u.test(at) || Number(at) > Date.now())) ||
               [topic, plate, place].some((value) => value !== undefined && !/^[a-f0-9]{64}$/u.test(value))
             )
               throw new HarnessError("invalidInput");
@@ -586,9 +615,11 @@ export function projectMemoryRoutes(options: {
               200,
               await options.memory.terrain(principal.owner, projectId, topic, plate, {
                 overview: view === "overview",
+                atlas: view === "atlas",
                 timeline: view === "timeline",
                 focus: view === "focus" ? (hops === "1" ? 1 : 2) : undefined,
                 place,
+                ...(at !== null ? { at: Number(at) } : {}),
               }),
             );
             return;
@@ -599,7 +630,7 @@ export function projectMemoryRoutes(options: {
             const before = rawBefore === null ? undefined : Number(rawBefore);
             if (rawBefore !== null && (!/^\d+$/u.test(rawBefore) || !Number.isSafeInteger(before) || before! < 1))
               throw new HarnessError("invalidInput");
-            const detail = await options.memory.detail(principal.owner, projectId, id, before);
+            const detail = await options.memory.sourceHistory.detail(principal.owner, projectId, id, before);
             respondJson(context.res, 200, { ...detail.current, ...detail });
             return;
           }
@@ -609,8 +640,8 @@ export function projectMemoryRoutes(options: {
           const query = (context.url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 160);
           const [matches, index, materials] = await Promise.all([
             options.memory.find(principal.owner, projectId, query),
-            options.memory.indexStatus(principal.owner, projectId),
-            offset === 0 ? options.memory.findMaterials(principal.owner, projectId, query) : undefined,
+            options.memory.indexes.status(principal.owner, projectId),
+            offset === 0 ? options.memory.retrieval.findMaterials(principal.owner, projectId, query) : undefined,
           ]);
           const page = matches.slice(offset, offset + 40);
           respondJson(context.res, 200, {

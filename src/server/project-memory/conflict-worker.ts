@@ -1,3 +1,4 @@
+import { memoryEvent } from "./graph/temporal.js";
 import { randomUUID } from "node:crypto";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
@@ -54,6 +55,7 @@ const variantId = (value: string) => digest(value);
 const signatureFor = (variants: readonly string[]) => digest([...variants].sort());
 
 export function conflictSignature(group: readonly MemoryEvidence[]) {
+  if (memoryEvent(group)) return null;
   const variants = [...new Set(group.map(({ value }) => variantId(value)))];
   return variants.length > 1 ? signatureFor(variants) : null;
 }

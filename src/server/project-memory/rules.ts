@@ -1,6 +1,11 @@
+import type { MemoryGraphEvidence } from "../../shared/project-memory/graph.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 
-import type { OrganizedMemoryRelationKind } from "../../shared/project-memory/contracts.js";
+import type {
+  MemoryAnnotations,
+  MemoryImagePreview,
+  OrganizedMemoryRelationKind,
+} from "../../shared/project-memory/contracts.js";
 
 export interface MemoryClaimRelation {
   target: string;
@@ -15,6 +20,12 @@ export interface MemoryClaim {
   value: string;
   replaces: boolean;
   relations?: MemoryClaimRelation[];
+  annotations?: MemoryAnnotations;
+  graph?: MemoryGraphEvidence;
+  sourceRange?: { start: number; end: number };
+  sourceQuote?: string;
+  episode?: true;
+  preview?: MemoryImagePreview;
 }
 
 export function memoryKey(text: string) {

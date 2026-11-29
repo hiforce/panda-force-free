@@ -469,6 +469,30 @@
 .memory-place-related small {
   color: var(--app-text-secondary);
 }
+.memory-place-event {
+  margin-block: var(--pf-space-2);
+  color: var(--app-text-secondary);
+  font-size: var(--pf-font-caption);
+}
+.memory-place-event strong {
+  color: var(--app-text);
+}
+.memory-relation-proof {
+  margin-inline: var(--pf-space-2);
+  color: var(--app-text-secondary);
+  font-size: var(--pf-font-caption);
+}
+.memory-relation-proof summary {
+  min-block-size: 2.75rem;
+  align-content: center;
+  cursor: pointer;
+}
+.memory-relation-proof blockquote {
+  margin: 0 0 var(--pf-space-2);
+  padding-inline-start: var(--pf-space-2);
+  border-inline-start: 2px solid var(--app-border);
+  overflow-wrap: anywhere;
+}
 .memory-place-value {
   margin-block: var(--pf-space-2) var(--pf-space-3);
   padding: 0.625rem;

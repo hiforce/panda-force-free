@@ -100,7 +100,7 @@ export function legacyMemoryRoute(options: {
         if (req.method === "POST") {
           if (!canSave || !matchesCookieMutationOrigin(req)) throw new HarnessError("forbidden", 403);
           const input = await readJsonBody(req, 16 * 1024);
-          const entries = await options.memory.saveLegacy(
+          const entries = await options.memory.writer.saveLegacy(
             owner,
             projectId,
             { id, cwd: native.cwd },
@@ -109,7 +109,7 @@ export function legacyMemoryRoute(options: {
           respondJson(res, 200, { canSave, entries, automatic: await options.journal.view(destination) });
           return;
         }
-        const entries = await options.memory.legacyRecords(owner, projectId, id);
+        const entries = await options.memory.writer.legacyRecords(owner, projectId, id);
         if (req.method === "PATCH" || url.searchParams.get("preview") !== "true") {
           respondJson(res, 200, { canSave, entries, automatic: await options.journal.view(destination) });
           return;

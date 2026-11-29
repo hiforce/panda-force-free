@@ -79,7 +79,9 @@ test("existing conflicting memory stays hidden while the configured organizer re
       });
     });
     const claims = async (id: string, value: string) =>
-      original.saveLegacy(owner, project, { id, cwd: directory }, [{ key: "cache-ttl", scope: "project", value }]);
+      original.writer.saveLegacy(owner, project, { id, cwd: directory }, [
+        { key: "cache-ttl", scope: "project", value },
+      ]);
     await claims("historical-a", "24 hours");
     await claims("historical-b", "48 hours");
     expect((await original.catalog(owner, project))[0]?.state).toBe("conflict");
@@ -102,11 +104,11 @@ test("existing conflicting memory stays hidden while the configured organizer re
     expect(attempts).toBe(2);
     const entries = await updated.find(owner, project, "");
     expect(entries.map(({ value }) => value)).toEqual(["48 hours"]);
-    const detail = await updated.detail(owner, project, entries[0]!.id);
+    const detail = await updated.sourceHistory.detail(owner, project, entries[0]!.id);
     expect(detail.versions.some(({ reason }) => reason === "conflict")).toBe(false);
     expect(await metadata.list(evidenceKind, bucket)).toHaveLength(2);
     for (let index = 0; index < 18; index++)
-      await updated.saveLegacy(owner, project, { id: "additional-" + index, cwd: directory }, [
+      await updated.writer.saveLegacy(owner, project, { id: "additional-" + index, cwd: directory }, [
         { key: "cache-ttl", scope: "project", value: "Configuration option " + index },
       ]);
     updated.wake();

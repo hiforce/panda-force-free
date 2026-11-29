@@ -1,6 +1,7 @@
 import { isProjectMemoryScope, type MemoryEntry } from "../../shared/project-memory/contracts.js";
-import type { MemoryEvidence, MemoryOrder } from "./records.js";
+import type { MemoryEvidence, MemoryOrder, MemoryRecall } from "./records.js";
 import { compareMemoryOrder, entryId, entryVersion } from "./records.js";
+import { memoryEvent } from "./graph/temporal.js";
 import { memoryKey } from "./rules.js";
 
 export function groupMemoryEvidence(
@@ -20,24 +21,36 @@ export function groupMemoryEvidence(
   return groups;
 }
 
+function episodeTitle(value: string) {
+  const characters = Array.from(value.replace(/\s+/gu, " ").trim());
+  return characters.length > 48 ? characters.slice(0, 48).join("") + "…" : characters.join("");
+}
+
 export function describeMemory(
   id: string,
   evidence: readonly MemoryEvidence[],
 ): MemoryEntry & { state: "active" | "conflict" } {
   const current = [...evidence].sort(compareMemoryOrder);
   const first = current[0]!;
-  const title = current.findLast((row) => row.title)?.title;
-  const conflict = current.some((row) => row.value !== first.value);
+  const title = current.findLast((row) => row.title)?.title ?? (first.episode ? episodeTitle(first.value) : undefined);
+  const annotated = current.findLast(({ annotations }) => annotations !== undefined);
+  const event = memoryEvent(current);
+  const value = event?.latest.value ?? first.value;
+  const conflict = !event && current.some((row) => row.value !== value);
+  const sourceOrder = event?.newestFirst ?? current;
   const packages = [...new Set(current.flatMap((row) => (row.packageId ? [row.packageId] : [])))];
   return {
     id,
     key: first.key,
     ...(title ? { title } : {}),
+    ...(annotated?.annotations ? { annotations: annotated.annotations, recordedAt: annotated.recordedAt } : {}),
+    ...(first.episode ? { episode: true } : {}),
     scope: first.scope,
     state: conflict ? "conflict" : "active",
-    value: conflict ? null : first.value,
-    version: conflict ? null : entryVersion(id, first.value),
-    sources: current.flatMap(({ conversationId, messageId }) =>
+    value: conflict ? null : value,
+    version: conflict ? null : entryVersion(id, value),
+    ...(event ? { event: event.state } : {}),
+    sources: sourceOrder.flatMap(({ conversationId, messageId }) =>
       conversationId && messageId ? [{ conversationId, messageId }] : [],
     ),
     ...(packages.length ? { packages } : {}),
@@ -71,7 +84,9 @@ export function matchingMemories(
   conversationId: string,
   indexed?: (entry: MemoryEntry) => boolean,
   personal?: (entry: MemoryEntry) => number,
-  existing: readonly Pick<MemoryEntry, "id" | "version">[] = [],
+  existing: readonly Pick<MemoryRecall, "id" | "version" | "event">[] = [],
+  associations: ReadonlyMap<string, number> = new Map(),
+  presentationPriority?: (entry: MemoryEntry) => number,
 ) {
   const exact = entries.filter((entry) => matchesMemoryEntry(entry, matches));
   const projectScope = (entry: MemoryEntry) =>
@@ -85,10 +100,13 @@ export function matchingMemories(
     const value = defaults.get(entry.key);
     defaults.set(entry.key, value === undefined || value === entry.value ? entry.value : null);
   }
-  const available = new Map(existing.map(({ id, version }) => [id, version]));
+  const available = new Map(existing.map((reference) => [reference.id, reference]));
   const eligible = (entry: MemoryEntry) =>
     entry.state === "active" &&
-    available.get(entry.id) !== entry.version &&
+    !(
+      available.get(entry.id)?.version === entry.version &&
+      JSON.stringify(available.get(entry.id)?.event) === JSON.stringify(entry.event)
+    ) &&
     (!projectScope(entry) || entry.team || defaults.get(entry.key) !== null) &&
     (entry.team ||
       entry.packages?.length ||
@@ -97,10 +115,11 @@ export function matchingMemories(
   const authored = entries
     .flatMap((entry) => {
       if (!personal || entry.team || !eligible(entry)) return [];
+      if ((presentationPriority?.(entry) ?? 0) < -0.115 && !matchesMemoryEntry(entry, matches)) return [];
       const rank = personal(entry);
       return rank < 0 ? [] : [{ entry, rank }];
     })
-    .sort((a, b) => a.rank - b.rank);
+    .sort((a, b) => a.rank - b.rank || (presentationPriority?.(b.entry) ?? 0) - (presentationPriority?.(a.entry) ?? 0));
   const chosen = new Set<number>();
   const primary = authored.filter(({ rank }) => {
     if (chosen.has(rank)) return false;
@@ -122,6 +141,33 @@ export function matchingMemories(
       include(entry);
   }
   for (const { entry } of authored) include(entry);
+  const associated = entries
+    .filter((entry) => eligible(entry) && associations.has(entry.id) && projectScope(entry))
+    .sort(
+      (left, right) =>
+        associations.get(right.id)! +
+        (presentationPriority?.(right) ?? 0) -
+        (associations.get(left.id)! + (presentationPriority?.(left) ?? 0)),
+    );
+  let episodes = 0;
+  for (const entry of associated) {
+    if ((presentationPriority?.(entry) ?? 0) < -0.115 && !matchesMemoryEntry(entry, matches)) continue;
+    if (entry.episode) {
+      if (
+        episodes >= 2 ||
+        entry.sources.some((source) =>
+          [...candidates.values()].some((selected) =>
+            selected.sources.some(
+              (other) => other.conversationId === source.conversationId && other.messageId === source.messageId,
+            ),
+          ),
+        )
+      )
+        continue;
+      episodes++;
+    }
+    include(entry);
+  }
   return [...candidates.values()].slice(0, personal ? 5 : 4).map((entry) => ({
     ...entry,
     sources: entry.sources.filter((source) => source.conversationId !== conversationId).slice(0, 2),

@@ -4,6 +4,12 @@ import { modelExcerpt, organizationSourceExcerpts } from "../../src/server/proje
 import { organizationCli } from "../../src/server/project-memory/organization-tools.js";
 import { personalRecallMatches, personalRecallTopics } from "../../src/server/project-memory/personal-recall.js";
 import { matchingMemories, projectMemoryMatcher } from "../../src/server/project-memory/projection.js";
+import {
+  affectPriority,
+  associationRanks,
+  memoryEpisodes,
+  prefersPositiveRecall,
+} from "../../src/server/project-memory/association.js";
 
 const source = "ordinary-source";
 function memory(key: string, scope = "project", value = key): MemoryEntry {
@@ -85,6 +91,41 @@ test("personal recall follow-ups keep the last explicit question and stop at a t
   expect(personalRecallMatches("Show me the release schedule.", [anchor])).toBeUndefined();
 });
 
+test("questions about one's children recall both matching project profiles in all supported languages", () => {
+  const children = ["user-child-index-one-profile", "user-child-index-two-profile"];
+  const records = [
+    ...children.map((key) => memory(key)),
+    memory("user-parent-profile"),
+    memory("user-profile"),
+    memory("child-process-timeout"),
+    memory("user-child-other-project-profile", "release"),
+    { ...memory("user-child-withdrawn-profile"), state: "withdrawn" as const },
+    { ...memory("user-child-conflicting-profile"), state: "conflict" as const },
+  ];
+  const recall = (prompt: string, existing: MemoryEntry[] = []) =>
+    matchingMemories(
+      records,
+      projectMemoryMatcher(prompt)!,
+      "private-target",
+      () => false,
+      personalRecallMatches(prompt),
+      existing,
+    ).map(({ key }) => key);
+  for (const prompt of [
+    "我的小孩情况？",
+    "你還記得我啲仔女嗎？",
+    "我小孩的情況是什麼？",
+    "What do you remember about my kids?",
+  ]) {
+    expect(recall(prompt)).toEqual(children);
+    expect(recall(prompt, [records[0]!])).toEqual(children.slice(1));
+  }
+  expect(recall("你知道我的家人有哪些嗎？")).toEqual(["user-parent-profile", ...children]);
+  expect(recall("你目前对我有多少了解？")).toEqual(["user-profile", children[0]!, "user-parent-profile", children[1]!]);
+  expect(recall("How does my child process work?")).toEqual([]);
+  expect(recall("別人的小孩情況？")).toEqual([]);
+});
+
 test("organization sends only contiguous text from a message with a link", () => {
   const statement = "I grow alpine plants. https://example.test/archive I collect old maps.";
   expect(modelExcerpt(statement)).toBeNull();
@@ -96,6 +137,93 @@ test("organization sends only contiguous text from a message with a link", () =>
   expect(
     organizationSourceExcerpts("I grow alpine plants. https://example.test/archive API key: fixture-value"),
   ).toEqual([]);
+});
+
+test("association ranking separates user emphasis and independent repeated evidence from query relevance", async () => {
+  const episodes = memoryEpisodes("謝謝。上週去了青石灣，沿海散步很放鬆。下次去哪裡？");
+  expect(episodes).toMatchObject([{ value: "上週去了青石灣，沿海散步很放鬆。", annotations: { importance: 15 } }]);
+  expect(memoryEpisodes("請記住，青石灣的海岸步道很重要。")[0]?.annotations.importance).toBe(75);
+  const entry = {
+    ...memory("recent-visit", "project", episodes[0]!.value),
+    annotations: { ...episodes[0]!.annotations, aliases: ["海邊小旅行"] },
+  };
+  const duplicate = { ...entry, sources: [...entry.sources, ...entry.sources] };
+  const repeated = { ...entry, sources: [...entry.sources, { conversationId: source, messageId: "another-message" }] };
+  const score = (candidate: MemoryEntry, text = "海邊小旅行") =>
+    associationRanks(text, [candidate], () => true, 1).get(entry.id);
+  expect(score(entry)).toBeGreaterThan(0);
+  expect(score(duplicate)).toBe(score(entry));
+  expect(score(repeated)).toBeGreaterThan(score(entry)!);
+  expect(score({ ...repeated, annotations: { ...repeated.annotations, importance: 100 } }, "飯店預約")).toBeUndefined();
+  const raw = "I prefer walking by the shore.";
+  const cli = organizationCli({ job: "c".repeat(32), sources: [{ id: "source", user: raw }], existing: [] });
+  await cli.submit(
+    JSON.stringify({
+      entries: [
+        {
+          key: "user-favorite-outings",
+          value: "Prefers walking by the shore.",
+          sourceId: "source",
+          quote: raw,
+          annotations: {
+            kind: "preference",
+            keywords: ["shore"],
+            aliases: ["coastal walks"],
+            path: ["Leisure", "Travel"],
+            importance: 72,
+          },
+        },
+      ],
+    }),
+  );
+  expect(cli.result()?.[0]).toMatchObject({
+    sourceRange: { start: 0, end: raw.length },
+    annotations: { importance: 72 },
+  });
+});
+
+test("an uncommon Traditional Chinese place name survives word segmentation", () => {
+  const value = "上週去了銀礫灣，沿海散步很放鬆。";
+  const episode = memoryEpisodes(value)[0]!;
+  const entry: MemoryEntry = {
+    id: "visit",
+    key: "episode-visit",
+    scope: "project",
+    version: "v1",
+    state: "active",
+    sources: [],
+    value,
+    annotations: episode.annotations,
+    episode: true,
+  };
+  expect(associationRanks("銀礫灣", [entry], () => true, Date.now()).has(entry.id)).toBe(true);
+  expect(associationRanks("你還記得銀礫灣嗎？", [entry], () => true, Date.now()).has(entry.id)).toBe(true);
+});
+
+test("broad recall favors good memories while an explicit painful subject remains accessible", () => {
+  const positive = memory("user-profile-happy", "project", "I enjoyed the coastal walk.");
+  const negative = { ...memory("user-profile-painful", "project", "The injury was painful."), title: "The injury" };
+  const overview = "What do you remember about me?";
+  const direct = "What do you remember about the injury?";
+  expect(prefersPositiveRecall(overview)).toBe(true);
+  for (const question of ["你目前对我有多少了解？", "你現在對我瞭解多少？", "而家你對我有幾多了解？"])
+    expect(prefersPositiveRecall(question)).toBe(true);
+  expect(prefersPositiveRecall(direct)).toBe(false);
+  expect(
+    matchingMemories(
+      [negative, positive],
+      projectMemoryMatcher(overview)!,
+      "private",
+      undefined,
+      personalRecallMatches(overview),
+      [],
+      new Map(),
+      affectPriority,
+    ).map(({ id }) => id),
+  ).toEqual([positive.id]);
+  expect(matchingMemories([negative, positive], projectMemoryMatcher(direct)!, "private").map(({ id }) => id)).toEqual([
+    negative.id,
+  ]);
 });
 
 test("repository addresses can be recorded and recalled with their authored project", async () => {

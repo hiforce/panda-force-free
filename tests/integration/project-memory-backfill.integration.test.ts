@@ -150,8 +150,8 @@ for (const backend of ["SQLite", "MySQL"] as const)
       const names = async () => (await active.catalog(owner, projectId)).map(({ key }) => key).sort();
       async function finish(worker: ProjectMemory) {
         for (let count = 0; count < 12; count++) {
-          await worker.backfills.processNext();
-          const { task } = await worker.backfills.view({ owner, projectId, id });
+          await worker.organization.backfills.processNext();
+          const { task } = await worker.organization.backfills.view({ owner, projectId, id });
           if (task?.state === "complete") return task;
         }
         throw Error("history scan did not complete");
@@ -169,8 +169,10 @@ for (const backend of ["SQLite", "MySQL"] as const)
         for (let index = 0; index < 10; index++) await turn(`body ${index}`);
         const unfinished = await turn("unfinished at scheduling", now, "prepared");
         const destination = { id, owner, projectId };
-        await expect(active.backfills.start(destination, request())).rejects.toMatchObject({ code: "conflict" });
-        await active.configure(owner, projectId, {
+        await expect(active.organization.backfills.start(destination, request())).rejects.toMatchObject({
+          code: "conflict",
+        });
+        await active.policies.configure(owner, projectId, {
           revision: 0,
           write: true,
           recall: true,
@@ -179,27 +181,31 @@ for (const backend of ["SQLite", "MySQL"] as const)
         await first.transaction((tx) =>
           save(tx, conversationKey(legacyId), "conversation", owner, { ...conversation, id: legacyId }),
         );
-        expect(await active.backfills.view({ ...destination, id: legacyId })).toMatchObject({
+        expect(await active.organization.backfills.view({ ...destination, id: legacyId })).toMatchObject({
           availability: "boundaryUnavailable",
         });
-        expect(await active.backfills.view({ ...destination, owner: "bob" })).toEqual({
+        expect(await active.organization.backfills.view({ ...destination, owner: "bob" })).toEqual({
           availability: "forbidden",
           task: null,
         });
-        await expect(active.backfills.start({ ...destination, projectId: "another" }, request())).rejects.toMatchObject(
-          {
-            code: "forbidden",
-          },
-        );
+        await expect(
+          active.organization.backfills.start({ ...destination, projectId: "another" }, request()),
+        ).rejects.toMatchObject({
+          code: "forbidden",
+        });
         available.clear();
-        await expect(active.backfills.start(destination, request())).rejects.toMatchObject({ code: "forbidden" });
+        await expect(active.organization.backfills.start(destination, request())).rejects.toMatchObject({
+          code: "forbidden",
+        });
         available.add(owner);
 
         const intent = request();
-        const queued = await active.backfills.start(destination, intent);
+        const queued = await active.organization.backfills.start(destination, intent);
         expect(queued).toMatchObject({ state: "queued", progress: 0 });
-        expect(await reopened.backfills.start(destination, intent)).toEqual(queued);
-        await expect(reopened.backfills.start(destination, { ...intent, from: now - 6000 })).rejects.toMatchObject({
+        expect(await reopened.organization.backfills.start(destination, intent)).toEqual(queued);
+        await expect(
+          reopened.organization.backfills.start(destination, { ...intent, from: now - 6000 }),
+        ).rejects.toMatchObject({
           code: "conflict",
         });
         await first.transaction(async (tx) => {
@@ -213,14 +219,14 @@ for (const backend of ["SQLite", "MySQL"] as const)
           });
         });
         await turn("submitted after snapshot");
-        await active.backfills.processNext();
-        const before = (await reopened.backfills.view(destination)).task!;
+        await active.organization.backfills.processNext();
+        const before = (await reopened.organization.backfills.view(destination)).task!;
         expect(before.state).toBe("queued");
         expect(before.progress).toBeGreaterThan(0);
         expect(before.added).toBeGreaterThan(0);
         shouldFail = true;
-        await reopened.backfills.processNext();
-        expect((await reopened.backfills.view(destination)).task).toMatchObject({
+        await reopened.organization.backfills.processNext();
+        expect((await reopened.organization.backfills.view(destination)).task).toMatchObject({
           state: "queued",
           progress: before.progress,
           added: before.added,
@@ -228,50 +234,59 @@ for (const backend of ["SQLite", "MySQL"] as const)
         shouldFail = false;
         clock += 5000;
         expect(await finish(reopened)).toMatchObject({ progress: 100, added: 11 });
-        expect(await active.backfills.start(destination, intent)).toMatchObject({ state: "complete", added: 11 });
+        expect(await active.organization.backfills.start(destination, intent)).toMatchObject({
+          state: "complete",
+          added: 11,
+        });
         expect(await names()).toEqual(["alpha", ...Array.from({ length: 10 }, (_, index) => `body-${index}`)]);
-        expect(await active.sourceLocation(owner, projectId, id, firstMatch.messageId)).toMatchObject({
+        expect(await active.sourceHistory.sourceLocation(owner, projectId, id, firstMatch.messageId)).toMatchObject({
           message: { id: firstMatch.messageId, text: expect.stringContaining("alpha") },
         });
         expect(await active.catalog("bob", projectId)).toEqual([]);
 
         await turn("withdraw during scan");
         const newIntent = request();
-        expect(await active.backfills.start(destination, newIntent)).toMatchObject({ state: "queued" });
+        expect(await active.organization.backfills.start(destination, newIntent)).toMatchObject({ state: "queued" });
         const read = Promise.withResolvers<void>(),
           resume = Promise.withResolvers<void>();
         afterRead = async () => {
           read.resolve();
           await resume.promise;
         };
-        const scanning = active.backfills.processNext();
+        const scanning = active.organization.backfills.processNext();
         await read.promise;
         await second.transaction((tx) =>
-          reopened.configureSource(tx, conversation, { revision: 0, write: null, recall: null, revoke: true }),
+          reopened.writer.configureSource(tx, conversation, { revision: 0, write: null, recall: null, revoke: true }),
         );
         expect(await names()).toEqual([]);
         resume.resolve();
         await scanning;
         afterRead = undefined;
-        expect((await reopened.backfills.view(destination)).task).toMatchObject({ state: "stopped", added: 0 });
+        expect((await reopened.organization.backfills.view(destination)).task).toMatchObject({
+          state: "stopped",
+          added: 0,
+        });
         await turn("after withdrawal");
-        await reopened.backfills.start(destination, request());
+        await reopened.organization.backfills.start(destination, request());
         expect(await finish(reopened)).toMatchObject({ added: 1 });
         expect(await names()).toEqual(["after-withdrawal"]);
 
         await turn("expired worker lease");
-        await active.backfills.start(destination, request());
+        await active.organization.backfills.start(destination, request());
         const claim = Promise.withResolvers<void>(),
           release = Promise.withResolvers<void>();
         afterRead = async () => {
           claim.resolve();
           await release.promise;
         };
-        const delayed = active.backfills.processNext();
+        const delayed = active.organization.backfills.processNext();
         try {
           await claim.promise;
-          expect((await reopened.backfills.view(destination)).task).toMatchObject({ state: "running", added: 0 });
-          await reopened.backfills.processNext();
+          expect((await reopened.organization.backfills.view(destination)).task).toMatchObject({
+            state: "running",
+            added: 0,
+          });
+          await reopened.organization.backfills.processNext();
           expect(await names()).toEqual(["after-withdrawal"]);
           clock += 181_000;
           afterRead = undefined;
@@ -281,10 +296,13 @@ for (const backend of ["SQLite", "MySQL"] as const)
           await delayed;
         }
         expect(await names()).toEqual(["after-withdrawal", "expired-worker-lease"]);
-        expect((await active.backfills.view(destination)).task).toMatchObject({ state: "complete", added: 1 });
+        expect((await active.organization.backfills.view(destination)).task).toMatchObject({
+          state: "complete",
+          added: 1,
+        });
 
         for (let index = 0; index < 15; index++) await turn(`during shutdown ${index}`);
-        await active.backfills.start(destination, request());
+        await active.organization.backfills.start(destination, request());
         const pageRead = Promise.withResolvers<void>();
         const finishPage = Promise.withResolvers<void>();
         let pagesRead = 0;
@@ -300,40 +318,45 @@ for (const backend of ["SQLite", "MySQL"] as const)
         await stopping;
         afterRead = undefined;
         expect(pagesRead).toBe(1);
-        const checkpoint = (await reopened.backfills.view(destination)).task;
+        const checkpoint = (await reopened.organization.backfills.view(destination)).task;
         expect(checkpoint).toMatchObject({ state: "queued", added: 0, progress: 0 });
-        await reopened.backfills.processReady(new AbortController().signal);
-        expect((await reopened.backfills.view(destination)).task).toMatchObject({
+        await reopened.organization.backfills.processReady(new AbortController().signal);
+        expect((await reopened.organization.backfills.view(destination)).task).toMatchObject({
           state: "complete",
           progress: 100,
           added: 15,
         });
         const existing = (await reopened.catalog(owner, projectId)).find(({ key }) => key === "after-withdrawal")!;
         const reference = { id: existing.id, version: existing.version!, sources: existing.sources, projectId };
-        expect(await reopened.bindingIsCurrent(conversation, [reference])).toBe(true);
+        expect(await reopened.receipts.bindingIsCurrent(conversation, [reference])).toBe(true);
         const setPaused = async (paused: boolean) => {
-          const source = await reopened.source(id);
+          const source = await reopened.sources.source(id);
           return second.transaction((tx) =>
-            reopened.configureSource(tx, conversation, { revision: source.revision, paused, revoke: false }),
+            reopened.writer.configureSource(tx, conversation, { revision: source.revision, paused, revoke: false }),
           );
         };
 
         const previouslyAcceptedSeq = conversation.lastSeq;
         expect((await setPaused(true)).paused).toBe(true);
-        expect(await reopened.bindingIsCurrent(conversation, [reference])).toBe(false);
-        expect(await reopened.backfills.view(destination)).toMatchObject({ availability: "paused" });
-        await expect(reopened.backfills.start(destination, request())).rejects.toMatchObject({ code: "conflict" });
+        expect(await reopened.receipts.bindingIsCurrent(conversation, [reference])).toBe(false);
+        expect(await reopened.organization.backfills.view(destination)).toMatchObject({ availability: "paused" });
+        await expect(reopened.organization.backfills.start(destination, request())).rejects.toMatchObject({
+          code: "conflict",
+        });
         await turn("private while paused");
-        expect(await reopened.acceptsTurn(id, conversation.lastSeq)).toBe(false);
+        expect(await reopened.sources.acceptsTurn(id, conversation.lastSeq)).toBe(false);
         expect((await setPaused(false)).paused).toBe(false);
-        expect(await reopened.acceptsTurn(id, previouslyAcceptedSeq)).toBe(false);
-        expect(await reopened.acceptsTurn(id, conversation.lastSeq)).toBe(false);
-        expect(await reopened.bindingIsCurrent(conversation, [reference])).toBe(true);
+        expect(await reopened.sources.acceptsTurn(id, previouslyAcceptedSeq)).toBe(false);
+        expect(await reopened.sources.acceptsTurn(id, conversation.lastSeq)).toBe(false);
+        expect(await reopened.receipts.bindingIsCurrent(conversation, [reference])).toBe(true);
         await turn("permitted after resume");
-        expect(await reopened.acceptsTurn(id, conversation.lastSeq)).toBe(true);
-        await reopened.backfills.start(destination, request());
-        await reopened.backfills.processReady(new AbortController().signal);
-        expect((await reopened.backfills.view(destination)).task).toMatchObject({ added: 1, state: "complete" });
+        expect(await reopened.sources.acceptsTurn(id, conversation.lastSeq)).toBe(true);
+        await reopened.organization.backfills.start(destination, request());
+        await reopened.organization.backfills.processReady(new AbortController().signal);
+        expect((await reopened.organization.backfills.view(destination)).task).toMatchObject({
+          added: 1,
+          state: "complete",
+        });
         const afterResume = await names();
         expect(afterResume).toContain("permitted-after-resume");
         expect(afterResume).not.toContain("private-while-paused");

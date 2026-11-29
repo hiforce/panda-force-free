@@ -64,6 +64,7 @@ interface EvidenceRecord extends MemoryClaim {
   id: string;
   recordedAt: number;
   projectedFrom?: string;
+  sourceSequence?: number;
 }
 export type MemoryEvidence = EvidenceRecord &
   (
@@ -100,6 +101,7 @@ export interface MemoryRecall {
   manual?: string[];
   team?: true;
   projectId?: string;
+  event?: MemoryEntry["event"];
   material?: Omit<MemoryMaterialHit, "excerpt">;
   visual?: true;
 }

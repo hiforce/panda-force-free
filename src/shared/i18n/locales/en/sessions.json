@@ -41,7 +41,7 @@
   "recentTab": "Recent",
   "foldersTab": "Folders",
   "browseByFolder": "Browse sessions by working folder",
-  "deleteHarnessMessage": "Delete “{title}”? You will no longer be able to open or continue this conversation in PandaForce. Project files are preserved.",
+  "deleteHarnessMessage": "Delete “{title}”? The conversation will close permanently. Project files and saved project memory are preserved.",
   "memoryDeleteImpact": "Project memory after deletion: {stops} removed, {retains} still supported, {recovers} restored, {pauses} paused.",
   "memoryImpactUnavailable": "The memory impact preview is unavailable. Try opening the delete dialog again.",
   "memoryImpactChanged": "Project memory changed. Open the delete dialog again to review the updated impact.",

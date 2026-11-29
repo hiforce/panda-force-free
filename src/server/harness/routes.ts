@@ -188,6 +188,8 @@ export function harnessRoutes(options: {
               from: input.from,
               to: input.to,
               requestId: input.requestId,
+              projectionOnly: input.projectionOnly,
+              graphOnly: input.graphOnly,
             });
           throw new HarnessError("notFound", 404);
         }

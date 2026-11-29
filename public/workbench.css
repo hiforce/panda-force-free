@@ -4258,6 +4258,30 @@
 .memory-place-related small {
   color: var(--app-text-secondary);
 }
+.memory-place-event {
+  margin-block: var(--pf-space-2);
+  color: var(--app-text-secondary);
+  font-size: var(--pf-font-caption);
+}
+.memory-place-event strong {
+  color: var(--app-text);
+}
+.memory-relation-proof {
+  margin-inline: var(--pf-space-2);
+  color: var(--app-text-secondary);
+  font-size: var(--pf-font-caption);
+}
+.memory-relation-proof summary {
+  min-block-size: 2.75rem;
+  align-content: center;
+  cursor: pointer;
+}
+.memory-relation-proof blockquote {
+  margin: 0 0 var(--pf-space-2);
+  padding-inline-start: var(--pf-space-2);
+  border-inline-start: 2px solid var(--app-border);
+  overflow-wrap: anywhere;
+}
 .memory-place-value {
   margin-block: var(--pf-space-2) var(--pf-space-3);
   padding: 0.625rem;
@@ -5132,5 +5156,393 @@
   .project-team-memory summary {
     min-height: 44px;
     align-content: center;
+  }
+}
+.memory-atlas-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--pf-space-3);
+}
+.memory-atlas-layout:has(.memory-place-detail:not(.is-empty)) {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 26%);
+}
+.memory-atlas-layout > .memory-place-detail {
+  max-block-size: min(72vh, 49rem);
+  overflow: auto;
+}
+.memory-atlas-layout > .memory-place-detail.is-empty {
+  display: none;
+}
+.memory-atlas-toolbar {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) minmax(9rem, 1fr) minmax(8.5rem, max-content) auto auto;
+  gap: var(--pf-space-2);
+  align-items: end;
+}
+.memory-atlas-toolbar .wb-field,
+.memory-atlas-filters .wb-field {
+  min-inline-size: 0;
+  margin: 0;
+}
+.memory-atlas-toolbar .wb-select,
+.memory-atlas-filters .wb-select {
+  inline-size: 100%;
+}
+.memory-atlas-toolbar button,
+.memory-atlas-toolbar select,
+.memory-atlas-search .wb-input {
+  min-block-size: 44px;
+}
+.memory-atlas-search {
+  position: relative;
+  min-inline-size: 0;
+}
+.memory-atlas-search > .icon-slot {
+  position: absolute;
+  inset-inline-start: var(--pf-space-3);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--app-text-secondary);
+  pointer-events: none;
+}
+.memory-atlas-search .wb-input {
+  inline-size: 100%;
+  padding-inline-start: 2.4rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--pf-radius);
+  background: var(--app-panel);
+  color: var(--app-text);
+  font: inherit;
+}
+.memory-atlas-toolbar button {
+  justify-content: center;
+}
+.memory-atlas-toolbar button[data-active="true"],
+.memory-atlas-toolbar button[aria-pressed="true"] {
+  border-color: var(--app-link);
+  color: var(--app-link);
+  background: color-mix(in srgb, var(--app-link) 12%, var(--app-panel));
+}
+.memory-atlas-filters:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) max-content;
+  align-items: end;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-3);
+  margin-block-start: var(--pf-space-2);
+  border: 1px solid var(--app-border);
+  border-radius: var(--pf-radius);
+  background: var(--app-panel);
+}
+.memory-atlas-filters :is(button, select) {
+  min-block-size: 44px;
+}
+.memory-atlas-scene {
+  --memory-atlas-c0: #54c8ee;
+  --memory-atlas-c1: #f0b85d;
+  --memory-atlas-c2: #b0a0ff;
+  --memory-atlas-c3: #58dabc;
+  --memory-atlas-c4: #7eb5ff;
+  --memory-atlas-c5: #f88db9;
+  --memory-atlas-c6: #8ad779;
+  --memory-atlas-c7: #e59172;
+  --memory-atlas-c8: #9eb5cd;
+  --memory-atlas-c9: #5bd4e0;
+  --memory-atlas-c10: #929ebe;
+  --memory-atlas-grid: color-mix(in srgb, var(--app-link) 20%, transparent);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  touch-action: none;
+  min-block-size: 27rem;
+  block-size: clamp(29rem, 63vh, 49rem);
+  margin-block-start: var(--pf-space-2);
+  border: 1px solid var(--app-border);
+  border-radius: var(--pf-radius);
+  background:
+    radial-gradient(circle, var(--memory-atlas-grid) 0.55px, transparent 0.85px) center / 22px 22px,
+    radial-gradient(
+      ellipse at 54% 40%,
+      color-mix(in srgb, var(--app-link) 11%, var(--app-panel)),
+      var(--pf-canvas) 79%
+    );
+  cursor: grab;
+}
+:root[data-theme="light"] .memory-atlas-scene {
+  --memory-atlas-c0: #087f9e;
+  --memory-atlas-c1: #965709;
+  --memory-atlas-c2: #6450cd;
+  --memory-atlas-c3: #078565;
+  --memory-atlas-c4: #216bd8;
+  --memory-atlas-c5: #b02b66;
+  --memory-atlas-c6: #517d23;
+  --memory-atlas-c7: #a54c30;
+  --memory-atlas-c8: #476481;
+  --memory-atlas-c9: #157781;
+  --memory-atlas-c10: #747ca8;
+}
+.memory-atlas-scene[data-dragging] {
+  cursor: grabbing;
+}
+.memory-atlas-lines,
+.memory-atlas-world {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.memory-atlas-lines {
+  inline-size: 100%;
+  block-size: 100%;
+}
+.memory-atlas-world {
+  z-index: 1;
+  transform-origin: top left;
+}
+.memory-atlas-cluster {
+  position: absolute;
+  border-radius: 44%;
+  background:
+    radial-gradient(
+        ellipse,
+        transparent 57%,
+        color-mix(in srgb, var(--atlas-ink) 25%, transparent) 58%,
+        transparent 59%
+      )
+      center / 88% 86% no-repeat,
+    radial-gradient(ellipse, color-mix(in srgb, var(--atlas-ink) 19%, transparent), transparent 75%);
+  animation: memory-atlas-appear 280ms ease-out both;
+}
+.memory-atlas-cluster > span {
+  display: inline-flex;
+  gap: var(--pf-space-2);
+  align-items: center;
+  padding: var(--pf-space-1) var(--pf-space-2);
+  border-inline-start: 2px solid var(--atlas-ink);
+  color: var(--atlas-ink);
+  background: color-mix(in srgb, var(--app-panel) 88%, transparent);
+  border-radius: var(--pf-radius);
+  font-size: var(--pf-font-caption);
+  font-weight: 650;
+  white-space: nowrap;
+  transform: scale(var(--atlas-label-scale, 1));
+  transform-origin: top left;
+}
+.memory-atlas-cluster small {
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.memory-atlas-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-text);
+  cursor: pointer;
+  pointer-events: auto;
+  border-radius: 50%;
+  transition: opacity 190ms ease-out;
+}
+.memory-atlas-dot {
+  display: grid;
+  place-items: center;
+  inline-size: var(--atlas-dot);
+  block-size: var(--atlas-dot);
+  color: var(--app-text);
+  background: color-mix(in srgb, var(--atlas-ink) 46%, var(--app-panel));
+  border: 1px solid color-mix(in srgb, var(--atlas-ink) 78%, var(--app-border));
+  border-radius: 50%;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--atlas-ink) 38%, transparent);
+  animation: memory-atlas-appear 280ms ease-out both;
+}
+.memory-atlas-dot svg {
+  inline-size: 0.9rem;
+  block-size: 0.9rem;
+}
+.memory-atlas-node[data-episode="true"] .memory-atlas-dot {
+  border-style: dashed;
+}
+.memory-atlas-node:hover,
+.memory-atlas-node:focus-visible,
+.memory-atlas-node[aria-pressed="true"] {
+  z-index: 2;
+  opacity: 1 !important;
+}
+.memory-atlas-node:focus-visible,
+.memory-atlas-scene:focus-visible {
+  outline: 2px solid var(--app-link);
+  outline-offset: -2px;
+}
+.memory-atlas-node[aria-pressed="true"] .memory-atlas-dot,
+.memory-atlas-node:hover .memory-atlas-dot {
+  border-color: var(--atlas-ink);
+  background: color-mix(in srgb, var(--atlas-ink) 64%, var(--app-panel));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--atlas-ink) 28%, transparent),
+    0 0 24px color-mix(in srgb, var(--atlas-ink) 62%, transparent);
+}
+.memory-atlas-label {
+  position: absolute;
+  inset-block-start: calc(50% + var(--atlas-dot) / 2 + 4px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%) scale(var(--atlas-label-scale, 1));
+  transform-origin: top center;
+  overflow: hidden;
+  max-inline-size: 6.1rem;
+  padding: 0.16rem 0.33rem;
+  background: color-mix(in srgb, var(--app-panel) 93%, transparent);
+  border-radius: 0.36rem;
+  font-size: var(--pf-font-caption);
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.memory-atlas-scene[data-labels="primary"] .memory-atlas-node[data-priority="false"] .memory-atlas-label,
+.memory-atlas-scene[data-labels="few"] .memory-atlas-label {
+  visibility: hidden;
+}
+.memory-atlas-node:focus-visible .memory-atlas-label,
+.memory-atlas-node:hover .memory-atlas-label,
+.memory-atlas-node[aria-pressed="true"] .memory-atlas-label {
+  visibility: visible !important;
+  max-inline-size: 10rem;
+}
+.memory-atlas-scene[data-selected="true"] .memory-atlas-node[data-neighbor="false"][aria-pressed="false"] {
+  opacity: 0.43;
+}
+.memory-atlas-status,
+.memory-atlas-zoom {
+  z-index: 2;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--app-panel) 92%, transparent);
+  border: 1px solid var(--app-border);
+  border-radius: var(--pf-radius);
+  color: var(--app-text-secondary);
+  font-size: var(--pf-font-caption);
+}
+.memory-atlas-status {
+  inset-inline-start: var(--pf-space-3);
+  inset-block-start: var(--pf-space-3);
+  padding: var(--pf-space-1) var(--pf-space-2);
+  pointer-events: none;
+}
+.memory-atlas-zoom {
+  inset-inline-end: var(--pf-space-3);
+  inset-block-end: var(--pf-space-3);
+  cursor: default;
+}
+.memory-atlas-zoom .wb-button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  justify-content: center;
+}
+.memory-atlas-zoom output {
+  min-inline-size: 3rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.memory-atlas-empty:not([hidden]) {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: var(--pf-space-2);
+  inset: 0;
+  place-content: center;
+  padding: var(--pf-space-3);
+  z-index: 1;
+  text-align: center;
+  color: var(--app-text-secondary);
+}
+.memory-atlas-empty p {
+  margin: 0;
+}
+.memory-atlas-footer,
+.memory-atlas-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-space-2) var(--pf-space-3);
+  color: var(--app-text-secondary);
+  font-size: var(--pf-font-caption);
+}
+.memory-atlas-footer {
+  justify-content: space-between;
+  padding-block-start: var(--pf-space-2);
+}
+.memory-atlas-footer p {
+  margin: 0;
+}
+.memory-atlas-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-1);
+}
+.memory-atlas-legend span::before {
+  content: "";
+  inline-size: 0.9rem;
+  border-block-start: 1px solid var(--app-link);
+}
+.memory-atlas-legend span + span::before {
+  border-block-start-style: dashed;
+  border-block-start-color: var(--app-text-secondary);
+}
+@keyframes memory-atlas-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 760px) {
+  .memory-atlas-layout:has(.memory-place-detail:not(.is-empty)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .memory-atlas-layout > .memory-place-detail {
+    max-block-size: none;
+    overflow: visible;
+  }
+  .memory-atlas-toolbar {
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+  }
+  .memory-atlas-search {
+    grid-column: 1 / -1;
+  }
+  .memory-atlas-layout-control {
+    grid-column: 1 / -1;
+  }
+  .memory-atlas-toolbar button span:not(.icon-slot) {
+    display: none;
+  }
+  .memory-atlas-toolbar button {
+    padding: 0;
+  }
+  .memory-atlas-filters:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .memory-atlas-filters > button {
+    grid-column: 1 / -1;
+  }
+  .memory-atlas-scene {
+    min-block-size: 20rem;
+    block-size: clamp(20rem, 50svh, 34rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-atlas-node,
+  .memory-atlas-dot,
+  .memory-atlas-cluster {
+    animation: none;
+    transition: none;
   }
 }

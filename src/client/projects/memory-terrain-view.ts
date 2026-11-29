@@ -1,12 +1,6 @@
 import { isProjectMemoryScope } from "../../shared/project-memory/contracts.js";
 import { memoryPackageSources } from "./memory-packages.js";
-import {
-  memoryMapLayout,
-  memoryMapLayouts,
-  memorySourceHref,
-  type MemoryBrowse,
-  type MemoryMapLayout,
-} from "./memory-source-link.js";
+import { memoryMapLayout, memoryMapLayouts, memorySourceHref, type MemoryBrowse } from "./memory-source-link.js";
 import { escapeHtml as escape } from "../../shared/html.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { MemoryEntry, MemoryTerrain, MemoryTerrainPlace } from "../../shared/project-memory/contracts.js";
@@ -14,12 +8,14 @@ import { memoryDisplayName } from "../../shared/project-memory/language.js";
 import { codexIcon } from "../codex-icons.js";
 import { harnessApi } from "../harness/api.js";
 import { messageHtml, setMessageHtml } from "../i18n.js";
+import { initialAtlasState, mountMemoryAtlasView } from "./memory-atlas-view.js";
 import { mountMemoryTerrainNetwork } from "./memory-terrain-layout.js";
 
 import { STORAGE_KEYS, storage } from "../storage.js";
 
 const mapNames = {
-  network: "projects.memoryMapNetwork",
+  atlas: "projects.memoryAtlas",
+  classic: "projects.memoryMapNetwork",
   timeline: "projects.memoryMapTimeline",
   focus: "projects.memoryMapFocus",
 } as const;
@@ -46,11 +42,14 @@ export function createMemoryTerrainView(
   let messageRequest: AbortController | undefined;
   let data: MemoryTerrain | undefined;
   let view: View | undefined;
+  let atlas: ReturnType<typeof mountMemoryAtlasView> | undefined;
+  const atlasState = initialAtlasState();
   let network: ReturnType<typeof mountMemoryTerrainNetwork> | undefined;
   let topic = initial.topic ?? "";
   let plate = initial.plate ?? "";
   let selected = initial.place ?? overview;
-  let layout = initial.layout ?? memoryMapLayout(storage.get(STORAGE_KEYS.memoryMapLayout)) ?? "network";
+  const savedLayout = memoryMapLayout(storage.get(STORAGE_KEYS.memoryMapLayout));
+  let layout = initial.layout ?? savedLayout ?? "atlas";
   let hops: 1 | 2 = initial.hops ?? 2;
   let filter: Filter = "all";
   let hideFocusDetail = false;
@@ -136,7 +135,7 @@ export function createMemoryTerrainView(
       ...(data?.places.map(({ entry }) => [entry.id, entry] as const) ?? []),
       ...(data?.related.map((item) => [item.id, item] as const) ?? []),
     ]);
-    const links = data?.links.flatMap(({ from, to, kind }) => {
+    const links = data?.links.flatMap(({ from, to, kind, quote }) => {
       if (entry.id !== from && entry.id !== to) return [];
       const other = landmarks.get(from === entry.id ? to : from);
       if (!other) return [];
@@ -146,11 +145,22 @@ export function createMemoryTerrainView(
         refines: entry.id === from ? "projects.memoryRelationRefines" : "projects.memoryRelationRefinedBy",
         sameTopic: "projects.memoryRelationSameTopic",
         sameSource: "projects.memoryRelationSameSource",
+        about: "projects.memoryRelationAbout",
+        participant: "projects.memoryRelationParticipant",
+        destination: "projects.memoryRelationDestination",
+        responsible: "projects.memoryRelationResponsible",
+        member: "projects.memoryRelationMember",
+        family: "projects.memoryRelationFamily",
+        parentOf: entry.id === from ? "projects.memoryRelationChild" : "projects.memoryRelationParent",
+        maintainer: "projects.memoryRelationMaintainer",
+        supports: "projects.memoryRelationSupports",
+        supersedes: "projects.memoryRelationSupersedes",
       } as const;
       return [
         `<li><button type="button" class="wb-button" data-memory-related="${escape(other.id)}">
         <span><strong data-i18n-ignore>${escape(titleFor(other))}</strong><small>${m(labels[kind])}</small></span>
-        ${codexIcon("chevronRight")}</button></li>`,
+        ${codexIcon("chevronRight")}</button>
+        ${quote ? `<details class="memory-relation-proof"><summary>${m("projects.memorySourcePosition")}</summary><blockquote data-i18n-ignore>${escape(quote)}</blockquote></details>` : ""}</li>`,
       ];
     });
     return links?.length
@@ -191,6 +201,7 @@ export function createMemoryTerrainView(
       detail.classList.toggle("is-empty", !entry);
       detail.hidden = hideFocusDetail && layout === "focus";
       network?.select(selected, animate);
+      atlas?.select(selected, animate);
     }
     if (view === "evidence" && entry) {
       setMessageHtml(
@@ -206,7 +217,7 @@ export function createMemoryTerrainView(
     }
     const scope = entry ? scopeFor(entry) : "";
     const time =
-      view === "terrain" && layout === "timeline"
+      view === "terrain" && (layout === "timeline" || (layout === "atlas" && !entry?.event?.date))
         ? data.places.find((place) => place.entry.id === selected)?.time
         : undefined;
     const when = time
@@ -263,10 +274,45 @@ export function createMemoryTerrainView(
   }
 
   function answer(entry: MemoryEntry) {
-    return `<p class="memory-place-value"><code data-i18n-ignore>${escape(entry.value ?? "")}</code></p>`;
+    const statusLabels = {
+      planned: "projects.memoryEventPlanned",
+      occurred: "projects.memoryEventOccurred",
+      cancelled: "projects.memoryEventCancelled",
+    } as const;
+    const event = entry.event;
+    const date = event?.time ?? event?.date;
+    const status = event
+      ? `<p class="memory-place-event"><strong>${m(statusLabels[event.status])}</strong>${date ? ` · <span data-i18n-ignore>${escape(date)}</span>` : ""}</p>`
+      : "";
+    if (entry.entity && entry.value === titleFor(entry)) return status;
+    return status + `<p class="memory-place-value"><code data-i18n-ignore>${escape(entry.value ?? "")}</code></p>`;
   }
 
   function render() {
+    if (view === "terrain" && layout === "atlas" && data?.plate) {
+      setMessageHtml(
+        host,
+        `<div class="memory-atlas-layout"><div data-memory-atlas></div>
+        <aside class="memory-place-detail is-empty" aria-live="polite" data-memory-place-detail></aside></div>`,
+      );
+      atlas = mountMemoryAtlasView(
+        get("[data-memory-atlas]"),
+        t,
+        data,
+        atlasState,
+        (id, touch) => {
+          selected = id;
+          hideFocusDetail = false;
+          showPlace(true);
+          if (id && touch && matchMedia("(max-width: 760px)").matches)
+            get<HTMLElement>("[data-memory-place-detail]").scrollIntoView({ block: "nearest" });
+        },
+        mapControls(),
+      );
+      showPlace();
+      if (selected) atlas.locate(selected);
+      return;
+    }
     if (!data?.plate || !view) {
       setMessageHtml(host, mapShell(`<p class="memory-terrain-state">${m("projects.memoryEmpty")}</p>`));
       return;
@@ -315,7 +361,7 @@ export function createMemoryTerrainView(
         <div class="memory-terrain-actions">
         ${iconButton("practice", "circleHelp", t(practice ? "projects.memoryTerrainEndPractice" : "projects.memoryTerrainPractice"), false, practice)}
         ${iconButton("next", "chevronRight", t("projects.memoryTerrainNext"))}</div>${paging}</div>
-        <div class="memory-terrain-layout" data-memory-arrangement="${layout}">
+        <div class="memory-terrain-layout" data-memory-arrangement="${layout === "classic" ? "network" : layout}">
         <div class="memory-terrain-scene" role="group" aria-label="${escape(t(mapNames[layout]))}">
          <canvas aria-hidden="true"></canvas>
          ${data.places.map(marker).join("")}
@@ -342,7 +388,7 @@ export function createMemoryTerrainView(
       const links = data.links.filter(
         ({ kind }) => filter === "all" || (filter === "dependency" ? kind === "dependsOn" : kind === "sameSource"),
       );
-      network = mountMemoryTerrainNetwork(canvas, markers, data.places, links, layout, hops);
+      if (layout !== "atlas") network = mountMemoryTerrainNetwork(canvas, markers, data.places, links, layout, hops);
     }
     showPlace();
   }
@@ -353,6 +399,8 @@ export function createMemoryTerrainView(
     messageRequest?.abort();
     network?.close();
     network = undefined;
+    atlas?.close();
+    atlas = undefined;
     data = undefined;
     const currentRequest = new AbortController();
     request = currentRequest;
@@ -361,7 +409,7 @@ export function createMemoryTerrainView(
     if (plate) params.set("plate", plate);
     if (selected) params.set("place", selected);
     if (view === "terrain") {
-      params.set("view", layout === "network" ? "overview" : layout);
+      params.set("view", layout === "classic" ? "overview" : layout);
       if (layout === "focus") params.set("hops", String(hops));
     }
     setMessageHtml(host, mapShell(`<p class="memory-terrain-state" role="status">${m("common.pageLoading")}</p>`));
@@ -385,7 +433,8 @@ export function createMemoryTerrainView(
       render();
       if (restore)
         (
-          host.querySelector<HTMLElement>(restore) ?? host.querySelector<HTMLElement>(".memory-terrain-marker")
+          host.querySelector<HTMLElement>(restore) ??
+          host.querySelector<HTMLElement>(".memory-terrain-marker, .memory-atlas-node")
         )?.focus();
     } catch (error) {
       if (currentRequest.signal.aborted) return;
@@ -434,6 +483,14 @@ export function createMemoryTerrainView(
     void load(event.target.matches("[data-memory-topic]") ? "[data-memory-topic]" : "[data-memory-plate]");
   };
   function choosePlace(id: string, restore: boolean, touch = false) {
+    if (atlas) {
+      atlas.locate(id);
+      selected = id;
+      showPlace(true);
+      if (restore)
+        host.querySelector<HTMLElement>(`[data-memory-place="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     const pivot = view === "terrain" && layout === "focus" && id !== selected;
     selected = id;
     revealed = false;
@@ -526,15 +583,23 @@ export function createMemoryTerrainView(
     }
   };
   return {
-    show(next: View) {
+    show(next: View, place?: string) {
       view = next;
-      if (view === "evidence") practice = revealed = false;
+      if (place) {
+        selected = place;
+        topic = plate = "";
+        if (layout !== "classic" && layout !== "focus") layout = "atlas";
+        hideFocusDetail = false;
+      }
+      if (view === "evidence" || place) practice = revealed = false;
       onBrowse(browse());
-      void load();
+      void load(place ? '[data-memory-place][aria-pressed="true"]' : undefined);
     },
     hide() {
       request?.abort();
       messageRequest?.abort();
+      atlas?.close();
+      atlas = undefined;
       network?.close();
       network = undefined;
       data = undefined;

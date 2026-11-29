@@ -1,4 +1,4 @@
-import type { MemoryEntry, MemoryTerrainPlace } from "../../shared/project-memory/contracts.js";
+import type { MemoryEntry, MemoryTerrainLink, MemoryTerrainPlace } from "../../shared/project-memory/contracts.js";
 import type { MemoryEvidence } from "./records.js";
 import { memorySourceIdentity, organizedMemoryLinks } from "./relations.js";
 
@@ -13,6 +13,7 @@ export function memoryFocusPages(
   entries: readonly MemoryEntry[],
   groups: ReadonlyMap<string, MemoryEvidence[]>,
   hops: 1 | 2,
+  semantic: readonly MemoryTerrainLink[] = [],
 ) {
   const active = new Map(entries.map((entry) => [entry.id, entry]));
   const explicit = new Map<string, string[]>();
@@ -21,6 +22,11 @@ export function memoryFocusPages(
       add(explicit, from, to);
       add(explicit, to, from);
     }
+  }
+  for (const { from, to } of semantic) {
+    if (!active.has(from) || !active.has(to)) continue;
+    add(explicit, from, to);
+    add(explicit, to, from);
   }
   const byTopic = new Map<string, string[]>();
   const bySource = new Map<string, string[]>();

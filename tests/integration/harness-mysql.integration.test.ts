@@ -129,7 +129,12 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         historyBytes,
         lastSeq: 2,
       };
-      await memory.configure("one", "atlas", { revision: 0, write: true, recall: true, model: memoryFixturePolicy });
+      await memory.policies.configure("one", "atlas", {
+        revision: 0,
+        write: true,
+        recall: true,
+        model: memoryFixturePolicy,
+      });
       await a.transaction(async (tx) => {
         await save(tx, "conversation:" + sourceId, "conversation", "one", conversation);
         await stageCompletedMemory(tx, memory, conversation, { id: messageId, runId, seq: 1 });
@@ -147,37 +152,47 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         plates: [],
       });
       expect(await memory.terrain("one", "different-project")).toMatchObject({ topics: [], places: [] });
-      expect(await memory.sourceMessage("one", "atlas", sourceId, messageId)).toEqual({ text });
-      expect(await memory.sourceLocation("one", "atlas", sourceId, messageId)).toMatchObject({
+      expect(await memory.sourceHistory.sourceMessage("one", "atlas", sourceId, messageId)).toEqual({ text });
+      expect(await memory.sourceHistory.sourceLocation("one", "atlas", sourceId, messageId)).toMatchObject({
         message: { id: messageId, text, sequence: 1 },
       });
-      await expect(memory.sourceLocation("two", "atlas", sourceId, messageId)).rejects.toMatchObject({ status: 404 });
-      await expect(memory.sourceLocation("one", "atlas", sourceId, randomUUID())).rejects.toMatchObject({
+      await expect(memory.sourceHistory.sourceLocation("two", "atlas", sourceId, messageId)).rejects.toMatchObject({
         status: 404,
       });
-      await expect(memory.sourceMessage("one", "different-project", sourceId, messageId)).rejects.toMatchObject({
+      await expect(memory.sourceHistory.sourceLocation("one", "atlas", sourceId, randomUUID())).rejects.toMatchObject({
         status: 404,
       });
-      const archive = await memory.exportArchive("one", "atlas");
-      const preview = await memory.archiveImport("one", "copy", archive, undefined, async () => {});
+      await expect(
+        memory.sourceHistory.sourceMessage("one", "different-project", sourceId, messageId),
+      ).rejects.toMatchObject({
+        status: 404,
+      });
+      const archive = await memory.archives.exportArchive("one", "atlas");
+      const preview = await memory.archives.archiveImport("one", "copy", archive, undefined, async () => {});
       if (!("token" in preview)) throw Error("Missing archive preview");
       const another = new ProjectMemory(b, history, async () => {});
       const imports = await Promise.all(
-        [memory, another].map((worker) => worker.archiveImport("one", "copy", archive, preview.token, async () => {})),
+        [memory, another].map((worker) =>
+          worker.archives.archiveImport("one", "copy", archive, preview.token, async () => {}),
+        ),
       );
       expect(imports[0]).toEqual(imports[1]);
       expect(await another.catalog("one", "copy")).toMatchObject([{ value: "30 days", packages: [archive.packageId] }]);
-      await expect(memory.archiveImport("two", "copy", archive, undefined, async () => {})).rejects.toMatchObject({
+      await expect(
+        memory.archives.archiveImport("two", "copy", archive, undefined, async () => {}),
+      ).rejects.toMatchObject({
         status: 403,
       });
-      await another.withdrawArchive("one", "copy", archive.packageId);
+      await another.archives.withdrawArchive("one", "copy", archive.packageId);
       expect(await memory.catalog("one", "copy")).toEqual([]);
-      await expect(memory.archiveImport("one", "copy", archive, preview.token, async () => {})).rejects.toMatchObject({
+      await expect(
+        memory.archives.archiveImport("one", "copy", archive, preview.token, async () => {}),
+      ).rejects.toMatchObject({
         status: 409,
       });
       await b.transaction(async (tx) => {
         await save(tx, "conversation:" + sourceId, "conversation", "one", { ...conversation, archivedAt: Date.now() });
-        await memory.retract(tx, conversation);
+        await memory.writer.retract(tx, conversation);
       });
       expect(await memory.catalog("one", "atlas")).toEqual([]);
       expect(await memory.terrain("one", "atlas", terrain.topic!, terrain.plate!)).toMatchObject({
@@ -185,8 +200,10 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         places: [],
         plates: [],
       });
-      await expect(memory.sourceMessage("one", "atlas", sourceId, messageId)).rejects.toMatchObject({ status: 404 });
-      await memory.processPending();
+      await expect(memory.sourceHistory.sourceMessage("one", "atlas", sourceId, messageId)).rejects.toMatchObject({
+        status: 404,
+      });
+      await memory.organization.processPending();
       expect(await a.list("project-memory-evidence")).toEqual([]);
       const modelId = randomUUID();
       const modelMessageId = randomUUID();
@@ -235,7 +252,7 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
           models,
         );
       const worker = modelWorker(a);
-      await worker.configure("one", "atlas", {
+      await worker.policies.configure("one", "atlas", {
         revision: 1,
         write: true,
         recall: true,
@@ -246,14 +263,14 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         await stageCompletedMemory(tx, worker, modelConversation, { id: modelMessageId, runId: modelRunId, seq: 1 });
       });
       now += 301_000;
-      await Promise.all([worker.processPending(), modelWorker(b).processPending()]);
+      await Promise.all([worker.organization.processPending(), modelWorker(b).organization.processPending()]);
       expect(modelCalls).toBe(1);
-      expect((await worker.contributions(modelConversation)).pending).toBe(0);
+      expect((await worker.organization.contributions(modelConversation)).pending).toBe(0);
       await b.transaction((tx) =>
-        worker.configureSource(tx, modelConversation, { revision: 0, write: null, recall: null, revoke: true }),
+        worker.writer.configureSource(tx, modelConversation, { revision: 0, write: null, recall: null, revoke: true }),
       );
       expect(await modelWorker(b).modelReviews("one", "atlas")).toEqual([]);
-      await worker.processPending();
+      await worker.organization.processPending();
       expect(await a.list("project-memory-model-review")).toEqual([]);
       const profiles = [
         {

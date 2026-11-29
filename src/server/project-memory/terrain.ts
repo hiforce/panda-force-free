@@ -1,4 +1,4 @@
-import type { MemoryEntry, MemoryTerrain } from "../../shared/project-memory/contracts.js";
+import type { MemoryEntry, MemoryTerrain, MemoryTerrainLink } from "../../shared/project-memory/contracts.js";
 import type { HarnessMetadataTransaction } from "../harness/ports.js";
 import { decode, save } from "../harness/records.js";
 import { digest, type MemoryEvidence } from "./records.js";
@@ -45,7 +45,8 @@ export async function readMemoryTerrain(
   groups: ReadonlyMap<string, MemoryEvidence[]>,
   selectedTopic?: string,
   selectedPlate?: string,
-  options: { overview?: boolean; timeline?: boolean; focus?: 1 | 2; place?: string } = {},
+  options: { overview?: boolean; timeline?: boolean; focus?: 1 | 2; place?: string; at?: number } = {},
+  semantic: readonly MemoryTerrainLink[] = [],
 ): Promise<MemoryTerrain> {
   const byKey = new Map<string, string | undefined>();
   for (const { key, title } of entries) if (!byKey.get(key)) byKey.set(key, title);
@@ -53,7 +54,7 @@ export async function readMemoryTerrain(
   const selected = options.place ? entries.find(({ id }) => id === options.place) : undefined;
   if (entries.length && options.focus) {
     const root = selected ?? entries[0]!;
-    const pages = memoryFocusPages(root, entries, groups, options.focus);
+    const pages = memoryFocusPages(root, entries, groups, options.focus, semantic);
     const plates = pages.map((_, index) => plateId(digest(["focus", root.id, options.focus]), index));
     const page = Math.max(0, plates.indexOf(selectedPlate ?? ""));
     const places = pages[page]!;
@@ -64,7 +65,7 @@ export async function readMemoryTerrain(
       plates,
       places,
       place: root.id,
-      ...memoryTerrainRelations(places, entries, groups),
+      ...memoryTerrainRelations(places, entries, groups, semantic),
     };
   }
   if (entries.length && options.timeline) {
@@ -92,7 +93,7 @@ export async function readMemoryTerrain(
       plate: plates[page]!,
       places,
       ...(selected ? { place: selected.id } : {}),
-      ...memoryTerrainRelations(places, entries, groups),
+      ...memoryTerrainRelations(places, entries, groups, semantic),
     };
   }
   const topic =
@@ -101,12 +102,15 @@ export async function readMemoryTerrain(
   if (!map || !entries.length) return { topics, topic, plates: [], plate: null, places: [], links: [], related: [] };
   const visible = options.overview ? entries : entries.filter(({ key }) => topicId(key) === topic);
   // Existing projects acquire places on their first terrain visit. Only opaque IDs occupy persisted slots.
-  const slots = await terrainSlots(
-    tx,
-    bucket,
-    map,
-    visible.map(({ id }) => id),
-  );
+  const slots =
+    options.at === undefined
+      ? await terrainSlots(
+          tx,
+          bucket,
+          map,
+          visible.map(({ id }) => id),
+        )
+      : Object.fromEntries(visible.map(({ id }, index) => [id, index]));
   const ordered = visible.map((entry) => ({ entry, index: slots[entry.id]! })).sort((a, b) => a.index - b.index);
   // Compact the overview after a withdrawal so a sparse old page does not hide current landmarks.
   const indexed = options.overview ? ordered.map(({ entry }, index) => ({ entry, index })) : ordered;
@@ -126,7 +130,7 @@ export async function readMemoryTerrain(
     plates,
     plate,
     places,
-    ...memoryTerrainRelations(places, entries, groups),
+    ...memoryTerrainRelations(places, entries, groups, semantic),
     ...(linked ? { place: linked.id } : {}),
   };
 }

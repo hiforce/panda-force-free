@@ -27,7 +27,11 @@ const outer: readonly Point[] = [
   [0.24, 0.85],
 ];
 
-function positions(places: readonly MemoryTerrainPlace[], mode: MemoryMapLayout, compact: boolean): Point[] {
+function positions(
+  places: readonly MemoryTerrainPlace[],
+  mode: Exclude<MemoryMapLayout, "atlas">,
+  compact: boolean,
+): Point[] {
   if (mode === "timeline")
     return places.map((_, index) => {
       const position = places.length === 1 ? 0.5 : index / (places.length - 1);
@@ -104,7 +108,7 @@ export function mountMemoryTerrainNetwork(
   markers: ReadonlyMap<string, HTMLButtonElement>,
   places: readonly MemoryTerrainPlace[],
   links: readonly MemoryTerrainLink[],
-  mode: MemoryMapLayout,
+  mode: Exclude<MemoryMapLayout, "atlas">,
   hops: 1 | 2,
 ) {
   const context = canvas.getContext("2d");
@@ -182,7 +186,7 @@ export function mountMemoryTerrainNetwork(
       const rings = mode === "focus" ? (hops === 2 ? [0.27, 0.42] : [0.27]) : [0.145];
       for (const [index, radius] of rings.entries()) {
         context.globalAlpha = index ? 0.32 : 0.38;
-        context.setLineDash(index || mode === "network" ? [3, 7] : []);
+        context.setLineDash(index || mode === "classic" ? [3, 7] : []);
         context.beginPath();
         context.ellipse(focus.x, focus.y, width * radius, height * radius, 0, 0, 2 * Math.PI);
         context.stroke();
@@ -207,7 +211,7 @@ export function mountMemoryTerrainNetwork(
       context.setLineDash([]);
       const last = points.at(-1)!;
       dot(points[0]!, active ? 2.35 : 1.6);
-      if (link.kind === "dependsOn" || link.kind === "refines") {
+      if (link.kind !== "sameSource" && link.kind !== "sameTopic" && link.kind !== "related") {
         const [previousX, previousY] = points.at(-2)!;
         const angle = Math.atan2(last[1] - previousY, last[0] - previousX);
         const tip = (tilt: number): Point => [
@@ -263,7 +267,7 @@ export function mountMemoryTerrainNetwork(
       return [
         {
           link,
-          points: mode === "timeline" ? trace(from, to, compact) : curve(from, to, mode === "network" ? 0.48 : 0.23),
+          points: mode === "timeline" ? trace(from, to, compact) : curve(from, to, mode === "classic" ? 0.48 : 0.23),
         },
       ];
     });
