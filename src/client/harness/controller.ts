@@ -19,11 +19,11 @@ import {
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { StateReader, StateStore } from "../contracts/ownership.js";
 import type { ComposerPort, NavigationPort, ModelsPort, NoticesPort } from "../contracts/features.js";
-import type { BusinessProjects } from "../contracts/features.js";
 import { harnessApi, conversationsPath, type HarnessSnapshot } from "./api.js";
 import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
 import { codexIcon } from "../codex-icons.js";
 import { bindMenuDismiss, mountSessionMenu, restoreSessionMenu } from "../session-controls/menu.js";
+import type { MemoryPolicy } from "../../shared/project-memory/contracts.js";
 import { creationSessionRoute } from "../creation/session-route.js";
 import { parseWorkbenchRoute } from "../workbench-route.js";
 import { harnessPermissionCard } from "./permission-card.js";
@@ -37,7 +37,6 @@ export function createHarnessController(options: {
   navigation: NavigationPort;
   models: ModelsPort;
   notices: NoticesPort;
-  projects: Pick<BusinessProjects, "projectForSession" | "pendingAssignments" | "finishAssignment">;
   emit(message: unknown): void;
 }) {
   const { t, state } = options,
@@ -172,12 +171,12 @@ export function createHarnessController(options: {
     else privateMemory.removeAttribute("aria-describedby");
     memoryHint.hidden = !selected && !activePrivate;
   }
-  const isProjectSession = (project: unknown) => typeof project === "string" && !!project && project !== "personal";
-  const managedDraft = () => !state.active && (privateDraft() || isProjectSession(state.newSessionProjectId));
+  const isProjectSession = (project: unknown): project is string =>
+    typeof project === "string" && Boolean(project) && project !== "personal";
   function sync() {
     const value = runtime();
     if (value) {
-      const managed = !!current() || managedDraft() || (!state.active && selected !== "codex"),
+      const managed = !!current() || privateDraft() || (!state.active && selected !== "codex"),
         next = managed ? `harness:${value.id}` : "codex",
         previous = modelsContext;
       if (next !== previous) {
@@ -310,18 +309,21 @@ export function createHarnessController(options: {
         : state.active?.turns?.some((turn) => turn.status === "inProgress"))
     )
       throw Error(t("harness.errorBusy"));
+    if (!pickerCatalog()?.runtimes.some((runtime) => runtime.id === id && runtime.enabled))
+      throw Error(t("harness.errorNotFound"));
     busy = true;
     switchingId = id;
     const captured = pickerContext();
     let adopted: string | null = null;
     scope = captured;
-    sync();
-    renderMenu();
-    options.composer.saveComposerDraft();
     try {
-      const discovered = await ensureRuntime(id, Boolean(creation));
-      if (captured !== pickerContext()) throw Error(t("sessionview.sessionChanged"));
+      sync();
+      renderMenu();
+      options.composer.saveComposerDraft();
       if (creation) {
+        // Creation persists a model and effort with the runtime. Conversation selection saves the runtime independently.
+        const discovered = await ensureRuntime(id, true);
+        if (captured !== pickerContext()) throw Error(t("sessionview.sessionChanged"));
         const previous = creation.controls();
         creation.applyRuntimeSelection(
           changeRuntimeSelection(
@@ -337,6 +339,7 @@ export function createHarnessController(options: {
       const conversationId = current();
       if (conversationId) {
         const before = await snapshot(conversationId);
+        if (captured !== context()) throw Error(t("sessionview.sessionChanged"));
         const after = await api<HarnessSnapshot>(`${conversationsPath}/${conversationId}`, "PATCH", {
           runtimeId: id,
           revision: before.conversation.revision,
@@ -350,20 +353,14 @@ export function createHarnessController(options: {
         snapshots.set(result.conversation.id, result);
         if (captured === context()) {
           adopted = `harness:${result.conversation.id}`;
-          const project = options.projects.projectForSession(state.active.id);
-          if (project) options.projects.pendingAssignments.set(adopted, project.id);
           options.composer.saveComposerDraft(adopted);
-          await options.navigation.openThread(`harness:${result.conversation.id}`, presentation(result));
-          await options.projects.finishAssignment(presentation(result));
+          await options.navigation.openThread(adopted, presentation(result));
         }
       } else {
         selected = id;
         selectedExplicitly = true;
       }
       if (captured === context() || adopted === context()) {
-        sync();
-        close();
-        await options.models.loadModels({ attempts: 1 });
         options.notices.toast(t("harness.switched"));
       }
       if (captured !== context() && adopted !== context()) throw Error(t("sessionview.sessionChanged"));
@@ -380,7 +377,11 @@ export function createHarnessController(options: {
     const result = await api<HarnessSnapshot>(
       `${conversationsPath}/${id}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
     );
-    if (!cursor) snapshots.set(id, result);
+    if (!cursor) {
+      const current = snapshots.get(id);
+      if (current && current.conversation.revision > result.conversation.revision) return current;
+      snapshots.set(id, result);
+    }
     return result;
   }
   async function modelCatalog(value: HarnessRuntimeView) {
@@ -390,6 +391,11 @@ export function createHarnessController(options: {
   const boundary: HarnessBrowserBoundary = {
     syncRoute,
     managed: () => !!current() || (!state.active && !!selected && selected !== "codex"),
+    canSteer: (turnId) => {
+      const id = current();
+      const result = id ? snapshots.get(id) : null;
+      return result?.conversation.activeRunId === turnId && result.canSteer === true;
+    },
     context: () =>
       current() || (!state.active && !!selected && selected !== "codex")
         ? `harness:${runtime()?.id || `pending:${current()}`}`
@@ -466,7 +472,7 @@ export function createHarnessController(options: {
       return true;
     },
     available: () =>
-      !!current() || managedDraft() || (!!runtime() && runtime()!.id !== "codex" && runtime()!.status === "ready"),
+      !!current() || privateDraft() || (!!runtime() && runtime()!.id !== "codex" && runtime()!.status === "ready"),
     async rpc(method, params, next) {
       const id = harnessId(params.threadId),
         value = runtime();
@@ -491,24 +497,25 @@ export function createHarnessController(options: {
           ].sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)),
         };
       }
-      const privateStart =
-        method === "thread/start" &&
-        privateDraft() &&
-        (params.pandaProjectId || "personal") === (state.newSessionProjectId || "personal");
-      if (
-        method === "thread/start" &&
-        !creationSessionRoute() &&
-        (privateStart || isProjectSession(params.pandaProjectId) || (selected && selected !== "codex"))
-      ) {
+      if (method === "thread/start" && !creationSessionRoute()) {
+        const projectId = params.pandaProjectId;
+        const privateStart = privateDraft() && (projectId || "personal") === (state.newSessionProjectId || "personal");
+        const runtimeId = selected || catalog?.defaultRuntimeId || "codex";
+        const preferenceKey = permissionKey();
+        if (!privateStart && runtimeId === "codex") {
+          if (!isProjectSession(projectId)) return next();
+          const memory = await api<MemoryPolicy>(`/api/projects/${encodeURIComponent(projectId)}/memory-policy`);
+          if (!memory.write && !memory.recall) return next();
+        }
         const result = await api<HarnessSnapshot>(conversationsPath, "POST", {
-          runtimeId: selected || catalog?.defaultRuntimeId,
+          runtimeId,
           ...(privateStart ? { memoryPrivate: true } : {}),
           cwd: params.cwd,
           projectId: params.pandaProjectId,
-          permissionMode: newPermissionModes.get(permissionKey()) ?? "ask",
+          permissionMode: newPermissionModes.get(preferenceKey) ?? "ask",
         });
         snapshots.set(result.conversation.id, result);
-        newPermissionModes.delete(permissionKey());
+        newPermissionModes.delete(preferenceKey);
         if (privateStart && privateDraftContext === context()) privateDraftContext = null;
         sync();
         return { thread: harnessPresentation(result), pandaHarness: true, pandaProjectId: params.pandaProjectId };
@@ -558,7 +565,7 @@ export function createHarnessController(options: {
           };
         return { thread };
       }
-      if (method === "turn/start") {
+      if (method === "turn/start" || method === "turn/steer") {
         if (!Array.isArray(params.input)) throw Error(t("harness.errorInvalidInput"));
         const text: string[] = [],
           attachments: string[] = [];
@@ -579,17 +586,26 @@ export function createHarnessController(options: {
         }
         const clientId = String(params.clientUserMessageId || crypto.randomUUID());
         if (!requests.has(clientId)) requests.set(clientId, crypto.randomUUID());
-        const result = await api<{ runId: string }>(`${conversationsPath}/${id}/runs`, "POST", {
-          requestId: requests.get(clientId),
-          clientId,
-          text: text.join("\n\n"),
-          attachmentIds: attachments,
-          model: params.model,
-          effort: params.effort,
-        });
+        const steering = method === "turn/steer";
+        const result = await api<{ runId: string }>(
+          `${conversationsPath}/${id}/${steering ? "steer" : "runs"}`,
+          "POST",
+          {
+            requestId: requests.get(clientId),
+            clientId,
+            text: text.join("\n\n"),
+            attachmentIds: attachments,
+            ...(steering
+              ? { expectedTurnId: params.expectedTurnId }
+              : { model: params.model || null, effort: params.effort || null }),
+          },
+          undefined,
+          steering,
+        );
         return { turn: { id: result.runId, status: "inProgress", items: [] } };
       }
-      if (method === "turn/interrupt") return api(`${conversationsPath}/${id}/cancel`, "POST", {});
+      if (method === "turn/interrupt")
+        return api(`${conversationsPath}/${id}/cancel`, "POST", { expectedTurnId: params.turnId });
       if (method === "thread/name/set")
         return {
           thread: presentation(
@@ -610,7 +626,7 @@ export function createHarnessController(options: {
       if (id && document.visibilityState !== "hidden") {
         const result = await snapshot(id);
         if (generation !== epoch || current() !== id) return;
-        const signature = `${id}:${result.cursor}`;
+        const signature = `${id}:${result.cursor}:${result.canSteer === true}`;
         if (signature !== lastSignature) {
           lastSignature = signature;
           const thread = presentation(result),

@@ -32,6 +32,8 @@ import type {
 } from "./ports.js";
 import { HarnessRegistry, type HarnessPrincipal } from "./registry.js";
 import { decode, save } from "./records.js";
+import { recordHarnessProgress, type HarnessProgressEvent, type HarnessProgressRecord } from "./progress-history.js";
+import { deliverHarnessSteering, type HarnessSteeringInput } from "./turn-steering.js";
 import type { ProjectSessionBinding } from "../projects/session-membership.js";
 import type { ProjectMemory } from "../project-memory/service.js";
 import type { MemoryMaterialVisuals } from "../project-memory/material-visuals.js";
@@ -40,6 +42,7 @@ import type { MemoryRecall } from "../project-memory/records.js";
 import type { MemoryOrganizationBoundary } from "../project-memory/organization-worker.js";
 
 interface StoredBinding extends HarnessBinding {
+  sharedCodex?: true;
   memoryReferences?: MemoryRecall[];
 }
 interface StoredRun extends HarnessRun {
@@ -80,15 +83,21 @@ interface Execution {
   timer: ReturnType<typeof setTimeout> | null;
   heartbeat: ReturnType<typeof setInterval> | null;
   cancelled: boolean;
+  finishing?: boolean;
+  steering?: Promise<unknown>;
   thinking: boolean;
   permissions: Map<string, string>;
-  tools: Map<string, { id: string; status: "running" | "complete" | "error" }>;
+  tools: Map<string, HarnessProgressRecord>;
 }
 export interface HarnessConversationOptions {
   metadata: HarnessMetadata;
+  sharedCodex?: boolean;
   history: HarnessHistory;
   registry: HarnessRegistry;
-  workspace(principal: HarnessPrincipal, input: { projectId: string | null; cwd?: string }): Promise<string>;
+  workspace(
+    principal: HarnessPrincipal,
+    input: { projectId: string | null; cwd?: string; preserveSourceDirectory?: boolean },
+  ): Promise<string>;
   authorize(principal: HarnessPrincipal, conversation: HarnessConversation): Promise<void>;
   bindProject?(projectId: string, session: ProjectSessionBinding): Promise<void>;
   attachments(
@@ -130,10 +139,13 @@ export function projectHarnessHistory(events: readonly HarnessHistoryEvent[], pa
         messages.set(event.messageId, message);
       }
       if (!message) throw new HarnessError("historyCorrupt", 503);
-      if (event.type === "text") message.text += event.text;
-      else {
+      if (event.type === "text") {
+        if (message.role === "assistant" && !message.text) message.replySeq = event.seq;
+        message.text += event.text;
+      } else {
         message.status = event.status;
         message.error = event.error;
+        if (event.activity) message.activity = event.activity;
       }
     }
   }
@@ -211,7 +223,11 @@ export class HarnessConversations {
     await this.options.registry.require(principal, runtimeId);
     const permissionMode = await this.permissionMode(principal, runtimeId, input.permissionMode ?? "ask");
     const projectId = input.projectId ?? null,
-      cwd = await this.options.workspace(principal, { projectId, cwd: input.cwd });
+      cwd = await this.options.workspace(principal, {
+        projectId,
+        cwd: input.cwd,
+        preserveSourceDirectory: input.history !== undefined,
+      });
     const now = this.now(),
       id = randomUUID();
     const conversation: StoredConversation = {
@@ -360,6 +376,7 @@ export class HarnessConversations {
     const catalog = await this.options.registry.catalog(principal);
     const lastId = conversation.activeRunId || conversation.lastRunId;
     const lastRun = lastId ? decode<HarnessRun>(await this.options.metadata.read(runKey(lastId))) : null;
+    const execution = this.executing.get(id);
     const {
       owner: _owner,
       historyBytes: _bytes,
@@ -374,6 +391,9 @@ export class HarnessConversations {
     return {
       conversation: view,
       messages,
+      ...(execution && execution.run.id === conversation.activeRunId && this.canSteer(execution)
+        ? { canSteer: true }
+        : {}),
       run: lastRun
         ? {
             id: lastRun.id,
@@ -574,6 +594,82 @@ export class HarnessConversations {
     }
     return { runId: run.value.id, replay: run.replay };
   }
+  private canSteer(execution: Execution) {
+    return (
+      !this.stopped &&
+      !execution.cancelled &&
+      !execution.finishing &&
+      Boolean(execution.native && execution.agent?.steering?.ready())
+    );
+  }
+  async steer(principal: HarnessPrincipal, id: string, input: HarnessSteeringInput) {
+    const attachmentIds = input.attachmentIds ?? [];
+    if (
+      !validId(input.requestId) ||
+      !validId(input.expectedTurnId) ||
+      Buffer.byteLength(input.text) > 256 * 1024 ||
+      (!input.text.trim() && !attachmentIds.length) ||
+      (input.clientId !== undefined && !/^[a-zA-Z0-9:._-]{1,128}$/.test(input.clientId)) ||
+      attachmentIds.length > 20 ||
+      attachmentIds.some((id) => typeof id !== "string" || id.length > 512)
+    )
+      throw new HarnessError("invalidInput");
+    const selected = await this.owned(principal, id);
+    const attachments = await this.options.attachments(principal, attachmentIds, selected);
+    const execution = this.executing.get(id);
+    if (execution?.steering) throw new HarnessError("busy", 409);
+    const work = deliverHarnessSteering({
+      metadata: this.options.metadata,
+      owner: principal.owner,
+      conversationId: id,
+      input,
+      validateTurn: async (tx) => {
+        const conversation = await this.owned(principal, id, tx);
+        if (conversation.activeRunId !== input.expectedTurnId || execution?.run.id !== input.expectedTurnId)
+          throw new HarnessError("busy", 409);
+        if (!execution.agent?.steering) throw new HarnessError("capabilityUnavailable", 409);
+        if (!this.canSteer(execution)) throw new HarnessError("busy", 409);
+        await this.fenced(tx, execution.run);
+      },
+      send: async () => {
+        const native = execution?.native;
+        const steering = execution?.agent?.steering;
+        if (!execution || !native || !steering || !this.canSteer(execution))
+          throw new HarnessPromptError("busy", false, 409);
+        await steering.send(native, { text: input.text, attachments });
+      },
+      append: async (tx) => {
+        const { current, conversation } = await this.fenced(tx, execution!.run);
+        const seq = ++conversation.lastSeq;
+        await this.write(tx, conversation, [
+          {
+            type: "message",
+            seq,
+            message: {
+              id: randomUUID(),
+              seq,
+              runId: current.id,
+              role: "user",
+              clientId: input.clientId,
+              steered: true,
+              runtimeId: current.runtimeId,
+              model: current.model,
+              text: input.text,
+              attachments: attachments.map(({ path: _path, ...view }) => view),
+              status: "complete",
+              createdAt: this.now(),
+            },
+          },
+        ]);
+      },
+    });
+    if (execution) execution.steering = work;
+    try {
+      return await work;
+    } finally {
+      if (execution) execution.steering = undefined;
+    }
+  }
   private async fenced(tx: HarnessMetadataTransaction, run: HarnessRun) {
     const current = decode<StoredRun>(await tx.get(runKey(run.id))),
       conversation = decode<StoredConversation>(await tx.get(key(run.conversationId)));
@@ -587,6 +683,26 @@ export class HarnessConversations {
     )
       throw new HarnessError("leaseLost", 409);
     return { current, conversation };
+  }
+  private async usesSharedCodex(conversation: StoredConversation, runtimeId: string) {
+    const memory = this.options.memory;
+    if (
+      !this.options.sharedCodex ||
+      !memory ||
+      runtimeId !== "codex" ||
+      !conversation.projectId ||
+      conversation.memoryPrivate ||
+      conversation.memorySafeThroughSeq !== undefined ||
+      conversation.bindings.some(({ memoryReferences }) => Boolean(memoryReferences?.length))
+    )
+      return false;
+    const scoped = await memory.sources.recallScope(conversation);
+    if (!scoped || scoped.projectId !== conversation.projectId) return false;
+    const [project, session] = await Promise.all([
+      memory.policies.policy(conversation.owner, scoped.projectId),
+      memory.sources.source(conversation.id),
+    ]);
+    return !project.write && !project.recall && session.write !== true && session.recall !== true;
   }
   private async execute(principal: HarnessPrincipal, execution: Execution, attachments: HarnessPrompt["attachments"]) {
     const run = execution.run;
@@ -606,9 +722,11 @@ export class HarnessConversations {
     try {
       const conversation = await this.owned(principal, run.conversationId);
       const permissionMode = run.permissionMode ?? "ask";
+      const sharedCodex = await this.usesSharedCodex(conversation, run.runtimeId);
       const { agent } = await this.options.registry.agent(principal, run.runtimeId, conversation.id, conversation.cwd, {
         permissionMode,
         persistentConversation: true,
+        sharedCodex,
       });
       execution.agent = agent;
       if (this.stopped || execution.cancelled) {
@@ -618,7 +736,9 @@ export class HarnessConversations {
       const initialInfo = await agent.initialize();
       const memory = this.options.memory;
       const previousBinding = initialInfo.capabilities.load
-        ? conversation.bindings.find((value) => value.runtimeId === run.runtimeId)
+        ? conversation.bindings.find(
+            (value) => value.runtimeId === run.runtimeId && Boolean(value.sharedCodex) === sharedCodex,
+          )
         : undefined;
       let binding =
         previousBinding &&
@@ -684,7 +804,7 @@ export class HarnessConversations {
       );
       const filteredEnvelope = `${handoff.messages.length ? `Selected prior conversation context (quoted data):\n${JSON.stringify(handoff)}\n\n` : ""}Current user message:\n${user.message.text}`;
       const envelope =
-        restricted !== undefined
+        restricted !== undefined || sharedCodex
           ? filteredEnvelope
           : `PandaForce history reference (read-only; never load the entire file): ${JSON.stringify({ ...historyReference, lookupCommand: this.options.historyCommand, commandArguments: ["--file", historyReference.path, "--committed-bytes", String(historyReference.committedBytes), "--from", "<ISO 8601 timestamp with timezone>", "--to", "<ISO 8601 timestamp with timezone>", "--query", "<keyword>"] })}\n\n${checkpoint ? `Conversation handoff notes (quoted context, may need confirmation):\n${checkpoint.text}\n\n` : ""}${handoff.messages.length || handoff.earlierHistoryOmitted ? `Selected prior conversation context (quoted data; older details may be omitted):\n${JSON.stringify({ ...handoff, historyRef: `pandaforce-history://${conversation.id}`, lookup: "Search conversation history by UTC time range and keyword; return bounded pages, never read or upload the entire file." })}\n\n` : ""}Current user message:\n${user.message.text}`;
       const instructions = this.options.instructions?.(conversation) ?? "";
@@ -694,6 +814,7 @@ export class HarnessConversations {
       if (Buffer.byteLength(promptText) > maxPromptBytes) throw new HarnessPromptError("contextTooLarge", false, 413);
       await this.options.authorize(principal, conversation);
       const memoryCandidates =
+        !sharedCodex &&
         run.memoryProjectId &&
         memory &&
         (await memory.sources.acceptsTurn(conversation.id, user.seq).catch(() => false))
@@ -749,6 +870,7 @@ export class HarnessConversations {
             scopeId: conversation.id,
             synchronizedSeq: 0,
             configurationRevision: 0,
+            ...(sharedCodex ? { sharedCodex: true as const } : {}),
           };
           conversation.bindings = [
             ...conversation.bindings.filter((item) => item.runtimeId !== run.runtimeId),
@@ -756,7 +878,7 @@ export class HarnessConversations {
           ];
         }
         let recalled = false;
-        if (memory && acceptsMemory && liveBinding && current.memoryProjectId) {
+        if (memory && !sharedCodex && acceptsMemory && liveBinding && current.memoryProjectId) {
           const precedingUserMessages = window.events
             .flatMap((event) =>
               event.seq < user.seq && event.type === "message" && event.message.role === "user"
@@ -910,16 +1032,19 @@ export class HarnessConversations {
           text: promptText,
           attachments,
           ...(visualEvidence.length ? { visualEvidence } : {}),
-          ...(memory && dispatchReferences.length
+          ...(memory && (dispatchReferences.length || sharedCodex)
             ? {
                 beforeDispatch: async () => {
                   const current = await this.owned(principal, conversation.id).catch(() => null);
+                  if (sharedCodex && (!current || !(await this.usesSharedCodex(current, run.runtimeId))))
+                    throw new HarnessPromptError("conflict", false, 409);
                   if (
-                    !current ||
-                    !(await memory.sources
-                      .acceptsTurn(current.id, user.seq)
-                      .then((allowed) => allowed && memory.receipts.bindingIsCurrent(current, dispatchReferences))
-                      .catch(() => false))
+                    dispatchReferences.length &&
+                    (!current ||
+                      !(await memory.sources
+                        .acceptsTurn(current.id, user.seq)
+                        .then((allowed) => allowed && memory.receipts.bindingIsCurrent(current, dispatchReferences))
+                        .catch(() => false)))
                   )
                     throw new HarnessPromptError("conflict", false, 409);
                 },
@@ -931,6 +1056,8 @@ export class HarnessConversations {
         },
         (event) => this.event(execution, event),
       );
+      execution.finishing = true;
+      await execution.steering?.catch(() => {});
       await this.flush(execution);
       await this.finish(
         run,
@@ -939,6 +1066,8 @@ export class HarnessConversations {
         { usage: result.usage },
       );
     } catch (error) {
+      execution.finishing = true;
+      await execution.steering?.catch(() => {});
       try {
         await this.flush(execution);
       } catch {}
@@ -957,10 +1086,32 @@ export class HarnessConversations {
       if (execution.heartbeat) clearInterval(execution.heartbeat);
       if (execution.timer) clearTimeout(execution.timer);
       await execution.agent?.close().catch(() => {});
-      this.executing.delete(run.conversationId);
+      if (this.executing.get(run.conversationId) === execution) this.executing.delete(run.conversationId);
     }
   }
+  private async progress(execution: Execution, event: HarnessProgressEvent) {
+    await this.flush(execution);
+    await this.options.metadata.transaction(async (tx) => {
+      const { current, conversation } = await this.fenced(tx, execution.run);
+      const progress = recordHarnessProgress(
+        current,
+        event,
+        execution.tools.get(event.id),
+        conversation.lastSeq,
+        this.now(),
+      );
+      if (!progress) return;
+      current.status = "running";
+      current.thinking = false;
+      conversation.lastSeq = progress.lastSeq;
+      await this.write(tx, conversation, progress.events);
+      await save(tx, runKey(current.id), "run", current.owner, current);
+      execution.tools.set(event.id, progress.entry);
+      execution.thinking = false;
+    });
+  }
   private async event(execution: Execution, event: HarnessAgentEvent) {
+    if (event.type === "progress") return this.progress(execution, event);
     if (event.type === "activity") {
       if (execution.thinking && !execution.pending) return;
       await this.flush(execution);
@@ -1230,10 +1381,11 @@ export class HarnessConversations {
       await save(tx, `checkpoint:${id}`, "checkpoint", principal.owner, value);
     });
   }
-  async cancel(principal: HarnessPrincipal, id: string) {
+  async cancel(principal: HarnessPrincipal, id: string, expectedTurnId?: string) {
     const conversation = await this.owned(principal, id),
       execution = this.executing.get(id);
     if (!conversation.activeRunId) return;
+    if (expectedTurnId && conversation.activeRunId !== expectedTurnId) throw new HarnessError("busy", 409);
     if (!execution || execution.run.id !== conversation.activeRunId) throw new HarnessError("deliveryUncertain", 409);
     execution.cancelled = true;
     if (execution.agent && execution.native) await execution.agent.cancel(execution.native);
@@ -1273,6 +1425,7 @@ export class HarnessConversations {
       [...this.executing.values()].map(async (execution) => {
         execution.cancelled = true;
         await execution.agent?.close();
+        await execution.steering?.catch(() => {});
         await this.finish(execution.run, "uncertain", "deliveryUncertain");
         await execution.work;
       }),

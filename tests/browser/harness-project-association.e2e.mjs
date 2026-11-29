@@ -210,14 +210,23 @@ try {
           await page.waitForFunction((id) => globalThis.__pandaForceDebug?.state.active?.id === id, nativeId);
           await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
           await page.locator("#prompt").fill("Keep imported draft");
+          const assignmentRequests = saves;
+          const importResponse = page.waitForResponse(
+            (response) => new URL(response.url()).pathname === "/api/personal/harness/import",
+          );
           await page.locator("#harnessButton").click();
           await page.locator('[data-harness-select="grok-local"]').click();
+          const response = await importResponse;
+          assert.equal(response.status(), 201, await response.text());
+          const { conversation } = await response.json();
+          assert.equal(conversation.projectId, b.id);
+          assert.equal(conversation.cwd, app.alpha);
           await page.locator("#harnessMenu").waitFor({ state: "hidden" });
           await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.active?.id?.startsWith("harness:"));
           const imported = await page.evaluate(() => globalThis.__pandaForceDebug.state.active.id);
-          await waitFor(async () =>
-            (await api("/api/projects")).assignments.some((s) => s.id === imported && s.projectId === b.id),
-          );
+          assert.equal(imported, "harness:" + conversation.id);
+          assert((await api("/api/projects")).assignments.some((s) => s.id === imported && s.projectId === b.id));
+          assert.equal(saves, assignmentRequests, "Opening the imported session must not send another assignment");
           assert.equal(await page.locator("#prompt").inputValue(), "Keep imported draft");
         }
         assert.deepEqual(errors, []);

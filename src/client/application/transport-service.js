@@ -28,6 +28,7 @@ export function assembleTransport({ t, state, mutations }) {
     applyHarnessRuntime: harness.applyRuntime,
     harnessAvailable: harness.available,
     harnessManaged: harness.managed,
+    canSteerTurn: (turnId) => !harness.managed() || harness.canSteer(turnId),
     harnessContext: harness.context,
     respondToEngine: transport.respondToEngine,
     clearTransportReconnectTimer: transport.clearTransportReconnectTimer,

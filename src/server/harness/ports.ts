@@ -107,6 +107,14 @@ export interface HarnessNativeSession {
 }
 export type HarnessAgentEvent =
   | { type: "activity" }
+  | {
+      type: "progress";
+      id: string;
+      activity: import("../../shared/harness/contracts.js").HarnessActivity;
+      status: "running" | "complete" | "error";
+      delta?: string;
+      finalText?: string;
+    }
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
   | { type: "tool"; id: string; name: string; status: "running" | "complete" | "error"; text?: string }
@@ -133,6 +141,13 @@ export interface HarnessOpenOptions {
   discoverModels?: boolean;
 }
 
+export type HarnessSteeringInput = Pick<HarnessPrompt, "text" | "attachments">;
+
+export interface HarnessSteering {
+  ready(): boolean;
+  send(session: HarnessNativeSession, input: HarnessSteeringInput): Promise<void>;
+}
+
 export interface HarnessAgent {
   initialize(): Promise<HarnessAgentInfo>;
   create(cwd: string, options?: HarnessOpenOptions): Promise<HarnessNativeSession>;
@@ -142,6 +157,7 @@ export interface HarnessAgent {
     input: HarnessPrompt,
     emit: (event: HarnessAgentEvent) => Promise<void>,
   ): Promise<{ stopReason: "complete" | "cancelled"; usage?: TokenCount }>;
+  steering?: HarnessSteering;
   cancel(session: HarnessNativeSession): Promise<void>;
   respondPermission(id: string, optionId: string | null): Promise<void>;
   close(): Promise<void>;
@@ -156,6 +172,7 @@ export interface HarnessAgentFactory {
       application?: HarnessApplicationPolicy;
       permissionMode?: HarnessPermissionMode;
       persistentConversation?: boolean;
+      sharedCodex?: boolean;
     },
   ): Promise<HarnessAgent>;
 }

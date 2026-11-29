@@ -6,7 +6,13 @@ import type { HarnessPermission } from "../../shared/harness/contracts.js";
 export type HarnessSnapshot = HarnessConversationSnapshot & { permissions: HarnessPermission[] };
 export const conversationsPath = "/api/personal/harness/conversations";
 export function harnessApi(t: Translate) {
-  return async function api<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+  return async function api<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    signal?: AbortSignal,
+    mutationMayHaveCommitted = false,
+  ): Promise<T> {
     try {
       const response = await request(path, {
         method,
@@ -18,10 +24,16 @@ export function harnessApi(t: Translate) {
       if (!response.ok)
         throw Object.assign(new Error(errorText(value, t, "harness.errorUnavailable")), {
           code: typeof value === "object" && value && "code" in value ? value.code : "unavailable",
+          deliveryUncertain:
+            typeof value === "object" && value && "code" in value && value.code === "deliveryUncertain",
+          harnessResponse: true,
         });
       return value as T;
     } catch (error) {
-      if (error instanceof Error && "code" in error) throw error;
+      if (error instanceof Error && ("harnessResponse" in error || (!mutationMayHaveCommitted && "code" in error)))
+        throw error;
+      if (mutationMayHaveCommitted)
+        throw Object.assign(new Error(t("harness.errorDeliveryUncertain")), { deliveryUncertain: true });
       throw Object.assign(new Error(t("harness.errorUnavailable")), { code: "unavailable" });
     }
   };

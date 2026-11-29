@@ -239,7 +239,7 @@ export async function organizeHistoryPage(input: {
       !["complete", "error", "cancelled", "uncertain"].includes(run.status) ||
       run.owner !== input.owner ||
       run.conversationId !== input.conversationId ||
-      run.userMessageId !== message.id
+      (run.userMessageId !== message.id && !message.steered)
     )
       continue;
     const job: MemoryJob = {

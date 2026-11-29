@@ -14,6 +14,7 @@
     "browser/harness-project-association.e2e.mjs",
     "browser/harness-project-model.e2e.mjs",
     "browser/harness-active-composer.e2e.mjs",
+    "browser/harness-codex-conversation-parity.e2e.mjs",
     "browser/harness-usage.e2e.mjs",
     "browser/bot-queue-compact.e2e.mjs",
     "browser/bot-task-actions.e2e.mjs",

@@ -34,6 +34,7 @@ export async function createAppFixture({
   sharedApprovals = false,
   usageRollout = false,
   nativeInputHistory = false,
+  steerableCodex = false,
   completedTurnNotifications = false,
   rejectEphemeralResumes = false,
   unnamedSessions = false,
@@ -221,6 +222,7 @@ const threads=threadStore?(existsSync(threadStore)?JSON.parse(readFileSync(threa
 const saveThreads=()=>{if(threadStore)writeFileSync(threadStore,JSON.stringify(threads.filter(thread=>!ephemeralThreads.has(thread.id))));};
 const ephemeralThreads=new Set();
 const queues=new Map();
+const steerableTurns=new Map();
 const applicationThreads=new Set(), applicationDialogs=new Set(), applicationCalls=new Map(), imageThreads=new Set(), chatThreads=new Set(),memoryThreads=new Set();
 function applicationSave(pending){
  const callId='save-'+pending.run;applicationCalls.set(callId,{...pending,kind:'save'});
@@ -442,6 +444,32 @@ const handleLine=line=>{
     const thread=threads.find(t=>t.id===p.threadId);
     if(${unnamedSessions}&&thread&&!thread.preview)thread.preview=(p.input||[]).filter(x=>x.type==='text').map(x=>x.text).join('\\n');
     result={turn:{id:'turn-'+(++count),status:applicationThreads.has(p.threadId)||knowledgeThreads.has(p.threadId)||chatThreads.has(p.threadId)||memoryThreads.has(p.threadId)?'inProgress':'completed',items:[]}};
+    if(${steerableCodex}&&p.input?.[0]?.text?.includes('Start the comparison turn.')){
+      const turn=result.turn;turn.status='inProgress';
+      const publish=(method,item)=>send({method,params:{threadId:p.threadId,turnId:turn.id,item}});
+      const start=(item)=>{turn.items.push(item);publish('item/started',item)};
+      const complete=(item)=>{turn.items[turn.items.findIndex(x=>x.id===item.id)]=item;publish('item/completed',item)};
+      const user={id:'user-'+turn.id,type:'userMessage',content:p.input,clientId:p.clientUserMessageId};turn.items.push(user);
+      thread.turns.push(turn);thread.status={type:'active'};
+      steerableTurns.set(p.threadId,{turn,send,complete,publish});
+      saveThreads();
+      send({id:m.id,result});
+      send({method:'turn/started',params:{threadId:p.threadId,turn}});
+      publish('item/completed',user);
+      const thinking={id:'reasoning-'+turn.id,type:'reasoning',summary:[],status:'inProgress'};
+      start(thinking);
+      send({method:'item/reasoning/summaryTextDelta',params:{threadId:p.threadId,turnId:turn.id,itemId:thinking.id,summaryIndex:0,delta:'Comparing the supplied details.'}});
+      complete({...thinking,summary:['Comparing the supplied details.'],status:'completed'});
+      const commentary={id:'commentary-'+turn.id,type:'agentMessage',phase:'commentary',text:'',status:'inProgress'};
+      start(commentary);
+      send({method:'item/agentMessage/delta',params:{threadId:p.threadId,turnId:turn.id,itemId:commentary.id,delta:'I am checking the requirements.'}});
+      complete({...commentary,text:'I am checking the requirements.',status:'completed'});
+      const command={id:'command-'+turn.id,type:'commandExecution',command:'printf progress-check',status:'inProgress'};
+      start(command);
+      send({method:'item/commandExecution/outputDelta',params:{threadId:p.threadId,turnId:turn.id,itemId:command.id,delta:'progress-check'}});
+      complete({...command,aggregatedOutput:'progress-check',exitCode:0,status:'completed'});
+      return;
+    }
     if(${applicationMemory}&&p.input?.[0]?.text?.startsWith('{"key":')&&p.input[0].text.includes('"variants":')){
       const context=JSON.parse(p.input[0].text),run=result.turn.id;
       const gate=${JSON.stringify(join(dir, "memory-conflict-release"))};
@@ -516,6 +544,25 @@ const handleLine=line=>{
     if(threadStore&&thread){thread.turns.push({...result.turn,items:[{type:'userMessage',content:p.input}]});saveThreads();}
     if(${completedTurnNotifications}&&result.turn.status==='completed')setTimeout(()=>send({method:'turn/completed',params:{threadId:p.threadId,turn:result.turn}}),20);
     send({method:'thread/status/changed',params:{threadId:p.threadId,status:{type:'idle'}}});
+  }else if(m.method==='turn/steer'&&${steerableCodex}){
+    const active=steerableTurns.get(p.threadId);
+    if(!active||active.turn.id!==p.expectedTurnId){
+      send({id:m.id,error:{code:-32600,message:'No active turn to steer'}});return;
+    }
+    const {turn, publish}=active;
+    const item={id:'supplement-'+turn.id,type:'userMessage',content:p.input,clientId:p.clientUserMessageId};
+    turn.items.push(item);
+    publish('item/completed',item);
+    send({id:m.id,result:{turnId:turn.id}});
+    const final={id:'final-'+turn.id,type:'agentMessage',phase:'final_answer',text:'Accepted '+p.input[0].text,status:'completed'};
+    turn.items.push(final);
+    publish('item/completed',final);
+    turn.status='completed';
+    threads.find(thread=>thread.id===p.threadId).status={type:'idle'};
+    steerableTurns.delete(p.threadId);
+    saveThreads();
+    send({method:'turn/completed',params:{threadId:p.threadId,turn}});
+    return;
   }else if(m.method==='thread/queue/add'){
     const queuedSubmission={id:'queue-'+(++count),clientUserMessageId:p.clientUserMessageId,input:p.input};
     queues.set(p.threadId,[queuedSubmission]);result={queuedSubmission};

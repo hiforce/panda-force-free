@@ -60,7 +60,7 @@ For example, mount your own host `/srv/panda-projects` at `/srv/panda-projects` 
 
 With external directories disabled, browser directory/file roots and native history access are restricted, and refresh uses a new cache scope. Restart and refresh after changing this setting. This is a browser visibility policy; native command access is still governed by the engine's permissions. Application-owned attachments remain available through their authorized routes. Native session records stay in the engine's own state directory rather than moving into project folders.
 
-The Compose service is `panda-force`; its release image is `hiforceai/panda-force:0.2.6`. Volumes are `panda-force-state`, `panda-force-model-state` and `panda-force-workspace`, with a Compose project prefix. The Grok overlay adds separate account and socket volumes. The account service owns the account volume; the socket volume holds communication state and does not replace an account backup.
+The Compose service is `panda-force`; its release image is `hiforceai/panda-force:0.2.7`. Volumes are `panda-force-state`, `panda-force-model-state` and `panda-force-workspace`, with a Compose project prefix. The Grok overlay adds separate account and socket volumes. The account service owns the account volume; the socket volume holds communication state and does not replace an account backup.
 
 For existing volumes, set `PANDA_FORCE_STATE_VOLUME_NAME`, `PANDA_FORCE_MODEL_VOLUME_NAME` and `PANDA_FORCE_WORKSPACE_VOLUME_NAME` to their actual Docker names before recreating the service. For absolute host-directory mounts, use `PANDA_FORCE_HOME_HOST`, `PANDA_FORCE_MODEL_HOME_HOST` and `PANDA_FORCE_WORKSPACE_HOST`. Renaming defaults does not migrate or delete old data.
 

@@ -90,12 +90,11 @@ export function assembleSubmission({
       turnId = composerPort.activeTurnId();
     let thread = state.active;
     const button = $("#sendButton");
-    const managed = transportPort.harnessManaged();
     const stopRequested = event.submitter === button && button.dataset.submitMode === "stop";
-    if (managed && stopRequested && !turnId) return;
-    if (managed && turnId && thread) {
-      if (questionAnswer) throw Error(t("harness.errorBusy"));
-      if (!stopRequested || button.dataset.turnId !== turnId) return;
+    const canSteer = !turnId || transportPort.canSteerTurn(turnId);
+    if (!canSteer && questionAnswer) throw Error(t("harness.errorBusy"));
+    if (stopRequested) {
+      if (!turnId || !thread || button.dataset.turnId !== turnId) return;
       const token = Symbol();
       deliveryPort.lock(submissionKey, token);
       try {
@@ -107,6 +106,7 @@ export function assembleSubmission({
       }
       return;
     }
+    if (!canSteer) return;
     const goalCommand = !questionAnswer && !attachments.length ? commandsPort.parseGoalCommand(text) : null;
     if (goalCommand) {
       try {

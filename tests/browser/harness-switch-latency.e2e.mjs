@@ -86,23 +86,40 @@ try {
         const trigger = page.locator("#harnessButton"),
           menu = page.locator("#harnessMenu"),
           target = menu.locator(`[data-harness-select="${id}"]`);
+        const discoveryUrl = (url) => url.pathname === "/api/model-catalog" && url.searchParams.get("runtimeId") === id;
+        let releaseDiscovery;
+        let discoveryStarted;
+        const coldDiscovery = new Promise((resolve) => {
+          discoveryStarted = resolve;
+        });
+        await page.route(
+          discoveryUrl,
+          async (route) => {
+            await new Promise((resolve) => {
+              releaseDiscovery = resolve;
+              discoveryStarted();
+            });
+            await route.continue();
+          },
+          { times: 1 },
+        );
         const start = performance.now();
         await trigger.click();
         await target.click();
-        assert.equal(await trigger.getAttribute("aria-busy"), "true");
-        const switching = await page.evaluate(() =>
-          globalThis[Symbol.for("PandaForce.browserI18n")].t("harness.switching"),
-        );
-        assert.match(await trigger.getAttribute("aria-label"), new RegExp(switching));
-        assert.equal(await target.locator('[role="status"]').innerText(), switching);
-        await page.screenshot({ path: join(out, "switching-" + suffix + ".png") });
-        await menu.waitFor({ state: "hidden" });
+        await coldDiscovery;
+        try {
+          await menu.waitFor({ state: "hidden" });
+          assert.equal(await trigger.getAttribute("aria-busy"), "false");
+          assert.match(await trigger.getAttribute("aria-label"), /Grok/);
+          await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "loading");
+          await page.screenshot({ path: join(out, "loading-models-" + suffix + ".png") });
+        } finally {
+          releaseDiscovery();
+        }
         await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "ready");
         const coldMs = Math.round(performance.now() - start);
         assert.equal(requests.length, 1, "Warm-up, selection and model projection must share one discovery");
         assert.equal(await page.locator("#prompt").inputValue(), draft);
-        assert.equal(await trigger.getAttribute("aria-busy"), "false");
-        assert.match(await trigger.getAttribute("aria-label"), /Grok/);
         await trigger.click();
         await menu.locator('[data-harness-select="codex"]').click();
         await menu.waitFor({ state: "hidden" });
@@ -117,43 +134,6 @@ try {
         assert.equal(requests.length, 1);
         assert.equal(await page.locator("#prompt").inputValue(), draft);
         if (locale === "en") {
-          await trigger.click();
-          await menu.locator('[data-harness-select="codex"]').click();
-          await menu.waitFor({ state: "hidden" });
-          const catalog = await api("/api/model-catalog", undefined, "GET"),
-            current = catalog.runtimes.find((runtime) => runtime.id === id);
-          await api("/api/harness-runtimes/" + id, { ...current, name: "Grok retry " + suffix }, "PATCH");
-          let rejectFirst;
-          await page.route("**/api/model-catalog?runtimeId=" + id, async (route) => {
-            if (!rejectFirst) {
-              await new Promise((resolve) => {
-                rejectFirst = resolve;
-              });
-              await route.abort("failed");
-            } else await route.continue();
-          });
-          const updated = page.waitForResponse(
-            (response) => new URL(response.url()).pathname === "/api/harness-runtimes",
-          );
-          await page.evaluate(() => dispatchEvent(new Event("panda-force:harness-runtimes-updated")));
-          await updated;
-          await trigger.click();
-          await target.click();
-          await page.waitForFunction(
-            () => document.querySelector("#harnessButton").getAttribute("aria-busy") === "true",
-          );
-          assert(rejectFirst);
-          rejectFirst();
-          await page.locator("#persistentErrors .persistent-error").first().waitFor();
-          await page.waitForFunction(
-            () => document.querySelector("#harnessButton").getAttribute("aria-busy") === "false",
-          );
-          assert.match(await trigger.getAttribute("aria-label"), /Codex/);
-          assert.equal(await page.locator("#prompt").inputValue(), draft);
-          await target.click();
-          await menu.waitFor({ state: "hidden" });
-          await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "ready");
-          assert.match(await trigger.getAttribute("aria-label"), /Grok/);
           const native = await api("/api/rpc", {
             id: crypto.randomUUID(),
             method: "thread/start",
@@ -179,6 +159,51 @@ try {
           await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "ready");
           assert.match(await trigger.getAttribute("aria-label"), /Codex/);
           assert.equal(await page.locator("#prompt").inputValue(), draft);
+          const catalog = await api("/api/model-catalog", undefined, "GET"),
+            current = catalog.runtimes.find((runtime) => runtime.id === id);
+          await api("/api/harness-runtimes/" + id, { ...current, name: "Grok retry " + suffix }, "PATCH");
+          const updated = page.waitForResponse(
+            (response) => new URL(response.url()).pathname === "/api/harness-runtimes",
+          );
+          await page.evaluate(() => dispatchEvent(new Event("panda-force:harness-runtimes-updated")));
+          await updated;
+          let failDiscovery;
+          const failing = (route) =>
+            new Promise((resolve) => {
+              failDiscovery = resolve;
+            }).then(() => route.abort("failed"));
+          await page.route(discoveryUrl, failing, { times: 1 });
+          const request = page.waitForRequest((request) => discoveryUrl(new URL(request.url())));
+          const switched = page.waitForResponse(
+            (response) =>
+              response.request().method() === "PATCH" &&
+              new URL(response.url()).pathname === "/api/personal/harness/conversations/" + importedId.slice(8),
+          );
+          await trigger.click();
+          await target.click();
+          await request;
+          try {
+            assert.equal((await switched).status(), 200);
+            await menu.waitFor({ state: "hidden" });
+            assert.match(await trigger.getAttribute("aria-label"), /Grok/);
+            assert.equal(await trigger.getAttribute("aria-busy"), "false");
+            assert.equal(await page.locator("#prompt").inputValue(), draft);
+          } finally {
+            failDiscovery();
+          }
+          await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "error");
+          await page.locator("#persistentErrors .persistent-error").first().waitFor();
+          await trigger.click();
+          await menu.locator('[data-harness-select="codex"]').click();
+          await menu.waitFor({ state: "hidden" });
+          assert.match(await trigger.getAttribute("aria-label"), /Codex/);
+          await trigger.click();
+          await target.click();
+          await menu.waitFor({ state: "hidden" });
+          await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "ready");
+          assert.match(await trigger.getAttribute("aria-label"), /Grok/);
+          assert.equal(await page.evaluate(() => globalThis.__pandaForceDebug?.state.active.id), importedId);
+          assert.equal(await page.locator("#prompt").inputValue(), draft);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
         assert.deepEqual(errors, []);
@@ -190,7 +215,7 @@ try {
           warmMs,
           coldDiscoveryRequests: 1,
           repeatedDiscoveryRequests: 0,
-          immediateProgress: true,
+          switchedBeforeModelDiscovery: true,
           draftPreserved: true,
           failureRecovery: locale === "en",
         });

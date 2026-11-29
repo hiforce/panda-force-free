@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
+import { AcpSessionAgent } from "../../src/server/harness/adapters/acp-session.js";
 import { HarnessRegistry } from "../../src/server/harness/registry.js";
 import { HarnessConversations, type HarnessConversationOptions } from "../../src/server/harness/conversations.js";
 import { HarnessStdioTransport } from "../../src/server/harness/adapters/stdio.js";
@@ -438,7 +439,9 @@ async function fixture(
   options: {
     fail?: boolean;
     hold?: boolean;
+    steer?: (text: string) => Promise<void>;
     memory?: boolean;
+    sharedCodex?: boolean;
     projectBinding?: (id: string) => Promise<ProjectSessionMembership | null>;
     beforeOpen?: () => Promise<void>;
     modelReview?: ModelReviewPort;
@@ -453,6 +456,7 @@ async function fixture(
     metadata = new SQLiteHarnessMetadata(join(directory, "metadata.sqlite"));
   const prompts: Array<{ runtime: string; session: string; cwd: string; text: string; model: string | null }> = [];
   const openedModes: Array<HarnessPermissionMode | undefined> = [];
+  const sharedConnections: boolean[] = [];
   let opened = 0,
     closed = 0;
   const open = async (cwd: string, id = randomUUID()) => {
@@ -470,7 +474,7 @@ async function fixture(
       kind: id === "codex" ? ("codex" as const) : ("grok-build" as const),
       deployment: "local" as const,
       factory: {
-        create: async (): Promise<HarnessAgent> => ({
+        create: async (_runtime, scope): Promise<HarnessAgent> => ({
           initialize: async () => options.initialInfo ?? info,
           create: async (cwd, config) => {
             openedModes.push(config?.permissionMode);
@@ -481,12 +485,21 @@ async function fixture(
             return open(cwd, id);
           },
           prompt: async (session, input, emit) => {
+            sharedConnections.push(scope.sharedCodex === true);
             prompts.push({ runtime: id, session: session.id, cwd: session.cwd, text: input.text, model: input.model });
             if (options.hold) await new Promise<void>((resolve) => (release = resolve));
             if (options.fail) throw Error("disconnect");
             await emit({ type: "text", text: `${id} reply` });
             return { stopReason: "complete" };
           },
+          ...(id === "codex" && options.steer
+            ? {
+                steering: {
+                  ready: () => release !== null,
+                  send: async (_session, input) => options.steer!(input.text),
+                },
+              }
+            : {}),
           cancel: async () => release?.(),
           respondPermission: async () => {},
           close: async () => {
@@ -512,6 +525,7 @@ async function fixture(
     metadata,
     history,
     memory: options.memory ? memory : undefined,
+    sharedCodex: options.sharedCodex,
     registry,
     workspace: async () => directory,
     authorize: async () => {},
@@ -531,11 +545,135 @@ async function fixture(
     conversations,
     prompts,
     openedModes,
+    sharedConnections,
     settleMemory: () => runDueMemory(metadata, memory),
     lifecycle: () => ({ opened, closed }),
     release: () => release?.(),
   };
 }
+test("an existing non-private project conversation resumes through shared Codex without changing its history", async () => {
+  const projectId = "workspace";
+  const f = await fixture({ memory: true, sharedCodex: true });
+  const enabled = await f.memory.policies.configure(administrator.owner, projectId, {
+    revision: 0,
+    write: false,
+    recall: true,
+  });
+  const { conversation } = await f.conversations.create(administrator, { runtimeId: "codex", projectId });
+  const run = async (text: string, id = conversation.id) => {
+    const sent = await f.conversations.submit(administrator, id, { requestId: randomUUID(), text });
+    await eventually(async () => (await f.conversations.snapshot(administrator, id)).run?.status === "complete");
+    return sent.runId;
+  };
+  const original = await run("Existing history");
+  expect(f.sharedConnections).toEqual([false]);
+  await f.memory.policies.configure(administrator.owner, projectId, {
+    revision: enabled.revision,
+    write: false,
+    recall: false,
+  });
+  const resumed = await run("Resume this same conversation");
+  expect(f.sharedConnections).toEqual([false, true]);
+  expect(f.prompts[0]!.session).not.toBe(f.prompts[1]!.session);
+  expect(f.prompts[1]!.cwd).toBe(f.directory);
+  expect(f.prompts[1]!.text).toContain("Existing history");
+  const snapshot = await f.conversations.snapshot(administrator, conversation.id);
+  expect(snapshot.conversation.id).toBe(conversation.id);
+  expect(snapshot.messages.filter(({ role }) => role === "user").map(({ runId }) => runId)).toEqual([
+    original,
+    resumed,
+  ]);
+  const native = await run("Reuse the shared binding");
+  expect(f.prompts[2]!.session).toBe(f.prompts[1]!.session);
+  expect(native).not.toBe(resumed);
+  const privateSession = await f.conversations.create(administrator, {
+    runtimeId: "codex",
+    projectId,
+    memoryPrivate: true,
+  });
+  await run("Stay private", privateSession.conversation.id);
+  expect(f.sharedConnections).toEqual([false, true, true, false]);
+}, 30000);
+
+test("an advertised ACP steering implementation uses the shared interface and never starts a detached turn", async () => {
+  const directory = await temporary();
+  const command = join(import.meta.dir, "../support/antigravity-acp-fixture.mjs");
+  await writeFile(join(directory, "signed-in"), "");
+  await writeFile(join(directory, "enable-steering"), "");
+  const agent = new AcpSessionAgent(
+    {
+      command,
+      cwd: directory,
+      env: {
+        HOME: directory,
+        PATH: process.env.PATH,
+        CLAUDE_CODE_EXECUTABLE: "fixture",
+        CLAUDE_CONFIG_DIR: join(directory, ".claude"),
+        CLAUDE_AGENT_ACP_PROTOCOL: "v1",
+      },
+    },
+    { args: [], effortId: "effort", permissionMode: "ask", permissionModes: ["ask"] },
+  );
+  cleanups.push(() => agent.close());
+  const session = await agent.create(directory);
+  const events: HarnessAgentEvent[] = [];
+  expect(agent.steering.ready()).toBe(false);
+  const run = agent.prompt(
+    session,
+    { text: "claude.hold", attachments: [], model: null, effort: null, operationId: "first" },
+    async (event) => {
+      events.push(event);
+    },
+  );
+  void run.catch(() => {});
+  await eventually(async () => events.some(({ type }) => type === "activity"));
+  expect(agent.steering.ready()).toBe(true);
+  await expect(
+    agent.steering.send(session, { text: "Arrived after the safe point.", attachments: [] }),
+  ).rejects.toMatchObject({ code: "busy", dispatched: false });
+  await agent.steering.send(session, { text: "Use the second detail.", attachments: [] });
+  expect((await run).stopReason).toBe("complete");
+  expect(events).toContainEqual({ type: "text", text: "Fixture applied: Use the second detail." });
+  expect(agent.steering.ready()).toBe(false);
+}, 15000);
+
+test("Codex steering is owned, fenced to the active turn and never replayed after an uncertain acknowledgement", async () => {
+  const received: string[] = [];
+  const f = await fixture({
+    hold: true,
+    steer: async (text) => {
+      received.push(text);
+      if (text === "Unconfirmed") throw new HarnessPromptError("deliveryUncertain", true, 409);
+    },
+  });
+  const { conversation } = await f.conversations.create(administrator, { runtimeId: "codex" });
+  const id = conversation.id;
+  const turn = await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Start" });
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).canSteer === true);
+  const supplement = { requestId: randomUUID(), expectedTurnId: turn.runId, clientId: "local:1", text: "Continue" };
+  await expect(f.conversations.steer({ ...administrator, owner: "other" }, id, supplement)).rejects.toMatchObject({
+    code: "notFound",
+  });
+  await expect(
+    f.conversations.steer(administrator, id, { ...supplement, expectedTurnId: randomUUID() }),
+  ).rejects.toMatchObject({ code: "busy" });
+  expect(await f.conversations.steer(administrator, id, supplement)).toEqual({ runId: turn.runId, replay: false });
+  expect(await f.conversations.steer(administrator, id, supplement)).toEqual({ runId: turn.runId, replay: true });
+  const unconfirmed = { ...supplement, requestId: randomUUID(), text: "Unconfirmed" };
+  await expect(f.conversations.steer(administrator, id, unconfirmed)).rejects.toMatchObject({
+    code: "deliveryUncertain",
+  });
+  await expect(f.conversations.steer(administrator, id, unconfirmed)).rejects.toMatchObject({
+    code: "deliveryUncertain",
+  });
+  expect(received).toEqual(["Continue", "Unconfirmed"]);
+  f.release();
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).run?.status === "complete");
+  expect((await f.conversations.snapshot(administrator, id)).messages.filter((message) => message.steered)).toEqual([
+    expect.objectContaining({ clientId: "local:1", runId: turn.runId, text: "Continue" }),
+  ]);
+}, 30000);
+
 test("project memory learns a completed user's convention, scopes recall and refreshes revoked native bindings", async () => {
   const { conversations, memory, prompts, metadata, settleMemory } = await fixture({ memory: true });
   const projectId = "atlas";

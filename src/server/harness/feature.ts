@@ -45,6 +45,7 @@ export async function createHarnessFeature(options: {
   stateRoot: string;
   defaultCwd: string;
   browseRoots: readonly string[];
+  sharedCodex?: boolean;
   driver: EngineDriver;
   nativeHistory: SessionHistory;
   metadata?: HarnessMetadata;
@@ -116,6 +117,7 @@ export async function createHarnessFeature(options: {
     : undefined;
   const memoryPreviews = new MemoryMaterialPreviews();
   const conversations = new HarnessConversations({
+    sharedCodex: options.sharedCodex,
     metadata,
     history,
     memory,
@@ -139,7 +141,11 @@ export async function createHarnessFeature(options: {
     workspace: async (principal, input) => {
       if (!principal.administrator) throw new HarnessError("forbidden", 403);
       let path = input.cwd || options.defaultCwd;
-      if (input.projectId) path = (await options.project(principal.owner, input.projectId)).path;
+      if (input.projectId) {
+        if (input.preserveSourceDirectory)
+          await options.authorizeProject(principal.owner, input.projectId, "contribute");
+        else path = (await options.project(principal.owner, input.projectId)).path;
+      }
       if (!options.directoryPolicy.allowsPath(path) || !(await stat(path)).isDirectory())
         throw new HarnessError("workspaceUnavailable", 409);
       return realpath(path);
@@ -174,7 +180,11 @@ export async function createHarnessFeature(options: {
       if (isRecord(live) && live.active === true) throw new HarnessError("busy", 409);
       const cwd = native.cwd || options.defaultCwd;
       if (!options.directoryPolicy.allowsPath(cwd)) throw new HarnessError("forbidden", 403);
-      return readHarnessSourcePage(options.nativeHistory, id, cwd);
+      const [source, membership] = await Promise.all([
+        readHarnessSourcePage(options.nativeHistory, id, cwd),
+        options.sessionMembership(id),
+      ]);
+      return { ...source, projectId: membership?.projectId };
     },
   });
   return {

@@ -15,6 +15,7 @@ if (
     process.env.CLAUDE_CODE_OAUTH_TOKEN)
 )
   throw Error("Expected an isolated Claude CLI environment");
+const steerable = () => claude && existsSync(path("enable-steering"));
 const autoApprove = process.argv.slice(3).includes("--dangerously-skip-permissions");
 const provider = claude ? "Claude" : "Antigravity";
 const modelId = claude ? "claude-fixture" : "gemini-fixture";
@@ -80,6 +81,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       id,
       result: {
         protocolVersion: 1,
+        ...(steerable()
+          ? {
+              agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.110.1" },
+              _meta: { steering: { supported: true } },
+            }
+          : {}),
         agentCapabilities: {
           ...(claude ? { auth: { status: {} }, mcpCapabilities: { acp: true } } : { mcpCapabilities: { http: true } }),
           sessionCapabilities: { resume: {} },
@@ -181,6 +188,15 @@ for await (const line of createInterface({ input: process.stdin })) {
         session[effortId] === "medium" ? "Claude Pro fixture reply (medium)." : `${provider} Pro fixture reply.`,
       );
     else complete(`${provider} reply (${session[effortId]}).`);
+  } else if (method === "_session/steering" && steerable()) {
+    if (params.sessionId !== session.id || params._meta?.steering?.idleBehavior !== "promptRequired")
+      throw Error("Missing active-turn delivery guard");
+    if (pending === undefined || params.prompt[0].text === "Arrived after the safe point.") {
+      send({ id, result: { outcome: "promptRequired", reason: "noRunningTurn" } });
+    } else {
+      send({ id, result: { outcome: "injected" } });
+      complete("Fixture applied: " + params.prompt[0].text);
+    }
   } else if (method === "session/cancel") {
     if (pending !== undefined) send({ id: pending, result: { stopReason: "cancelled" } });
     pending = undefined;

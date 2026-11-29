@@ -9,6 +9,8 @@ import type {
   HarnessNativeSession,
   HarnessOpenOptions,
   HarnessPrompt,
+  HarnessSteering,
+  HarnessSteeringInput,
 } from "../ports.js";
 import { AcpTurnEvents, acpPrompt, acpRecord as record, acpText as text, type AcpEmit } from "./acp.js";
 import {
@@ -33,6 +35,21 @@ interface AcpSessionOptions {
   applicationTransport?: "http";
   applicationMeta?: Record<string, unknown>;
   allowApplicationTool?(tool: Record<string, unknown>): boolean | Promise<boolean>;
+}
+
+function supportsExplicitActiveSteering(result: Record<string, unknown>) {
+  const steering = record(record(result._meta).steering);
+  if (steering.supported !== true) return false;
+  if (steering.idleBehavior === "promptRequired") return true;
+  const agent = record(result.agentInfo);
+  if (agent.name !== "@agentclientprotocol/claude-agent-acp") return false;
+  const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(text(agent.version));
+  if (!version) return false;
+  const major = Number(version[1]),
+    minor = Number(version[2]),
+    patch = Number(version[3]);
+  // Older extension versions may start a detached turn if the current turn has already settled.
+  return major > 0 || minor > 110 || (minor === 110 && patch >= 1);
 }
 
 /** The ACP agent owns its native model configuration and session state. */
@@ -60,6 +77,12 @@ export class AcpSessionAgent implements HarnessAgent {
   private session?: HarnessNativeSession;
   private emit: AcpEmit | null = null;
   private cancelled = false;
+  private promptDispatched = false;
+  private steeringSupported = false;
+  readonly steering: HarnessSteering = {
+    ready: () => this.steeringSupported && this.promptDispatched && !this.cancelled,
+    send: (session, input) => this.steer(session, input),
+  };
   private options: Record<string, unknown>[] = [];
   private readonly discoveredModels = new Map<string, HarnessAgentInfo["models"][number]>();
   private defaultModel: string | null = null;
@@ -92,6 +115,7 @@ export class AcpSessionAgent implements HarnessAgent {
       if (result.protocolVersion !== 1) throw new HarnessError("invalidProtocol", 503);
       this.info.protocol = "acp/1";
       const capabilities = record(result.agentCapabilities);
+      this.steeringSupported = !this.settings.application && supportsExplicitActiveSteering(result);
       const prompts = record(capabilities.promptCapabilities);
       if (
         (this.settings.application || "remoteEndpoint" in this.launch) &&
@@ -281,6 +305,7 @@ export class AcpSessionAgent implements HarnessAgent {
         );
       }
       if (this.cancelled) return { stopReason: "cancelled" as const };
+      this.promptDispatched = true;
       const result = record(
         await this.transport.request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000),
       );
@@ -303,9 +328,42 @@ export class AcpSessionAgent implements HarnessAgent {
         return { stopReason: "cancelled" as const };
       throw error;
     } finally {
+      this.promptDispatched = false;
       this.emit = null;
       this.events.cancelPermissions();
     }
+  }
+
+  private async steer(session: HarnessNativeSession, input: HarnessSteeringInput) {
+    if (!this.steering.ready() || session.id !== this.session?.id) throw new HarnessPromptError("busy", false, 409);
+    const prompt = await acpPrompt(input, this.info.capabilities).catch((error: unknown) => {
+      throw new HarnessPromptError(error instanceof HarnessError ? error.code : "unavailable", false, 409);
+    });
+    if (!this.steering.ready()) throw new HarnessPromptError("busy", false, 409);
+    let result: Record<string, unknown>;
+    try {
+      result = record(
+        await this.transport.request(
+          "_session/steering",
+          {
+            sessionId: session.id,
+            prompt,
+            _meta: { steering: { idleBehavior: "promptRequired" } },
+          },
+          20000,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof HarnessTransportError && error.nativeCode === -32601) {
+        this.steeringSupported = false;
+        throw new HarnessPromptError("capabilityUnavailable", false, 409);
+      }
+      if (error instanceof HarnessTransportError && error.nativeCode === -32602)
+        throw new HarnessPromptError("invalidInput", false, 409);
+      throw new HarnessPromptError("deliveryUncertain", true, 409);
+    }
+    if (result.outcome === "promptRequired") throw new HarnessPromptError("busy", false, 409);
+    if (result.outcome !== "injected") throw new HarnessPromptError("deliveryUncertain", true, 409);
   }
 
   async cancel(session: HarnessNativeSession) {

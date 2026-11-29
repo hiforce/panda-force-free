@@ -13,7 +13,7 @@ export function harnessRoutes(options: {
   diagnostics: HarnessDiagnostics;
   principal(context: RouteContext): HarnessPrincipal;
   defaultCwd: string;
-  importSession(principal: HarnessPrincipal, id: string): Promise<HarnessSourcePage>;
+  importSession(principal: HarnessPrincipal, id: string): Promise<HarnessSourcePage & { projectId?: string }>;
 }): Route[] {
   const route = (
     path: Route["path"],
@@ -277,8 +277,27 @@ export function harnessRoutes(options: {
             effort: input.effort as string | null | undefined,
           });
         }
+        if (action === "steer" && segments.length === 2) {
+          if (
+            typeof input.requestId !== "string" ||
+            typeof input.expectedTurnId !== "string" ||
+            typeof input.text !== "string" ||
+            (input.clientId !== undefined && typeof input.clientId !== "string") ||
+            (input.attachmentIds !== undefined && !Array.isArray(input.attachmentIds))
+          )
+            throw new HarnessError("invalidInput");
+          return options.conversations.steer(principal, id, {
+            requestId: input.requestId,
+            expectedTurnId: input.expectedTurnId,
+            clientId: input.clientId as string | undefined,
+            text: input.text,
+            attachmentIds: input.attachmentIds as string[] | undefined,
+          });
+        }
         if (action === "cancel") {
-          await options.conversations.cancel(principal, id);
+          if (input.expectedTurnId !== undefined && typeof input.expectedTurnId !== "string")
+            throw new HarnessError("invalidInput");
+          await options.conversations.cancel(principal, id, input.expectedTurnId as string | undefined);
           return {};
         }
         if (action === "recover") {

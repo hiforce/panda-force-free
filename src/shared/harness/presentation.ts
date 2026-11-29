@@ -1,5 +1,5 @@
-import type { Conversation, EngineTurn } from "../engine/types.js";
-import type { HarnessConversationSnapshot, HarnessConversation } from "./contracts.js";
+import type { Conversation, EngineItem, EngineTurn } from "../engine/types.js";
+import type { HarnessConversationSnapshot, HarnessConversation, HarnessMessage } from "./contracts.js";
 export const harnessConversationId = (id: string) => `harness:${id}`;
 export function harnessId(id: unknown): string | null {
   return typeof id === "string" && /^harness:[a-f0-9-]{36}$/.test(id) ? id.slice(8) : null;
@@ -17,12 +17,44 @@ export function harnessSummary(conversation: Omit<HarnessConversation, "owner" |
     turns: [],
   };
 }
+function activityItem(message: HarnessMessage): EngineItem {
+  const activity = message.activity!;
+  const status = message.status === "running" ? "inProgress" : message.status === "complete" ? "completed" : "failed";
+  const item = { id: message.id, historyOrder: message.seq, status };
+  switch (activity.kind) {
+    case "reasoning":
+      return { ...item, type: "reasoning", summary: message.text };
+    case "commentary":
+      return {
+        ...item,
+        type: "agentMessage",
+        phase: "commentary",
+        text: message.text,
+        model: message.model ?? undefined,
+      };
+    case "command":
+      return {
+        ...item,
+        type: "commandExecution",
+        command: activity.command,
+        aggregatedOutput: message.text,
+        exitCode: activity.exitCode,
+      };
+    case "files":
+      return { ...item, type: "fileChange", changes: activity.paths.map((path) => ({ path })) };
+    case "tool":
+      return { ...item, type: "mcpToolCall", tool: activity.name, server: activity.server };
+  }
+}
 /** Compatibility is confined to the shared browser presentation boundary, not native engine adapters. */
 export function harnessPresentation(
   snapshot: HarnessConversationSnapshot,
   localizeError: (code: string) => string = (code) => code,
 ): Conversation {
   const turns = new Map<string, EngineTurn>();
+  const detailedThinking = new Set(
+    snapshot.messages.filter(({ activity }) => activity?.kind === "reasoning").map(({ runId }) => runId),
+  );
   for (const message of snapshot.messages) {
     let turn = turns.get(message.runId);
     if (!turn) {
@@ -41,6 +73,7 @@ export function harnessPresentation(
         historyOrder: message.seq,
         type: "userMessage",
         clientId: message.clientId,
+        ...(message.steered ? { steer: true } : {}),
         content: [
           { type: "text", text: message.text },
           ...message.attachments.map((attachment) =>
@@ -69,22 +102,28 @@ export function harnessPresentation(
           message: localizeError(`harness.error${message.error[0]!.toUpperCase()}${message.error.slice(1)}`),
           code: message.error,
         };
-      if (snapshot.run?.id === turn.id && typeof snapshot.run.thinking === "boolean")
+      if (
+        snapshot.run?.id === turn.id &&
+        typeof snapshot.run.thinking === "boolean" &&
+        (snapshot.run.thinking || !detailedThinking.has(turn.id))
+      )
         turn.items.push({
           id: `${turn.id}:thinking`,
           type: "reasoning",
           historyOrder: message.seq,
           status: snapshot.run.thinking && turn.status === "inProgress" ? "inProgress" : "completed",
         });
-      turn.items.push({
-        id: message.id,
-        type: "agentMessage",
-        historyOrder: message.seq,
-        text: message.text,
-        phase: "final_answer",
-        model: message.model ?? undefined,
-      });
-    } else
+      if (message.text)
+        turn.items.push({
+          id: message.id,
+          type: "agentMessage",
+          historyOrder: message.replySeq ?? message.seq,
+          text: message.text,
+          phase: "final_answer",
+          model: message.model ?? undefined,
+        });
+    } else if (message.activity) turn.items.push(activityItem(message));
+    else
       turn.items.push({
         id: message.id,
         type: "mcpToolCall",
@@ -94,9 +133,9 @@ export function harnessPresentation(
       });
   }
   for (const turn of turns.values()) {
+    turn.items.sort((left, right) => (left.historyOrder ?? 0) - (right.historyOrder ?? 0));
     if (turn.status === "inProgress") continue;
-    for (const item of turn.items)
-      if (item.type === "mcpToolCall" && item.status === "inProgress") item.status = "interrupted";
+    for (const item of turn.items) if (item.status === "inProgress") item.status = "interrupted";
   }
   return {
     ...harnessSummary(snapshot.conversation),

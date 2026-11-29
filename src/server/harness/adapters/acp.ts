@@ -64,7 +64,10 @@ export class AcpTurnEvents {
   }
 }
 
-export async function acpPrompt(input: HarnessPrompt, capabilities: HarnessCapabilities) {
+export async function acpPrompt(
+  input: Pick<HarnessPrompt, "text" | "attachments" | "visualEvidence">,
+  capabilities: HarnessCapabilities,
+) {
   const prompt: Array<Record<string, unknown>> = [{ type: "text", text: input.text }];
   for (const attachment of input.attachments) {
     if (attachment.kind === "image" && capabilities.imageInput) {

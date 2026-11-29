@@ -289,6 +289,7 @@ const projectMemoryText = new LocalTextIndex(
 const projectMemoryConnection = process.env.PANDA_FORCE_PROJECT_MEMORY_SEARCH_CONNECTION?.trim();
 const harnessFeature = await createHarnessFeature({
   stateRoot: config.stateRoot,
+  sharedCodex: appServerConnection.mode === "shared",
   defaultCwd,
   browseRoots,
   driver: engineDriver,

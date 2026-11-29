@@ -949,7 +949,6 @@ export function startApplication() {
     noticesPort: notices,
   });
   const harness = createHarnessController({
-    projects: projects.businessProjects,
     t: environment.t,
     state: environment.stateFor("harness").state,
     subscribe: environment.stateDomains.subscribe,

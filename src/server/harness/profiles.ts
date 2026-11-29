@@ -65,7 +65,7 @@ function codexSocketFactory(
   return {
     create: async (runtime, scope) => {
       const { cwd, persistentConversation } = scope;
-      if (persistentConversation && sharedSocket) {
+      if (persistentConversation && sharedSocket && !scope.sharedCodex) {
         const [selected, shared] = await Promise.all([stat(socketPath), stat(sharedSocket)]);
         if (selected.dev === shared.dev && selected.ino === shared.ino) return managed.create(runtime, scope);
       }
@@ -191,7 +191,13 @@ export function harnessProfiles(
       kind: "codex",
       deployment: "local",
       applicationScopes: ["project-memory"],
-      factory: managedCodex,
+      factory: {
+        create(runtime, scope) {
+          if (!scope.sharedCodex) return managedCodex.create(runtime, scope);
+          if (!sharedSocket) throw new HarnessError("unavailable", 503);
+          return codexSocketFactory(sharedSocket, sharedSocket, managedCodex).create(runtime, scope);
+        },
+      },
     },
   ];
   for (const profile of profileEntries(env.PANDA_FORCE_CODEX_HARNESS_PROFILES)) {

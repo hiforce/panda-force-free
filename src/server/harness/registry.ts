@@ -263,10 +263,12 @@ export class HarnessRegistry {
       application,
       permissionMode,
       persistentConversation,
+      sharedCodex,
     }: {
       application?: HarnessApplicationPolicy;
       permissionMode?: HarnessPermissionMode;
       persistentConversation?: boolean;
+      sharedCodex?: boolean;
     } = {},
   ) {
     const runtime = await this.require(principal, id),
@@ -281,6 +283,7 @@ export class HarnessRegistry {
         application,
         permissionMode,
         persistentConversation,
+        sharedCodex,
       });
       let info: HarnessAgentInfo;
       try {
@@ -313,6 +316,7 @@ export class HarnessRegistry {
         create: (cwd, options) => open(() => agent.create(cwd, options), options?.discoverModels),
         load: (nativeId, cwd, options) => open(() => agent.load(nativeId, cwd, options)),
         prompt: (session, input, emit) => agent.prompt(session, input, emit),
+        steering: agent.steering,
         cancel: (session) => agent.cancel(session),
         respondPermission: (permissionId, optionId) => agent.respondPermission(permissionId, optionId),
         close: () => agent.close(),

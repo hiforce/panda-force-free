@@ -5,6 +5,7 @@ export interface HarnessBrowserBoundary {
   rpc(method: string, params: Record<string, unknown>, next: () => Promise<unknown>): Promise<unknown>;
   available(): boolean;
   managed(): boolean;
+  canSteer(turnId: string): boolean;
   context(): string;
   controls(view: SessionControlView): SessionControlView;
   applyPermission(sessionId: string, mode: string): Promise<boolean>;

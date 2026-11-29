@@ -93,12 +93,23 @@ export interface HarnessAttachment {
   checksum?: string;
   url?: string;
 }
+/** Runtime-neutral progress shown in the conversation timeline. */
+export type HarnessActivity =
+  | { kind: "reasoning" }
+  | { kind: "commentary" }
+  | { kind: "command"; command: string; exitCode?: number }
+  | { kind: "files"; paths: string[] }
+  | { kind: "tool"; name: string; server?: string };
+
 export interface HarnessMessage {
   id: string;
   seq: number;
   runId: string;
   role: "user" | "assistant" | "tool";
   clientId?: string;
+  steered?: true;
+  replySeq?: number;
+  activity?: HarnessActivity;
   runtimeId: string;
   model: string | null;
   text: string;
@@ -157,7 +168,14 @@ export interface HarnessRun {
 export type HarnessHistoryEvent = (
   | { type: "message"; seq: number; message: HarnessMessage }
   | { type: "text"; seq: number; messageId: string; text: string }
-  | { type: "status"; seq: number; messageId: string; status: HarnessMessage["status"]; error?: HarnessErrorCode }
+  | {
+      type: "status";
+      seq: number;
+      messageId: string;
+      status: HarnessMessage["status"];
+      error?: HarnessErrorCode;
+      activity?: HarnessActivity;
+    }
 ) & { runtimeId?: string; runId?: string };
 export interface HarnessConversationSnapshot {
   conversation: Omit<HarnessConversation, "owner" | "historyBytes">;
@@ -167,6 +185,7 @@ export interface HarnessConversationSnapshot {
     "id" | "status" | "runtimeId" | "model" | "effort" | "thinking" | "error" | "createdAt" | "updatedAt"
   > | null;
   runtime: HarnessRuntimeView | null;
+  canSteer?: boolean;
   tokenUsage?: TokenUsage;
   cursor: string;
   history: { beforeBytes: number; hasEarlier: boolean; nextCursor?: string | null };

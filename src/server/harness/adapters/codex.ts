@@ -1,4 +1,5 @@
-import { HarnessError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
+import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
+import { bridgeErrorCode, NO_ACTIVE_TURN, THREAD_NOT_FOUND } from "../../../shared/bridge-errors.js";
 import { isRecord } from "../../../shared/records.js";
 import type { EngineDriver, EngineEvent } from "../../../shared/engine/contracts.js";
 import type {
@@ -7,10 +8,22 @@ import type {
   HarnessAgentInfo,
   HarnessNativeSession,
   HarnessPrompt,
+  HarnessSteering,
 } from "../ports.js";
+import { CodexProgress } from "./codex-progress.js";
 import { rememberApplicationSession } from "../../engines/application-tools/sessions.js";
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments">) {
+  return [
+    ...(input.text ? [{ type: "text", text: input.text }] : []),
+    ...input.attachments.map((attachment) =>
+      attachment.kind === "image"
+        ? { type: "localImage", path: attachment.path }
+        : { type: "text", text: `Attached file: ${attachment.path}` },
+    ),
+  ];
+}
 /** Adapts the existing Codex driver without creating or stopping the application's shared daemon. */
 export class CodexHarnessAgent implements HarnessAgent {
   private session: HarnessNativeSession | null = null;
@@ -23,6 +36,8 @@ export class CodexHarnessAgent implements HarnessAgent {
   private notifications: Promise<void> = Promise.resolve();
   private turnId: string | null = null;
   private cancelled = false;
+  private turnEnded = false;
+  private progress = new CodexProgress();
   private terminal: "complete" | "cancelled" | null = null;
   private readonly permissions = new Set<string>();
   private permissionMode: HarnessPermissionMode = "ask";
@@ -99,6 +114,7 @@ export class CodexHarnessAgent implements HarnessAgent {
   }
   private event(event: EngineEvent) {
     if (event.kind === "disconnected") {
+      this.progress.flush();
       this.completion?.reject(new HarnessError("deliveryUncertain", 409));
       return;
     }
@@ -108,6 +124,7 @@ export class CodexHarnessAgent implements HarnessAgent {
     if (!this.emitter || !this.session || params.threadId !== this.session.id) return;
     const emit = this.emitter;
     if (event.kind === "approval") {
+      this.progress.flush();
       const id = String(event.envelope.id),
         model = event.envelope.surface?.kind === "approval" ? event.envelope.surface.model : null;
       if (!model) {
@@ -129,12 +146,13 @@ export class CodexHarnessAgent implements HarnessAgent {
             })),
         }),
       );
-    } else if (envelope.method === "item/agentMessage/delta" && typeof params.delta === "string")
-      this.notifications = this.notifications.then(() => emit({ type: "text", text: String(params.delta) }));
-    else if (envelope.method === "turn/started") {
+    } else if (envelope.method === "turn/started") {
       this.turnId = text(record(params.turn).id);
       if (this.cancelled) void this.cancel(this.session).catch(() => {});
+      this.notifications = this.notifications.then(() => emit({ type: "activity" }));
     } else if (envelope.method === "turn/completed") {
+      this.turnEnded = true;
+      this.progress.flush();
       const completion = this.completion,
         turn = record(params.turn);
       this.notifications = this.notifications.then(() => {
@@ -146,6 +164,14 @@ export class CodexHarnessAgent implements HarnessAgent {
           completion?.resolve({ stopReason: "cancelled" });
         } else completion?.reject(new HarnessError("deliveryUncertain", 409));
       });
+    } else {
+      if (this.turnId && typeof params.turnId === "string" && params.turnId !== this.turnId) return;
+      const progress = this.progress.read(envelope.method, params);
+      if (progress)
+        this.progress.enqueue(progress, (update) => {
+          this.notifications = this.notifications.then(() => emit(update));
+          void this.notifications.catch((error) => this.completion?.reject(error));
+        });
     }
     this.notifications.catch((error) => this.completion?.reject(error));
   }
@@ -153,6 +179,8 @@ export class CodexHarnessAgent implements HarnessAgent {
     if (this.emitter || session.id !== this.session?.id) throw new HarnessError("busy", 409);
     if (this.cancelled) return { stopReason: "cancelled" as const };
     this.terminal = null;
+    this.turnEnded = false;
+    this.progress = new CodexProgress();
     this.emitter = emit;
     const done = new Promise<{ stopReason: "complete" | "cancelled" }>((resolve, reject) => {
       this.completion = { resolve, reject };
@@ -166,12 +194,7 @@ export class CodexHarnessAgent implements HarnessAgent {
         await this.driver.execute("input.start", {
           threadId: session.id,
           input: [
-            { type: "text", text: input.text },
-            ...input.attachments.map((attachment) =>
-              attachment.kind === "image"
-                ? { type: "localImage", path: attachment.path }
-                : { type: "text", text: `Attached file: ${attachment.path}` },
-            ),
+            ...nativeInput(input),
             ...(input.visualEvidence ?? []).map((item) => ({
               type: "image",
               url: `data:${item.mimeType};base64,${item.base64}`,
@@ -202,9 +225,36 @@ export class CodexHarnessAgent implements HarnessAgent {
       throw error;
     } finally {
       clearTimeout(timer);
+      this.progress.flush();
       this.completion = null;
       this.emitter = null;
       this.turnId = null;
+    }
+  }
+  readonly steering: HarnessSteering = {
+    ready: () => this.canSteer(),
+    send: (session, input) => this.steer(session, input),
+  };
+  private canSteer() {
+    return Boolean(this.emitter && this.turnId && !this.cancelled && !this.turnEnded);
+  }
+  private async steer(session: HarnessNativeSession, input: Pick<HarnessPrompt, "text" | "attachments">) {
+    if (session.id !== this.session?.id || !this.canSteer()) throw new HarnessPromptError("busy", false, 409);
+    try {
+      await this.driver.execute("input.steer", {
+        threadId: session.id,
+        expectedTurnId: this.turnId,
+        input: nativeInput(input),
+      });
+    } catch (error) {
+      const code = bridgeErrorCode(error);
+      if (
+        code === NO_ACTIVE_TURN ||
+        code === THREAD_NOT_FOUND ||
+        (error instanceof Error && /^expected (?:active )?turn/i.test(error.message))
+      )
+        throw new HarnessPromptError("busy", false, 409);
+      throw new HarnessPromptError("deliveryUncertain", true, 409);
     }
   }
   async cancel(session: HarnessNativeSession) {

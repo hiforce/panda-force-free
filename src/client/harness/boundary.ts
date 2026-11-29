@@ -46,6 +46,9 @@ export function createHarnessBrowserBoundary() {
     available() {
       return delegate?.available() ?? false;
     },
+    canSteer(turnId: string) {
+      return delegate?.canSteer(turnId) ?? false;
+    },
     managed() {
       return delegate?.managed() ?? false;
     },

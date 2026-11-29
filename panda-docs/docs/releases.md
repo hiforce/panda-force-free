@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.6` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.7` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,15 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.7
+
+Use Git tag `v0.2.7` and image `hiforceai/panda-force:0.2.7` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Resume eligible project conversations on the configured shared Codex connection and keep the existing conversation history, workspace, and permission settings. This applies to non-private Codex project conversations with memory write and recall disabled and no retained memory references.
+- Send a follow-up into the active Codex turn. Refreshing shows the follow-up once. Project conversations display reasoning summaries, interim messages, and command activity in the standard timeline.
+- Send a follow-up while Claude Code is working when the configured ACP adapter supports active-turn delivery.
+- Switch an existing Codex project conversation to Grok Build while keeping its project, working directory, and unsent draft. Model discovery runs separately so a slow catalog does not block the engine change.
 
 ## 0.2.6
 

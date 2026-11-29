@@ -390,6 +390,7 @@ export interface TransportPort {
   applyHarnessRuntime: (sessionId: string, runtimeId: string) => Promise<string>;
   harnessAvailable: () => boolean;
   harnessManaged: () => boolean;
+  canSteerTurn: (turnId: string) => boolean;
   harnessContext: () => string;
   connect: () => void;
   rpc: ClientRpc;

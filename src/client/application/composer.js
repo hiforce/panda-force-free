@@ -168,20 +168,20 @@ export function assembleComposer({
     button.dataset.turnId = turnId;
     const creation = creationSessionRoute() ? workbenchPort.workbench?.creationSession() : null;
     const sending = creation?.sending ?? deliveryPort.isSending(deliveryPort.pendingMessageOwner());
-    const managedActive = Boolean(turnId) && !canQueuePrompt();
+    const waitingForTurn = Boolean(turnId && !creation && !transportPort.canSteerTurn(turnId));
     const hasDraft = Boolean($("#prompt").value.trim() || state.composerAttachments.length);
     creation?.observeDraft(hasDraft);
     const wait = $("#composerTurnWait");
-    const showWait = managedActive && hasDraft;
+    const showWait = waitingForTurn && hasDraft;
     if (wait.hidden === showWait) {
       wait.hidden = !showWait;
       if (showWait) $("#prompt").setAttribute("aria-describedby", wait.id);
       else $("#prompt").removeAttribute("aria-describedby");
     }
-    button.disabled = sending || (!managedActive && !uploadsPort.composerAttachmentsReady());
+    button.disabled = sending || (!waitingForTurn && !uploadsPort.composerAttachmentsReady());
     if (sending) button.setAttribute("aria-busy", "true");
     else button.removeAttribute("aria-busy");
-    const mode = sending ? "sending" : turnId ? (!managedActive && hasDraft ? "steer" : "stop") : "send",
+    const mode = sending ? "sending" : turnId ? (!waitingForTurn && hasDraft ? "steer" : "stop") : "send",
       label =
         mode === "sending"
           ? creation
