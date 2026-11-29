@@ -6,7 +6,7 @@ export default {
     {
       type: "category",
       label: "Use cases",
-      items: ["bot-workspace", "bot-api-quickstart", "bot-product-publishing", "bot-task-lifecycle"],
+      items: ["project-memory", "bot-workspace", "bot-api-quickstart", "bot-product-publishing", "bot-task-lifecycle"],
     },
     {
       type: "category",

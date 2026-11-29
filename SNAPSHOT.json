@@ -137,14 +137,14 @@
     },
     {
       "path": "README-zh.md",
-      "bytes": 19817,
-      "sha256": "06946efa0d381df1fd5f80bc4991a71e1fd6e388160cae5cb0731c804eda0437",
+      "bytes": 20398,
+      "sha256": "a57e6b54bb6adb7d9efb176ddb7d799ff5e13f0ba008c7512c257b82a5827c13",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 20302,
-      "sha256": "8cfae86cca3d085cab263253d7eb7efd9b52b50ae18a0c85cea071e36055b39a",
+      "bytes": 20877,
+      "sha256": "a2ae914994923b0981395d464196284f00cdc10c1212f81b0270b7b7fdc28557",
       "mode": "100644"
     },
     {
@@ -514,6 +514,12 @@
       "mode": "100644"
     },
     {
+      "path": "panda-docs/docs/project-memory.md",
+      "bytes": 2887,
+      "sha256": "e3cc8cff7f8c4470a6cb4d7867748a6dc92e30ae8f51303a7b0be3bc54ab9b95",
+      "mode": "100644"
+    },
+    {
       "path": "panda-docs/docs/releases.md",
       "bytes": 29951,
       "sha256": "4a3206fb91d5489d6da1a2e6572767441a4f82879885d27b3887e936f2f6b289",
@@ -640,6 +646,12 @@
       "mode": "100644"
     },
     {
+      "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/project-memory.md",
+      "bytes": 2468,
+      "sha256": "1aeafe9413929bc0c102d0d4d9b7a6bff8b89fbcd3001b03786aa5a20567d957",
+      "mode": "100644"
+    },
+    {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/self-hosted-creation.md",
       "bytes": 15563,
       "sha256": "4e0eb29ffac7fe74fb6cee7126e86f0384faeb53ba9cf43c6d2ee79e2a9cac5f",
@@ -665,8 +677,8 @@
     },
     {
       "path": "panda-docs/sidebars.js",
-      "bytes": 747,
-      "sha256": "fe12bfb20ff798010c7eb9206d778cf1e2e7f7ddbdcfb4a346057d236b9e4a09",
+      "bytes": 765,
+      "sha256": "b45e3de6cb0967c71a078deb43563087f9c88d6b54b170338d2d1b6dcb3aa257",
       "mode": "100644"
     },
     {
@@ -1655,14 +1667,14 @@
     },
     {
       "path": "release/community/README-zh.md",
-      "bytes": 19817,
-      "sha256": "06946efa0d381df1fd5f80bc4991a71e1fd6e388160cae5cb0731c804eda0437",
+      "bytes": 20398,
+      "sha256": "a57e6b54bb6adb7d9efb176ddb7d799ff5e13f0ba008c7512c257b82a5827c13",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
-      "bytes": 20302,
-      "sha256": "8cfae86cca3d085cab263253d7eb7efd9b52b50ae18a0c85cea071e36055b39a",
+      "bytes": 20877,
+      "sha256": "a2ae914994923b0981395d464196284f00cdc10c1212f81b0270b7b7fdc28557",
       "mode": "100644"
     },
     {
@@ -1697,8 +1709,8 @@
     },
     {
       "path": "release/community/public-files.json",
-      "bytes": 192918,
-      "sha256": "4cbfb329351251dcadf2f3679ac23475dfbd01daec94d9bf962958003bca5665",
+      "bytes": 193043,
+      "sha256": "65582ae9f91e272b9fe5239475481aac516fd14a3d5fdfb24ec3297062134a80",
       "mode": "100644"
     },
     {
@@ -25168,5 +25180,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "7ed7e0b4f6dfccb24d89f2f84a2dd5e15feb2b3a3468c8d91cbba413ca7a393a"
+  "contentSha256": "ed0aa014a43b594c2d3802b993ff3fab492ea3691639f55e65cc2874be520739"
 }

@@ -31,6 +31,14 @@ _模拟对话截图。截图来自实际界面，项目、消息和测试结果�
 
 > **PandaForce 0.2.5** 支持按地点筛选和分组项目记忆，联网补充前先取用相关记忆，并包含可配置的创作执行器和可浏览的存储连接。[安装发行镜像 →](#安装-025) · [发行说明 →](./panda-docs/docs/releases.md#025) · [Harness 配置 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
+## 项目记忆
+
+上周你和 PandaForce 聊到，杉溪旁的松林环线挺好走，下次想带家人去。过了几天，你在同一个项目里新开了个会话，问：“杉溪那边，上次我说想再走的是哪条路？这周末开吗？”
+
+开启项目记忆后，PandaForce 可以先找回你提过的路线，再查这周末的开放情况。想看看当时怎么说的，也可以在**记忆星图**里按地点或时间找，点开就是原话。
+
+[项目记忆怎么用 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/project-memory.md)
+
 ## 先来做点好玩的
 
 ### “请介绍一下希腊历史，漫画形式。”

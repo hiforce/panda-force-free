@@ -31,6 +31,14 @@ You can also [create illustrations, slides, web pages, and documents with skills
 
 > **PandaForce 0.2.5** adds geographic filters and grouping to the project memory atlas and uses relevant project memory before web lookup. It also includes configurable creation executors and browsable storage connections. [Install the release image →](#install-025) · [Release notes →](./panda-docs/docs/releases.md#025) · [Harness setup →](./panda-docs/docs/harness-runtimes.md)
 
+## Project memory
+
+Last week, you told PandaForce you’d take your family back to the Pine Loop by Cedar Creek. A few days later, you open a new chat in the same project and ask, “Which trail by Cedar Creek did I want to go back to? Is it open this weekend?”
+
+With project memory on, PandaForce can look up the trail you mentioned before checking this weekend’s hours. If you want to see what you said at the time, look up the place or date in the **Memory atlas** and open the source message.
+
+[See how project memory works →](./panda-docs/docs/project-memory.md)
+
 ## Create something fun
 
 ### “Introduce Greek history—as a comic.”
