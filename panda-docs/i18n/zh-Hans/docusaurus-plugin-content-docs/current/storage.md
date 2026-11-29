@@ -55,7 +55,7 @@ title: 状态、文件与备份
 
 ## 数据卷与备份
 
-Compose 服务名为 `panda-force`，正式镜像为 `hiforceai/panda-force:0.2.4`。标准命名卷是带项目名前缀的 `panda-force-state`、`panda-force-model-state` 与 `panda-force-workspace`。Grok 叠加配置另加账户卷和 socket 卷；账户卷由账户服务持有，socket 卷只保存通信状态，不能代替账户备份。
+Compose 服务名为 `panda-force`，正式镜像为 `hiforceai/panda-force:0.2.5`。标准命名卷是带项目名前缀的 `panda-force-state`、`panda-force-model-state` 与 `panda-force-workspace`。Grok 叠加配置另加账户卷和 socket 卷；账户卷由账户服务持有，socket 卷只保存通信状态，不能代替账户备份。
 
 已有数据卷通过 `PANDA_FORCE_STATE_VOLUME_NAME`、`PANDA_FORCE_MODEL_VOLUME_NAME` 与 `PANDA_FORCE_WORKSPACE_VOLUME_NAME` 指定实际 Docker 名称。绝对宿主目录绑定使用 `PANDA_FORCE_HOME_HOST`、`PANDA_FORCE_MODEL_HOME_HOST` 与 `PANDA_FORCE_WORKSPACE_HOST`。修改默认名称不会迁移或删除旧数据；升级保持原项目名与卷名。
 

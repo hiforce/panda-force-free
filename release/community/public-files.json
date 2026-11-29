@@ -2300,6 +2300,7 @@
   "src/server/project-memory/evidence.ts",
   "src/server/project-memory/focus-terrain.ts",
   "src/server/project-memory/graph-view.ts",
+  "src/server/project-memory/graph/locations.ts",
   "src/server/project-memory/graph/projection.ts",
   "src/server/project-memory/graph/proposals.ts",
   "src/server/project-memory/graph/temporal.ts",
