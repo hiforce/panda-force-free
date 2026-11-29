@@ -879,6 +879,16 @@ export class HarnessConversations {
             recalled = true;
           }
         }
+        if (acceptsMemory && current.memoryProjectId) {
+          const memoryGuidance =
+            "Use relevant user-provided conversation context and authorized project memory as evidence before deciding whether to search the web. " +
+            "For a question about the user's earlier experiences or preferences, avoid guessing a personal fact from public results. " +
+            "If the relevant detail is missing, say so or ask for a clue. Use the web when asked or when useful for public details, " +
+            "and distinguish those findings from what the user previously shared. Keep private details out of web queries.\n\n";
+          if (Buffer.byteLength(memoryGuidance + promptText) <= maxPromptBytes) {
+            promptText = memoryGuidance + promptText;
+          }
+        }
         if (memory && !recalled && memoryCandidates?.available === false)
           await memory.receipts.recordRecall(tx, conversation, {
             runId: run.id,

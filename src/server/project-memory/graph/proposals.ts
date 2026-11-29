@@ -76,7 +76,12 @@ export function parseGraphEvidence(input: unknown, quote: string): MemoryGraphEv
     const proof = quotedText(row.quote, quote, 360);
     const object = mention(row.object, proof);
     const subject = row.subject === undefined ? undefined : mention(row.subject, proof);
-    if (role === "destination" && object.kind !== "place") throw new CliError("invalidInput");
+    if (
+      (role === "destination" && object.kind !== "place") ||
+      (role === "tookPlaceAt" && (subject || object.kind !== "place")) ||
+      (role === "locatedIn" && (subject?.kind !== "place" || object.kind !== "place"))
+    )
+      throw new CliError("invalidInput");
     if ((role === "parentOf" || role === "family") && (subject?.kind !== "person" || object.kind !== "person"))
       throw new CliError("invalidInput");
     return { ...(subject ? { subject } : {}), role, object, quote: proof };

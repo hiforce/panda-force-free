@@ -2,7 +2,7 @@ import { memoryAtlasTopics, type MemoryAtlasTopic } from "../../shared/project-m
 import type { MemoryTerrain, MemoryTerrainPlace } from "../../shared/project-memory/contracts.js";
 import { memoryDisplayName } from "../../shared/project-memory/language.js";
 
-export const atlasGroups = ["topic", "kind", "time", "none"] as const;
+export const atlasGroups = ["topic", "kind", "time", "location", "none"] as const;
 export type AtlasGroup = (typeof atlasGroups)[number];
 export const atlasPeriods = ["older", "quarter", "month", "week", "future", "unknown"] as const;
 export type AtlasPeriod = (typeof atlasPeriods)[number];
@@ -13,6 +13,7 @@ export interface AtlasFilters {
   kind: string;
   topic: string;
   period: string;
+  location: string;
   relations: "all" | "semantic" | "source";
   focus: boolean;
 }
@@ -22,13 +23,20 @@ export const defaultAtlasFilters: AtlasFilters = {
   kind: "",
   topic: "",
   period: "",
+  location: "",
   relations: "all",
   focus: false,
 };
 
 export type AtlasPlace = MemoryTerrainPlace & { atlas: NonNullable<MemoryTerrainPlace["atlas"]> };
 export type AtlasKind = AtlasPlace["atlas"]["kind"];
-export type AtlasNode = AtlasPlace & { title: string; period: AtlasPeriod; topic: MemoryAtlasTopic; priority: number };
+export type AtlasNode = AtlasPlace & {
+  title: string;
+  period: AtlasPeriod;
+  topic: MemoryAtlasTopic;
+  priority: number;
+  locationNames: string[];
+};
 export type AtlasPoint = AtlasNode & { x: number; y: number; color: number; label: boolean };
 export type AtlasCluster = {
   key: string;
@@ -42,6 +50,9 @@ export type AtlasCluster = {
 export type AtlasLayout = { points: AtlasPoint[]; clusters: AtlasCluster[]; width: number; height: number };
 
 export function atlasNodes(data: MemoryTerrain, now = Date.now()): AtlasNode[] {
+  const places = new Map(
+    data.places.filter(({ entry }) => entry.entity === "place").map(({ entry }) => [entry.id, entry.title ?? ""]),
+  );
   return data.places.flatMap((place) => {
     if (!place.atlas) return [];
     const age = place.time ? (now - place.time.at) / day : Infinity;
@@ -63,6 +74,7 @@ export function atlasNodes(data: MemoryTerrain, now = Date.now()): AtlasNode[] {
         title: place.entry.title ?? memoryDisplayName(place.entry.key),
         period,
         topic: place.atlas.topics[0] ?? "other",
+        locationNames: (place.atlas.locations ?? []).map((id) => places.get(id) ?? "").filter(Boolean),
         priority: (place.entry.annotations?.importance ?? 45) + (place.entry.episode ? -30 : 0),
       },
     ];
@@ -78,6 +90,7 @@ export function containsAtlasQuery(node: AtlasNode, query: string) {
     [
       node.title,
       node.entry.value,
+      ...node.locationNames,
       ...(node.entry.annotations?.keywords ?? []),
       ...(node.entry.annotations?.aliases ?? []),
     ].join(" "),
@@ -110,6 +123,7 @@ export function filterAtlas(
       (!filters.kind || node.atlas.kind === filters.kind) &&
       (!filters.topic || node.atlas.topics.includes(filters.topic as MemoryAtlasTopic)) &&
       atlasPeriodMatches(node.period, filters.period) &&
+      (!filters.location || !!node.atlas.locations?.includes(filters.location)) &&
       containsAtlasQuery(node, filters.query),
   );
   const visible = new Set(eligible.map(({ entry }) => entry.id));
@@ -133,6 +147,7 @@ export function filterAtlas(
 function groupOf(node: AtlasNode, mode: AtlasGroup) {
   if (mode === "time") return node.period;
   if (mode === "kind") return node.atlas.kind;
+  if (mode === "location") return node.atlas.locationGroup ?? "ungrouped";
   return mode === "topic" ? node.topic : "none";
 }
 

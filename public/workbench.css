@@ -5226,7 +5226,7 @@
 }
 .memory-atlas-filters:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) max-content;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) max-content;
   align-items: end;
   gap: var(--pf-space-2);
   padding: var(--pf-space-3);
@@ -5529,9 +5529,6 @@
   }
   .memory-atlas-filters:not([hidden]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .memory-atlas-filters > button {
-    grid-column: 1 / -1;
   }
   .memory-atlas-scene {
     min-block-size: 20rem;

@@ -48,7 +48,7 @@ test("atlas keeps a dense project together and retains source relationships with
   const narrowed = filterAtlas(nodes, graph.links, { ...defaultAtlasFilters, topic: "food", period: "month" }, "0");
   expect(narrowed.nodes.every((node) => node.topic === "food" && ["week", "month"].includes(node.period))).toBe(true);
   for (const compact of [false, true]) {
-    for (const mode of ["topic", "kind", "time", "none"] as const) {
+    for (const mode of ["topic", "kind", "time", "location", "none"] as const) {
       const layout = arrangeAtlas(nodes, mode, compact);
       expect(layout.points).toHaveLength(155);
       expect(new Set(layout.points.map(({ x, y }) => x + ":" + y)).size).toBe(155);

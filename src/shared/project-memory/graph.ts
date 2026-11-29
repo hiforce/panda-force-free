@@ -13,6 +13,8 @@ export const memoryGraphRoles = [
   "about",
   "participant",
   "destination",
+  "tookPlaceAt",
+  "locatedIn",
   "responsible",
   "member",
   "family",

@@ -23,6 +23,7 @@ const copy = {
   topic: "projects.memoryAtlasGroupTopic",
   kind: "projects.memoryAtlasGroupKind",
   time: "projects.memoryAtlasGroupTime",
+  location: "projects.memoryAtlasGroupLocation",
   none: "projects.memoryAtlasGroupNone",
   people: "projects.memoryAtlasPeople",
   food: "projects.memoryAtlasFood",
@@ -100,6 +101,19 @@ export function mountMemoryAtlasView(
       .filter((topic) => topics.has(topic))
       .map((topic) => option(topic, copy[topic], state.filters.topic))
       .join("");
+  const locations = nodes
+    .filter(({ entry }) => entry.entity === "place")
+    .sort((a, b) => a.title.localeCompare(b.title, document.documentElement.lang || undefined));
+  const locationNames = new Map(locations.map(({ entry, title }) => [entry.id, title]));
+  const locationOptions =
+    option("", "projects.memoryAtlasAll", state.filters.location) +
+    locations
+      .map(({ entry, title, atlas }) => {
+        const group =
+          atlas.locationGroup && atlas.locationGroup !== entry.id ? locationNames.get(atlas.locationGroup) : "";
+        return `<option data-i18n-ignore value="${escape(entry.id)}"${state.filters.location === entry.id ? " selected" : ""}>${escape(group ? title + " · " + group : title)}</option>`;
+      })
+      .join("");
   const periodOptions =
     option("", "projects.memoryAtlasAll", state.filters.period) +
     atlasPeriods
@@ -136,6 +150,7 @@ export function mountMemoryAtlasView(
     ${select("kind", "projects.memoryAtlasType", kindsOptions)}
     ${select("topic", "projects.memoryAtlasTopic", topicsOptions)}
     ${select("period", "projects.memoryAtlasTime", periodOptions)}
+    ${select("location", "projects.memoryAtlasLocation", locationOptions)}
     ${select("relations", "projects.memoryMapLinkFilter", relationOptions)}
     <button class="wb-button" data-atlas-action="reset" type="button">${m("projects.memoryAtlasClear")}</button>
   </section>
@@ -258,12 +273,20 @@ export function mountMemoryAtlasView(
       state.filters.kind,
       state.filters.topic,
       state.filters.period,
+      state.filters.location,
       state.filters.relations !== "all",
     ].filter(Boolean).length;
     const filterButton = get('[data-atlas-action="filters"]');
     filterButton.dataset.active = String(filtersOn > 0);
-    const clusterTitle = (key: string) =>
-      state.group === "kind" && key === "topic" ? m("projects.memoryAtlasTopic") : m(copy[key as keyof typeof copy]);
+    const clusterTitle = (key: string) => {
+      if (state.group === "location") {
+        const name = locationNames.get(key);
+        return name ? escape(name) : m("projects.memoryAtlasUngroupedLocation");
+      }
+      return state.group === "kind" && key === "topic"
+        ? m("projects.memoryAtlasTopic")
+        : m(copy[key as keyof typeof copy]);
+    };
     setMessageHtml(
       world,
       layout.clusters
@@ -296,7 +319,7 @@ export function mountMemoryAtlasView(
   function reset() {
     state.filters = { ...defaultAtlasFilters };
     query.value = "";
-    for (const field of ["kind", "topic", "period", "relations"] as const)
+    for (const field of ["kind", "topic", "period", "location", "relations"] as const)
       get<HTMLSelectElement>(`[data-atlas-${field}]`).value = state.filters[field];
     const focus = host.querySelector<HTMLElement>(
       '[data-atlas-filters-panel]:not([hidden]) [data-atlas-action="reset"]',
@@ -355,7 +378,7 @@ export function mountMemoryAtlasView(
         if (control.value === "all" || control.value === "semantic" || control.value === "source")
           state.filters.relations = control.value;
       } else {
-        for (const field of ["kind", "topic", "period"] as const)
+        for (const field of ["kind", "topic", "period", "location"] as const)
           if (control.matches(`[data-atlas-${field}]`)) state.filters[field] = control.value;
       }
       render();
@@ -444,7 +467,7 @@ export function mountMemoryAtlasView(
       if (!pointById.has(id) && nodes.some(({ entry }) => entry.id === id)) {
         state.filters = { ...defaultAtlasFilters, relations: state.filters.relations };
         query.value = "";
-        for (const field of ["kind", "topic", "period"] as const)
+        for (const field of ["kind", "topic", "period", "location"] as const)
           get<HTMLSelectElement>(`[data-atlas-${field}]`).value = "";
         render(false);
       }

@@ -95,7 +95,7 @@ export function projectSemanticGraph(
         const to = learnEntity(entry.id, object, source);
         const from = subject ? learnEntity(entry.id, subject, source) : entry.id;
         link(from, to, role, source, quote);
-        if (subject) link(entry.id, from, "about", source, quote);
+        if (subject && role !== "locatedIn") link(entry.id, from, "about", source, quote);
       }
     }
   }

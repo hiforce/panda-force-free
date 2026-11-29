@@ -205,7 +205,12 @@ export interface MemoryTerrainPlace {
   entry: MemoryEntry;
   depth?: 0 | 1 | 2;
   time?: { at: number; source: boolean };
-  atlas?: { kind: MemoryAtlasKind; topics: MemoryAtlasTopic[] };
+  atlas?: {
+    kind: MemoryAtlasKind;
+    topics: MemoryAtlasTopic[];
+    locations?: string[];
+    locationGroup?: string;
+  };
 }
 
 export interface MemoryTerrain {

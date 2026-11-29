@@ -3,6 +3,7 @@ import { visibleHarnessText } from "../../shared/harness/text.js";
 import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
 import { affectPriority, associationRanks, prefersPositiveRecall } from "./association.js";
 import type { ProjectMemoryEvidence, MemoryReader } from "./evidence.js";
+import { geographicMemoryRanks } from "./graph/locations.js";
 import { projectSemanticGraph } from "./graph/projection.js";
 import { graphMemoryRanks } from "./graph/traversal.js";
 import type { MaterialCandidates, ProjectMemoryMaterialSearch } from "./material-search.js";
@@ -98,6 +99,8 @@ export class ProjectMemoryRetrieval {
     }
     const ranks = associationRanks(query, entries, (entry) => indexedEntry(entry, associations), this.now());
     const graph = projectSemanticGraph(namespace(owner, project), entries, groups);
+    for (const [id, rank] of geographicMemoryRanks(graph.entries, graph.links, graph.lookup, query))
+      ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
     for (const [id, rank] of graphMemoryRanks(graph, query, [...results.keys()].slice(0, 2), true)) {
       if (!ranks.has(id)) ranks.set(id, rank);
     }
@@ -126,7 +129,8 @@ export class ProjectMemoryRetrieval {
     candidates?: MemoryCandidates,
     precedingUserMessages: readonly string[] = [],
   ) {
-    const matchesPrompt = projectMemoryMatcher(text);
+    const query = visibleHarnessText(text);
+    const matchesPrompt = projectMemoryMatcher(query);
     if (!matchesPrompt) return [];
     const personal = personalRecallMatches(text, precedingUserMessages);
     const scoped = await this.readableScope(conversation, tx).catch(() => null);
@@ -172,6 +176,8 @@ export class ProjectMemoryRetrieval {
         }
       }
       const graph = projectSemanticGraph(namespace(conversation.owner, projectId), entries, groups);
+      for (const [id, rank] of geographicMemoryRanks(graph.entries, graph.links, graph.lookup, query))
+        ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
       for (const [id, rank] of graphMemoryRanks(
         graph,
         text,

@@ -76,14 +76,49 @@ try {
     text: "I will visit Willow Cove with my daughter Mira.",
     requestId: crypto.randomUUID(),
   });
+  const newConversation = async (memoryPrivate = false) =>
+    (
+      await call(seed, "/api/personal/harness/conversations", "POST", {
+        runtimeId: "codex",
+        projectId: id,
+        memoryPrivate,
+      })
+    ).conversation;
+  const restaurantText = "我在银河市云杉路的松针茶室喝了桂花茶。";
+  const source = await newConversation();
+  await call(seed, "/api/personal/harness/conversations/" + source.id + "/runs", "POST", {
+    text: restaurantText,
+    requestId: crypto.randomUUID(),
+  });
   const dense = await waitFor(async () => {
     const model = await call(seed, api + "?view=atlas");
-    return model.links.some(({ kind }) => kind === "participant") ? model : null;
+    return model.links.some(({ kind }) => kind === "participant") &&
+      model.links.filter(({ kind }) => kind === "locatedIn").length === 2
+      ? model
+      : null;
   }, 30000);
   const total = dense.places.length;
   assert.equal(dense.plates.length, 1);
   assert(total > 154);
   const food = dense.places.filter(({ atlas }) => atlas.topics.includes("food")).length;
+  const city = dense.places.find(({ entry }) => entry.entity === "place" && entry.title === "银河市");
+  assert(city);
+  const cityCount = dense.places.filter(({ atlas }) => atlas.locations?.includes(city.entry.id)).length;
+  assert.equal(cityCount, 4);
+  const privateReader = await newConversation(true);
+  const readerPath = "/api/personal/harness/conversations/" + privateReader.id;
+  await call(seed, readerPath + "/runs", "POST", {
+    text: "云杉的哪家店？也可以上网补充。",
+    requestId: crypto.randomUUID(),
+  });
+  const answered = await waitFor(async () => {
+    const details = await call(seed, readerPath);
+    return details.run?.status === "complete" ? details : null;
+  }, 30000);
+  assert(
+    answered.messages.some(({ role, text }) => role === "assistant" && text.includes(restaurantText)),
+    "A web-enabled question should receive the authorized restaurant memory.",
+  );
   await seed.close();
   for (const [browser, width, locale] of [
     [browsers[0], 1440, "zh-CN"],
@@ -164,6 +199,19 @@ try {
         assert.notEqual(await world.evaluate((node) => node.style.transform), before);
       }
       await page.locator('[data-atlas-action="filters"]').click();
+      await page.locator("[data-atlas-location]").selectOption(city.entry.id);
+      await checkCount(cityCount, "filter by city");
+      await page.locator("[data-atlas-group]").selectOption("location");
+      await scene.locator(".memory-atlas-cluster").filter({ hasText: "银河市" }).waitFor();
+      assert.equal(await markers.count(), cityCount);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.waitForFunction(() => {
+        const graph = document.querySelector("[data-atlas-scene]").getBoundingClientRect();
+        const cluster = document.querySelector(".memory-atlas-cluster").getBoundingClientRect();
+        return Math.abs(cluster.x + cluster.width / 2 - (graph.x + graph.width / 2)) < 20;
+      });
+      await page.screenshot({ path: join(proof, `atlas-location-${width}.png`), fullPage: true });
+      await page.locator("[data-atlas-location]").selectOption("");
       await page.locator("[data-atlas-topic]").selectOption("food");
       await status.filter({ hasText: String(food) }).waitFor();
       assert.equal(await markers.count(), food);

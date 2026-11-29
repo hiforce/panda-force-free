@@ -148,6 +148,8 @@ export function createMemoryTerrainView(
         about: "projects.memoryRelationAbout",
         participant: "projects.memoryRelationParticipant",
         destination: "projects.memoryRelationDestination",
+        tookPlaceAt: entry.id === from ? "projects.memoryRelationTookPlaceAt" : "projects.memoryRelationHappenedHere",
+        locatedIn: entry.id === from ? "projects.memoryRelationLocatedIn" : "projects.memoryRelationContainsPlace",
         responsible: "projects.memoryRelationResponsible",
         member: "projects.memoryRelationMember",
         family: "projects.memoryRelationFamily",

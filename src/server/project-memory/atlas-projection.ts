@@ -1,5 +1,6 @@
 import { type MemoryAtlasKind, type MemoryAtlasTopic } from "../../shared/project-memory/atlas.js";
 import type { MemoryEntry, MemoryTerrain, MemoryTerrainLink } from "../../shared/project-memory/contracts.js";
+import { memoryLocationPaths } from "./graph/locations.js";
 import { digest, type MemoryEvidence } from "./records.js";
 import { memorySourceIdentity, organizedMemoryLinks } from "./relations.js";
 
@@ -33,7 +34,6 @@ function topicsFor(entry: MemoryEntry) {
   const topics = vocabulary.flatMap(([topic, pattern]) => (pattern.test(terms) ? [topic] : []));
   if (!topics.length) {
     if (entry.entity === "person") topics.push("people");
-    if (entry.entity === "place") topics.push("travel");
     if (entry.entity === "project" || entry.entity === "document" || entry.annotations?.kind === "decision")
       topics.push("work");
   }
@@ -51,6 +51,7 @@ export function projectMemoryAtlas(
   semantic: readonly MemoryTerrainLink[],
   place?: string,
 ): MemoryTerrain {
+  const locationPaths = memoryLocationPaths(entries, semantic);
   const active = new Map(entries.map((entry) => [entry.id, entry]));
   const links: MemoryTerrainLink[] = [];
   const connected = new Set<string>();
@@ -113,11 +114,17 @@ export function projectMemoryAtlas(
       const { at, topics } = byId.get(entry.id)!;
       const date = entry.event?.date ? Date.parse(entry.event.date) : 0;
       const time = date || at;
+      const geography = locationPaths.get(entry.id);
       return {
         entry,
         slot,
         ...(time ? { time: { at: time, source: !!date || entry.sources.length > 0 } } : {}),
-        atlas: { kind: kindFor(entry), topics: topics.size ? [...topics] : ["other"] },
+        atlas: {
+          kind: kindFor(entry),
+          topics: topics.size ? [...topics] : ["other"],
+          ...(geography ? { locations: geography.locations.map(({ id }) => id) } : {}),
+          ...(geography?.group ? { locationGroup: geography.group } : {}),
+        },
       };
     }),
   };

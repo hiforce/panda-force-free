@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { MemoryEntityKind, MemoryEventStatus } from "../../src/shared/project-memory/graph.js";
 import { ProjectMemoryEvidence } from "../../src/server/project-memory/evidence.js";
+import { geographicMemoryRanks } from "../../src/server/project-memory/graph/locations.js";
 import { projectSemanticGraph } from "../../src/server/project-memory/graph/projection.js";
 import { parseGraphEvidence } from "../../src/server/project-memory/graph/proposals.js";
 import { graphMemoryRanks } from "../../src/server/project-memory/graph/traversal.js";
@@ -182,4 +183,41 @@ test("historical selection keeps retained evidence while a withdrawn generation 
   expect(await reading("another")).toEqual([]);
   generations.set(before.conversationId!, 1);
   expect(await reading(project, 1)).toEqual([]);
+});
+
+test("geographic recall follows explicit containment from venues through streets and disallows co-mention", () => {
+  const quote = "我在银河市云杉路的松针茶室喝了桂花茶。";
+  const venue = mention("place", "松针茶室");
+  const road = mention("place", "云杉路");
+  const city = mention("place", "银河市");
+  const assertions = [
+    { role: "tookPlaceAt", object: venue, quote },
+    { role: "locatedIn", subject: venue, object: road, quote },
+    { role: "locatedIn", subject: road, object: city, quote },
+  ];
+  const rows = [evidence("tea", 1, quote, assertions)];
+  const groups = groupMemoryEvidence(rows, new Map());
+  const graph = projectSemanticGraph("scope", projectMemories(groups), groups);
+  const id = entryId("tea", scope);
+  const rank = (query: string, edges = graph.links) =>
+    geographicMemoryRanks(graph.entries, edges, graph.lookup, query).get(id) ?? 0;
+  expect(rank("松针茶室在哪？")).toBeGreaterThan(rank("云杉路的哪家店？"));
+  expect(rank("云杉的哪家店？")).toBeGreaterThan(0);
+  expect(rank("银河市有什么？")).toBeGreaterThan(0);
+  expect(rank("讨论云杉树")).toBe(0);
+  expect(
+    rank(
+      "银河市有什么？",
+      graph.links.filter(({ kind }) => kind !== "locatedIn"),
+    ),
+  ).toBe(0);
+  expect(() =>
+    parseGraphEvidence(
+      { assertions: [{ role: "locatedIn", subject: mention("organization", "松针茶室"), object: road, quote }] },
+      quote,
+    ),
+  ).toThrow();
+  expect(() =>
+    parseGraphEvidence({ assertions: [{ role: "tookPlaceAt", object: venue, quote: "云杉路" }] }, quote),
+  ).toThrow();
 });

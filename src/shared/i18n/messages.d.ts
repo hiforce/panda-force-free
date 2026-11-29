@@ -3423,6 +3423,7 @@ export interface MessageParameters {
   "projects.memoryAtlasFocus": {  };
   "projects.memoryAtlasFood": {  };
   "projects.memoryAtlasGroupKind": {  };
+  "projects.memoryAtlasGroupLocation": {  };
   "projects.memoryAtlasGroupNone": {  };
   "projects.memoryAtlasGroupTime": {  };
   "projects.memoryAtlasGroupTopic": {  };
@@ -3432,6 +3433,7 @@ export interface MessageParameters {
   "projects.memoryAtlasLastMonth": {  };
   "projects.memoryAtlasLastQuarter": {  };
   "projects.memoryAtlasLastWeek": {  };
+  "projects.memoryAtlasLocation": {  };
   "projects.memoryAtlasMonthBand": {  };
   "projects.memoryAtlasNoMatches": {  };
   "projects.memoryAtlasOlder": {  };
@@ -3448,6 +3450,7 @@ export interface MessageParameters {
   "projects.memoryAtlasTravel": {  };
   "projects.memoryAtlasType": {  };
   "projects.memoryAtlasUndated": {  };
+  "projects.memoryAtlasUngroupedLocation": {  };
   "projects.memoryAtlasUpcoming": {  };
   "projects.memoryAtlasWork": {  };
   "projects.memoryAtlasZoom": {  };
@@ -3607,9 +3610,12 @@ export interface MessageParameters {
   "projects.memoryRelatedMemories": {  };
   "projects.memoryRelationAbout": {  };
   "projects.memoryRelationChild": {  };
+  "projects.memoryRelationContainsPlace": {  };
   "projects.memoryRelationDependsOn": {  };
   "projects.memoryRelationDestination": {  };
   "projects.memoryRelationFamily": {  };
+  "projects.memoryRelationHappenedHere": {  };
+  "projects.memoryRelationLocatedIn": {  };
   "projects.memoryRelationMaintainer": {  };
   "projects.memoryRelationMember": {  };
   "projects.memoryRelationParent": {  };
@@ -3623,6 +3629,7 @@ export interface MessageParameters {
   "projects.memoryRelationSameTopic": {  };
   "projects.memoryRelationSupersedes": {  };
   "projects.memoryRelationSupports": {  };
+  "projects.memoryRelationTookPlaceAt": {  };
   "projects.memorySaved": {  };
   "projects.memorySearch": {  };
   "projects.memorySearchCleanup": {  };
