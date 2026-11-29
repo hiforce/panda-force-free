@@ -208,3 +208,125 @@ test("small shared journals use bounded native pages and reuse unchanged reads",
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("shared history falls back to bounded legacy turns for sessions missing from the catalog", async () => {
+  const requests: { method: string; params: any }[] = [];
+  const request = async (method: string, params: any) => {
+    requests.push({ method, params });
+    if (method === "thread/list") return { data: [] };
+    if (method === "thread/read") {
+      expect(params.includeTurns).toBe(false);
+      return { thread: { id: "older", cwd: tmpdir() } };
+    }
+    if (method === "thread/items/list") throw new Error("thread/items/list is not supported yet");
+    if (method === "thread/turns/list") {
+      if (params.itemsView === "notLoaded") return { data: [] };
+      expect(params.limit).toBe(1);
+      expect(params.itemsView).toBe("summary");
+      const turn = params.cursor || "recent";
+      return {
+        data: [
+          {
+            id: turn,
+            status: "completed",
+            items: [
+              { id: turn + "-user", type: "userMessage" },
+              { id: turn + "-reply", type: "agentMessage" },
+            ],
+          },
+        ],
+        nextCursor: params.cursor ? null : "earlier",
+      };
+    }
+    throw Error(method);
+  };
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: tmpdir(),
+    reviewDiffs: { record: () => {} },
+    request,
+  });
+  const latest = await hub.readConversationHistory({ threadId: "older", limit: 1 });
+  expect(latest.history.turns.flatMap((turn) => turn.items.map((item) => item.id))).toEqual(["recent-reply"]);
+  const sameTurn = await hub.readConversationHistory({
+    threadId: "older",
+    cursor: latest.history.nextCursor,
+    limit: 1,
+  });
+  expect(sameTurn.history.turns.flatMap((turn) => turn.items.map((item) => item.id))).toEqual(["recent-user"]);
+  const olderTurn = await hub.readConversationHistory({
+    threadId: "older",
+    cursor: sameTurn.history.nextCursor,
+    limit: 2,
+  });
+  expect(olderTurn.history.turns.flatMap((turn) => turn.items.map((item) => item.id))).toEqual([
+    "earlier-user",
+    "earlier-reply",
+  ]);
+  expect(olderTurn.history.nextCursor).toBeNull();
+  expect(requests.filter(({ method }) => method === "thread/items/list")).toHaveLength(1);
+});
+
+test("an empty native projection opens persisted messages and switches back when the index is available", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "unindexed-history-"));
+  const path = join(directory, "rollout.jsonl");
+  const event = (turn_id: string, id: string, type: "UserMessage" | "AgentMessage", text: string) =>
+    JSON.stringify({
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        turn_id,
+        item: {
+          id,
+          type,
+          content: [{ type: type === "UserMessage" ? "text" : "Text", text }],
+        },
+      },
+    }) + "\n";
+  let indexed = false;
+  try {
+    appendFileSync(path, event("old", "old-msg", "UserMessage", "旧消息"));
+    appendFileSync(path, "x".repeat(2 * 1024 * 1024) + "\n");
+    appendFileSync(path, event("recent", "new-msg", "AgentMessage", "最近的回复"));
+    appendFileSync(path, event("recent", "partial", "AgentMessage", "Still being written").trimEnd());
+    const hub = createThreadHub({
+      sharedMode: true,
+      defaultSessionsRoot: directory,
+      reviewDiffs: { record: () => {} },
+      request: async (method) => {
+        if (method === "thread/list") return { data: [{ id: "unindexed", path, cwd: directory }] };
+        if (method === "thread/turns/list") return { data: indexed ? [{ id: "recent", status: "completed" }] : [] };
+        if (method === "thread/items/list")
+          return {
+            data: indexed
+              ? [{ turnId: "recent", item: { id: "new-msg", type: "agentMessage", text: "最近的回复" } }]
+              : [],
+          };
+        throw Error(method);
+      },
+    });
+    const first = await hub.readConversationHistory({ threadId: "unindexed", limit: 1 });
+    expect(first.history.turns.flatMap((turn) => turn.items.map((item) => item.id))).toEqual(["new-msg"]);
+    expect(first.history.nextCursor).toBeTruthy();
+    const prior = await hub.readConversationHistory({
+      threadId: "unindexed",
+      cursor: first.history.nextCursor,
+      limit: 1,
+    });
+    expect(prior.history.turns.flatMap((turn) => turn.items.map((item) => item.id))).toEqual(["old-msg"]);
+    expect(prior.history.nextCursor).toBeNull();
+    appendFileSync(path, "\n");
+    indexed = true;
+    const restored = await hub.readConversationHistory({
+      threadId: "unindexed",
+      revision: first.history.revision,
+      limit: 1,
+    });
+    expect(restored.history.resetLoadedHistory).toBe(true);
+    await expect(
+      hub.readConversationHistory({ threadId: "unindexed", cursor: first.history.nextCursor }),
+    ).rejects.toThrow("History cursor expired");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

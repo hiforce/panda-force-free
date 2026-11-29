@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { visibleHarnessText } from "../../shared/harness/text.js";
 import { isRecord } from "../../shared/records.js";
 import {
   commandFromToolInput,
@@ -168,8 +169,9 @@ function applyUserRecord(state, event, payload) {
     ...(payload.images || []).map((url) => ({ type: "image", url })),
   ];
   if (!content.length && !nativeImages.length) return state;
+  // Codex stores the same input as separate parts and as one concatenated event.
   const key = createHash("sha256")
-    .update(text)
+    .update(visibleHarnessText(text))
     .update("\0" + (nativeImages.length + (payload.images?.length || 0) + (payload.local_images?.length || 0)))
     .digest("hex");
   const timestamp = Date.parse(event.timestamp || ""),

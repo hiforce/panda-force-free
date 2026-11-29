@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createEvictionLogger } from "../misc/eviction-log.js";
-import { nativeItemRecord, resultPage } from "../protocol/native.js";
+import { nativeItemRecord, nativeTurn, resultPage } from "../protocol/native.js";
+import { legacyItemPaginationUnavailable, readLegacyHistory } from "./legacy-history.js";
+import { readUnindexedHistory } from "./unindexed-history.js";
 const logEviction = createEvictionLogger("paged-history");
 const MAX_NATIVE_PAGE_ITEMS = 20;
 
@@ -38,29 +40,56 @@ export async function readNativeItemPage(
   return { data, nextCursor };
 }
 
-// Adapt native item pagination to the browser's history contract. No rollout
-// scans or full thread/read calls: a long-running CLI journal can exceed 20 GB.
+// Adapt native and compatibility pages to the same browser history contract.
 export function createPagedConversationHistory({
   request,
   getThread,
+  getRollout = /** @type {(id: string) => string | null} */ (() => null),
   fingerprint = /** @type {(id: string) => string | null} */ (() => null),
 }) {
   const epoch = randomBytes(8).toString("hex"),
     threads = new Map();
-  async function readPage(threadId, stored, limit, cursor) {
+  async function readPage(threadId, stored, limit, anchor) {
+    const count = Math.min(limit, MAX_NATIVE_PAGE_ITEMS);
+    const legacy = async (cursor) => {
+      const { summaries, ...page } = await readLegacyHistory(request, threadId, count, cursor);
+      return { page, summaries, source: "legacy" };
+    };
+    const unindexed = async (path, cursor) => ({
+      page: await readUnindexedHistory(path, count, cursor),
+      summaries: [],
+      source: "rollout",
+    });
     const load = async () => {
-      const [page, summaries] = await Promise.all([
-        readNativeItemPage(request, { threadId, limit, ...(cursor ? { cursor } : {}) }),
+      if (anchor?.source === "legacy") return legacy(anchor.cursor);
+      if (anchor?.source === "rollout") {
+        const path = getRollout(threadId);
+        if (!path) throw new Error("History cursor expired; refresh the conversation");
+        return unindexed(path, anchor.cursor);
+      }
+      const [items, turns] = await Promise.allSettled([
+        readNativeItemPage(request, { threadId, limit: count, cursor: anchor?.cursor }),
         request("thread/turns/list", { threadId, limit: 100, sortDirection: "desc", itemsView: "notLoaded" }),
       ]);
-      return { page, summaries };
+      if (items.status === "rejected") {
+        if (!anchor && legacyItemPaginationUnavailable(items.reason)) return legacy();
+        throw items.reason;
+      }
+      if (turns.status === "rejected") throw turns.reason;
+      const page = items.value;
+      const summaries = resultPage(turns.value, nativeTurn).data;
+      if (!anchor && !page.data.length && !page.nextCursor && !summaries.length) {
+        const path = getRollout(threadId);
+        if (path) return unindexed(path);
+      }
+      return { page, summaries, source: "native" };
     };
     // Older pages are explicit reads. Only the latest window participates in
     // background polling and needs a bounded cache and in-flight coalescing.
-    if (cursor) return load();
+    if (anchor) return load();
     const mark = fingerprint(threadId),
       key = JSON.stringify([mark, Math.min(limit, MAX_NATIVE_PAGE_ITEMS)]);
-    if (mark !== null && stored.page?.key === key) return stored.page.value;
+    if (mark !== null && stored.page?.key === key && Date.now() < stored.page.expiresAt) return stored.page.value;
     if (stored.pending?.key === key) return stored.pending.work;
     const pending = { key, work: load() };
     stored.pending = pending;
@@ -72,7 +101,7 @@ export function createPagedConversationHistory({
         threads.get(threadId) === stored &&
         fingerprint(threadId) === mark
       )
-        stored.page = { key, value };
+        stored.page = { key, value, expiresAt: value.source === "rollout" ? Date.now() + 5000 : Infinity };
       return value;
     } finally {
       if (stored.pending === pending) stored.pending = null;
@@ -103,7 +132,6 @@ export function createPagedConversationHistory({
           page: null,
           pending: null,
         };
-      const revisionPrefix = `${epoch}:${stored.generation}:`;
       let anchor = null;
       if (cursor) {
         try {
@@ -113,6 +141,7 @@ export function createPagedConversationHistory({
             anchor.epoch !== epoch ||
             anchor.generation !== stored.generation ||
             anchor.threadId !== threadId ||
+            anchor.source !== stored.source ||
             typeof anchor.cursor !== "string" ||
             !Number.isSafeInteger(anchor.before)
           )
@@ -127,10 +156,19 @@ export function createPagedConversationHistory({
         threads.delete(threads.keys().next().value);
         logEviction("thread page state");
       }
-      const [thread, { page, summaries }] = await Promise.all([
+      const [thread, { page, summaries, source }] = await Promise.all([
         getThread(threadId),
-        readPage(threadId, stored, limit, anchor?.cursor),
+        readPage(threadId, stored, limit, anchor),
       ]);
+      if (!anchor && stored.source !== source) {
+        stored.orders.clear();
+        stored.turnOrders.clear();
+        stored.latest.clear();
+        stored.maxOrder = -1;
+        stored.seen = 0;
+        stored.source = source;
+      }
+      const revisionPrefix = `${epoch}:${stored.generation}:${source}:`;
       const records = [...page.data].reverse(),
         knownIndex = records.findIndex((record) => stored.orders.has(`${record.turnId}:${record.item.id}`));
       let order = anchor
@@ -139,7 +177,7 @@ export function createPagedConversationHistory({
           ? stored.orders.get(`${records[knownIndex].turnId}:${records[knownIndex].item.id}`) - knownIndex
           : stored.maxOrder + 1;
       const turns = new Map(),
-        metadata = new Map(summaries.data.map((turn) => [turn.id, turn])),
+        metadata = new Map(summaries.map((turn) => [turn.id, turn])),
         latest = new Map();
       for (const record of records) {
         const key = `${record.turnId}:${record.item.id}`;
@@ -170,7 +208,7 @@ export function createPagedConversationHistory({
         ? [...stored.latest].filter(([key, rank]) => rank >= minOrder && !latest.has(key)).map(([key]) => key)
         : [];
       // The newest turn may be running before it has any visible persisted items.
-      const newest = summaries.data[0];
+      const newest = summaries[0];
       if (!anchor && newest && !turns.has(newest.id)) {
         const historyOrder = stored.turnOrders.get(newest.id) ?? stored.maxOrder + 1;
         stored.turnOrders.set(newest.id, historyOrder);
@@ -188,6 +226,7 @@ export function createPagedConversationHistory({
               epoch,
               generation: stored.generation,
               threadId,
+              source,
               cursor: page.nextCursor,
               before: Number.isFinite(minOrder) ? minOrder : (anchor?.before ?? stored.maxOrder + 1),
             }),

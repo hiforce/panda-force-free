@@ -1,5 +1,9 @@
 import { test, expect } from "bun:test";
 import {
+  stripAttachmentWorkspacePreview,
+  unavailableAttachmentWorkspaceContext,
+} from "../../src/shared/attachment-workspace.js";
+import {
   sessionSkillContext,
   sessionSkillsFromInput,
   stripSessionSkillPreview,
@@ -32,4 +36,20 @@ test("frozen skill records remain separate from visible prompts, attachments and
   expect(
     sessionSkillsFromInput([{ type: "text", text: sessionSkillContext([], "No skills for the next message") }]),
   ).toEqual([]);
+});
+
+test("native concatenation hides generated guidance while keeping the visible message and its identity", () => {
+  const original = "请接着读这里。\n保留这一行。";
+  const skills = sessionSkillContext([], "No skills selected.");
+  const workspace = unavailableAttachmentWorkspaceContext();
+  const flattened = original + skills + workspace;
+  const native = [{ type: "text", text: flattened }];
+  const separate = [original, skills, workspace].map((text) => ({ type: "text", text }));
+  expect(composerTextFromInput(native)).toBe(original);
+  expect(composerInputKey(native)).toBe(composerInputKey(separate));
+  expect(composerInputKey(native)).toBe(composerInputKey([{ type: "text", text: original }]));
+  expect(stripAttachmentWorkspacePreview(original + workspace.slice(0, 110))).toBe(original);
+  expect(stripSessionSkillPreview(original + skills.slice(0, 50))).toBe(original);
+  const example = "A literal <panda_session_skills> example and an inline <panda_attachment_workspace> example.";
+  expect(composerTextFromInput([{ type: "text", text: example }])).toBe(example);
 });

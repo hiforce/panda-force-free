@@ -9,6 +9,7 @@ import { resolveSafeRegularFile } from "../path-utils.js";
 import { nativeThread, nativeTurn, resultPage, threadFromResult, type NativeThread } from "../protocol/native.js";
 import type { ReviewRecorder } from "../engines/runtime-contract.js";
 import { createConversationHistory } from "./history.js";
+import { legacyItemPaginationUnavailable } from "./legacy-history.js";
 import { LiveSessionStore } from "./live-session.js";
 import { createPagedConversationHistory, readNativeItemPage } from "./paged-history.js";
 
@@ -111,7 +112,22 @@ export function createThreadHub({
       cursor = isRecord(result) && typeof result.nextCursor === "string" ? result.nextCursor : null;
       if (!cursor) break;
     }
+    if (sharedMode) {
+      const result = await request("thread/read", { threadId, includeTurns: false });
+      if (threadFromResult(result)?.id === threadId) {
+        recordThreadPathsFromRpc(result);
+        const metadata = threadMetadata.get(threadId);
+        if (metadata) return metadata;
+      }
+    }
     throw new Error("Thread not found; refresh the session list");
+  }
+
+  function safeRolloutPath(threadId: string) {
+    const path = threadPaths.get(threadId);
+    if (!path) return null;
+    const child = relative(sessionsRoot, resolve(path));
+    return child && !child.startsWith("..") ? resolveSafeRegularFile(sessionsRoot, child) : null;
   }
 
   function fingerprint(threadId: string) {
@@ -161,6 +177,7 @@ export function createThreadHub({
   const pagedConversationHistory = createPagedConversationHistory({
     request,
     getThread: getThreadMetadata,
+    getRollout: safeRolloutPath,
     fingerprint,
   });
 
@@ -168,7 +185,7 @@ export function createThreadHub({
     if (typeof params?.threadId !== "string" || !params.threadId) throw new Error("Invalid thread id");
     if (sharedMode) {
       // Even a small journal can be expensive on a busy disk. Read only the
-      // visible page from the native state DB; cache it until history changes.
+      // visible page; cache it until history changes. Resolve its trusted rollout path first.
       await getThreadMetadata(params.threadId);
       const result = await pagedConversationHistory.read(params);
       recordReviewDiffsFromRpc("thread/turns/list", params, { data: result.history.turns });
@@ -220,19 +237,20 @@ export function createThreadHub({
   async function readBrowserTurns(params: HistoryQuery & { itemsView?: string; sortDirection?: string }) {
     if (typeof params?.threadId !== "string" || !params.threadId) throw new Error("Invalid thread id");
     const threadId = params.threadId;
-    const result = await request("thread/turns/list", {
-      ...params,
-      limit: Math.min(params.limit || 1, 20),
-      itemsView: "notLoaded",
-    });
-    const pageResult = resultPage(result, nativeTurn);
-    const data = await Promise.all(
-      pageResult.data.map(async (turn) => {
-        const page = await readNativeItemPage(request, { threadId, turnId: turn.id, limit: 20 });
-        return { ...turn, itemsView: "summary", items: [...page.data].reverse().map((record) => record.item) };
-      }),
-    );
-    return { ...pageResult, data };
+    const query = { ...params, limit: Math.min(params.limit || 1, 20) };
+    const pageResult = resultPage(await request("thread/turns/list", { ...query, itemsView: "notLoaded" }), nativeTurn);
+    try {
+      const data = await Promise.all(
+        pageResult.data.map(async (turn) => {
+          const page = await readNativeItemPage(request, { threadId, turnId: turn.id, limit: 20 });
+          return { ...turn, itemsView: "summary", items: [...page.data].reverse().map((record) => record.item) };
+        }),
+      );
+      return { ...pageResult, data };
+    } catch (error) {
+      if (!legacyItemPaginationUnavailable(error)) throw error;
+      return resultPage(await request("thread/turns/list", { ...query, limit: 1, itemsView: "summary" }), nativeTurn);
+    }
   }
 
   async function subscribeSharedThread(value: unknown) {
@@ -262,8 +280,7 @@ export function createThreadHub({
       path = threadPaths.get(threadId);
     }
     if (!path) return { active: false, turn: null, lastEventAt: null, questionTurns: [], tokenUsage: undefined };
-    const child = relative(sessionsRoot, resolve(path));
-    const safePath = child && !child.startsWith("..") ? resolveSafeRegularFile(sessionsRoot, child) : null;
+    const safePath = safeRolloutPath(threadId);
     if (!safePath) throw new Error("Thread rollout is outside the Codex sessions directory");
     const turn =
       statSync(safePath).size > LARGE_ROLLOUT_BYTES

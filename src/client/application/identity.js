@@ -12,17 +12,19 @@ export function assembleIdentity({ mutations, deliveryPort, state }) {
     const family = userMessageIdFamily(item.id);
     if (family === "local") return null;
     for (const [id, node] of state.items) {
+      if (userMessageIdFamily(id) === "local" || !root.contains(node) || node.dataset.userTurnId !== turnId) continue;
+      if (item.clientId && node.dataset.clientId === item.clientId) {
+        // Legacy replay assigns a different item ID to the same acknowledged input.
+        mutations.collection("items").set(item.id, node);
+        return node;
+      }
       if (
-        userMessageIdFamily(id) === "local" ||
+        item.clientId ||
         userMessageIdFamily(id) === family ||
-        !root.contains(node) ||
-        node.dataset.userTurnId !== turnId ||
-        (item.clientId
-          ? node.dataset.clientId !== item.clientId
-          : node.dataset.inputKey !== composerInputKey(item.content))
+        node.dataset.inputKey !== composerInputKey(item.content)
       )
         continue;
-      // Each source can claim a message once, so repeated identical steers stay distinct.
+      // Only use content to reconcile different sources, once per source.
       if ([...state.items].some(([alias, element]) => element === node && userMessageIdFamily(alias) === family))
         continue;
       mutations.collection("items").set(item.id, node);

@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { LiveSessionStore, parseRollout } from "../../src/server/conversation/live-session.js";
 
+import { sessionSkillContext } from "../../src/shared/session-skills.js";
+import { unavailableAttachmentWorkspaceContext } from "../../src/shared/attachment-workspace.js";
 const line = (type: string, payload: any, timestamp = "2026-08-11T06:26:25.000Z") =>
   JSON.stringify({ timestamp, type, payload }) + "\n";
 
@@ -242,4 +244,30 @@ describe("Desktop-style live session reader", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+});
+
+test("joined native guidance does not create a duplicate user bubble or swallow a later steer", () => {
+  const prompt = "Continue reading";
+  const guidance = sessionSkillContext([], "No skills selected.");
+  const workspace = unavailableAttachmentWorkspaceContext();
+  const response = line("response_item", {
+    type: "message",
+    role: "user",
+    content: [prompt, guidance, workspace].map((text) => ({ type: "input_text", text })),
+  });
+  const flattened = line("event_msg", {
+    type: "user_message",
+    message: prompt + guidance + workspace,
+    client_id: "first-input",
+  });
+  const initial = line("event_msg", { type: "task_started", turn_id: "turn-context" }) + response + flattened;
+  expect(parseRollout(initial).turn.items).toHaveLength(0);
+  const later = line(
+    "event_msg",
+    { type: "user_message", message: prompt, client_id: "actual-steer" },
+    "2026-08-11T06:26:27.000Z",
+  );
+  expect(parseRollout(initial + later).turn.items).toMatchObject([
+    { type: "userMessage", steer: true, clientId: "actual-steer", content: [{ type: "text", text: prompt }] },
+  ]);
 });

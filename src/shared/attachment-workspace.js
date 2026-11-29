@@ -1,14 +1,26 @@
 // This reserved application context travels with native input, including queued turns.
+const workspaces = () =>
+  /(?:\r?\n|[ \t]+)?<panda_attachment_workspace>\r?\n([\s\S]*?)\r?\n<\/panda_attachment_workspace>/g;
+const generatedWorkspace =
+  /^(?:PandaForce application context:|PandaForce could not prepare a validated, writable shared attachment directory)/;
+
 export function stripAttachmentWorkspaceContext(text) {
-  return String(text || "").replace(
-    /(?:^|\n)<panda_attachment_workspace>\n[\s\S]*?\n<\/panda_attachment_workspace>(?:\n|$)/g,
-    "",
-  );
+  return String(text || "").replace(workspaces(), (block, body, offset, source) => {
+    if (generatedWorkspace.test(body)) return "";
+    const end = offset + block.length;
+    return (offset === 0 || block.startsWith("\n") || block.startsWith("\r\n")) &&
+      (end === source.length || /^\r?\n/.test(source.slice(end)))
+      ? ""
+      : block;
+  });
 }
 
 // Native previews and older sidebar caches may truncate the reserved context block.
 export function stripAttachmentWorkspacePreview(text) {
-  return stripAttachmentWorkspaceContext(text).replace(/(?:^|\n)<panda_attachment_workspace>(?:\n|$)[\s\S]*$/, "");
+  return stripAttachmentWorkspaceContext(text).replace(
+    /(?:(?:^|\r?\n)<panda_attachment_workspace>(?:\r?\n|$)|[ \t]*<panda_attachment_workspace>\r?\nPandaForce (?:application context:|could not prepare))[\s\S]*$/,
+    "",
+  );
 }
 
 export function attachmentWorkspaceContext({ input, work, output, marker, markerId }) {

@@ -3,14 +3,35 @@ import { isRecord } from "./records.js";
 
 export type { CreationSkillSummary as SessionSkillSummary } from "./creation/contracts.js";
 import type { CreationSkillSummary as SessionSkillSummary } from "./creation/contracts.js";
-const blocks = () => /(?:^|\n)<panda_session_skills>\n([\s\S]*?)\n<\/panda_session_skills>(?:\n|$)/g;
+const blocks = () => /(?:\r?\n|[ \t]+)?<panda_session_skills>\r?\n([\s\S]*?)\r?\n<\/panda_session_skills>/g;
+
+function skillPayload(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
 
 /** Reserved guidance is excluded from message text, copies and delivery matching. */
 export function stripSessionSkillContext(text: string) {
-  return String(text || "").replace(blocks(), "");
+  return String(text || "").replace(blocks(), (block, body: string, offset: number, source: string) => {
+    const value = skillPayload(body);
+    if (isRecord(value) && value.schema === 1 && Array.isArray(value.summary) && typeof value.guidance === "string")
+      return "";
+    // Keep support for recorded standalone envelopes from older runtimes.
+    const end = offset + block.length;
+    return (offset === 0 || block.startsWith("\n") || block.startsWith("\r\n")) &&
+      (end === source.length || /^\r?\n/.test(source.slice(end)))
+      ? ""
+      : block;
+  });
 }
 export function stripSessionSkillPreview(text: string) {
-  return stripSessionSkillContext(text).replace(/(?:^|\n)<panda_session_skills>(?:\n|$)[\s\S]*$/, "");
+  return stripSessionSkillContext(text).replace(
+    /(?:(?:^|\r?\n)<panda_session_skills>(?:\r?\n|$)|[ \t]*<panda_session_skills>\r?\n\{"schema":1[,}])[\s\S]*$/,
+    "",
+  );
 }
 export function sessionSkillContext(summary: readonly SessionSkillSummary[], guidance: string) {
   // JSON encoding prevents package text from terminating the reserved envelope.
@@ -22,7 +43,7 @@ export function sessionSkillsFromInput(input: readonly { type: string; text?: st
     if (part.type !== "text" || !part.text || part.text.length > 400000) continue;
     for (const match of part.text.matchAll(blocks())) {
       try {
-        const value: unknown = JSON.parse(match[1]!);
+        const value = skillPayload(match[1]!);
         if (!isRecord(value) || value.schema !== 1 || !Array.isArray(value.summary) || value.summary.length > 64)
           continue;
         const result: SessionSkillSummary[] = [];

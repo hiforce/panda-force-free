@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.5` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.6` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -39,9 +39,17 @@ bun scripts/release/prepare-update.mjs \
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
 
+## 0.2.6
+
+Use Git tag `v0.2.6` and image `hiforceai/panda-force:0.2.6` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Open older Codex CLI conversations in the browser and page through earlier messages.
+- Recover saved messages when a Codex conversation's local pagination index is empty.
+- Keep chat bubbles and copied text clear of internal context. Live updates and history reloads show each send once.
+
 ## 0.2.5
 
-The `main` branch uses `hiforceai/panda-force:0.2.5` for Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+Use Git tag `v0.2.5` and image `hiforceai/panda-force:0.2.5` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
 
 - Filter and group the project memory atlas by location, and combine location with topic, type or time.
 - Use source-backed venue, street and city relationships to find related project memories.
