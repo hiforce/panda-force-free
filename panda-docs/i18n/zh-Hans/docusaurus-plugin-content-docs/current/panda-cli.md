@@ -16,7 +16,9 @@ description: 安装 Panda CLI、配置项目授权与 CI 自动化，并查询�
 | Docker Compose | 使用运行中的 PandaForce 镜像内置的 CLI | `docker compose exec panda-force panda --version` |
 | 配套源码 | 自行构建 npm 安装包与 ZIP | 在仓库根目录运行 `bun install --frozen-lockfile`，再运行 `bun run package:cli` |
 
-npm 安装包和 ZIP 由部署者提供，也可以使用匹配版本的源码在本地构建。构建结果写到 `dist/`。离线安装时先用 `panda-cli-1.7.0.zip.sha256` 校验 ZIP，解压后在目标目录运行 `sha256sum -c SHA256SUMS`。Windows 可用 `node .\bin\panda.mjs` 搭配相同参数。打包后的 CLI 可以独立运行，无需项目文件或额外的 npm 运行依赖。
+[下载 Panda CLI 1.7.0 npm 安装包](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.0/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz) · [SHA-256 校验值](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.0/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz.sha256)。
+
+也可以使用离线 ZIP，或从配套源码本地构建这两种安装包。构建结果写到 `dist/`。离线安装时先用 `panda-cli-1.7.0.zip.sha256` 校验 ZIP，解压后在目标目录运行 `sha256sum -c SHA256SUMS`。Windows 可用 `node .\bin\panda.mjs` 搭配相同参数。打包后的 CLI 可以独立运行，无需项目文件或额外的 npm 运行依赖。
 
 ```bash
 panda --version

@@ -16,7 +16,9 @@ Run PandaForce from a terminal or CI job. This guide covers **Panda CLI 1.7.0**,
 | Docker Compose | Use the CLI bundled with the running PandaForce image | `docker compose exec panda-force panda --version` |
 | Matching source checkout | Build the tarball and ZIP locally | Install the repository dependencies with `bun install --frozen-lockfile`, then run `bun run package:cli` from the repository root |
 
-Use a tarball or ZIP supplied by your PandaForce maintainer, or build it from a checkout with the matching CLI version. Local builds write the packages to `dist/`. For the ZIP, verify `panda-cli-1.7.0.zip.sha256` before extracting and run `sha256sum -c SHA256SUMS` from the extracted directory. On Windows, run `node .\bin\panda.mjs` with the same arguments. The packaged client needs no project files or separate npm runtime dependencies.
+[Download the Panda CLI 1.7.0 npm package](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.0/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz) · [SHA-256 checksum](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.0/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz.sha256).
+
+You can also use the offline ZIP or build both packages from the matching source checkout. Local builds write the packages to `dist/`. For the ZIP, verify `panda-cli-1.7.0.zip.sha256` before extracting and run `sha256sum -c SHA256SUMS` from the extracted directory. On Windows, run `node .\bin\panda.mjs` with the same arguments. The packaged client needs no project files or separate npm runtime dependencies.
 
 ```bash
 panda --version

@@ -137,14 +137,14 @@
     },
     {
       "path": "README-zh.md",
-      "bytes": 21789,
-      "sha256": "adf18690a912b1bc7d75ec0ea7404e03db205689ec2447b58c5d26e769ae9c22",
+      "bytes": 21941,
+      "sha256": "a0448735bf8c311d4113a5d42faf76db249815fb1a46599aeb081ca45e31d15b",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 22232,
-      "sha256": "a4d7d0a658da0c16ce012735de9ac0418ab749e6216b60ebfea68b059bb32077",
+      "bytes": 22374,
+      "sha256": "f05b23cb4baec37389b115a606194050252eaf1bf2f719d615f6e2a4e09f9110",
       "mode": "100644"
     },
     {
@@ -515,8 +515,8 @@
     },
     {
       "path": "panda-docs/docs/panda-cli.md",
-      "bytes": 40880,
-      "sha256": "8ebaaf78496a88f1d35ff4b5b9335a6f4d5a596fc25f2e646554b5eda636d37c",
+      "bytes": 41203,
+      "sha256": "91e2aa0c90329f89b721ae680f1084c4c4952bd87cb2a1c836fd4288d9d09a1c",
       "mode": "100644"
     },
     {
@@ -653,8 +653,8 @@
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md",
-      "bytes": 39358,
-      "sha256": "592dd1709cdea4fa2effe116f6d069b09a8e5b0deb3ba87e2d4d95156684d990",
+      "bytes": 39692,
+      "sha256": "e05919a17c172d9c237744dbad5dec3862374b2a15b25640c9f31fcd065be855",
       "mode": "100644"
     },
     {
@@ -703,6 +703,18 @@
       "path": "panda-docs/static/demos/project-memory-atlas.html",
       "bytes": 789970,
       "sha256": "5a9af95454ff921f47e2c69a96411077e4466859f7a9321f7a2dd56e1e026b59",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz",
+      "bytes": 59453,
+      "sha256": "3b655d536ab2b0a9b7bf3eb923a6a6e0db981423fdfc27b1f5c5305d5ba2c6c7",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz.sha256",
+      "bytes": 96,
+      "sha256": "e6a91a682863d96497e9a77af317b0f1f0c4342c2a98c02ca0e760ea28db2591",
       "mode": "100644"
     },
     {
@@ -1697,14 +1709,14 @@
     },
     {
       "path": "release/community/README-zh.md",
-      "bytes": 21789,
-      "sha256": "adf18690a912b1bc7d75ec0ea7404e03db205689ec2447b58c5d26e769ae9c22",
+      "bytes": 21941,
+      "sha256": "a0448735bf8c311d4113a5d42faf76db249815fb1a46599aeb081ca45e31d15b",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
-      "bytes": 22232,
-      "sha256": "a4d7d0a658da0c16ce012735de9ac0418ab749e6216b60ebfea68b059bb32077",
+      "bytes": 22374,
+      "sha256": "f05b23cb4baec37389b115a606194050252eaf1bf2f719d615f6e2a4e09f9110",
       "mode": "100644"
     },
     {
@@ -1739,8 +1751,8 @@
     },
     {
       "path": "release/community/public-files.json",
-      "bytes": 194464,
-      "sha256": "5776dbf989a94db21233704556884479c526083f10811168d407109c2f4ba394",
+      "bytes": 194605,
+      "sha256": "119ef559a8fb9683beb2019fae4b2d6d7f1ac9c8e4301add92a9f2593605c0c2",
       "mode": "100644"
     },
     {
@@ -25372,5 +25384,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "345c5651ffac14ad4b0e644af94734ed8c4d94cb1f613452dc3da390a9822232"
+  "contentSha256": "4b8048e38d9aaef30af7b8554b983f28b609887466f1537d4d509cb55e945c68"
 }

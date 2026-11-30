@@ -116,6 +116,8 @@
   "panda-docs/sidebars.js",
   "panda-docs/src/css/custom.css",
   "panda-docs/static/demos/project-memory-atlas.html",
+  "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz",
+  "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz.sha256",
   "panda-docs/static/downloads/kubernetes/panda-force-cluster.yaml",
   "panda-docs/static/downloads/kubernetes/panda-force-isolated.yaml",
   "panda-docs/static/downloads/kubernetes/panda-force-shared.yaml",
