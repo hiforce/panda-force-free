@@ -13,6 +13,16 @@ import { CLI_VERSION } from "../shared/cli/version.js";
 import { pandaCliManual } from "../shared/cli/manual.js";
 import { runMemoryCommand } from "./memory.js";
 import { creationCallback } from "./creation-callback.js";
+import { cliUpload } from "./uploads.js";
+import { cliUploadCommands, type CliUploadCommand } from "../shared/cli/transfers.js";
+import { issueAssistantKey } from "./assistant-key.js";
+import { downloadArtifact, exportBundle } from "./artifacts.js";
+import {
+  AssistantApiError,
+  assistantOperations,
+  runAssistantOperation,
+  type AssistantOperation,
+} from "./assistants.js";
 import type { MemoryOrganizationCli } from "../shared/project-memory/organization.js";
 
 async function boundedInput(input: Readable) {
@@ -47,7 +57,7 @@ export async function runPandaCli(
   try {
     const { words, flags } = cliArguments(argv);
     const requested = words.join(" "),
-      command = flags.help ? "help" : flags.version ? "version" : requested;
+      command = flags.help ? "help" : flags.version === true ? "version" : requested;
     if (command === "creation callback") {
       if (flags.stdin !== true || flags.json !== true || Object.keys(flags).length !== 2)
         throw new CliError("invalidInput");
@@ -66,11 +76,14 @@ export async function runPandaCli(
       io.output.write(json ? JSON.stringify(result) + "\n" : cliOutput(result));
       return 0;
     }
+    const botOperation = Object.hasOwn(assistantOperations, command) ? (command as AssistantOperation) : undefined;
     const local = ["", "help", "guide", "version"].includes(command);
     const profile =
       typeof flags.profile === "string"
         ? flags.profile
-        : process.env.PANDA_PROFILE || (local ? "default" : await profiles.selected());
+        : botOperation
+          ? process.env.PANDA_ASSISTANT_PROFILE || "default"
+          : process.env.PANDA_PROFILE || (local ? "default" : await profiles.selected());
     const timeout = flags.timeout === undefined ? 60 : Number(flags.timeout);
     if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60) throw new CliError("invalidInput");
     const client = new PandaClient(profiles, profile, undefined, timeout * 1000);
@@ -136,6 +149,33 @@ export async function runPandaCli(
     } else if (command === "auth status") {
       knownFlags(flags, []);
       result = await client.request("session");
+    } else if (botOperation) {
+      knownFlags(flags, assistantOperations[botOperation]);
+      result = await runAssistantOperation({
+        command: botOperation,
+        flags,
+        profiles,
+        profile,
+        timeoutMs: timeout * 1000,
+        readSecret: () => boundedInput(io.input),
+        readInput: inputFile,
+      });
+    } else if (command === "skills export" || command === "templates export") {
+      knownFlags(flags, ["id", "source-version", "out", "sha256"]);
+      result = await exportBundle(client, command === "skills export" ? "skill" : "template", flags);
+    } else if (
+      Object.hasOwn(cliUploadCommands, command) &&
+      (command !== "sources ingest" || flags.file !== undefined)
+    ) {
+      const kind = cliUploadCommands[command as CliUploadCommand];
+      knownFlags(flags, kind === "asset" ? ["project", "file", "input"] : ["file", "input"]);
+      result = await cliUpload(client, kind, flags, inputFile);
+    } else if (command === "workspace files download") {
+      knownFlags(flags, ["project", "path", "sha256", "out"]);
+      result = await downloadArtifact(client, flags, true);
+    } else if (command === "artifacts download") {
+      knownFlags(flags, ["project", "id", "version", "out"]);
+      result = await downloadArtifact(client, flags);
     } else if (command === "mcp serve") {
       knownFlags(flags, []);
       await servePandaMcp(client, io.input, io.output);
@@ -144,7 +184,11 @@ export async function runPandaCli(
       const spec = CLI_COMMANDS.find((spec) => spec.words.join(" ") === command);
       if (!spec) throw new CliError("notFound", 404);
       const secret = "stdinSecret" in spec ? spec.stdinSecret : undefined;
-      knownFlags(flags, [...spec.fields.map((field) => cliCommandFlag(spec, field)), ...(secret ? [] : ["input"])]);
+      knownFlags(flags, [
+        ...spec.fields.map((field) => cliCommandFlag(spec, field)),
+        ...(secret ? [] : ["input"]),
+        ...(spec.id === "assistants.keys.issue" ? ["out"] : []),
+      ]);
       let args: Record<string, unknown>;
       if (typeof flags.input === "string") {
         if (spec.fields.some((field) => cliFlagName(field) in flags)) throw new CliError("invalidInput");
@@ -159,9 +203,11 @@ export async function runPandaCli(
             args[field] =
               ["ids", "contentKinds"].includes(field) && typeof value === "string"
                 ? value.split(",")
-                : ["offset", "revision", "days"].includes(field) && typeof value === "string" && /^\d+$/.test(value)
+                : ["offset", "revision", "days", "seconds", "after"].includes(field) &&
+                    typeof value === "string" &&
+                    /^\d+$/.test(value)
                   ? Number(value)
-                  : ["answers", "draft"].includes(field)
+                  : ["answers", "draft", "payload"].includes(field)
                     ? (() => {
                         throw new CliError("invalidInput");
                       })()
@@ -169,14 +215,26 @@ export async function runPandaCli(
           }
       }
       if (spec.required.some((key) => !(key in args))) throw new CliError("invalidInput");
-      result = await client.execute(spec.id, args);
+      result =
+        spec.id === "assistants.keys.issue"
+          ? await issueAssistantKey(client, args, flags.out)
+          : await client.execute(spec.id, args);
     }
     io.output.write(json ? JSON.stringify(result) + "\n" : cliOutput(result));
     return 0;
   } catch (error) {
     const code = error instanceof CliError ? error.code : "unavailable";
+    const reason = error instanceof AssistantApiError ? error.reason : undefined;
+    const message =
+      reason === "callbackInFlight"
+        ? "The callback may already have been sent. Check assistants tasks status and reconcile the external receipt."
+        : reason === "idempotencyConflict"
+          ? "This request ID belongs to different input. Reuse the original input or choose a new ID for a new task."
+          : cliErrorText[code];
     io.error.write(
-      json ? JSON.stringify({ schema: 1, error: { code } }) + "\n" : "Panda: " + cliErrorText[code] + "\n",
+      json
+        ? JSON.stringify({ schema: 1, error: { code, ...(reason ? { reason } : {}) } }) + "\n"
+        : "Panda: " + message + "\n",
     );
     return code === "authenticationRequired"
       ? 3

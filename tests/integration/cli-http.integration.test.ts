@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtemp, chmod, readFile, rm } from "node:fs/promises";
+import { mkdtemp, chmod, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
 import { createRouter } from "../../src/server/http/router.js";
 import { cliApiRoute } from "../../src/server/cli/integration/http.js";
@@ -37,6 +37,8 @@ test("registered clients share real file/knowledge commands; missing keys, scope
     },
     report() {},
   });
+  const artifactBytes = Buffer.from("Saved CLI source");
+  const artifactDigest = createHash("sha256").update(artifactBytes).digest("hex");
   let block: Promise<void> | null = null,
     release: (() => void) | null = null,
     entered: (() => void) | null = null;
@@ -51,6 +53,10 @@ test("registered clients share real file/knowledge commands; missing keys, scope
       searchStatus: async () => ({ state: "idle", ready: false }),
     }),
     route = cliApiRoute(credentials, {
+      artifact: async (owner, project, id, version) => {
+        expect([owner, project, id]).toEqual(["owner-a", "project-1", "asset-1"]);
+        return { bytes: artifactBytes, sha256: version === "tampered" ? "a".repeat(64) : artifactDigest };
+      },
       execute: async (...args) => {
         if (block) {
           entered?.();
@@ -105,6 +111,46 @@ test("registered clients share real file/knowledge commands; missing keys, scope
     expect(noKey.status).toBe(401);
     expect(await noKey.text()).not.toContain("Private CLI source");
     const client = new PandaClient(profiles, "codex");
+    const out = join(root, "asset.bin");
+    const runDownload = async (project: string, version: string, file = out) => {
+      let result = "";
+      const output = new Writable({
+        write(data, _encoding, callback) {
+          result += data.toString();
+          callback();
+        },
+      });
+      const code = await runPandaCli(
+        [
+          "artifacts",
+          "download",
+          "--project",
+          project,
+          "--id",
+          "asset-1",
+          "--version",
+          version,
+          "--out",
+          file,
+          "--profile",
+          "codex",
+          "--json",
+        ],
+        { input: Readable.from([]), output, error: output },
+        profiles,
+      );
+      return { code, result: JSON.parse(result) };
+    };
+    expect((await runDownload("project-2", "v1")).code).toBe(4);
+    const downloaded = await runDownload("project-1", "v1");
+    expect(downloaded).toMatchObject({ code: 0, result: { data: { version: "v1", sha256: artifactDigest } } });
+    expect(await readFile(out, "utf8")).toBe(artifactBytes.toString());
+    expect((await runDownload("project-1", "v1")).code).toBe(5);
+    const invalidOut = join(root, "invalid.bin");
+    expect((await runDownload("project-1", "tampered", invalidOut)).code).toBe(5);
+    expect(await readFile(invalidOut).catch(() => null)).toBeNull();
+    expect((await readdir(root)).some((path) => path.startsWith(".panda-download-"))).toBe(false);
+
     const historyDb = new Database(join(root, "knowledge", "data", "knowledge.sqlite"), {
       readwrite: true,
       create: false,

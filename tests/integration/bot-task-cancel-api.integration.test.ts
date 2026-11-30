@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { Readable, Writable } from "node:stream";
+import { runPandaCli } from "../../src/cli/application.js";
+import { CliProfiles } from "../../src/cli/profiles.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApplicationToolEngine } from "../../src/shared/engine/application-tools.js";
@@ -47,6 +50,8 @@ async function fixture(engine?: ApplicationToolEngine) {
   };
   return {
     store,
+    root,
+    base,
     call,
     async bot(code: string, owner = "alice", paused = true) {
       const headers = { "x-test-owner": owner },
@@ -208,6 +213,75 @@ test("HTTP cancellation fences a running lease before interrupting and rejects l
     expect((await app.call(path + "/" + id, "GET", undefined, headers)).value.task.state).toBe("canceled");
   } finally {
     release();
+    await app.close();
+  }
+});
+
+test("Panda CLI assistant profiles use the existing scoped Bot task API and retain a single operational receipt", async () => {
+  const app = await fixture();
+  try {
+    const bot = await app.bot("cli-review"),
+      foreign = await app.bot("cli-other");
+    const key = await app.key([bot.id]);
+    const home = join(app.root, "registered-cli");
+    const profiles = new CliProfiles(home);
+    const file = join(app.root, "task.json");
+    await writeFile(file, JSON.stringify(input), { mode: 0o600 });
+    const run = async (words: string[], secret = "") => {
+      let value = "";
+      const output = new Writable({
+        write(data, _encoding, callback) {
+          value += data.toString();
+          callback();
+        },
+      });
+      const code = await runPandaCli(
+        ["assistants", ...words, "--profile", "bot-profile", "--json"],
+        { input: Readable.from([secret]), output, error: output },
+        profiles,
+      );
+      expect(value).not.toContain(key.secret);
+      return { code, ...JSON.parse(value) };
+    };
+    const setup = (assistant: string) =>
+      run(["auth", "setup", "--base-url", app.base, "--assistant", assistant, "--api-key-stdin"], key.secret);
+    expect((await setup(foreign.code)).code).toBe(4);
+    expect(await setup(bot.code)).toMatchObject({ code: 0, data: { verified: true, assistant: bot.code } });
+    const credential = join(home, "assistant-profiles", "bot-profile", "credential.json");
+    expect(JSON.parse(await readFile(credential, "utf8")).key).toBe(key.secret);
+    expect((await stat(credential)).mode & 0o777).toBe(0o600);
+    await expect(profiles.credentials("bot-profile")).rejects.toThrow("authenticationRequired");
+    const submit = () => run(["tasks", "submit", "--input", file, "--request-id", "cli-review-1"]);
+    const created = await submit();
+    expect(created).toMatchObject({ code: 0, data: { duplicate: false, requestId: "cli-review-1" } });
+    const id = created.data.task.id;
+    expect(await submit()).toMatchObject({ code: 0, data: { duplicate: true, task: { id } } });
+    await writeFile(file, JSON.stringify({ ...input, title: "Changed request" }));
+    expect(await submit()).toMatchObject({ code: 5, error: { reason: "idempotencyConflict" } });
+    expect(await run(["tasks", "status", "--id", id])).toMatchObject({
+      code: 0,
+      data: { task: { id, state: "created" } },
+    });
+    expect(await run(["tasks", "wait", "--id", id, "--seconds", "1"])).toMatchObject({
+      code: 0,
+      data: { waitTimedOut: true },
+    });
+    expect(await run(["tasks", "cancel", "--id", id])).toMatchObject({
+      code: 0,
+      data: { task: { id, state: "canceled" } },
+    });
+    expect(await run(["tasks", "cancel", "--id", id])).toMatchObject({
+      code: 0,
+      data: { task: { id, state: "canceled" } },
+    });
+    expect(await run(["tasks", "wait", "--id", id, "--seconds", "1"])).toMatchObject({
+      code: 0,
+      data: { waitTimedOut: false },
+    });
+    expect(await run(["tasks", "result", "--id", id])).toMatchObject({ code: 0, data: { id, state: "canceled" } });
+    expect((await app.call("/api/bots/keys/" + key.key.id, "DELETE")).status).toBe(200);
+    expect((await run(["tasks", "status", "--id", id])).code).toBe(3);
+  } finally {
     await app.close();
   }
 });

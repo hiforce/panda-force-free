@@ -14,11 +14,13 @@ import { FileSavedQueries } from "../documents/files/saved-queries.js";
 import { FileCreativeAssetReader } from "./assets/reader.js";
 import { FileOriginalQueries } from "../content-sources/reader.js";
 import type { CreationNotificationReader } from "../creation/integration/notification-source.js";
+import type { CreationService } from "../creation/service.js";
 import type { MediaJobScope, MediaRecoveryAction } from "../creation/integration/media-executors/jobs.js";
 
 type Documents = ReturnType<typeof createFileDocumentApplication>;
 type Creation = {
   service?: CreationNotificationReader;
+  cliService?: CreationService;
   routes: Route[];
   start(): void;
   close(): Promise<void>;

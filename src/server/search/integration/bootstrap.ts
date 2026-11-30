@@ -34,6 +34,8 @@ export async function createOptionalSearchFeature(options: Parameters<typeof cre
     };
     return {
       projectMemoryText: unavailable,
+      rulePolicy: unavailable,
+      changeRulePolicy: unavailable,
       query: unavailable,
       status: unavailable,
       routes: searchRoutes(api),

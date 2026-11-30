@@ -227,10 +227,18 @@ export class MySQLProjectCatalog {
       return this.snapshot();
     });
   }
-  async forgetSession(id: string) {
+  async forgetSession(id: string, expected?: { projectId: string; revision: number }) {
     return this.atomic(async () => {
-      if (!(await this.sql`SELECT session_id FROM panda_force_session_projects WHERE session_id=${id}`).length)
-        return null;
+      const current = await this.sessionProject(id);
+      if (expected) {
+        if (current !== expected.projectId) throw new ProjectError(404, "projects.errorProjectNotFound");
+        if ((await this.revision()) !== expected.revision)
+          throw new ProjectError(
+            409,
+            "projects.errorProjectsChangedInAnotherWindowReviewTheLatestInformationAndTryAgain",
+          );
+      }
+      if (!current) return null;
       await this.sql`DELETE FROM panda_force_session_project_checkpoints WHERE session_id=${id}`;
       await this.sql`DELETE FROM panda_force_session_projects WHERE session_id=${id}`;
       await this.sql`UPDATE panda_force_catalog_meta SET revision=revision+1 WHERE id=1`;

@@ -3,9 +3,18 @@ import type { Route, RouteContext } from "../../http/router.js";
 import { readJsonBody, RequestBodyError } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { matchesRequestOrigin } from "../../auth/origin.js";
-import { CliError } from "../../../shared/cli/contracts.js";
+import { CliError, cliGrantAllowsProject, cliId, cliObject, cliText } from "../../../shared/cli/contracts.js";
 import type { CliCredentials } from "../auth/service.js";
 import { executeCliCommand, type CliContentCommands } from "../commands.js";
+import {
+  CLI_TRANSFER_METADATA_BYTES,
+  CLI_UPLOADS,
+  cliUploadKind,
+  CLI_EXPORTS,
+  cliExportKind,
+} from "../../../shared/cli/transfers.js";
+import { readRequestBytes, releaseRequestBytes, RequestBodyError as BinaryBodyError } from "../../request-bytes.js";
+import { cliContentError } from "./errors.js";
 function reject(context: RouteContext, error: unknown, requestId: string) {
   const known = error instanceof CliError || error instanceof RequestBodyError;
   // Authentication can reject a request before its body is consumed; do not reuse that socket.
@@ -42,6 +51,7 @@ export function cliApiRoute(
 ): Route {
   const keys = new Map<string, number>(),
     owners = new Map<string, number>(),
+    uploadOwners = new Set<string>(),
     timeoutMs = options.timeoutMs ?? 60000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) throw new CliError("invalidInput");
   return {
@@ -87,20 +97,125 @@ export function cliApiRoute(
           respondJson(res, 200, { schema: 1, requestId, data: publicGrant });
           return;
         }
-        if (url.pathname !== "/api/cli/v1/execute") throw new CliError("notFound", 404);
+        const download = url.pathname === "/api/cli/v1/artifact";
+        const upload = url.pathname === "/api/cli/v1/upload";
+        if (!download && !upload && url.pathname !== "/api/cli/v1/execute") throw new CliError("notFound", 404);
         if (req.method !== "POST") {
           res.setHeader("allow", "POST");
           res.setHeader("connection", "close");
           respondJson(res, 405, { schema: 1, requestId, error: { code: "invalidInput" } });
           return;
         }
+        if (upload && (uploadOwners.size >= 2 || uploadOwners.has(grant.owner))) throw new CliError("limit", 429);
         if ((keys.get(grant.keyId) ?? 0) >= 4 || (owners.get(grant.owner) ?? 0) >= 8) throw new CliError("limit", 429);
         const keyId = grant.keyId;
         keys.set(keyId, (keys.get(keyId) ?? 0) + 1);
         owners.set(grant.owner, (owners.get(grant.owner) ?? 0) + 1);
+        if (upload) uploadOwners.add(grant.owner);
         try {
+          if (upload) {
+            if (!commands.upload) throw new CliError("notFound", 404);
+            const kind = cliUploadKind(req.headers["x-panda-upload-kind"]),
+              spec = CLI_UPLOADS[kind];
+            const project = cliId(req.headers["x-panda-project"]);
+            if (
+              !cliGrantAllowsProject(grant, project) ||
+              !grant.capabilities.includes(spec.capability) ||
+              (!spec.scoped && project !== "personal")
+            )
+              throw new CliError("forbidden", 403);
+            if (req.headers["content-type"] !== "application/octet-stream") throw new CliError("invalidInput");
+            if (Number(req.headers["content-length"]) > spec.maxBytes + CLI_TRANSFER_METADATA_BYTES + 4)
+              throw new CliError("limit", 413);
+            let payload;
+            try {
+              payload = await readRequestBytes(req, spec.maxBytes + CLI_TRANSFER_METADATA_BYTES + 4);
+            } catch (error) {
+              if (error instanceof BinaryBodyError && error.status === 413) throw new CliError("limit", 413);
+              throw error;
+            } finally {
+              releaseRequestBytes(req);
+            }
+            if (payload.length < 6) throw new CliError("invalidInput");
+            const length = payload.readUInt32BE(0);
+            if (!length || length > CLI_TRANSFER_METADATA_BYTES || length + 4 >= payload.length)
+              throw new CliError("invalidInput");
+            const bytes = payload.subarray(length + 4);
+            if (bytes.length > spec.maxBytes) throw new CliError("limit", 413);
+            let metadata: unknown;
+            try {
+              metadata = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload.subarray(4, 4 + length)));
+            } catch {
+              throw new CliError("invalidInput");
+            }
+            const current = await credentials.authenticate(client, token);
+            if (!cliGrantAllowsProject(current, project) || !current.capabilities.includes(spec.capability))
+              throw new CliError("forbidden", 403);
+            controller.signal.throwIfAborted();
+            const result = await commands.upload(current.owner, project, kind, metadata, bytes, controller.signal);
+            await credentials.authenticate(client, token);
+            if (!controller.signal.aborted) respondJson(res, 200, { schema: 1, requestId, data: result });
+            return;
+          }
           const input = await readJsonBody(req, 1024 * 1024);
           const current = await credentials.authenticate(client, token);
+          if (download) {
+            const args = cliObject(input, ["schema", "project", "id", "version", "kind", "path", "sha256"]);
+            if (args.schema !== 1) throw new CliError("invalidInput");
+            const project = cliId(args.project);
+            const workspace = args.kind === "workspace";
+            const bundle = cliExportKind(args.kind);
+            if (bundle && (project !== "personal" || args.path !== undefined)) throw new CliError("invalidInput");
+            if (
+              (workspace && (args.id !== undefined || args.version !== undefined)) ||
+              (!workspace &&
+                !bundle &&
+                (args.kind !== undefined || args.path !== undefined || args.sha256 !== undefined))
+            )
+              throw new CliError("invalidInput");
+            if (
+              !cliGrantAllowsProject(current, project) ||
+              !current.capabilities.includes(
+                bundle ? CLI_EXPORTS[bundle].capability : workspace ? "workspace:read" : "content:read",
+              )
+            )
+              throw new CliError("forbidden", 403);
+            const transport = bundle
+              ? commands.exportBundle
+              : workspace
+                ? commands.workspaceDownload
+                : commands.artifact;
+            if (!transport) throw new CliError("notFound", 404);
+            const artifact = bundle
+              ? await commands.exportBundle!(
+                  current.owner,
+                  bundle,
+                  cliText(args.id, 160),
+                  cliText(args.version, 128),
+                  cliText(args.sha256, 64),
+                  controller.signal,
+                )
+              : workspace
+                ? await commands.workspaceDownload!(current.owner, project, args.path, args.sha256, controller.signal)
+                : await commands.artifact!(
+                    current.owner,
+                    project,
+                    cliId(args.id),
+                    cliText(args.version, 128),
+                    controller.signal,
+                  );
+            await credentials.authenticate(client, token);
+            if (controller.signal.aborted) return;
+            res.writeHead(200, {
+              "content-type": "application/octet-stream",
+              "content-length": artifact.bytes.byteLength,
+              "x-content-type-options": "nosniff",
+              "x-panda-sha256": artifact.sha256,
+              "x-panda-request-id": requestId,
+            });
+            res.end(artifact.bytes);
+            return;
+          }
           const result = await executeCliCommand(
             current,
             input,
@@ -110,6 +225,7 @@ export function cliApiRoute(
           await credentials.authenticate(client, token);
           if (!controller.signal.aborted) respondJson(res, 200, { schema: 1, requestId, data: result });
         } finally {
+          if (upload) uploadOwners.delete(grant.owner);
           for (const [map, id] of [
             [keys, keyId],
             [owners, grant.owner],
@@ -120,7 +236,7 @@ export function cliApiRoute(
           }
         }
       } catch (error) {
-        if (!res.writableEnded && !res.destroyed) reject(context, error, requestId);
+        if (!res.writableEnded && !res.destroyed) reject(context, cliContentError(error), requestId);
       } finally {
         clearTimeout(timer);
         req.removeListener("aborted", abort);

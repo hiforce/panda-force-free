@@ -221,7 +221,15 @@ export class ProjectCatalog {
       })
       .immediate();
   }
-  forgetSession(id) {
+  /** @param {string} id @param {{projectId: string, revision: number}=} expected */
+  forgetSession(id, expected) {
+    if (expected) {
+      const current = this.sessionProject(id);
+      if (current !== expected.projectId) throw new ProjectError(404, "projects.errorProjectNotFound");
+      return this.mutate(expected.revision, () => {
+        this.db.query("DELETE FROM session_projects WHERE session_id=?").run(id);
+      });
+    }
     if (!this.db.query("SELECT 1 FROM session_projects WHERE session_id=?").get(id)) return null;
     return this.db
       .transaction(() => {

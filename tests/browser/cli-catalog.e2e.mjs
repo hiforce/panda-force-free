@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { Readable, Writable } from "node:stream";
+import { chromium } from "playwright";
+import { CliProfiles } from "../../src/cli/profiles.ts";
+import { runPandaCli } from "../../src/cli/application.ts";
+import { CLI_CAPABILITIES } from "../../src/shared/cli/contracts.ts";
+import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+
+const profileRoot = await mkdtemp(join(tmpdir(), "panda-cli-catalog-"));
+const app = await createAppFixture({
+  steerableCodex: true,
+  completedTurnNotifications: true,
+  startupTimeoutMs: 45000,
+  extraEnvironment: ({ dir }) => {
+    const account = join(dir, "catalog-grok-account");
+    mkdirSync(account, { recursive: true });
+    writeFileSync(join(account, "auth.json"), '{"fixture":{"access_token":"fixture-only"}}');
+    return {
+      PANDA_FORCE_HARNESS_PROFILES: JSON.stringify([
+        {
+          id: "grok-catalog",
+          name: "Grok Build",
+          command: new URL("../support/grok-acp-fixture.mjs", import.meta.url).pathname,
+          accountHome: account,
+        },
+      ]),
+    };
+  },
+});
+const browser = await chromium.launch({ headless: true });
+try {
+  const context = await browser.newContext();
+  await app.signIn(context);
+  const issuedResponse = await context.request.post(app.base + "/api/cli/clients", {
+    headers: { Origin: app.base },
+    data: {
+      kind: "cli",
+      name: "Catalog fixture",
+      projectScope: "allAccessible",
+      capabilities: CLI_CAPABILITIES,
+      expiresInDays: 1,
+    },
+  });
+  assert.equal(issuedResponse.status(), 201);
+  const issued = await issuedResponse.json();
+  const headers = {
+    authorization: "Bearer " + issued.apiKey,
+    "x-panda-client-id": issued.registration.clientId,
+    "x-panda-cli-protocol": "1",
+    "content-type": "application/json",
+  };
+  const execute = async (command, args = {}, status = 200) => {
+    const reply = await fetch(app.base + "/api/cli/v1/execute", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ schema: 1, command, args }),
+    });
+    const result = await reply.json();
+    assert.equal(reply.status, status, command + " " + JSON.stringify(result.error));
+    return result.data;
+  };
+  const catalog = await execute("projects.list");
+  const operation = randomUUID(),
+    request = {
+      revision: catalog.revision,
+      requestId: operation,
+      payload: { name: "CLI Fixture", code: "cli-fixture" },
+    };
+  const first = await execute("projects.create", request),
+    again = await execute("projects.create", request);
+  assert.equal(again.project.id, first.project.id);
+  const project = first.project.id;
+  const created = await execute("documents.create", {
+    project,
+    requestId: randomUUID(),
+    payload: { treeVersion: 0, title: "CLI document", locale: "en" },
+  });
+  const id = created.document.id,
+    revisionId = created.document.revisionId;
+  const revision = {
+    project,
+    id,
+    requestId: randomUUID(),
+    payload: {
+      version: created.draft.version,
+      baseRevisionId: created.draft.baseRevisionId,
+      working: {
+        title: "CLI document",
+        locale: "en",
+        body: {
+          schema: 1,
+          format: "richtext",
+          document: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Exact CLI revision" }] }] },
+        },
+      },
+    },
+  };
+  const draft = (await execute("documents.update", revision)).draft;
+  assert.ok(draft.version > created.draft.version);
+  assert.equal((await execute("documents.update", revision)).draft.version, draft.version);
+  await execute("documents.save", {
+    project,
+    id,
+    requestId: randomUUID(),
+    payload: { revisionId, draftVersion: draft.version },
+  });
+  const detail = await execute("documents.read", { project, id });
+  const { artifact } = await execute("documents.export", {
+    project,
+    id,
+    sourceVersion: detail.revision.id,
+    format: "markdown",
+  });
+  assert.equal(artifact.content.trim(), "Exact CLI revision");
+  assert.equal(artifact.sha256, createHash("sha256").update(artifact.content).digest("hex"));
+  const sessionArgs = { project, runtime: "codex", requestId: randomUUID() };
+  const { session } = await execute("sessions.create", sessionArgs);
+  assert.match(session.id, /^harness:/);
+  assert.equal((await execute("sessions.create", sessionArgs)).session.id, session.id);
+  assert.ok((await execute("sessions.list", { project })).sessions.some(({ id }) => id === session.id));
+  assert.ok((await execute("memory.preferences.read", { project, id: session.id })).preferences.policy);
+  const send = { project, id: session.id, requestId: randomUUID(), payload: { text: "Start the comparison turn." } };
+  const admitted = await execute("sessions.send", send);
+  assert.equal((await execute("sessions.send", send)).turnId, admitted.turnId);
+  const watcher = await waitFor(async () => {
+    const current = await execute("sessions.watch", { project, id: session.id, seconds: 1 });
+    return current.canSteer ? current : null;
+  });
+  const steer = {
+    project,
+    id: session.id,
+    requestId: randomUUID(),
+    turn: admitted.turnId,
+    payload: { text: "CLI supplement" },
+  };
+  await execute("sessions.steer", steer);
+  await execute("sessions.steer", steer);
+  const completed = await waitFor(async () => {
+    const latest = await execute("sessions.watch", { project, id: session.id, after: watcher.after, seconds: 1 });
+    return latest.run?.status === "complete" ? latest : null;
+  });
+  assert.equal(completed.messages.filter(({ text }) => text === "CLI supplement").length, 1);
+  assert.ok(completed.messages.some(({ text }) => text.includes("Accepted CLI supplement")));
+  const current = (await execute("sessions.read", { project, id: session.id })).session;
+  const switchArgs = { project, id: session.id, runtime: "grok-catalog", revision: current.revision };
+  const switched = (await execute("sessions.switch", switchArgs)).session;
+  assert.equal(switched.id, session.id);
+  assert.equal(switched.runtimeId, "grok-catalog");
+  await execute("sessions.switch", switchArgs, 409);
+  assert.ok((await execute("sessions.messages", { project, id: session.id })).messages
+    .some(({ text }) => text === "CLI supplement"));
+  const { revision: expected } = await execute("projects.list");
+  await execute("projects.sessions.detach", { project, id: session.id, revision: expected });
+  await execute("sessions.read", { project, id: session.id }, 404);
+  assert.equal((await execute("sessions.read", { project: "personal", id: session.id })).session.id, session.id);
+  const assistant = (await execute("assistants.create", { payload: { code: "cli-assistant", name: "CLI assistant" } }))
+    .assistant;
+  const profiles = new CliProfiles(profileRoot);
+  await profiles.register("fixture", issued.registration);
+  await profiles.login("fixture", issued.apiKey);
+  const keyPath = join(profileRoot, "task.key");
+  let stdout = "";
+  const output = new Writable({
+    write(bytes, _encoding, done) {
+      stdout += bytes.toString();
+      done();
+    },
+  });
+  const exit = await runPandaCli(
+    [
+      "assistants",
+      "keys",
+      "issue",
+      "--id",
+      assistant.id,
+      "--name",
+      "CLI key",
+      "--days",
+      "2",
+      "--out",
+      keyPath,
+      "--profile",
+      "fixture",
+      "--json",
+    ],
+    { input: Readable.from([]), output, error: output },
+    profiles,
+  );
+  assert.equal(exit, 0);
+  const secret = (await readFile(keyPath, "utf8")).trim();
+  assert.match(secret, /^pfb_/);
+  assert.ok(!stdout.includes(secret));
+  assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
+  const key = JSON.parse(stdout).data.key;
+  await execute("assistants.disable", { id: assistant.id, revision: assistant.revision });
+  const denied = await fetch(app.base + "/api/v1/bots/cli-assistant/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + secret,
+      "content-type": "application/json",
+      "idempotency-key": "held-submission",
+    },
+    body: JSON.stringify({ externalTaskId: "one", instructions: "Summarize", input: { text: "Example", images: [] } }),
+  });
+  assert.equal(denied.status, 409);
+  await execute("assistants.keys.revoke", { id: assistant.id, key: key.id });
+  const assetPath = join(profileRoot, "example.txt");
+  const metaPath = join(profileRoot, "asset.json");
+  await writeFile(assetPath, "Verified original\n");
+  await writeFile(
+    metaPath,
+    JSON.stringify({ id: "c-" + randomUUID(), operationId: randomUUID(), kind: "file", title: "Uploaded file", locale: "en" }),
+  );
+  stdout = "";
+  assert.equal(
+    await runPandaCli(
+      [
+        "assets",
+        "upload",
+        "--project",
+        project,
+        "--file",
+        assetPath,
+        "--input",
+        metaPath,
+        "--profile",
+        "fixture",
+        "--json",
+      ],
+      { input: Readable.from([]), output, error: output },
+      profiles,
+    ),
+    0,
+    stdout,
+  );
+  const asset = JSON.parse(stdout).data.artifact;
+  assert.equal((await execute("assets.read", { project, id: asset.id })).asset.source.digest, asset.source.digest);
+  const copy = await execute("sources.ingest", {
+    project,
+    id: "c-" + randomUUID(),
+    requestId: randomUUID(),
+    payload: { asset: asset.id, version: asset.version },
+  });
+  assert.equal(copy.artifact.source.digest, asset.source.digest);
+  assert.equal((await execute("workspace.files.list", { project })).path, "");
+  const guide = await context.request.get(app.base + "/api/cli/manual");
+  assert.equal(guide.status(), 200);
+  assert.match(await guide.text(), /中文使用指导/);
+  await context.close();
+  console.log(
+    "CLI project, documents, Harness replay and steering, assistant key handling, asset upload and source copy verified.",
+  );
+} finally {
+  await browser.close();
+  await app.dispose();
+  await rm(profileRoot, { recursive: true, force: true });
+}

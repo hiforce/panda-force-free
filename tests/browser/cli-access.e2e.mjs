@@ -8,7 +8,9 @@ await mkdir(out, { recursive: true });
 try {
   for (const [engine, width, locale] of [
     [chromium, 1440, "en"],
-    [webkit, 390, "zh-CN"],
+    [chromium, 1280, "zh-CN"],
+    [webkit, 390, "zh-HK"],
+    [webkit, 360, "zh-TW"],
   ]) {
     const browser = await engine.launch({ headless: true }),
       context = await browser.newContext({
@@ -51,6 +53,9 @@ try {
         });
       }
       const moduleRequested = width === 390 ? page.waitForRequest("**/settings-pages.bundle.js") : null;
+      await page.addInitScript((locale) => {
+        if (window === window.top) localStorage.setItem("panda-force-locale", locale);
+      }, locale);
       await page.goto(app.base + "/settings/client-access", { waitUntil: "domcontentloaded" });
       if (width === 390) {
         await moduleRequested;
@@ -85,6 +90,14 @@ try {
       await form.locator('[name="pf-cli-name"]').fill("Agent " + width);
       await form.locator("details summary").click();
       await form.locator('[name="pf-cli-kind"]').selectOption(width < 700 ? "claude" : "codex");
+      const runtimes = form.locator('[name="pf-cli-capability"][value="runtimes:read"]');
+      const publishing = form.locator('[name="pf-cli-capability"][value="publishing:read"]');
+      assert.equal(await runtimes.isChecked(), false);
+      assert.equal(await publishing.isChecked(), false);
+      await runtimes.check();
+      const localeOptions = await runtimes.locator("..").innerText();
+      assert.ok(localeOptions.trim() && !localeOptions.includes("cli."));
+
       const issuedResponse = page.waitForResponse(
         (response) => response.url().endsWith("/api/cli/clients") && response.request().method() === "POST",
       );
@@ -94,6 +107,8 @@ try {
       const issued = await response.json();
       assert.equal(issued.projectScope, "allAccessible");
       assert.deepEqual(issued.projects, []);
+      assert.ok(issued.capabilities.includes("runtimes:read"));
+      assert.ok(!issued.capabilities.includes("publishing:read"));
       await page.locator("[data-cli-secret]").waitFor({ state: "visible" });
       assert.equal(await page.locator("[data-cli-key]").getAttribute("type"), "password");
       assert.equal(await page.locator("[data-cli-key]").inputValue(), issued.apiKey);
@@ -136,7 +151,9 @@ try {
         .locator("[data-cli-clients]")
         .getByText("Agent " + width, { exact: true })
         .waitFor();
-      await page.screenshot({ path: `${out}/settings-${width}.png`, fullPage: true });
+      await form.locator("details summary").click();
+      await publishing.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${out}/settings-${locale}-${width}.png`, fullPage: false });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       const noKey = await fetch(app.base + "/api/cli/v1/session");
       assert.equal(noKey.status, 401);
@@ -147,6 +164,16 @@ try {
         "x-panda-cli-protocol": "1",
       };
       assert.equal((await fetch(app.base + "/api/cli/v1/session", { headers })).status, 200);
+      const capabilities = await fetch(app.base + "/api/cli/v1/execute", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ schema: 1, command: "system.capabilities", args: {} }),
+      });
+      assert.equal(capabilities.status, 200);
+      const { data } = await capabilities.json();
+      assert.equal(data.commands.find((item) => item.id === "system.runtimes.list").available, true);
+      assert.equal(data.commands.find((item) => item.id === "publish.targets.list").reason, "capabilityRequired");
+
       await page.locator(`[data-cli-revoke="${issued.registration.clientId}"]`).click();
       await page.locator(`[data-cli-revoke="${issued.registration.clientId}"]`).waitFor({ state: "detached" });
       assert.equal((await fetch(app.base + "/api/cli/v1/session", { headers })).status, 401);

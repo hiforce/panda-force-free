@@ -76,6 +76,14 @@ export class FileCreativeAssetReader {
       return { ...original, commit: captured.commit };
     });
   }
+  describe(project: string, id: string, signal?: AbortSignal) {
+    return documentFileOperation(async () => {
+      this.check(signal);
+      const value = await this.metadata(project, id);
+      await this.verify(project, id, value.blob, signal);
+      return value.asset;
+    });
+  }
   /** Native browser viewers need identity metadata, not a duplicate full binary download and parse. */
   detail(project: string, id: string, signal?: AbortSignal): Promise<CreativeAssetDetail> {
     return documentFileOperation(async () => {

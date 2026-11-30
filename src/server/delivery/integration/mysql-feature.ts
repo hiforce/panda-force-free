@@ -66,6 +66,7 @@ export async function createMySQLSitePublicationFeature(options: {
     connections,
     service,
     accounts,
+    social: social.service,
     consent,
     credentials,
     trust,

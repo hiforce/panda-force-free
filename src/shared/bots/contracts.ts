@@ -56,6 +56,8 @@ export interface BotConfig {
   effort?: string;
   instructions: string;
   active: boolean;
+  acceptingTasks?: boolean;
+  revision?: number;
   callbackHosts: string[];
   sessionId: string | null;
   sessionTasks?: number;

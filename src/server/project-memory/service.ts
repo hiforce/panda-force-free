@@ -1,3 +1,4 @@
+import { HarnessError } from "../../shared/harness/contracts.js";
 import { MemoryOrganizationJobs, type CaptureMemoryImage } from "./organization-jobs.js";
 import { createProjectTeamMemory } from "./team-origins.js";
 import { MemoryConflictJobs } from "./conflict-jobs.js";
@@ -149,6 +150,23 @@ export class ProjectMemory {
 
   catalog(owner: string, projectId: string, history = false) {
     return this.evidence.catalog(owner, projectId, history);
+  }
+
+  async withSessionDetachment<T>(
+    owner: string,
+    project: string,
+    id: string,
+    detach: () => Promise<T>,
+    transaction?: import("../harness/ports.js").HarnessMetadataTransaction,
+  ) {
+    const guard = async (reader: import("../harness/ports.js").HarnessMetadataTransaction) => {
+      const { write, recall } = await this.policies.policy(owner, project, reader);
+      const { evidence } = await this.evidence.read(owner, project, reader, { includeEpisodes: true });
+      if (write || recall || evidence.some(({ conversationId }) => conversationId === id))
+        throw new HarnessError("conflict", 409);
+      return detach();
+    };
+    return transaction ? guard(transaction) : this.metadata.transaction(guard);
   }
 
   terrain(owner: string, projectId: string, topic?: string, plate?: string, options?: MemoryGraphViewOptions) {

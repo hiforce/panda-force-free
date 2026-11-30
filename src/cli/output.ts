@@ -33,7 +33,13 @@ export function cliOutput(result: unknown) {
     documents: ["id", "title", "version"],
     spaces: ["id", "name", "version"],
     tasks: ["id", "title", "state"],
+    jobs: ["id", "kind", "state"],
+    sessions: ["id", "title", "runtimeId", "updatedAt"],
     profiles: ["name", "server", "kind"],
+    projects: ["id", "name", "code", "role"],
+    runtimes: ["id", "name", "kind", "status"],
+    assistants: ["id", "code", "name", "active"],
+    assets: ["id", "title", "kind", "version"],
     hits: ["id", "title", "score"],
   })) {
     if (!Array.isArray(data[field])) continue;

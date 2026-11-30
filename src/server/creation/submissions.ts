@@ -44,9 +44,10 @@ export class CreationSubmissions {
     ) => Promise<import("./contracts.js").CreationArtifact | null>,
     private readonly readProgress?: import("./ports.js").CreationProgressStore["list"],
   ) {}
-  async recover(owner: string, id: string, operationId: string) {
+  async recover(owner: string, id: string, operationId: string, expectedProject?: string) {
     const task = await this.tasks.find(owner, creationUuid(id));
-    if (!task) throw new CreationError("notFound");
+    if (!task || (expectedProject !== undefined && task.spec.projectId !== expectedProject))
+      throw new CreationError("notFound");
     await this.authority.authorize(owner, task.spec.projectId);
     if (task.artifact || task.failure !== "targetChanged" || !["failed", "committing"].includes(task.state))
       throw new CreationError("conflict");
@@ -82,9 +83,10 @@ export class CreationSubmissions {
         })),
       },
       { taskId: task.spec.id, inputDigest: task.spec.inputDigest },
+      expectedProject,
     );
   }
-  async followUp(owner: string, id: string, value: unknown) {
+  async followUp(owner: string, id: string, value: unknown, expectedProject?: string) {
     const request = creationRecord(value, [
         "id",
         "prompt",
@@ -98,7 +100,8 @@ export class CreationSubmissions {
         "dialogue",
       ]),
       task = await this.tasks.find(owner, creationUuid(id));
-    if (!task) throw new CreationError("notFound");
+    if (!task || (expectedProject !== undefined && task.spec.projectId !== expectedProject))
+      throw new CreationError("notFound");
     await this.authority.authorize(owner, task.spec.projectId);
     const input = await this.inputs.read(task.spec);
     const continuing = creationCanContinueFailedTask(task);
@@ -120,42 +123,47 @@ export class CreationSubmissions {
           ).values(),
         ]
       : request.attachments;
-    return this.submit(owner, {
-      id: request.id,
-      prompt: request.prompt,
-      previousTaskId: task.spec.id,
-      projectId: task.spec.projectId,
-      treeVersion: task.spec.target.treeVersion,
-      parentId: task.spec.target.parentId,
-      locale: task.spec.target.locale,
-      profileId: input.profile.id,
-      runtimeId: request.runtimeId ?? input.profile.runtimeId,
-      ...(request.dialogue === true || input.dialogue ? { dialogue: true } : {}),
-      ...((request.outputType ?? input.outputType) === undefined
-        ? {}
-        : { outputType: request.outputType ?? input.outputType }),
-      ...(request.media !== undefined
-        ? { media: request.media }
-        : input.media &&
-            requestedMedia(String(request.outputType ?? input.outputType)) === input.media.kind &&
-            (request.runtimeId === undefined || request.runtimeId === input.profile.runtimeId)
-          ? { media: bindingChoice(input.media) }
-          : {}),
-      ...(request.model === undefined ? {} : { model: request.model }),
-      ...(request.effort === undefined ? {} : { effort: request.effort }),
-      ...(attachments === undefined ? {} : { attachments }),
-      selections:
-        (continuing && Array.isArray(request.selections) && !request.selections.length
-          ? undefined
-          : request.selections) ??
-        retainedSkills.map(({ packageId, version, digest, id, parameters }) => ({
-          packageId,
-          version,
-          digest,
-          id,
-          parameters,
-        })),
-    });
+    return this.write(
+      owner,
+      {
+        id: request.id,
+        prompt: request.prompt,
+        previousTaskId: task.spec.id,
+        projectId: task.spec.projectId,
+        treeVersion: task.spec.target.treeVersion,
+        parentId: task.spec.target.parentId,
+        locale: task.spec.target.locale,
+        profileId: input.profile.id,
+        runtimeId: request.runtimeId ?? input.profile.runtimeId,
+        ...(request.dialogue === true || input.dialogue ? { dialogue: true } : {}),
+        ...((request.outputType ?? input.outputType) === undefined
+          ? {}
+          : { outputType: request.outputType ?? input.outputType }),
+        ...(request.media !== undefined
+          ? { media: request.media }
+          : input.media &&
+              requestedMedia(String(request.outputType ?? input.outputType)) === input.media.kind &&
+              (request.runtimeId === undefined || request.runtimeId === input.profile.runtimeId)
+            ? { media: bindingChoice(input.media) }
+            : {}),
+        ...(request.model === undefined ? {} : { model: request.model }),
+        ...(request.effort === undefined ? {} : { effort: request.effort }),
+        ...(attachments === undefined ? {} : { attachments }),
+        selections:
+          (continuing && Array.isArray(request.selections) && !request.selections.length
+            ? undefined
+            : request.selections) ??
+          retainedSkills.map(({ packageId, version, digest, id, parameters }) => ({
+            packageId,
+            version,
+            digest,
+            id,
+            parameters,
+          })),
+      },
+      undefined,
+      expectedProject,
+    );
   }
   async submit(actor: string, value: unknown) {
     return this.write(actor, value);
@@ -164,6 +172,7 @@ export class CreationSubmissions {
     actor: string,
     value: unknown,
     recoveryFrom?: import("./input.js").CreationInputSnapshot["recoveryFrom"],
+    expectedProject?: string,
   ) {
     const owner = creationText(actor, 200),
       request = creationRequest(value),
@@ -263,6 +272,7 @@ export class CreationSubmissions {
           source.spec.target.documentProjectId ?? source.spec.projectId,
           documentId,
         );
+        if (expectedProject !== undefined && current.projectId !== expectedProject) throw new CreationError("notFound");
         previous = { prompt: input.prompt, document: current.document };
         document = current.base;
         documentProjectId = current.projectId;

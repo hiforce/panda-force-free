@@ -1,16 +1,51 @@
 export const CLI_PROTOCOL = 1 as const;
 export const CLI_CAPABILITIES = [
   "content:read",
+  "documents:write",
   "search:read",
   "knowledge:read",
   "knowledge:records:read",
   "knowledge:write",
   "knowledge:approve",
+  "knowledge:rules:write",
   "memory:read",
   "memory:organize",
+  "memory:preferences:write",
   "media:read",
   "media:connect",
   "media:admin",
+  "runtimes:read",
+  "runtimes:check",
+  "system:read",
+  "clients:read",
+  "clients:write",
+  "runtimes:write",
+  "users:write",
+  "projects:members:read",
+  "projects:write",
+  "skills:read",
+  "skills:review",
+  "skills:write",
+  "templates:read",
+  "templates:review",
+  "templates:write",
+  "assistants:read",
+  "assistants:keys:read",
+  "assistants:write",
+  "assistants:keys:write",
+  "creations:read",
+  "assets:write",
+  "creations:run",
+  "creations:cancel",
+  "jobs:read",
+  "sessions:read",
+  "sessions:write",
+  "workspace:read",
+  "builds:read",
+  "builds:write",
+  "publishing:read",
+  "publishing:prepare",
+  "publishing:write",
 ] as const;
 export type CliCapability = (typeof CLI_CAPABILITIES)[number];
 export type CliClientKind = "codex" | "claude" | "cli";
@@ -31,6 +66,9 @@ export interface CliGrant {
   projectScope?: CliProjectScope;
   capabilities: CliCapability[];
   expiresAt: number;
+}
+export function cliGrantAllowsProject(grant: CliGrant, project: string) {
+  return grant.projectScope === "allAccessible" || grant.projects.includes(project);
 }
 export type CliErrorCode =
   | "invalidInput"
@@ -113,4 +151,15 @@ export function cliRegistration(value: unknown): CliRegistration {
     kind: p.kind as CliClientKind,
     credentialRef: "credentials.json",
   };
+}
+
+export function assistantCode(value: unknown) {
+  if (typeof value !== "string" || !/^[a-z][a-z0-9_-]{1,63}$/.test(value)) throw new CliError("invalidInput");
+  return value;
+}
+
+export function assistantKey(value: unknown) {
+  if (typeof value !== "string" || !/^pfb_[a-f0-9]{24}_[A-Za-z0-9_-]{43}$/.test(value))
+    throw new CliError("authenticationRequired", 401);
+  return value;
 }

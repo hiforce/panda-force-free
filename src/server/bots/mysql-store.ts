@@ -109,6 +109,7 @@ export class MySQLBotStore implements BotRepository {
         const prior =
           await sql`SELECT fingerprint,status,data FROM panda_force_bot_tasks WHERE owner=${bot.owner} AND botId=${bot.id} AND idem=${idem}`;
         if (prior.length) return replay(prior[0]);
+        if (current.acceptingTasks === false) throw new BotError("botDisabled", 409);
         // This is an admission high-water mark, not a serialized owner counter. In-flight
         // transactions may overshoot it; pool bounds limit local concurrent admissions.
         // Task and event durability and idempotency remain transactional and exact.

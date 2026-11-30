@@ -65,10 +65,13 @@ export class MySQLBotProfiles {
     value: Record<string, unknown>,
     id?: string,
     image?: { id: string; bytes: Uint8Array },
+    expectedRevision?: number,
   ) {
     const result = await this.context.transaction(async (sql) => {
       await this.context.lock(sql, "owner:" + owner);
       const current = id ? await this.readBot(sql, owner, id, true) : null;
+      if (expectedRevision !== undefined && (!current || (current.revision ?? 0) !== expectedRevision))
+        throw new BotError("conflict", 409);
       if (!current && Number((await sql`SELECT COUNT(*) n FROM panda_force_bots WHERE owner=${owner}`)[0].n) >= 100)
         throw new BotError("limit", 429);
       if (image)

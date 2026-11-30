@@ -1,3 +1,4 @@
+import { CliError, cliId } from "../../../shared/cli/contracts.js";
 import { pandaCliManual } from "../../../shared/cli/manual.js";
 import { join } from "node:path";
 import type { RouteContext } from "../../http/router.js";
@@ -21,7 +22,35 @@ export function createCliFeature(options: {
   try {
     const database = options.database ?? openCliCredentialStore(join(options.stateRoot, "data", "cli-auth.sqlite")),
       credentials = new CliCredentials(database.store),
-      dispatch = createRouter([cliApiRoute(credentials, options.commands)]);
+      dispatch = createRouter([
+        cliApiRoute(credentials, {
+          ...options.commands,
+          application: {
+            ...options.commands.application,
+            "system.clients.revoke": async (grant, args, signal) => {
+              const id = cliId(args.client),
+                requestId = cliId(args.requestId);
+              if (id === grant.clientId) throw new CliError("conflict", 409);
+              await options.authorize(grant.owner, "personal");
+              signal.throwIfAborted();
+              await credentials.revoke(grant.owner, id);
+              return { clientId: id, requestId, revoked: true };
+            },
+            "system.clients.list": async ({ owner }, args, signal) => {
+              const offset = args.offset ?? 0;
+              if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
+                throw new CliError("invalidInput");
+              await options.authorize(owner, "personal");
+              signal.throwIfAborted();
+              const clients = await credentials.list(owner);
+              return {
+                clients: clients.slice(offset, offset + 100),
+                nextOffset: offset + 100 < clients.length ? offset + 100 : null,
+              };
+            },
+          },
+        }),
+      ]);
     let closing = false,
       active = 0,
       drain: (() => void) | null = null,

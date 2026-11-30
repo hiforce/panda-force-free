@@ -2,7 +2,7 @@ export default {
   guides: [
     "overview",
     "features",
-    { type: "category", label: "Getting started", items: ["installation", "kubernetes", "workspace"] },
+    { type: "category", label: "Getting started", items: ["installation", "panda-cli", "kubernetes", "workspace"] },
     {
       type: "category",
       label: "Use cases",

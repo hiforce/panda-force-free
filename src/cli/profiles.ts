@@ -2,11 +2,19 @@ import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { readdir, rm } from "node:fs/promises";
-import { CliError, cliObject, cliRegistration, type CliClientKind } from "../shared/cli/contracts.js";
+import {
+  CliError,
+  cliObject,
+  cliRegistration,
+  cliServer,
+  assistantCode,
+  assistantKey,
+  type CliClientKind,
+} from "../shared/cli/contracts.js";
 import { assertPrivateDirectory, privateDirectory, readPrivateJson, writePrivateJson } from "./files.js";
 export class CliProfiles {
   constructor(private readonly root = process.env.PANDA_CLI_HOME || join(homedir(), ".panda-force", "cli")) {}
-  private directory(profile: string) {
+  private directory(profile: string, collection = "profiles") {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(profile)) throw new CliError("invalidInput");
     const requested = resolve(this.root),
       missing: string[] = [];
@@ -30,10 +38,49 @@ export class CliProfiles {
       )
         throw new CliError("invalidInput");
       const parent = dirname(project);
-      if (parent === project) return join(root, "profiles", profile);
+      if (parent === project) return join(root, collection, profile);
       project = parent;
     }
     throw new CliError("invalidInput");
+  }
+  async saveAssistant(profile: string, input: { server: string; assistant: string; key: string }) {
+    const directory = this.directory(profile, "assistant-profiles");
+    for (const path of [dirname(dirname(directory)), dirname(directory), directory]) await privateDirectory(path);
+    const { server, assistant, key } = input;
+    const saved = await this.savedAssistant(profile);
+    if (saved && (saved.server !== server || saved.assistant !== assistant)) throw new CliError("conflict", 409);
+    await writePrivateJson(join(directory, "credential.json"), { schema: 1, server, assistant, key });
+  }
+  private async savedAssistant(profile: string) {
+    const directory = this.directory(profile, "assistant-profiles");
+    try {
+      for (const path of [dirname(dirname(directory)), dirname(directory), directory])
+        await assertPrivateDirectory(path);
+      const value = cliObject(await readPrivateJson(join(directory, "credential.json"), true), [
+        "schema",
+        "server",
+        "assistant",
+        "key",
+      ]);
+      if (value.schema !== 1) throw new CliError("authenticationRequired", 401);
+      return {
+        server: cliServer(value.server),
+        assistant: assistantCode(value.assistant),
+        key: assistantKey(value.key),
+      };
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+  async assistant(profile: string) {
+    try {
+      const saved = await this.savedAssistant(profile);
+      if (saved) return saved;
+    } catch {
+      // An unusable Bot profile has the same public error as a missing profile.
+    }
+    throw new CliError("authenticationRequired", 401);
   }
   async register(profile: string, input: unknown) {
     const registration = cliRegistration(input),

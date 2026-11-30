@@ -271,6 +271,7 @@ export function createCreationFeature(options: {
     let closing: Promise<void> | null = null;
     return {
       service,
+      cliService: service,
       creationCapabilities: rendering?.capabilities,
       async recoverMedia(scope: MediaJobScope) {
         if (!options.profiles.settings.enabled || !options.image?.mediaJobs) return false;

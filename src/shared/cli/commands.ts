@@ -1,5 +1,7 @@
 import type { CliCapability } from "./contracts.js";
+import { CLI_APPLICATION_COMMANDS } from "./application-commands.js";
 export const CLI_COMMANDS = [
+  ...CLI_APPLICATION_COMMANDS,
   {
     id: "media.list",
     words: ["media", "list"],
@@ -246,17 +248,51 @@ export const CLI_COMMANDS = [
 ] as const satisfies readonly {
   id: string;
   words: readonly string[];
-  capability: CliCapability;
+  capability?: CliCapability;
   summary: string;
   fields: readonly string[];
   required: readonly string[];
   semanticCapability?: CliCapability;
   personal?: true;
   stdinSecret?: string;
+  scope?: "account" | "project" | "personal";
+  mcp?: true;
 }[];
 export type CliCommand = (typeof CLI_COMMANDS)[number];
 export type CliCommandId = CliCommand["id"];
 export const cliFlagName = (field: string) => field.replace(/[A-Z]/g, (char) => "-" + char.toLowerCase());
 export const cliCommandFlag = (spec: CliCommand, field: string) =>
   "stdinSecret" in spec && spec.stdinSecret === field ? cliFlagName(field) + "-stdin" : cliFlagName(field);
-export const CLI_MCP_COMMANDS = CLI_COMMANDS.filter((spec) => !("personal" in spec));
+export const CLI_MCP_COMMANDS = CLI_COMMANDS.filter(
+  (spec) => !("personal" in spec) && (!("scope" in spec) || "mcp" in spec),
+);
+
+const writeCommands = new Set<CliCommandId>([
+  "knowledge.create",
+  "knowledge.answer",
+  "knowledge.edit",
+  "knowledge.approve",
+  "knowledge.cancel",
+  "knowledge.retry",
+  "memory.organize",
+  "media.connect",
+  "media.credentials.save",
+  "media.credentials.remove",
+  "media.remove",
+  "media.cli.register",
+]);
+const destructiveCommands = new Set<CliCommandId>(["media.credentials.remove", "media.remove"]);
+
+export function cliCommandAnnotations(spec: CliCommand) {
+  const readOnly = !writeCommands.has(spec.id) && !("effect" in spec && spec.effect === "write");
+  return {
+    readOnlyHint: readOnly,
+    destructiveHint: destructiveCommands.has(spec.id),
+    idempotentHint:
+      ("idempotent" in spec && spec.idempotent && spec.id !== "assistants.keys.issue") ||
+      (readOnly && spec.id !== "search.query") ||
+      spec.id === "knowledge.create" ||
+      spec.id === "memory.organize",
+    openWorldHint: false,
+  };
+}

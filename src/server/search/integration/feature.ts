@@ -168,6 +168,16 @@ export async function createSearchFeature(options: {
         ...(sourceDefinition.knowledge ? { embedding: await embeddings.usageAsync(owner) } : {}),
       };
     };
+    const rulePolicy = async (owner: string, project: string) => {
+      const view = await readStatus(owner, project);
+      return {
+        id: view.source,
+        revision: view.revision,
+        state: view.state,
+        enabled: view.settings.enabled && view.settings.vector,
+        rules: view.settings.knowledge,
+      };
+    };
     const api = {
       ...maintenance.api,
       async previousSettings(ctx: RouteContext, project: unknown, source: unknown, offset: unknown) {
@@ -349,6 +359,36 @@ export async function createSearchFeature(options: {
       },
       query: (owner: string, input: unknown, signal: AbortSignal) => query(owner, input, false, signal),
       status: (owner: string, project: unknown) => readStatus(owner, project),
+      rulePolicy,
+      async changeRulePolicy(
+        owner: string,
+        project: string,
+        id: string | undefined,
+        revision: number,
+        input: unknown,
+        signal: AbortSignal,
+      ) {
+        const binding = await sources.binding();
+        const source = binding.source;
+        if (!source) throw new SearchError("configuration", 409);
+        if (id !== undefined && id !== source) throw new SearchError("notFound", 404);
+        const s = { owner, project: searchId(project), source };
+        await options.content.authorize(s);
+        const row = await jobs.get(s);
+        const settings = structuredClone(row ? await jobs.settings(row) : DEFAULT_SEARCH_SETTINGS);
+        const fields = searchRecord(input, ["mode", "documents", "subtrees", "exclude"]);
+        settings.knowledge = { ...settings.knowledge, ...fields };
+        if ((await sources.binding()).revision !== binding.revision) throw new SearchError("indexChanged", 409);
+        signal.throwIfAborted();
+        const next = await jobs.view(await content.configure(s, settings, revision));
+        return {
+          id: source,
+          revision: next.revision,
+          state: next.state,
+          enabled: next.settings.enabled && next.settings.vector,
+          rules: next.settings.knowledge,
+        };
+      },
       routes: searchRoutes(api),
       start: () => {
         maintenance.start();

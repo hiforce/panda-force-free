@@ -125,6 +125,7 @@ export class BotStore {
           if (previous.fingerprint !== fingerprint) throw new BotError("idempotencyConflict", 409);
           return { task: botTaskView(JSON.parse(previous.data) as BotTask), duplicate: true };
         }
+        if (current.acceptingTasks === false) throw new BotError("botDisabled", 409);
         const n = this.db
           .query<{ n: number }, [string]>(
             "SELECT count(*) n FROM bot_tasks WHERE owner=? AND status IN ('queued','running')",

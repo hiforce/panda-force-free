@@ -70,6 +70,19 @@ export function createLocalAccountFeature(options: {
       });
     return working;
   };
+  const invite = async (input: Record<string, unknown>, locale: string) => {
+    if (typeof input.email === "string" && (await accounts.administratorLogin(input.email.trim().toLowerCase())))
+      throw new AccountError("conflict", 409);
+    const user = await (await invitations()).invite(input);
+    const stored = await repository.get(user.id);
+    if (stored?.invitation && !stored.invitation.locale)
+      await repository.update(
+        { ...stored, invitation: { ...stored.invitation, locale }, revision: stored.revision + 1 },
+        stored.revision,
+      );
+    void deliver();
+    return user;
+  };
   const protectedHandler =
     (work: (req: IncomingMessage, res: ServerResponse) => Promise<void>, admin = true): Route["handler"] =>
     async ({ req, res }) => {
@@ -208,22 +221,8 @@ export function createLocalAccountFeature(options: {
           respondJson(res, 200, await accounts.list());
           return;
         }
-        const input = await readJsonBody(req, 4096);
-        if (typeof input.email === "string" && (await accounts.administratorLogin(input.email.trim().toLowerCase())))
-          throw new AccountError("conflict", 409);
-        const user = await (await invitations()).invite(input);
-        const stored = await repository.get(user.id);
-        if (stored?.invitation && !stored.invitation.locale)
-          await repository.update(
-            {
-              ...stored,
-              invitation: { ...stored.invitation, locale: requestLocale(req) },
-              revision: stored.revision + 1,
-            },
-            stored.revision,
-          );
+        const user = await invite(await readJsonBody(req, 4096), requestLocale(req));
         respondJson(res, 202, { user });
-        void deliver();
       }),
     },
     {
@@ -252,6 +251,7 @@ export function createLocalAccountFeature(options: {
   ];
   return {
     accounts,
+    invite,
     mail,
     binding,
     recovery,

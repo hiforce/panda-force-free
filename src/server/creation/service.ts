@@ -320,9 +320,12 @@ export class CreationService {
       return views.filter((task): task is CreationTaskView => task !== null);
     });
   }
-  detail(owner: string, id: string, conversation = true) {
+  detail(owner: string, id: string, conversation = true, expectedProject?: string) {
     return this.using(async (): Promise<CreationTaskDetail> => {
-      const task = await this.view(owner, await this.tasks.get(owner, creationUuid(id))),
+      const record = await this.tasks.get(owner, creationUuid(id));
+      if (expectedProject !== undefined && record.spec.projectId !== expectedProject)
+        throw new CreationError("notFound");
+      const task = await this.view(owner, record),
         [progress, clarifications] = await Promise.all([
           this.progress?.list(owner, id, conversation) ?? [],
           conversation ? this.questions.historyDetails(owner, id) : [],
@@ -403,9 +406,9 @@ export class CreationService {
       };
     });
   }
-  followUp(owner: string, id: string, value: unknown) {
+  followUp(owner: string, id: string, value: unknown, expectedProject?: string) {
     return this.using(async () => {
-      const task = await this.submissions.followUp(owner, creationUuid(id), value);
+      const task = await this.submissions.followUp(owner, creationUuid(id), value, expectedProject);
       this.runtime.wake();
       return this.view(owner, task);
     });
@@ -431,25 +434,27 @@ export class CreationService {
       return this.view(owner, await this.tasks.get(owner, id));
     });
   }
-  cancel(owner: string, id: string) {
+  cancel(owner: string, id: string, expectedProject?: string) {
     return this.using(async () => {
       const task = await this.tasks.get(owner, creationUuid(id));
+      if (expectedProject !== undefined && task.spec.projectId !== expectedProject) throw new CreationError("notFound");
       await this.authorize(owner, task.spec.projectId);
       const cancelled = await this.tasks.cancel(owner, id, this.now());
       this.runtime.interrupt(owner, id);
       return this.view(owner, cancelled);
     });
   }
-  retry(owner: string, id: string, operationId: string) {
+  retry(owner: string, id: string, operationId: string, expectedProject?: string) {
     return this.using(async () => {
       const task = await this.tasks.get(owner, creationUuid(id));
+      if (expectedProject !== undefined && task.spec.projectId !== expectedProject) throw new CreationError("notFound");
       await this.authorize(owner, task.spec.projectId);
       if (
         !task.artifact &&
         task.failure === "targetChanged" &&
         (task.spec.target.document || task.spec.previousTaskId)
       ) {
-        const recovered = await this.submissions.recover(owner, id, operationId);
+        const recovered = await this.submissions.recover(owner, id, operationId, expectedProject);
         const goal = await this.goals?.read(owner, id);
         if (goal?.goal)
           await this.goals!.command(
@@ -470,9 +475,9 @@ export class CreationService {
       return this.view(owner, retried);
     });
   }
-  answer(owner: string, id: string, value: unknown) {
+  answer(owner: string, id: string, value: unknown, expected?: { taskId: string; project: string }) {
     return this.using(async () => {
-      const result = await this.questions.answer(owner, creationUuid(id), value);
+      const result = await this.questions.answer(owner, creationUuid(id), value, expected);
       this.runtime.wake();
       return this.view(owner, await this.tasks.get(owner, result.taskId));
     });

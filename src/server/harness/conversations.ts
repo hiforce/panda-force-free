@@ -58,6 +58,7 @@ interface StoredConversation extends HarnessConversation {
   lastRunId?: string;
   tokenUsage?: TokenUsage;
   source?: { threadId: string; cursor: string };
+  creationRequest?: string;
 }
 function conversationView(value: StoredConversation) {
   const {
@@ -67,6 +68,7 @@ function conversationView(value: StoredConversation) {
     permissions: _permissions,
     lastRunId: _last,
     source: _source,
+    creationRequest: _creationRequest,
     memorySafeThroughSeq: _memorySafeThroughSeq,
     tokenUsage: _usage,
     ...view
@@ -213,6 +215,7 @@ export class HarnessConversations {
       projectId?: string | null;
       cwd?: string;
       title?: string;
+      requestId?: string;
       memoryPrivate?: boolean;
       history?: HarnessImportedMessage[];
       source?: { threadId: string; cursor: string };
@@ -228,8 +231,40 @@ export class HarnessConversations {
         cwd: input.cwd,
         preserveSourceDirectory: input.history !== undefined,
       });
-    const now = this.now(),
-      id = randomUUID();
+    if (
+      input.requestId !== undefined &&
+      (!validId(input.requestId) || input.history !== undefined || input.source !== undefined)
+    )
+      throw new HarnessError("invalidInput");
+    const now = this.now();
+    const digest = input.requestId
+      ? createHash("sha256")
+          .update(JSON.stringify([principal.owner, input.requestId, "conversation-create"]))
+          .digest("hex")
+      : null;
+    const id = digest
+      ? [
+          digest.slice(0, 8),
+          digest.slice(8, 12),
+          "5" + digest.slice(13, 16),
+          "a" + digest.slice(17, 20),
+          digest.slice(20, 32),
+        ].join("-")
+      : randomUUID();
+    const creationRequest = digest
+      ? createHash("sha256")
+          .update(
+            JSON.stringify([
+              projectId,
+              input.runtimeId ?? null,
+              input.cwd ?? null,
+              input.permissionMode ?? "ask",
+              input.title ?? "",
+              input.memoryPrivate === true,
+            ]),
+          )
+          .digest("hex")
+      : undefined;
     const conversation: StoredConversation = {
       id,
       owner: principal.owner,
@@ -247,6 +282,7 @@ export class HarnessConversations {
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
+      ...(creationRequest ? { creationRequest } : {}),
       ...(input.memoryPrivate ? { memoryPrivate: true } : {}),
       ...(input.source ? { source: input.source } : {}),
     };
@@ -257,7 +293,15 @@ export class HarnessConversations {
       imported.some((message) => !["user", "assistant", "tool"].includes(message.role))
     )
       throw new HarnessError("contextTooLarge", 413);
-    await this.options.metadata.transaction(async (tx) => {
+    const replay = await this.options.metadata.transaction(async (tx) => {
+      if (creationRequest) {
+        const previous = decode<StoredConversation>(await tx.get(key(id)));
+        if (previous) {
+          if (previous.owner !== principal.owner || previous.creationRequest !== creationRequest)
+            throw new HarnessError("conflict", 409);
+          return true;
+        }
+      }
       const events: HarnessHistoryEvent[] = imported.map((message) => {
         const seq = ++conversation.lastSeq;
         return {
@@ -278,8 +322,9 @@ export class HarnessConversations {
         };
       });
       await this.write(tx, conversation, events);
+      return false;
     });
-    if (projectId && this.options.bindProject) {
+    if (!replay && projectId && this.options.bindProject) {
       try {
         await this.withAssignmentCheckpoints(principal, [id], async ([session]) =>
           this.options.bindProject!(projectId, session!),
@@ -303,6 +348,30 @@ export class HarnessConversations {
       } catch {}
     }
     return result;
+  }
+  async detachProject<T>(
+    principal: HarnessPrincipal,
+    id: string,
+    project: string,
+    detach: (tx: HarnessMetadataTransaction) => Promise<T>,
+  ) {
+    return this.options.metadata.transaction(async (tx) => {
+      const conversation = await this.owned(principal, id, tx);
+      if (conversation.projectId !== null && conversation.projectId !== project)
+        throw new HarnessError("notFound", 404);
+      if (
+        conversation.activeRunId ||
+        conversation.memorySafeThroughSeq !== undefined ||
+        conversation.bindings.some(({ memoryReferences }) => memoryReferences?.length)
+      )
+        throw new HarnessError("conflict", 409);
+      const result = await detach(tx);
+      if (conversation.projectId !== null) {
+        conversation.projectId = null;
+        await this.write(tx, conversation);
+      }
+      return result;
+    });
   }
   async summary(principal: HarnessPrincipal, id: string) {
     return harnessSummary(await this.owned(principal, id));
@@ -384,6 +453,7 @@ export class HarnessConversations {
       permissions,
       lastRunId: _lastRunId,
       source: _source,
+      creationRequest: _creationRequest,
       memorySafeThroughSeq: _memorySafeThroughSeq,
       tokenUsage,
       ...view
@@ -1274,10 +1344,12 @@ export class HarnessConversations {
     });
     if (run.memoryOrganization) this.options.memory?.wake();
   }
-  async memorySettings(principal: HarnessPrincipal, id: string) {
+  async memorySettings(principal: HarnessPrincipal, id: string, expectedProject?: string) {
     const memory = this.options.memory;
     if (!memory) throw new HarnessError("notFound", 404);
     const conversation = await memory.sources.requireScope(await this.owned(principal, id, undefined, true));
+    if (expectedProject !== undefined && conversation.projectId !== expectedProject)
+      throw new HarnessError("notFound", 404);
     const policy = await memory.policies.policy(conversation.owner, conversation.projectId);
     const source = await memory.sources.source(conversation.id);
     return { policy, source: memory.sources.sessionPolicy(source) };
@@ -1286,11 +1358,14 @@ export class HarnessConversations {
     principal: HarnessPrincipal,
     id: string,
     input: Parameters<ProjectMemory["writer"]["configureSource"]>[2],
+    expectedProject?: string,
   ) {
     const memory = this.options.memory;
     if (!memory) throw new HarnessError("notFound", 404);
     const result = await this.options.metadata.transaction(async (tx) => {
       const conversation = await memory.sources.requireScope(await this.owned(principal, id, tx, input.revoke), tx);
+      if (expectedProject !== undefined && conversation.projectId !== expectedProject)
+        throw new HarnessError("notFound", 404);
       return memory.writer.configureSource(tx, conversation, input);
     });
     if (input.revoke) memory.wake();

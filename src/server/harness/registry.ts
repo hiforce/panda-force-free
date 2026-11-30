@@ -231,6 +231,27 @@ export class HarnessRegistry {
     this.failures.delete(id);
     return this.catalog(principal);
   }
+  async setEnabled(principal: HarnessPrincipal, id: string, revision: number, enabled: boolean) {
+    if (!principal.administrator) throw new HarnessError("forbidden", 403);
+    if (!/^[a-zA-Z0-9-]{1,64}$/.test(id) || !Number.isSafeInteger(revision)) throw new HarnessError("invalidInput");
+    await this.metadata.transaction(async (tx) => {
+      const previous = decode<HarnessRuntime>(await tx.get(runtimeKey(id))),
+        defaults = decode<Defaults>(await tx.get("defaults"))!;
+      if (!previous || previous.archivedAt) throw new HarnessError("notFound", 404);
+      if (previous.revision !== revision || (!enabled && defaults.runtimeId === id))
+        throw new HarnessError("conflict", 409);
+      if (previous.enabled === enabled) return;
+      await save(tx, runtimeKey(id), "runtime", "application", {
+        ...previous,
+        enabled,
+        updatedAt: Date.now(),
+        revision: revision + 1,
+      });
+      await save(tx, "defaults", "defaults", "application", { ...defaults, revision: defaults.revision + 1 });
+    });
+    this.failures.delete(id);
+    return this.catalog(principal);
+  }
   async remove(principal: HarnessPrincipal, id: string, revision: number) {
     if (!principal.administrator) throw new HarnessError("forbidden", 403);
     await this.metadata.transaction(async (tx) => {

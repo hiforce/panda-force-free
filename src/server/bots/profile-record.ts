@@ -40,6 +40,7 @@ export function newBotRecord(owner: string, value: Record<string, unknown>): Bot
     ...("effort" in value ? { effort: effort(value.effort) } : {}),
     instructions: botText(value.instructions ?? "", 16000, true),
     active: true,
+    revision: 1,
     callbackHosts: hosts(value.callbackHosts ?? []),
     sessionId: null,
     avatar: "avatar" in value ? botAvatar(value.avatar) : { ...DEFAULT_BOT_AVATAR },
@@ -56,12 +57,13 @@ export function editedBotRecord(current: BotConfig, value: Record<string, unknow
     "instructions",
     "callbackHosts",
     "active",
+    "acceptingTasks",
     "avatar",
     "persona",
   ];
   if (!Object.keys(value).length || Object.keys(value).some((key) => !fields.includes(key)))
     throw new BotError("invalidInput");
-  const next = { ...current };
+  const next = { ...current, revision: (current.revision ?? 0) + 1 };
   if ("runtimeId" in value) next.runtimeId = runtime(value.runtimeId);
   if ((next.runtimeId ?? "codex") !== (current.runtimeId ?? "codex")) {
     next.model = "";
@@ -76,6 +78,10 @@ export function editedBotRecord(current: BotConfig, value: Record<string, unknow
   if ("callbackHosts" in value) next.callbackHosts = hosts(value.callbackHosts);
   if ("avatar" in value) next.avatar = botAvatar(value.avatar);
   if ("persona" in value) next.persona = botPersona(value.persona);
+  if ("acceptingTasks" in value) {
+    if (typeof value.acceptingTasks !== "boolean") throw new BotError("invalidInput");
+    next.acceptingTasks = value.acceptingTasks;
+  }
   if ("active" in value) {
     if (typeof value.active !== "boolean") throw new BotError("invalidInput");
     next.active = value.active;

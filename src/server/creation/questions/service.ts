@@ -76,9 +76,11 @@ export class CreationQuestions {
       await pause(signal);
     }
   }
-  async answer(owner: string, id: string, value: unknown) {
+  async answer(owner: string, id: string, value: unknown, expected?: { taskId: string; project: string }) {
     const record = await this.store.get(owner, id),
       task = await this.store.task(owner, record.taskId);
+    if (expected && (expected.taskId !== record.taskId || expected.project !== task.spec.projectId))
+      throw new CreationError("notFound");
     await this.authorize(owner, task.spec.projectId);
     const questions = (await this.content(record)).questions,
       answers = creationAnswers(questions, value),

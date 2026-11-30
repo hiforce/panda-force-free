@@ -47,10 +47,18 @@ export class SQLiteBotProfiles {
   updateBot(owner: string, id: string, value: Record<string, unknown>) {
     return this.saveBot(editedBotRecord(this.bot(owner, id), value));
   }
-  configureBot(owner: string, value: Record<string, unknown>, id?: string, image?: { id: string; bytes: Uint8Array }) {
+  configureBot(
+    owner: string,
+    value: Record<string, unknown>,
+    id?: string,
+    image?: { id: string; bytes: Uint8Array },
+    expectedRevision?: number,
+  ) {
     return this.db
       .transaction(() => {
-        if (id) this.bot(owner, id);
+        const current = id ? this.bot(owner, id) : null;
+        if (expectedRevision !== undefined && (!current || (current.revision ?? 0) !== expectedRevision))
+          throw new BotError("conflict", 409);
         if (image) this.avatars.put(owner, image.id, image.bytes);
         const bot = id ? this.updateBot(owner, id, value) : this.createBot(owner, value);
         this.avatars.prune(owner);

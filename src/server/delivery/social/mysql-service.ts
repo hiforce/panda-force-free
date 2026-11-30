@@ -108,7 +108,11 @@ export class MySQLSocialPublicationService {
     await guard();
     return await this.store(kind).owned(owner, id);
   }
-  async prepare(owner: string, input: Record<string, unknown>) {
+  async prepare(
+    owner: string,
+    input: Record<string, unknown>,
+    expected?: { project: string; kind: "x-post" | "x-article-draft" },
+  ) {
     if (Object.keys(input).some((key) => !["id", "variantId", "connectionId"].includes(key)))
       throw new DeliveryError("invalidInput");
     const id = uuid(input.id),
@@ -126,6 +130,8 @@ export class MySQLSocialPublicationService {
       platformCosts: "unknown",
     };
     const kind = captured.content.format === "x-article" ? "x-article-draft" : "x-post";
+    if (expected && ((captured.source.projectId ?? captured.projectId) !== expected.project || kind !== expected.kind))
+      throw new DeliveryError("notFound", 404);
     const store = this.store(kind);
     const sourceGuard = await this.sources.authorize(owner, captured.source, captured.projectId, captured.spaceId);
     await this.accounts.assert(owner, target, captured.media.length ? "media" : undefined);
@@ -153,10 +159,12 @@ export class MySQLSocialPublicationService {
       });
     });
   }
-  async prepareArticlePublish(owner: string, input: Record<string, unknown>) {
+  async prepareArticlePublish(owner: string, input: Record<string, unknown>, expectedProject?: string) {
     if (Object.keys(input).some((key) => !["id", "draftId"].includes(key))) throw new DeliveryError("invalidInput");
     const requestId = uuid(input.id),
       draft = await this.detail(owner, "x-article-draft", uuid(input.draftId));
+    if (expectedProject !== undefined && (draft.plan.sourceProjectId ?? draft.plan.projectId) !== expectedProject)
+      throw new DeliveryError("notFound", 404);
     const original = socialPayload(draft.plan),
       currentTarget = await mysqlCurrentBoundTarget(this.accounts, owner, original.target);
     const sourceGuard = await this.sources.authorize(owner, original.source, draft.plan.projectId, draft.plan.spaceId);

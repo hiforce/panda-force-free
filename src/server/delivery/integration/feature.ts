@@ -63,6 +63,8 @@ export function createSitePublicationFeature(options: {
   return {
     connections,
     service,
+    accounts,
+    social: social.service,
     routes: [
       ...publicationRoutes(connections, credentials, trust, service, options.owner),
       ...accountRoutes(accounts, consent, options.owner),

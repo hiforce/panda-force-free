@@ -14,7 +14,7 @@ PandaForce 是一个可自行部署的开源 Web 工作台，支持 **Codex**、
 
 **支持电脑和手机浏览器。** 通过 HTTPS 访问自己的实例并登录账号，有网络时就能随时随地继续工作。
 
-[Docker Compose 安装](#安装-023) · [配置 Harness 运行实例](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md) · [远程访问与安全](./panda-docs/docs/security.md) · [English](./README.md)
+[Docker Compose 安装](#安装-029) · [Panda CLI](#panda-cli) · [配置 Harness 运行实例](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md) · [远程访问与安全](./panda-docs/docs/security.md) · [English](./README.md)
 
 ![PandaForce 桌面对话演示。用户请 Codex 为徒步笔记添加搜索，界面显示测试命令和代理回复。](./panda-docs/static/img/conversation-zh-CN.webp)
 
@@ -29,7 +29,9 @@ _模拟对话截图。截图来自实际界面，项目、消息和测试结果�
 
 也可以[用技能创作插画、幻灯片、网页或文档](#先来做点好玩的)，以及[通过 Bot API 交给助理处理重复任务](#认识你的-bot)。
 
-> **PandaForce 0.2.7** Codex 正在处理时可以补充消息，符合条件的旧项目会话可以接回共享 Codex。支持按地点筛选和分组项目记忆，联网补充前先取用相关记忆，并包含可配置的创作执行器和可浏览的存储连接。旧版 Codex CLI 会话可以打开和翻阅，发送一条只显示一次。[安装发行镜像 →](#安装-027) · [发行说明 →](./panda-docs/docs/releases.md#027) · [Harness 配置 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
+> **PandaForce 0.2.9** 内置 Panda CLI 1.7.0，支持按权限操作项目、文档、技能、创作、助理、会话和发布。[安装发行镜像 →](#安装-029) · [发行说明 →](./panda-docs/docs/releases.md#029) · [CLI 指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md)
+
+> **PandaForce 0.2.7** Codex 正在处理时可以补充消息，符合条件的旧项目会话可以接回共享 Codex。支持按地点筛选和分组项目记忆，联网补充前先取用相关记忆，并包含可配置的创作执行器和可浏览的存储连接。旧版 Codex CLI 会话可以打开和翻阅，发送一条只显示一次。[安装发行镜像 →](#安装-029) · [发行说明 →](./panda-docs/docs/releases.md#027) · [Harness 配置 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
 ## 项目记忆
 
@@ -174,13 +176,13 @@ curl --fail-with-body --silent --show-error \
 
 ## 多个 Harness Runtime
 
-0.2.7 镜像包含 **Codex CLI 0.171.0** 、**Grok Build 1.0.89** 和 **ZCode CLI 0.17.1**。会话、助理/Bot 和支持的创作设置统一按 **Harness Runtime → 模型 → 推理强度**选择。当前轮完成后可以切换会话引擎，交接选定上下文，文件继续保留在工作区。[多实例配置指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#同时使用多个命名实例)介绍独立账户与可选的 Antigravity 配置。
+0.2.9 镜像包含 **Codex CLI 0.171.0** 、**Grok Build 1.0.89** 和 **ZCode CLI 0.17.1**。会话、助理/Bot 和支持的创作设置统一按 **Harness Runtime → 模型 → 推理强度**选择。当前轮完成后可以切换会话引擎，交接选定上下文，文件继续保留在工作区。[多实例配置指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#同时使用多个命名实例)介绍独立账户与可选的 Antigravity 配置。
 
 Codex 使用应用的 app-server 连接，Grok 使用按需启动的 ACP 进程；可选账户服务负责原生命令行凭据续期，无需在宿主机保持 Grok/tmux 会话。模型账户与 PandaForce 管理员相互独立。[容器分工、登录、持久化与恢复 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
-## 安装 0.2.7
+## 安装 0.2.9
 
-从 **`main` 分支**获取安装配置，运行镜像 **`hiforceai/panda-force:0.2.7`**，平台为 **Linux amd64**。镜像采用 **Rocky Linux 9**，包含三种 Harness CLI、Bun、Node.js、Python、Office、PDF/OCR、字体、图像/研究/写作库、Chromium 和 FFmpeg。宿主机准备 Git、Docker 和 Compose 即可。[基础镜像的内容与用途 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md)
+从 **`main` 分支**获取安装配置，运行镜像 **`hiforceai/panda-force:0.2.9`**，平台为 **Linux amd64**。镜像采用 **Rocky Linux 9**，包含三种 Harness CLI、Bun、Node.js、Python、Office、PDF/OCR、字体、图像/研究/写作库、Chromium 和 FFmpeg。宿主机准备 Git、Docker 和 Compose 即可。[基础镜像的内容与用途 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md)
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -208,13 +210,23 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
   run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-打开 **设置 → Harness Runtime** 检查 Grok Build，然后选择模型与强度。明确的 **hi** 测试会使用你的模型账户发送一次真实小型请求。应用与 Grok 辅助服务默认使用同一份 0.2.7 镜像。[完整配置与账户卷说明 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
+打开 **设置 → Harness Runtime** 检查 Grok Build，然后选择模型与强度。明确的 **hi** 测试会使用你的模型账户发送一次真实小型请求。应用与 Grok 辅助服务默认使用同一份 0.2.9 镜像。[完整配置与账户卷说明 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
 **ZCode 会话运行环境（实验性）**
 
 镜像已内置 ZCode CLI。使用可选的 Compose 配置挂载自己的 Provider JSON，再到「设置 → Harness Runtime」添加运行环境。默认安装无需配置 ZCode。[配置步骤 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#zcode)
 
 应用状态、Codex 登录、Grok 账户和工作文件保存在独立 Docker 卷中。升级保留原 Compose 项目/卷名，并检查 `.env` 是否仍用 `PANDA_FORCE_IMAGE` 覆盖旧版；`docker compose down` 保留命名卷。默认端口只绑定本机，远程访问请配置自己的 HTTPS 入口。[存储与备份 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/storage.md)
+
+## Panda CLI
+
+通过 `panda` 命令在终端或 CI 中操作项目、文档、技能、创作、助理任务、会话和发布。
+
+```bash
+docker compose exec panda-force panda --version
+```
+
+从工作站使用时，先安装与实例配套的 CLI，再到 **设置 → 访问授权** 签发限定项目和能力的 Key。指南从安装、配置和首次查询项目开始，涵盖 profile、自动化、故障恢复与完整命令清单。**[阅读 Panda CLI 使用指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md)**。
 
 ## 开发文档
 

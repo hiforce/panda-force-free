@@ -102,6 +102,18 @@ export function createBotFeature(options: {
       throw new BotError("runtimeSelectionUnavailable", 409);
     }
   };
+  const configureAssistant = async (
+    owner: string,
+    input: Record<string, unknown>,
+    id?: string,
+    expectedRevision?: number,
+  ) => {
+    const prepared = await prepareBotProfile(owner, input);
+    await validateSelection(owner, prepared.value, id ? await store.bot(owner, id) : undefined);
+    const bot = await store.configureBot(owner, prepared.value, id, prepared.image, expectedRevision);
+    if (id) worker.tick();
+    return bot;
+  };
   const routes: Route[] = [
     {
       path: (path) => path === "/api/bots" || path.startsWith("/api/bots/"),
@@ -156,11 +168,7 @@ export function createBotFeature(options: {
           return;
         }
         if (pathname === "/api/bots" && method === "POST") {
-          const prepared = await prepareBotProfile(owner, await json(context));
-          await validateSelection(owner, prepared.value);
-          respondJson(context.res, 201, {
-            bot: await store.configureBot(owner, prepared.value, undefined, prepared.image),
-          });
+          respondJson(context.res, 201, { bot: await configureAssistant(owner, await json(context)) });
           return;
         }
         const avatar = /^\/api\/bots\/avatars\/([a-f0-9]{64})$/.exec(pathname);
@@ -200,12 +208,7 @@ export function createBotFeature(options: {
           return;
         }
         if (bot && method === "PATCH") {
-          const prepared = await prepareBotProfile(owner, await json(context));
-          await validateSelection(owner, prepared.value, await store.bot(owner, bot[1]!));
-          respondJson(context.res, 200, {
-            bot: await store.configureBot(owner, prepared.value, bot[1]!, prepared.image),
-          });
-          worker.tick();
+          respondJson(context.res, 200, { bot: await configureAssistant(owner, await json(context), bot[1]!) });
           return;
         }
         const task = /^\/api\/bots\/tasks\/([^/]+)(?:\/(review|retry|cancel|suspend|resume))?$/.exec(pathname);
@@ -271,6 +274,34 @@ export function createBotFeature(options: {
   ];
   return {
     routes: [...integrations.routes, ...workspace.routes, ...routes],
+    configureAssistant,
+    async issueAssistantKey(owner: string, id: string, value: Record<string, unknown>) {
+      const bot = await store.bot(owner, id);
+      return await store.issue(owner, { ...value, botIds: [bot.id] });
+    },
+    async revokeAssistantKey(owner: string, id: string, keyId: string) {
+      const bot = await store.bot(owner, id);
+      const key = (await store.keys(owner)).find(({ id }) => id === keyId);
+      if (!key || !Array.isArray(key.botIds) || key.botIds.length !== 1 || key.botIds[0] !== bot.id)
+        throw new BotError("notFound", 404);
+      if (!key.revokedAt) await store.revoke(owner, keyId);
+      return { id: keyId, revoked: true };
+    },
+    listAssistants: (owner: string) => store.bots(owner),
+    readAssistant: (owner: string, id: string) => store.bot(owner, id),
+    async assistantKeys(owner: string, id: string) {
+      const bot = await store.bot(owner, id);
+      return (await store.keys(owner))
+        .filter((key) => Array.isArray(key.botIds) && key.botIds.includes(bot.id))
+        .map(({ id, name, createdAt, expiresAt, revokedAt, lastUsedAt }) => ({
+          id,
+          name,
+          createdAt,
+          expiresAt,
+          revokedAt,
+          lastUsedAt,
+        }));
+    },
     gadgetSummary: async (owner: string) => {
       const queue = await store.queue(owner, botQueueQuery(new URLSearchParams("limit=25")));
       return { counts: queue.counts ?? {}, total: queue.total };

@@ -1,4 +1,5 @@
 import { CliError, cliObject, cliRegistration, cliServer, type CliErrorCode } from "../shared/cli/contracts.js";
+import type { CliUploadKind, CliExportKind } from "../shared/cli/transfers.js";
 import { CLI_COMMANDS, type CliCommandId } from "../shared/cli/commands.js";
 import { cliCommandArguments } from "../shared/cli/schema.js";
 import type { CliProfiles } from "./profiles.js";
@@ -40,6 +41,53 @@ export class PandaClient {
     const { registration, apiKey } = await this.profiles.credentials(this.profile);
     return this.send(registration.server, apiKey, path, registration.clientId, input);
   }
+  async download(
+    input:
+      | { project: string; id: string; version: string }
+      | { project: string; kind: "workspace"; path: string; sha256: string }
+      | { project: "personal"; kind: CliExportKind; id: string; version: string; sha256: string },
+  ) {
+    const { registration, apiKey } = await this.profiles.credentials(this.profile);
+    const response = await this.sendRequest(registration.server, apiKey, "artifact", registration.clientId, input);
+    if (!response.ok) await this.readReply(response);
+    return response;
+  }
+  async upload(project: string, kind: CliUploadKind, bytes: Uint8Array<ArrayBuffer>) {
+    const { registration, apiKey } = await this.profiles.credentials(this.profile);
+    return this.readReply(
+      await this.sendRequest(registration.server, apiKey, "upload", registration.clientId, undefined, {
+        project,
+        kind,
+        bytes,
+      }),
+    );
+  }
+  private async sendRequest(
+    server: string,
+    apiKey: string,
+    path: "setup" | "session" | "execute" | "artifact" | "upload",
+    clientId?: string,
+    input?: Record<string, unknown>,
+    upload?: { project: string; kind: CliUploadKind; bytes: Uint8Array<ArrayBuffer> },
+  ) {
+    try {
+      return await this.transport(server + "/api/cli/v1/" + path, {
+        method: input || upload ? "POST" : "GET",
+        headers: {
+          authorization: "Bearer " + apiKey,
+          ...(clientId ? { "x-panda-client-id": clientId } : {}),
+          "x-panda-cli-protocol": "1",
+          "content-type": upload ? "application/octet-stream" : "application/json",
+          ...(upload ? { "x-panda-project": upload.project, "x-panda-upload-kind": upload.kind } : {}),
+        },
+        ...(upload ? { body: upload.bytes } : input ? { body: JSON.stringify({ schema: 1, ...input }) } : {}),
+        redirect: "error",
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch {
+      throw new CliError("unavailable", 503);
+    }
+  }
   private async send(
     server: string,
     apiKey: string,
@@ -47,23 +95,9 @@ export class PandaClient {
     clientId?: string,
     input?: { command: CliCommandId; args: Record<string, unknown> },
   ) {
-    let response: Response;
-    try {
-      response = await this.transport(server + "/api/cli/v1/" + path, {
-        method: input ? "POST" : "GET",
-        headers: {
-          authorization: "Bearer " + apiKey,
-          ...(clientId ? { "x-panda-client-id": clientId } : {}),
-          "x-panda-cli-protocol": "1",
-          "content-type": "application/json",
-        },
-        ...(input ? { body: JSON.stringify({ schema: 1, ...input }) } : {}),
-        redirect: "error",
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch {
-      throw new CliError("unavailable", 503);
-    }
+    return this.readReply(await this.sendRequest(server, apiKey, path, clientId, input));
+  }
+  private async readReply(response: Response) {
     if (!response.body) throw new CliError("unavailable", 503);
     const reader = response.body.getReader();
     let bytes = 0;
