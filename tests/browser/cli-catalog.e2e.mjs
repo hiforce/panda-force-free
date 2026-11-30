@@ -49,15 +49,17 @@ try {
   assert.equal(issuedResponse.status(), 201);
   const issued = await issuedResponse.json();
   const headers = {
-    authorization: "Bearer " + issued.apiKey,
-    "x-panda-client-id": issued.registration.clientId,
     "x-panda-cli-protocol": "1",
     "content-type": "application/json",
   };
-  const execute = async (command, args = {}, status = 200) => {
+  const execute = async (command, args = {}, status = 200, grant = issued) => {
     const reply = await fetch(app.base + "/api/cli/v1/execute", {
       method: "POST",
-      headers,
+      headers: {
+        ...headers,
+        authorization: "Bearer " + grant.apiKey,
+        "x-panda-client-id": grant.registration.clientId,
+      },
       body: JSON.stringify({ schema: 1, command, args }),
     });
     const result = await reply.json();
@@ -75,6 +77,33 @@ try {
     again = await execute("projects.create", request);
   assert.equal(again.project.id, first.project.id);
   const project = first.project.id;
+  const catalogKeyResponse = await context.request.post(app.base + "/api/cli/clients", {
+    headers: { Origin: app.base },
+    data: {
+      kind: "cli",
+      name: "Shared catalog project key",
+      projectScope: "selected",
+      projects: [project],
+      capabilities: ["skills:read", "templates:read"],
+      expiresInDays: 1,
+    },
+  });
+  assert.equal(catalogKeyResponse.status(), 201);
+  const catalogKey = await catalogKeyResponse.json();
+  const catalogResults = {};
+  for (const catalogName of ["skills", "templates"]) {
+    const result = await execute(catalogName + ".list", {}, 200, catalogKey);
+    assert.ok(Array.isArray(result[catalogName]));
+    assert.deepEqual(await execute(catalogName + ".list", { project }, 200, catalogKey), result);
+    await execute(catalogName + ".list", { project: "personal" }, 403, catalogKey);
+    await execute(catalogName + ".read", { id: "missing" }, 404, catalogKey);
+    const discovery = await execute("system.capabilities", {}, 200, catalogKey);
+    assert.equal(discovery.commands.find(({ id }) => id === catalogName + ".list").available, true);
+    catalogResults[catalogName] = result;
+  }
+  await execute("documents.list", { project }, 403, catalogKey);
+  await execute("documents.list", {}, 400);
+
   const created = await execute("documents.create", {
     project,
     requestId: randomUUID(),
@@ -95,7 +124,10 @@ try {
         body: {
           schema: 1,
           format: "richtext",
-          document: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Exact CLI revision" }] }] },
+          document: {
+            type: "doc",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Exact CLI revision" }] }],
+          },
         },
       },
     },
@@ -152,8 +184,11 @@ try {
   assert.equal(switched.id, session.id);
   assert.equal(switched.runtimeId, "grok-catalog");
   await execute("sessions.switch", switchArgs, 409);
-  assert.ok((await execute("sessions.messages", { project, id: session.id })).messages
-    .some(({ text }) => text === "CLI supplement"));
+  assert.ok(
+    (await execute("sessions.messages", { project, id: session.id })).messages.some(
+      ({ text }) => text === "CLI supplement",
+    ),
+  );
   const { revision: expected } = await execute("projects.list");
   await execute("projects.sessions.detach", { project, id: session.id, revision: expected });
   await execute("sessions.read", { project, id: session.id }, 404);
@@ -163,6 +198,8 @@ try {
   const profiles = new CliProfiles(profileRoot);
   await profiles.register("fixture", issued.registration);
   await profiles.login("fixture", issued.apiKey);
+  await profiles.register("default", catalogKey.registration);
+  await profiles.login("default", catalogKey.apiKey);
   const keyPath = join(profileRoot, "task.key");
   let stdout = "";
   const output = new Writable({
@@ -171,6 +208,13 @@ try {
       done();
     },
   });
+  assert.equal(
+    await runPandaCli(["skills", "list", "--json"], { input: Readable.from([]), output, error: output }, profiles),
+    0,
+    stdout,
+  );
+  assert.deepEqual(JSON.parse(stdout).data, catalogResults.skills);
+  stdout = "";
   const exit = await runPandaCli(
     [
       "assistants",
@@ -214,7 +258,13 @@ try {
   await writeFile(assetPath, "Verified original\n");
   await writeFile(
     metaPath,
-    JSON.stringify({ id: "c-" + randomUUID(), operationId: randomUUID(), kind: "file", title: "Uploaded file", locale: "en" }),
+    JSON.stringify({
+      id: "c-" + randomUUID(),
+      operationId: randomUUID(),
+      kind: "file",
+      title: "Uploaded file",
+      locale: "en",
+    }),
   );
   stdout = "";
   assert.equal(
@@ -253,7 +303,7 @@ try {
   assert.match(await guide.text(), /中文使用指导/);
   await context.close();
   console.log(
-    "CLI project, documents, Harness replay and steering, assistant key handling, asset upload and source copy verified.",
+    "Shared catalogs, saved CLI connection, projects, documents, Harness steering and switching, assistant keys and transfers verified.",
   );
 } finally {
   await browser.close();

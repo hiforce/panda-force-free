@@ -137,14 +137,14 @@
     },
     {
       "path": "README-zh.md",
-      "bytes": 21941,
-      "sha256": "a0448735bf8c311d4113a5d42faf76db249815fb1a46599aeb081ca45e31d15b",
+      "bytes": 21957,
+      "sha256": "97869643b9c713e53538b431718ab89926cde67ced065e78db1c3028871997ab",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 22374,
-      "sha256": "f05b23cb4baec37389b115a606194050252eaf1bf2f719d615f6e2a4e09f9110",
+      "bytes": 22390,
+      "sha256": "02f66704d74f375488f1b2d403b91cddf2ac878b56d9167b901d8ab9bce9fae5",
       "mode": "100644"
     },
     {
@@ -515,8 +515,8 @@
     },
     {
       "path": "panda-docs/docs/panda-cli.md",
-      "bytes": 41203,
-      "sha256": "91e2aa0c90329f89b721ae680f1084c4c4952bd87cb2a1c836fd4288d9d09a1c",
+      "bytes": 45869,
+      "sha256": "5fda6ba784af9d8456caafb18e7c811eb671a07e60118a731320314c5d990369",
       "mode": "100644"
     },
     {
@@ -653,8 +653,8 @@
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md",
-      "bytes": 39692,
-      "sha256": "e05919a17c172d9c237744dbad5dec3862374b2a15b25640c9f31fcd065be855",
+      "bytes": 44445,
+      "sha256": "06a5433d30d4ac35ddac457095566ecf549a27ea6e3c7c1c944fb52308ae9606",
       "mode": "100644"
     },
     {
@@ -715,6 +715,30 @@
       "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz.sha256",
       "bytes": 96,
       "sha256": "e6a91a682863d96497e9a77af317b0f1f0c4342c2a98c02ca0e760ea28db2591",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz",
+      "bytes": 61470,
+      "sha256": "5bc3dd3309b413d6e680109dfcaeb59572c6fb658678f84504511d1d631a9b0f",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz.sha256",
+      "bytes": 96,
+      "sha256": "91777c27b19a172850db9984f6c576cb8193944854df6e234570e4eb25f3c2b6",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/panda-cli-1.7.1.zip",
+      "bytes": 63036,
+      "sha256": "3a978d49237f62caf6a3eff0a66509e15112add086b876edfdcc05a929a3d75f",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/panda-cli-1.7.1.zip.sha256",
+      "bytes": 86,
+      "sha256": "3208e8365016b830da3c76f08d59989753f63812fc79c26b73cb67f2b2516250",
       "mode": "100644"
     },
     {
@@ -1709,14 +1733,14 @@
     },
     {
       "path": "release/community/README-zh.md",
-      "bytes": 21941,
-      "sha256": "a0448735bf8c311d4113a5d42faf76db249815fb1a46599aeb081ca45e31d15b",
+      "bytes": 21957,
+      "sha256": "97869643b9c713e53538b431718ab89926cde67ced065e78db1c3028871997ab",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
-      "bytes": 22374,
-      "sha256": "f05b23cb4baec37389b115a606194050252eaf1bf2f719d615f6e2a4e09f9110",
+      "bytes": 22390,
+      "sha256": "02f66704d74f375488f1b2d403b91cddf2ac878b56d9167b901d8ab9bce9fae5",
       "mode": "100644"
     },
     {
@@ -1751,8 +1775,8 @@
     },
     {
       "path": "release/community/public-files.json",
-      "bytes": 194605,
-      "sha256": "119ef559a8fb9683beb2019fae4b2d6d7f1ac9c8e4301add92a9f2593605c0c2",
+      "bytes": 194896,
+      "sha256": "c9a5fea091f10e7498f396902f2d84dcc5af817f4125500ba8b166fb152d5ed7",
       "mode": "100644"
     },
     {
@@ -2135,8 +2159,8 @@
     },
     {
       "path": "scripts/release/render-panda-cli-guide.mjs",
-      "bytes": 6519,
-      "sha256": "82de24ee470b085c28828ee628e0750ea758edd5b8b439b598acf00f21642941",
+      "bytes": 5637,
+      "sha256": "89cba8c487377ab8e4a460565107b2dc0210cbcba0dfc4f2ccecd17934e8448e",
       "mode": "100644"
     },
     {
@@ -2219,8 +2243,8 @@
     },
     {
       "path": "src/cli/application.ts",
-      "bytes": 11458,
-      "sha256": "caf5db120070cc5896ec5550f7644e58f54ce7e78e08bcdaf5c47ff7481ee3ba",
+      "bytes": 11954,
+      "sha256": "b0d67bc0e99c2dbdd74f8efa2f4f9eb6ac421ad44a4134109908411846faed93",
       "mode": "100644"
     },
     {
@@ -2291,14 +2315,14 @@
     },
     {
       "path": "src/cli/output.ts",
-      "bytes": 3814,
-      "sha256": "a07e8e6906ad40ffba0f66432223787e55dd017ceab006742ba4a3e3a492d027",
+      "bytes": 6439,
+      "sha256": "8864940c472018e0bdb3f2c36980f3c75ff18b1b8d5e4fdf60fe1b602e902a87",
       "mode": "100644"
     },
     {
       "path": "src/cli/profiles.ts",
-      "bytes": 8685,
-      "sha256": "5bb7e7a9a4e53a414145925304378bda9ec8e9a06d15b79207714980004aaced",
+      "bytes": 8831,
+      "sha256": "0f8daf0aebebaa082372da7474f112398b662f303d1131f5c2c58c526b1b7971",
       "mode": "100644"
     },
     {
@@ -7529,8 +7553,8 @@
     },
     {
       "path": "src/server/cli/integration/discovery.ts",
-      "bytes": 8315,
-      "sha256": "51b2bd35a9cc0e6f7373b21d5cb887dc5cc453cb5ad8e6fdfcb967f2458c22e2",
+      "bytes": 8432,
+      "sha256": "ddba078db28e0728817f3b7df76b12fad765324dcdb441c0d78b4edca05252d1",
       "mode": "100644"
     },
     {
@@ -7571,8 +7595,8 @@
     },
     {
       "path": "src/server/cli/integration/library.ts",
-      "bytes": 18224,
-      "sha256": "679cbcb361719265d8cd3996ba4092a41ad8fa1718b8d2941a585884ca99b690",
+      "bytes": 18557,
+      "sha256": "1096feb77377300d4d7ae922d4f3d125d10ace03f99b44ebda78e4aca04c002a",
       "mode": "100644"
     },
     {
@@ -16625,14 +16649,14 @@
     },
     {
       "path": "src/shared/cli/application-commands.ts",
-      "bytes": 18908,
-      "sha256": "fbf9fee373beb5294633d4a3e21705f2a49962b98dd2c3d308777b5152e3dc97",
+      "bytes": 19141,
+      "sha256": "49b0c411ca89ea3a10f50a4128c136dab983c6c52a50f11c8015496fed96f832",
       "mode": "100644"
     },
     {
       "path": "src/shared/cli/commands.ts",
-      "bytes": 9982,
-      "sha256": "d9efe6f6fe1e744c58d49881a416a38a1c9fea1302eb6eba88455391637d351d",
+      "bytes": 10006,
+      "sha256": "f782f41ad0f04da4f46e5ddb924ad25ba284e6d02c8be229d7d0903d9e63ac48",
       "mode": "100644"
     },
     {
@@ -16649,8 +16673,8 @@
     },
     {
       "path": "src/shared/cli/manual.ts",
-      "bytes": 33730,
-      "sha256": "6a27d51413e95007271942b7a30dd4760e77ff29b6e2580ee0c87798a95635aa",
+      "bytes": 33306,
+      "sha256": "5f8a81c3c251c5d39286a5cd4f39a3c68f1ef3af82bc6dec26369db02a5c0b93",
       "mode": "100644"
     },
     {
@@ -16666,9 +16690,15 @@
       "mode": "100644"
     },
     {
+      "path": "src/shared/cli/usage.ts",
+      "bytes": 2802,
+      "sha256": "40224da184a865ad2c13987fd35e4bbfe67f64f233cafe1bb973e2b4eb4c16d9",
+      "mode": "100644"
+    },
+    {
       "path": "src/shared/cli/version.ts",
       "bytes": 36,
-      "sha256": "f68818536009c5a0921ccd94509290374d966172dfc2827efdf22223b6befc9e",
+      "sha256": "f7c98fadccc70e3212903b01635b865dbfa4471f07d069eecc2b6b20179a870c",
       "mode": "100644"
     },
     {
@@ -19241,8 +19271,8 @@
     },
     {
       "path": "tests/browser/cli-catalog.e2e.mjs",
-      "bytes": 10182,
-      "sha256": "4b3fe2048e454866c71da0fc78516d78c21a4b5f74d980d7211975573ebf023f",
+      "bytes": 11956,
+      "sha256": "4ea28eb565107f26a768081c24a8a31c7ee8b3412a9b628ee1413e684197fca1",
       "mode": "100644"
     },
     {
@@ -23315,14 +23345,14 @@
     },
     {
       "path": "tests/unit/cli-discovery.test.ts",
-      "bytes": 3532,
-      "sha256": "b4762b0ee3bd95a6fd9d8328b3f5b0527396cf98339175abbd900df0058d5f6e",
+      "bytes": 3738,
+      "sha256": "0dcd29ea36c36ca8273292142d38b8fa034dba17f7e6124df2730e8e838b47bb",
       "mode": "100644"
     },
     {
       "path": "tests/unit/cli-interface.test.ts",
-      "bytes": 4044,
-      "sha256": "e72ae3ec76f6591ad3843df3e37f58fb677b7cf64bff4022341ded475eba1e79",
+      "bytes": 6061,
+      "sha256": "986f9e1cc5dcc12d9ef34eee178e02f56c5e14df164e3c016ae156f470904955",
       "mode": "100644"
     },
     {
@@ -25384,5 +25414,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "4b8048e38d9aaef30af7b8554b983f28b609887466f1537d4d509cb55e945c68"
+  "contentSha256": "fdc0315a6398f2ff79f2d67a69ccb5f3ca05b27e0410537542c006063ec92f9e"
 }

@@ -10,7 +10,7 @@ const grant: CliGrant = {
   owner: "registered-owner",
   clientId: "registered-client",
   keyId: "registered-key",
-  capabilities: ["content:read", "memory:organize"],
+  capabilities: ["content:read", "memory:organize", "workspace:read"],
   projects: ["personal", "first", "revoked"],
   expiresAt: Number.MAX_SAFE_INTEGER,
 };
@@ -34,6 +34,7 @@ test("discovery intersects the current role with the key's fixed grants and omit
       throw new Error("The missing runtime grant must be rejected before discovery");
     },
     mediaConfigured: false,
+    transfersConfigured: true,
   });
   const commands = {
     application,
@@ -60,6 +61,10 @@ test("discovery intersects the current role with the key's fixed grants and omit
   const discovery = (await invoke("system.capabilities", { project: "personal" })) as {
     commands: Array<{ id: string; available: boolean; effect: string }>;
   };
+  expect(discovery.commands.find(({ id }) => id === "workspace.files.download")).toMatchObject({
+    available: false,
+    reason: "scopeUnavailable",
+  });
   expect(discovery.commands.find(({ id }) => id === "documents.list")).toMatchObject({ available: true });
   expect(discovery.commands.find(({ id }) => id === "memory.organize")).toMatchObject({
     available: false,

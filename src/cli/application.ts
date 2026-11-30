@@ -1,9 +1,10 @@
-import { cliOutput, cliErrorText } from "./output.js";
+import { cliCommandHelp, cliOutput, cliErrorText } from "./output.js";
 import { pandaIntegration } from "./integrations.js";
 import type { Readable, Writable } from "node:stream";
 import { CLI_LOCAL_COMMANDS } from "../shared/cli/local-commands.js";
 import { CLI_COMMANDS, cliCommandFlag } from "../shared/cli/commands.js";
 import { cliCommandSchema } from "../shared/cli/schema.js";
+import { cliInputOnly } from "../shared/cli/usage.js";
 import { CliError, cliObject } from "../shared/cli/contracts.js";
 import { cliArguments, knownFlags, cliFlagName } from "./arguments.js";
 import { CliProfiles } from "./profiles.js";
@@ -57,7 +58,14 @@ export async function runPandaCli(
   try {
     const { words, flags } = cliArguments(argv);
     const requested = words.join(" "),
-      command = flags.help ? "help" : flags.version === true ? "version" : requested;
+      command = flags.help || words[0] === "help" ? "help" : flags.version === true ? "version" : requested;
+    const helpTopic = command === "help" ? (words[0] === "help" ? words.slice(1) : words).join(" ") : "";
+    if (helpTopic) {
+      knownFlags(flags, []);
+      const details = cliCommandHelp(helpTopic);
+      io.output.write(flags.json ? JSON.stringify(details) + "\n" : cliOutput(details));
+      return 0;
+    }
     if (command === "creation callback") {
       if (flags.stdin !== true || flags.json !== true || Object.keys(flags).length !== 2)
         throw new CliError("invalidInput");
@@ -77,13 +85,15 @@ export async function runPandaCli(
       return 0;
     }
     const botOperation = Object.hasOwn(assistantOperations, command) ? (command as AssistantOperation) : undefined;
-    const local = ["", "help", "guide", "version"].includes(command);
+    const skipSelection =
+      ["", "help", "guide", "version", "auth profiles"].includes(command) ||
+      (words[0] === "auth" && words[1] === "use" && words.length === 3);
     const profile =
       typeof flags.profile === "string"
         ? flags.profile
         : botOperation
           ? process.env.PANDA_ASSISTANT_PROFILE || "default"
-          : process.env.PANDA_PROFILE || (local ? "default" : await profiles.selected());
+          : process.env.PANDA_PROFILE || (skipSelection ? "default" : await profiles.selected());
     const timeout = flags.timeout === undefined ? 60 : Number(flags.timeout);
     if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60) throw new CliError("invalidInput");
     const client = new PandaClient(profiles, profile, undefined, timeout * 1000);
@@ -207,7 +217,7 @@ export async function runPandaCli(
                     typeof value === "string" &&
                     /^\d+$/.test(value)
                   ? Number(value)
-                  : ["answers", "draft", "payload"].includes(field)
+                  : cliInputOnly(field)
                     ? (() => {
                         throw new CliError("invalidInput");
                       })()

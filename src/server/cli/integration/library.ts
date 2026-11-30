@@ -126,8 +126,15 @@ export function cliLibraryCommands(options: {
       signal.throwIfAborted();
       return run(owner, project, args, signal);
     };
+  const sharedCatalog =
+    (run: (owner: string, args: Record<string, unknown>) => Promise<unknown>): CliApplicationHandler =>
+    async ({ owner }, args, signal) => {
+      await options.authorize(owner, args.project === undefined ? "personal" : cliId(args.project));
+      signal.throwIfAborted();
+      return run(owner, args);
+    };
   const listCatalog = (skills: boolean) =>
-    scoped(async (owner, _project, args) => {
+    sharedCatalog(async (owner, args) => {
       const result = await options.templates.list(
         {
           view: "gallery",
@@ -144,7 +151,7 @@ export function cliLibraryCommands(options: {
       return { [skills ? "skills" : "templates"]: entries, total: result.total, nextCursor: result.nextCursor };
     });
   const readCatalog = (skills: boolean) =>
-    scoped(async (owner, _project, args) => {
+    sharedCatalog(async (owner, args) => {
       const [entry] = await options.templates.getMany([cliText(args.id, 1400)], owner);
       if (!entry?.state.enabled || entry.state.removed || (skills && entry.reference.registry !== "skills"))
         throw new CliError("notFound", 404);

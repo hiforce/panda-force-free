@@ -226,7 +226,7 @@ Use the `panda` command to work with projects, documents, skills, creations, Bot
 docker compose exec panda-force panda --version
 ```
 
-To use Panda CLI from your workstation, install the [Panda CLI npm package](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.0/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.0.tgz) and create a scoped client key in **Settings → Access**. The guide walks through setup and a first project query, then shows profiles, automation, recovery and the complete command list. **[Read the Panda CLI guide](./panda-docs/docs/panda-cli.md)**.
+To use Panda CLI from your workstation, install the [Panda CLI npm package](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz) and use your existing CLI key. You can issue a key in **Settings → Access**. The guide covers connecting with your existing key, making a first query, automation, recovery and the complete command list. **[Read the Panda CLI guide](./panda-docs/docs/panda-cli.md)**.
 
 ## Developer documentation
 

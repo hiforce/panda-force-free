@@ -59,18 +59,25 @@ export function cliDiscoveryCommands(
       const transfer = (
         id: string,
         capability: CliGrant["capabilities"][number],
-        scoped: boolean,
+        scope: "project" | "projectOrPersonal" | "personal",
         effect: "read" | "write",
         configured = options.transfersConfigured,
       ) => {
         const reason = !grant.capabilities.includes(capability)
           ? "capabilityRequired"
-          : !(scoped ? hasProject || personal : personal)
+          : !(scope === "project" ? hasProject : scope === "personal" ? personal : hasProject || personal)
             ? "scopeUnavailable"
             : !configured
               ? "featureUnavailable"
               : null;
-        return { id, scope: scoped ? "project" : "personal", effect, mcp: false, available: reason === null, reason };
+        return {
+          id,
+          scope: scope === "personal" ? "personal" : "project",
+          effect,
+          mcp: false,
+          available: reason === null,
+          reason,
+        };
       };
       signal.throwIfAborted();
       return {
@@ -107,16 +114,10 @@ export function cliDiscoveryCommands(
               effect: cliCommandAnnotations(spec).readOnlyHint ? "read" : "write",
             };
           }),
-          transfer("artifacts.download", "content:read", true, "read", options.artifactsConfigured),
-          transfer(
-            "workspace.files.download",
-            "workspace:read",
-            true,
-            "read",
-            options.transfersConfigured && hasProject,
-          ),
-          transfer("skills.export", "skills:read", false, "read"),
-          transfer("templates.export", "templates:read", false, "read"),
+          transfer("artifacts.download", "content:read", "projectOrPersonal", "read", options.artifactsConfigured),
+          transfer("workspace.files.download", "workspace:read", "project", "read"),
+          transfer("skills.export", "skills:read", "personal", "read"),
+          transfer("templates.export", "templates:read", "personal", "read"),
           ...Object.entries(cliUploadCommands).flatMap(([name, kind]) =>
             name === "sources ingest"
               ? []
@@ -124,7 +125,7 @@ export function cliDiscoveryCommands(
                   transfer(
                     name.replaceAll(" ", "."),
                     CLI_UPLOADS[kind].capability,
-                    CLI_UPLOADS[kind].scoped,
+                    CLI_UPLOADS[kind].scoped ? "projectOrPersonal" : "personal",
                     kind.endsWith("-review") ? "read" : "write",
                   ),
                 ],

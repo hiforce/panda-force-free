@@ -256,6 +256,7 @@ export const CLI_COMMANDS = [
   personal?: true;
   stdinSecret?: string;
   scope?: "account" | "project" | "personal";
+  legacyProject?: true;
   mcp?: true;
 }[];
 export type CliCommand = (typeof CLI_COMMANDS)[number];

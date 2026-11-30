@@ -202,8 +202,12 @@ export class CliProfiles {
       .sort();
     const profiles: { name: string; server: string; kind: CliClientKind; clientId: string }[] = [];
     for (const name of names.slice(offset, offset + 100)) {
-      const value = await this.registration(name);
-      profiles.push({ name, server: value.server, kind: value.kind, clientId: value.clientId });
+      try {
+        const value = await this.registration(name);
+        profiles.push({ name, server: value.server, kind: value.kind, clientId: value.clientId });
+      } catch (error) {
+        if (!(error instanceof CliError) || error.code !== "authenticationRequired") throw error;
+      }
     }
     return { profiles, nextOffset: offset + 100 < names.length ? offset + 100 : null };
   }

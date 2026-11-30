@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -57,6 +57,38 @@ test("standard help remains offline, global flags accept either position and dra
     await rm(root, { recursive: true, force: true });
   }
 });
+test("command help is available offline and uses the required and optional arguments from the public contract", async () => {
+  const invoke = async (...argv: string[]) => {
+    let stdout = "";
+    const output = new Writable({
+      write(value, _encoding, done) {
+        stdout += value;
+        done();
+      },
+    });
+    const exit = await runPandaCli(
+      argv,
+      { input: Readable.from([]), output, error: output },
+      new CliProfiles("/no-profile"),
+    );
+    expect(exit).toBe(0);
+    return stdout;
+  };
+  const skills = await invoke("skills", "list", "--help");
+  expect(skills).toContain("panda skills list [--query VALUE] [--cursor VALUE] [--profile NAME] [--json]");
+  expect(skills).toContain("Older scripts may pass --project PROJECT");
+  const read = JSON.parse(await invoke("help", "templates", "read", "--json"));
+  expect(read.inputSchema.required).toEqual(["id"]);
+  expect(read.usage[0]).toContain("panda templates read --id VALUE [--source-version VALUE]");
+  expect(await invoke("documents", "update", "--help")).toContain(
+    "panda documents update --input FILE [--profile NAME] [--json]",
+  );
+  expect(await invoke("sources", "ingest", "--help")).toContain(
+    "panda sources ingest --project PROJECT --file FILE --input METADATA",
+  );
+  expect(await invoke("help", "skills")).toContain("panda skills list");
+});
+
 test("profile selection and listing retain only registration metadata, never a key", async () => {
   const root = await mkdtemp(join(tmpdir(), "panda-cli-selection-")),
     profiles = new CliProfiles(root);
@@ -78,6 +110,22 @@ test("profile selection and listing retain only registration metadata, never a k
     expect((await profiles.list()).profiles[0]!.name).toBe("work");
     await profiles.logout("work");
     expect((await profiles.list()).profiles[0]!.clientId).toBe("client-1");
+    await mkdir(join(root, "profiles", "abandoned"), { mode: 0o700 });
+    await writeFile(join(root, "selection.json"), "{");
+    const run = (...argv: string[]) =>
+      runPandaCli(
+        argv,
+        {
+          input: Readable.from([]),
+          output: new Writable({ write: (_chunk, _encoding, done) => done() }),
+          error: process.stderr,
+        },
+        profiles,
+      );
+    expect((await profiles.list()).profiles.map(({ name }) => name)).toEqual(["work"]);
+    expect(await run("auth", "profiles")).toBe(0);
+    expect(await run("auth", "use", "work")).toBe(0);
+    expect(await profiles.selected()).toBe("work");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

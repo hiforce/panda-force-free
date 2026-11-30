@@ -9,6 +9,7 @@ export interface CliApplicationCommand {
   capability?: CliCapability;
   fields: readonly string[];
   required: readonly string[];
+  legacyProject?: true;
   /** Account or infrastructure views are kept out of MCP discovery. */
   mcp?: true;
   effect?: "write";
@@ -259,22 +260,28 @@ export const CLI_APPLICATION_COMMANDS = [
     "content:read",
     ["project", "id", "sourceVersion", "format"],
   ),
-  readCommand(
-    "skills.list",
-    "List usable skills in an authorized project or personal space.",
-    "project",
-    "skills:read",
-    ["project"],
-    ["query", "cursor"],
-  ),
-  readCommand(
-    "skills.read",
-    "Read one catalog skill and its installed instructions by exact catalog ID.",
-    "project",
-    "skills:read",
-    ["project", "id"],
-    ["sourceVersion"],
-  ),
+  {
+    ...readCommand(
+      "skills.list",
+      "List available skills in the shared catalog.",
+      "account",
+      "skills:read",
+      [],
+      ["query", "cursor", "project"],
+    ),
+    legacyProject: true,
+  },
+  {
+    ...readCommand(
+      "skills.read",
+      "Read one shared catalog skill and its installed instructions by exact catalog ID.",
+      "account",
+      "skills:read",
+      ["id"],
+      ["sourceVersion", "project"],
+    ),
+    legacyProject: true,
+  },
   writeCommand(
     "skills.activate",
     "Activate a reviewed installed skill bundle version.",
@@ -299,22 +306,28 @@ export const CLI_APPLICATION_COMMANDS = [
     [],
     "personal",
   ),
-  readCommand(
-    "templates.list",
-    "List available templates in an authorized scope.",
-    "project",
-    "templates:read",
-    ["project"],
-    ["query", "type", "cursor"],
-  ),
-  readCommand(
-    "templates.read",
-    "Read one available template by exact catalog ID.",
-    "project",
-    "templates:read",
-    ["project", "id"],
-    ["sourceVersion"],
-  ),
+  {
+    ...readCommand(
+      "templates.list",
+      "List available templates in the shared catalog.",
+      "account",
+      "templates:read",
+      [],
+      ["query", "type", "cursor", "project"],
+    ),
+    legacyProject: true,
+  },
+  {
+    ...readCommand(
+      "templates.read",
+      "Read one shared catalog template by exact catalog ID.",
+      "account",
+      "templates:read",
+      ["id"],
+      ["sourceVersion", "project"],
+    ),
+    legacyProject: true,
+  },
   readCommand(
     "assistants.list",
     "List assistant configurations owned by this account.",
