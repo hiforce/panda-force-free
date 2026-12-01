@@ -226,7 +226,7 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
 docker compose exec panda-force panda --version
 ```
 
-从工作站使用时，先下载并安装 [Panda CLI npm 安装包](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz)，用已有的 CLI Key 连接。需要新增 Key 时，到 **设置 → 访问授权** 签发。指南说明如何使用已有 Key 连接并查询项目，涵盖自动化、故障恢复与完整命令清单。**[阅读 Panda CLI 使用指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md)**。
+从工作站使用时，先下载并安装 [Panda CLI npm 安装包](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz)，用已有的 CLI Key 连接。需要新增 Key 时，到 **设置 → 访问授权** 签发。指南说明如何使用已有 Key 连接并查询项目，涵盖自动化、故障恢复与完整命令清单。**[阅读 Panda CLI 使用指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md)**。
 
 ## 开发文档
 

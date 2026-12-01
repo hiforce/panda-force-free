@@ -138,13 +138,13 @@
     {
       "path": "README-zh.md",
       "bytes": 21957,
-      "sha256": "97869643b9c713e53538b431718ab89926cde67ced065e78db1c3028871997ab",
+      "sha256": "2bafff7186693b19c4352e1ee532936da7b0fec3407fe13aaad8042a1d85ae4a",
       "mode": "100644"
     },
     {
       "path": "README.md",
       "bytes": 22390,
-      "sha256": "02f66704d74f375488f1b2d403b91cddf2ac878b56d9167b901d8ab9bce9fae5",
+      "sha256": "99a10355b8b9e77ef01d1a5bd036517bfffdbc6f88275a8b1db610448a4f2821",
       "mode": "100644"
     },
     {
@@ -515,8 +515,8 @@
     },
     {
       "path": "panda-docs/docs/panda-cli.md",
-      "bytes": 45869,
-      "sha256": "5fda6ba784af9d8456caafb18e7c811eb671a07e60118a731320314c5d990369",
+      "bytes": 46148,
+      "sha256": "b09c1b58229adf0779e89cc3d8d2eb5d23be4c5ceaee4973f8ee469b0c4dacf9",
       "mode": "100644"
     },
     {
@@ -653,8 +653,8 @@
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md",
-      "bytes": 44445,
-      "sha256": "06a5433d30d4ac35ddac457095566ecf549a27ea6e3c7c1c944fb52308ae9606",
+      "bytes": 44693,
+      "sha256": "428ba1f20d423242ee7f60c73d38847f47c3976b95d239599e8bd5d6575cc81a",
       "mode": "100644"
     },
     {
@@ -730,6 +730,18 @@
       "mode": "100644"
     },
     {
+      "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz",
+      "bytes": 65334,
+      "sha256": "43a10cd065863808d4a891f8247aa4ac68593ef3bd68133bad737290fb47f649",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz.sha256",
+      "bytes": 96,
+      "sha256": "e4df7db463e2fec68011f1d48cf3608b219751c0cbfab3dcfd890858848e008b",
+      "mode": "100644"
+    },
+    {
       "path": "panda-docs/static/downloads/cli/panda-cli-1.7.1.zip",
       "bytes": 63036,
       "sha256": "3a978d49237f62caf6a3eff0a66509e15112add086b876edfdcc05a929a3d75f",
@@ -739,6 +751,18 @@
       "path": "panda-docs/static/downloads/cli/panda-cli-1.7.1.zip.sha256",
       "bytes": 86,
       "sha256": "3208e8365016b830da3c76f08d59989753f63812fc79c26b73cb67f2b2516250",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/panda-cli-1.7.2.zip",
+      "bytes": 66593,
+      "sha256": "5c1626415224bc93be3d5ea4ab582a612d5e57f79c562bbb238f806015ea3ea3",
+      "mode": "100644"
+    },
+    {
+      "path": "panda-docs/static/downloads/cli/panda-cli-1.7.2.zip.sha256",
+      "bytes": 86,
+      "sha256": "bc1e4406f1c56b2107f9c1dca7a095cb6ff63154132d342da26291b53379b353",
       "mode": "100644"
     },
     {
@@ -1734,13 +1758,13 @@
     {
       "path": "release/community/README-zh.md",
       "bytes": 21957,
-      "sha256": "97869643b9c713e53538b431718ab89926cde67ced065e78db1c3028871997ab",
+      "sha256": "2bafff7186693b19c4352e1ee532936da7b0fec3407fe13aaad8042a1d85ae4a",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
       "bytes": 22390,
-      "sha256": "02f66704d74f375488f1b2d403b91cddf2ac878b56d9167b901d8ab9bce9fae5",
+      "sha256": "99a10355b8b9e77ef01d1a5bd036517bfffdbc6f88275a8b1db610448a4f2821",
       "mode": "100644"
     },
     {
@@ -1775,8 +1799,8 @@
     },
     {
       "path": "release/community/public-files.json",
-      "bytes": 194896,
-      "sha256": "c9a5fea091f10e7498f396902f2d84dcc5af817f4125500ba8b166fb152d5ed7",
+      "bytes": 195187,
+      "sha256": "c7e0ae50222b17783669c952f932991fbc2a332e1305cc08a6404eb496c5e896",
       "mode": "100644"
     },
     {
@@ -2237,14 +2261,14 @@
     },
     {
       "path": "src/cli/agent-guide.ts",
-      "bytes": 5818,
-      "sha256": "412dd2f89274acf262faa81c9d6f99dd69607357ed4fd9bafb9f0fe36db91987",
+      "bytes": 6010,
+      "sha256": "71eb61a551fa29ef2a57e7b85e58c102c5d7146f5390803858b188a713bdab7e",
       "mode": "100644"
     },
     {
       "path": "src/cli/application.ts",
-      "bytes": 11954,
-      "sha256": "b0d67bc0e99c2dbdd74f8efa2f4f9eb6ac421ad44a4134109908411846faed93",
+      "bytes": 11972,
+      "sha256": "2319180fe1885d89d5ae012289263045f0fc826d7060c3530b7776b6fa024114",
       "mode": "100644"
     },
     {
@@ -2315,14 +2339,20 @@
     },
     {
       "path": "src/cli/output.ts",
-      "bytes": 6439,
-      "sha256": "8864940c472018e0bdb3f2c36980f3c75ff18b1b8d5e4fdf60fe1b602e902a87",
+      "bytes": 5587,
+      "sha256": "6374a467194ac38f838652dcb4a784f1ec3011ec682896838f6228b40902b32d",
       "mode": "100644"
     },
     {
       "path": "src/cli/profiles.ts",
       "bytes": 8831,
       "sha256": "0f8daf0aebebaa082372da7474f112398b662f303d1131f5c2c58c526b1b7971",
+      "mode": "100644"
+    },
+    {
+      "path": "src/cli/query-output.ts",
+      "bytes": 10704,
+      "sha256": "0f2e6fad651ccba0662ef1a35fbd6f94b9038c1946083fd3f8bf75d09440b15a",
       "mode": "100644"
     },
     {
@@ -16673,8 +16703,8 @@
     },
     {
       "path": "src/shared/cli/manual.ts",
-      "bytes": 33306,
-      "sha256": "5f8a81c3c251c5d39286a5cd4f39a3c68f1ef3af82bc6dec26369db02a5c0b93",
+      "bytes": 33548,
+      "sha256": "7afc95cdaa58e2fafb646ea9218af0160f27bc3dd2336927759cf52c68e6026d",
       "mode": "100644"
     },
     {
@@ -16698,7 +16728,7 @@
     {
       "path": "src/shared/cli/version.ts",
       "bytes": 36,
-      "sha256": "f7c98fadccc70e3212903b01635b865dbfa4471f07d069eecc2b6b20179a870c",
+      "sha256": "d20a10408a0ae35a34ebfef3829bc81c72ea616c92d8b85ec58b4c4baf1ca9c8",
       "mode": "100644"
     },
     {
@@ -23351,8 +23381,8 @@
     },
     {
       "path": "tests/unit/cli-interface.test.ts",
-      "bytes": 6061,
-      "sha256": "986f9e1cc5dcc12d9ef34eee178e02f56c5e14df164e3c016ae156f470904955",
+      "bytes": 8449,
+      "sha256": "6513a8f20883125acbdc4d338146fd2e8fab85932308f1d753763a9daacd398e",
       "mode": "100644"
     },
     {
@@ -25414,5 +25444,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "fdc0315a6398f2ff79f2d67a69ccb5f3ca05b27e0410537542c006063ec92f9e"
+  "contentSha256": "84f774132f8b9cf685878a8578174fb84e6f5539107754286ae2767410f223a4"
 }

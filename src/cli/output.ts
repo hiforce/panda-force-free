@@ -1,3 +1,4 @@
+import { cliQueryMarkdown, isCliListOrQuery } from "./query-output.js";
 import { CliError, type CliErrorCode } from "../shared/cli/contracts.js";
 import { CLI_COMMANDS } from "../shared/cli/commands.js";
 import { cliCommandSchema } from "../shared/cli/schema.js";
@@ -61,7 +62,7 @@ export function cliCommandHelp(topic: string) {
 }
 
 /** Human formatting never changes the versioned JSON results consumed by agents and scripts. */
-export function cliOutput(result: unknown) {
+export function cliOutput(result: unknown, command = "") {
   const envelope = result as Record<string, unknown>,
     data = (envelope.data || envelope) as Record<string, unknown>;
   if (typeof envelope.topic === "string" && Array.isArray(envelope.usage))
@@ -81,32 +82,9 @@ export function cliOutput(result: unknown) {
     );
   if (typeof envelope.topic === "string" && Array.isArray(envelope.subcommands))
     return "Commands\n" + envelope.subcommands.map((command) => "  panda " + clean(command)).join("\n") + "\n";
-  for (const [field, columns] of Object.entries({
-    documents: ["id", "title", "version"],
-    spaces: ["id", "name", "version"],
-    tasks: ["id", "title", "state"],
-    jobs: ["id", "kind", "state"],
-    sessions: ["id", "title", "runtimeId", "updatedAt"],
-    profiles: ["name", "server", "kind"],
-    projects: ["id", "name", "code", "role"],
-    runtimes: ["id", "name", "kind", "status"],
-    assistants: ["id", "code", "name", "active"],
-    assets: ["id", "title", "kind", "version"],
-    skills: ["id", "label", "version"],
-    templates: ["id", "label", "type", "version"],
-    hits: ["id", "title", "score"],
-  })) {
-    if (!Array.isArray(data[field])) continue;
-    const rows = data[field] as Record<string, unknown>[];
-    const next = data.nextOffset ?? data.nextCursor;
-    return (
-      (rows.length
-        ? table(
-            columns,
-            rows.map((row) => columns.map((column) => row[column])),
-          )
-        : "No results.\n") + (next !== undefined && next !== null ? "Next page: " + clean(next) + "\n" : "")
-    );
+  if (isCliListOrQuery(command)) {
+    const output = cliQueryMarkdown(command, data);
+    if (output) return output;
   }
   if (Array.isArray(envelope.commands) && typeof envelope.version === "string") {
     const commands = envelope.commands as { words: string[]; summary: string }[];

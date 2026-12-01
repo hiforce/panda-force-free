@@ -81,7 +81,7 @@ export async function runPandaCli(
     }
     if (words[0] === "memory" && command === requested && ["memory context", "memory submit"].includes(command)) {
       const result = await runMemoryCommand(command, flags, io.input, memory);
-      io.output.write(json ? JSON.stringify(result) + "\n" : cliOutput(result));
+      io.output.write(json ? JSON.stringify(result) + "\n" : cliOutput(result, command));
       return 0;
     }
     const botOperation = Object.hasOwn(assistantOperations, command) ? (command as AssistantOperation) : undefined;
@@ -230,7 +230,7 @@ export async function runPandaCli(
           ? await issueAssistantKey(client, args, flags.out)
           : await client.execute(spec.id, args);
     }
-    io.output.write(json ? JSON.stringify(result) + "\n" : cliOutput(result));
+    io.output.write(json ? JSON.stringify(result) + "\n" : cliOutput(result, command));
     return 0;
   } catch (error) {
     const code = error instanceof CliError ? error.code : "unavailable";

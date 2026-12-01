@@ -6,6 +6,7 @@ import { Readable, Writable } from "node:stream";
 import { CliProfiles } from "../../src/cli/profiles.js";
 import { runPandaCli } from "../../src/cli/application.js";
 import { cliArguments } from "../../src/cli/arguments.js";
+import { cliQueryMarkdown } from "../../src/cli/query-output.js";
 import { cliOutput } from "../../src/cli/output.js";
 import { pandaCliManual } from "../../src/shared/cli/manual.js";
 import { KNOWLEDGE_AGENT_REFERENCE } from "../../src/cli/agent-guide.js";
@@ -130,13 +131,81 @@ test("profile selection and listing retain only registration metadata, never a k
     await rm(root, { recursive: true, force: true });
   }
 });
-test("human tables preserve identifiers and remove terminal controls from source titles", () => {
-  const text = cliOutput({
+test("list and search output share the Markdown format and retain pagination and record identifiers", () => {
+  const result = {
     schema: 1,
     data: { documents: [{ id: "doc-1", title: "中文\u001b[31m title", version: "version-1" }], nextOffset: 100 },
-  });
-  expect(text).toContain("doc-1");
-  expect(text).toContain("version-1");
-  expect(text).toContain("Next page: 100");
-  expect(text).not.toContain("\u001b");
+  };
+  const rendered = cliOutput(result, "documents list");
+  expect(rendered).toContain("\n- **");
+  expect(rendered).toContain("`doc-1`");
+  expect(rendered).toContain("version-1");
+  expect(rendered).toContain("`--offset 100`");
+  expect(rendered).not.toContain("\u001b");
+  expect(
+    cliQueryMarkdown(
+      "auth profiles",
+      {
+        profiles: [{ name: "default", server: "https://panda.example", kind: "cli" }],
+      },
+      "en",
+    ),
+  ).toContain("**default** (https://panda.example · cli)");
+
+  const search = cliQueryMarkdown(
+    "search query",
+    {
+      state: "ready",
+      hits: [{ id: "result-1", title: "Decision", snippet: "Compare evidence.", score: 0.9 }],
+      nextCursor: "next-cursor",
+    },
+    "en",
+  );
+  expect(search).toContain("Finds matching saved content.");
+  expect(search).toContain("- **Decision** (`result-1` · 0.9) — Compare evidence.");
+  expect(search).toContain("`--cursor` `next-cursor`");
+  expect(cliQueryMarkdown("search query", { state: "queued", hits: [] }, "zh-CN")).toContain("状态 · `queued`");
+});
+
+test("shared catalog labels show the selected locale, plain descriptions and short identifiers", () => {
+  const entry = {
+    id: "skills:skill:example:entry-with-a-stable-id",
+    reference: { exportId: "api-contract" },
+    label: {
+      name: "API Contract",
+      description: "Define requests and responses.",
+      labels: {
+        "zh-CN": { name: "API 接口规范", description: "定义请求和响应。" },
+        "zh-HK": { name: "API 介面規格" },
+        "zh-TW": { name: "API 規格", description: "定義請求與回應。" },
+      },
+    },
+  };
+  for (const [locale, title] of [
+    ["en", "API Contract"],
+    ["zh_CN.UTF-8", "API 接口规范"],
+    ["zh-HK", "API 介面規格"],
+    ["zh-TW", "API 規格"],
+  ]) {
+    const rendered = cliQueryMarkdown("skills list", { skills: [entry] }, locale);
+    expect(rendered).toContain("- **" + title + "** (`api-contract`) — ");
+    expect(rendered).toContain("`panda skills read --id ID`");
+    expect(rendered).not.toContain("[object Object]");
+    expect(rendered).not.toContain(entry.id);
+  }
+  expect(
+    cliQueryMarkdown(
+      "templates list",
+      {
+        templates: [
+          {
+            id: "old",
+            label: "Legacy [label]",
+            description: "<img>\n- injected",
+          },
+        ],
+      },
+      "en",
+    ),
+  ).toContain("- **Legacy \\[label\\]** (`old`) — &lt;img&gt; - injected");
 });

@@ -5,19 +5,19 @@ description: 安装 Panda CLI、配置项目授权与 CI 自动化，并查询�
 
 # Panda CLI 使用指南
 
-用终端或 CI 脚本操作 PandaForce。本指南适用于 **Panda CLI 1.7.1**，使用 HTTP 协议 1。CLI 通过注册的 API Key 连接你的 PandaForce 实例。开始自动化前，先确认本机 CLI 版本、实例支持的服务，以及 Key 能访问的项目和能力。
+用终端或 CI 脚本操作 PandaForce。本指南适用于 **Panda CLI 1.7.2**，使用 HTTP 协议 1。CLI 通过注册的 API Key 连接你的 PandaForce 实例。开始自动化前，先确认本机 CLI 版本、实例支持的服务，以及 Key 能访问的项目和能力。
 
 ## 安装
 
 | 方式 | 适用场景 | 操作 |
 | --- | --- | --- |
-| npm 安装包 | 工作站已安装 Node.js 22 或以上 | `npm install --global ./hiforceai-panda-cli-1.7.1.tgz` |
-| 离线 ZIP | 在有 Node.js 22 或以上的机器独立运行 | 解压 `panda-cli-1.7.1.zip` 后运行 `node bin/panda.mjs --version` |
+| npm 安装包 | 工作站已安装 Node.js 22 或以上 | `npm install --global ./hiforceai-panda-cli-1.7.2.tgz` |
+| 离线 ZIP | 在有 Node.js 22 或以上的机器独立运行 | 解压 `panda-cli-1.7.2.zip` 后运行 `node bin/panda.mjs --version` |
 | Docker Compose | 使用运行中的 PandaForce 镜像内置的 CLI | `docker compose exec panda-force panda --version` |
 | 配套源码 | 自行构建 npm 安装包与 ZIP | 在仓库根目录运行 `bun install --frozen-lockfile`，再运行 `bun run package:cli` |
 
-- [下载 Panda CLI 1.7.1 npm 安装包](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz) · [SHA-256 校验值](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz.sha256)。
-- [下载 Panda CLI 1.7.1 离线 ZIP](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/panda-cli-1.7.1.zip) · [SHA-256 校验值](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/panda-cli-1.7.1.zip.sha256)。
+- [下载 Panda CLI 1.7.2 npm 安装包](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz) · [SHA-256 校验值](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz.sha256)。
+- [下载 Panda CLI 1.7.2 离线 ZIP](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/panda-cli-1.7.2.zip) · [SHA-256 校验值](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/panda-cli-1.7.2.zip.sha256)。
 
 下载后进入文件所在目录，再运行表中的安装命令。离线 ZIP 解压前先校验压缩包，解压后运行 `sha256sum -c SHA256SUMS` 校验文件。Windows 可用 `node .\bin\panda.mjs` 运行。也可从同版本源码构建，文件输出到 `dist/`。打包后的 CLI 无需项目文件或额外的 npm 运行依赖。Compose 内置版本随镜像变化，先用 `panda --version` 查看。
 
@@ -63,12 +63,15 @@ panda system runtimes list --json
 panda system runtimes check --runtime RUNTIME --json
 panda system storage status --json
 panda system database status --json
-panda skills list --json
+panda skills list
+panda templates list
 panda skills review --file skill.json --json
 panda templates review --file template.json --json
 ```
 
 技能库和模板库在同一实例中共享，列表和详情命令直接使用已保存的连接。文档、会话和项目记忆等资源仍使用对应的项目 ID。 运行 `panda skills list --help` 查看具体用法，方括号表示可选参数。
+
+列表与搜索命令默认输出 Markdown。技能和模板会显示名称、短标识和用途。需要完整 ID 或供脚本处理时，使用 `--json`。设置 `PANDA_CLI_LOCALE` 可选择 `en`、`zh-CN`、`zh-HK` 或 `zh-TW`。
 
 运行实例列表读取缓存信息，`runtimes check` 探测已授权实例的连接。启用、停用实例和修改包都需要当前修订号。安装或更新前保留审核时的文件名和内容，将审核确认后的选择填入输入文件的 `approval` 对象。技能审批包括 `id`、`expectedRevision`、`reviewHash`、`selected` 和 `capabilities`。模板审批按审核结果填写选择。
 
@@ -238,7 +241,7 @@ panda mcp serve
 
 ## 命令速查
 
-本节按 Panda CLI 1.7.1 的公开命令定义生成，共 157 条。表中列出基本调用形式和注册权限。运行 `panda guide --json` 查看完整参数类型和 JSON Schema。命令说明使用注册表中的原文。
+本节按 Panda CLI 1.7.2 的公开命令定义生成，共 157 条。表中列出基本调用形式和注册权限。运行 `panda guide --json` 查看完整参数类型和 JSON Schema。命令说明使用注册表中的原文。
 
 助理任务调用使用对应 Bot 的任务 Key。标有 `—` 的命令没有独立的 CLI 能力项，仍须满足相关的登录或本地文件要求。
 

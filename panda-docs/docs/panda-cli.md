@@ -5,19 +5,19 @@ description: Install Panda CLI, authorize a profile, automate PandaForce workflo
 
 # Panda CLI
 
-Run PandaForce from a terminal or CI job. This guide covers **Panda CLI 1.7.1**, which uses HTTP protocol 1. The client connects to a PandaForce instance with your registered access key. The instance provides the commands, projects, engines and services available to that key. Check both the installed version and the server's capabilities before automating a workflow.
+Run PandaForce from a terminal or CI job. This guide covers **Panda CLI 1.7.2**, which uses HTTP protocol 1. The client connects to a PandaForce instance with your registered access key. The instance provides the commands, projects, engines and services available to that key. Check both the installed version and the server's capabilities before automating a workflow.
 
 ## Install
 
 | Method | When to use it | Command |
 | --- | --- | --- |
-| npm tarball | Install on a workstation with Node.js 22 or later | `npm install --global ./hiforceai-panda-cli-1.7.1.tgz` |
-| Offline ZIP | Run a standalone copy with Node.js 22 or later | Extract `panda-cli-1.7.1.zip`, then run `node bin/panda.mjs --version` |
+| npm tarball | Install on a workstation with Node.js 22 or later | `npm install --global ./hiforceai-panda-cli-1.7.2.tgz` |
+| Offline ZIP | Run a standalone copy with Node.js 22 or later | Extract `panda-cli-1.7.2.zip`, then run `node bin/panda.mjs --version` |
 | Docker Compose | Use the CLI bundled with the running PandaForce image | `docker compose exec panda-force panda --version` |
 | Matching source checkout | Build the tarball and ZIP locally | Install the repository dependencies with `bun install --frozen-lockfile`, then run `bun run package:cli` from the repository root |
 
-- [Download the Panda CLI 1.7.1 npm package](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz) · [SHA-256 checksum](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.1.tgz.sha256).
-- [Download the Panda CLI 1.7.1 offline ZIP](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/panda-cli-1.7.1.zip) · [SHA-256 checksum](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.1/panda-docs/static/downloads/cli/panda-cli-1.7.1.zip.sha256).
+- [Download the Panda CLI 1.7.2 npm package](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz) · [SHA-256 checksum](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/hiforceai-panda-cli-1.7.2.tgz.sha256).
+- [Download the Panda CLI 1.7.2 offline ZIP](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/panda-cli-1.7.2.zip) · [SHA-256 checksum](https://raw.githubusercontent.com/hiforce/panda-force-free/panda-cli-v1.7.2/panda-docs/static/downloads/cli/panda-cli-1.7.2.zip.sha256).
 
 Run the install command from the directory containing the download. Verify the ZIP before extracting, then run `sha256sum -c SHA256SUMS` in the extracted directory. On Windows, run `node .\bin\panda.mjs`. Building from matching source writes the packages to `dist/`. The packaged client needs no project files or additional npm runtime dependencies. The Compose image determines the embedded CLI version. Check it with `panda --version`.
 
@@ -63,12 +63,15 @@ panda system runtimes list --json
 panda system runtimes check --runtime RUNTIME --json
 panda system storage status --json
 panda system database status --json
-panda skills list --json
+panda skills list
+panda templates list
 panda skills review --file skill.json --json
 panda templates review --file template.json --json
 ```
 
 The skills and templates catalogs are shared by the instance. Their list and read commands use the saved connection. Use a project ID for project resources such as documents, sessions and memory. Run `panda skills list --help` for exact usage. Brackets mark optional flags.
+
+List and search commands default to Markdown. Skill and template results include a name, short identifier and purpose. Use `--json` for full IDs and machine-readable data. Set `PANDA_CLI_LOCALE` to `en`, `zh-CN`, `zh-HK` or `zh-TW` to choose the display language.
 
 Runtime listing uses cached metadata. The check probes an authorized runtime connection. Runtime enable/disable and package changes require the current revision. For an install or update, keep the reviewed filename and bytes and put the reviewed selection in the `approval` object of the input file. For skills this includes `id`, `expectedRevision`, `reviewHash`, `selected` and `capabilities`. For templates use the returned approval data and selected items from the review.
 
@@ -238,7 +241,7 @@ Specify the client skill directory explicitly. Installed skill files contain ins
 
 ## Command reference
 
-Generated from the Panda CLI 1.7.1 public registry. The 157 commands below show the basic invocation and client capability. Run `panda guide --json` for argument types and JSON Schema.
+Generated from the Panda CLI 1.7.2 public registry. The 157 commands below show the basic invocation and client capability. Run `panda guide --json` for argument types and JSON Schema.
 
 Assistant task calls require the Bot's task key. A dash means there is no separate CLI capability entry. The command's authentication or local file requirements still apply.
 
