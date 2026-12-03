@@ -10,7 +10,7 @@ import { DocumentModal } from "../documents/modal.js";
 import { DocumentApiError } from "../documents/api.js";
 import { creativeAssetsApi } from "./assets-api.js";
 import { CreativeBundleSelection } from "./assets-bundle.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 
 export async function importCreativeAsset(
   modal: DocumentModal,

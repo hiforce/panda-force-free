@@ -1,3 +1,162 @@
+/* Default colors for legacy workbench themes, before explicit appearance presets. */
+:root {
+  --pf-accent: #91a4ff;
+  --pf-primary: #425ee8;
+  --pf-card: #202020;
+  --pf-canvas: #181818;
+  --pf-sidebar: #202020;
+  --pf-ink: #f2f2f2;
+  --pf-muted: #b0b0b0;
+  --pf-line: #3b3b3b;
+  --pf-soft: #2c2c2c;
+  --pf-message-bg: #303030;
+  --pf-danger: #ed928b;
+
+  --pf-review-badge-bg: #fff2d9;
+  --pf-review-badge-ink: #865700;
+  --pf-floating-shadow-color: #0002;
+  --pf-dialog-shadow-color: #0003;
+  --pf-dialog-scrim: #151d3545;
+  --pf-selected-tab-shadow-color: #0000000a;
+  --pf-brand-mark-surface: #fff;
+  --pf-brand-mark-shadow-color: #00000005;
+  --pf-form-error: #ce4242;
+}
+:root[data-theme="light"] {
+  --pf-accent: #425ee8;
+  --pf-card: #fff;
+  --pf-canvas: #fff;
+  --pf-sidebar: #f7f7f7;
+  --pf-ink: #1f1f1f;
+  --pf-muted: #666;
+  --pf-line: #e5e5e5;
+  --pf-soft: #f3f3f3;
+  --pf-message-bg: #ededed;
+  --pf-danger: #a52f2a;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --pf-accent: #425ee8;
+    --pf-card: #fff;
+    --pf-canvas: #fff;
+    --pf-sidebar: #f7f7f7;
+    --pf-ink: #1f1f1f;
+    --pf-muted: #666;
+    --pf-line: #e5e5e5;
+    --pf-soft: #f3f3f3;
+    --pf-message-bg: #ededed;
+    --pf-danger: #a52f2a;
+  }
+}
+
+/* Fixed colors used by legacy native views. */
+:root {
+  /* Panda symbol colors for the application shell. */
+  --pf-panda-face-light: #fff;
+  --pf-panda-flame-light: #ef233c;
+  --pf-panda-face-dark: #f1f4f8;
+  --pf-panda-flame-dark: #ff4057;
+  --pf-panda-symbol-shadow-color: #aeb7c9;
+
+  /* Native shell and controls. */
+  --native-neutral-white: #fff;
+  --native-neutral-deep: #0d0d0d;
+  --native-shell-base: #171717;
+  --native-shell-dark: #181818;
+  --native-sidebar-dark: #202020;
+  --native-surface-dark: #242424;
+  --native-raised-surface-dark: #2b2b2b;
+  --native-hover-dark: #303030;
+  --native-selection-dark: #30302f;
+  --native-border-dark: #343434;
+  --native-border-strong-dark: #464646;
+  --native-text-dark-theme: #ececec;
+  --native-text-prominent-dark-theme: #f2f2f2;
+  --native-muted-dark-theme: #aaa;
+  --native-faint-dark-theme: #737373;
+  --native-accent-neutral: #e7e7e7;
+  --native-main-secondary-light: #f7f7f7;
+  --native-link-light: #175ea8;
+  --native-link-dark: #9bb9e5;
+  --native-account-accent: #bda2ff;
+  --native-assistant-mark-bg: #e9e9e9;
+  --native-goal-completed: #62b58a;
+  --native-task-completed: #65a976;
+  --native-task-error: #d56b6b;
+  --native-task-running: #78aaf2;
+  --native-status-error: #e06565;
+  --native-status-danger-dark: #e77a73;
+  --native-status-warning-dark: #d7a95e;
+  --native-status-success-dark: #69a98e;
+  --native-status-success-light: #197443;
+  --native-status-danger-light: #a52f2a;
+  --native-composer-muted: #626262;
+  --native-composer-focus-border: #60605d;
+  --native-control-muted-border: #444;
+  --native-control-highlight-dark: #353535;
+  --native-menu-dark: #292929;
+  --native-active-tab-mark: #d4d4cf;
+  --native-user-message-dark: #2c2c2c;
+  --native-message-light: #e8edf5;
+  --native-message-border-light: #cbd5e3;
+  --native-message-dark: #303946;
+  --native-message-border-dark: #4b5b70;
+
+  /* Conversation, review and file tools. */
+  --native-terminal-dark: #111;
+  --native-output-ink: #bdbdb7;
+  --native-code-border-dark: #3b3b3b;
+  --native-code-ink: #d7d7d2;
+  --native-viewer-dark: #101010;
+  --native-approval-code-dark: #151515;
+  --native-approval-code-ink: #d5d5d0;
+  --native-approval-hover-dark: #383838;
+  --native-permission-action-bg: #f1f1ef;
+  --native-permission-action-ink: #161616;
+  --native-permission-warning: #e39b45;
+  --native-review-panel-dark: #1d1d1d;
+  --native-review-row-hover: #282828;
+  --native-review-empty-bg: #191919;
+  --native-review-hunk-bg: #20242c;
+  --native-review-hunk-ink: #8195b5;
+  --native-review-marker-ink: #696969;
+  --native-review-split-border: #252525;
+  --native-review-added-ink: #c6ddcb;
+  --native-review-deleted-ink: #e0c3c0;
+  --native-review-added-marker: #75ad8c;
+  --native-review-deleted-marker: #d17770;
+  --native-diff-added-light: #00a240;
+  --native-diff-deleted-light: #ba2623;
+  --native-diff-added-dark: #40c977;
+  --native-diff-deleted-dark: #fa423e;
+  --native-tree-modified-ink: #b7791f;
+  --native-tree-deleted-ink: #c53030;
+  --native-git-added: #3fb950;
+  --native-git-deleted: #f85149;
+  --native-git-modified: #d29922;
+  --native-folder-bg: #222;
+  --native-folder-icon: #bcbcb7;
+  --native-folder-focus-border: #666;
+
+  /* Authentication and workspace preparation. */
+  --native-auth-page-light: #f7f8fa;
+  --native-auth-text-light: #24272b;
+  --native-auth-muted-light: #737880;
+  --native-auth-border-light: #e5e8ec;
+  --native-auth-input-light: #f4f5f7;
+  --native-auth-page-dark: #171819;
+  --native-auth-card-dark: #202123;
+  --native-auth-text-dark: #f0f1f2;
+  --native-auth-muted-dark: #a0a4ab;
+  --native-auth-border-dark: #36383c;
+  --native-auth-input-dark: #292b2e;
+  --native-auth-focus-ring: #658bbb;
+  --native-auth-focus-border: #8098b3;
+  --native-auth-focus-shadow: #658bbb16;
+  --native-auth-card-shadow: #1c263307;
+  --native-preparation-card-shadow: #18284908;
+}
+
 /* Appearance presets preserve the light/dark contract used by native engine views. */
 :root[data-appearance] {
   --pf-skill-art-paper: #fffdf8;
@@ -144,4 +303,32 @@
   --pf-code-type: #8dcdea;
   --pf-code-function: #d2b2f4;
   --pf-code-property: #eccb91;
+}
+
+/* Project Memory graph category colors use the active theme's contrast palette. */
+.memory-atlas-scene {
+  --memory-atlas-c0: #54c8ee;
+  --memory-atlas-c1: #f0b85d;
+  --memory-atlas-c2: #b0a0ff;
+  --memory-atlas-c3: #58dabc;
+  --memory-atlas-c4: #7eb5ff;
+  --memory-atlas-c5: #f88db9;
+  --memory-atlas-c6: #8ad779;
+  --memory-atlas-c7: #e59172;
+  --memory-atlas-c8: #9eb5cd;
+  --memory-atlas-c9: #5bd4e0;
+  --memory-atlas-c10: #929ebe;
+}
+:root[data-theme="light"] .memory-atlas-scene {
+  --memory-atlas-c0: #087f9e;
+  --memory-atlas-c1: #965709;
+  --memory-atlas-c2: #6450cd;
+  --memory-atlas-c3: #078565;
+  --memory-atlas-c4: #216bd8;
+  --memory-atlas-c5: #b02b66;
+  --memory-atlas-c6: #517d23;
+  --memory-atlas-c7: #a54c30;
+  --memory-atlas-c8: #476481;
+  --memory-atlas-c9: #157781;
+  --memory-atlas-c10: #747ca8;
 }

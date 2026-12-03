@@ -1,3 +1,4 @@
+import type { NormalizeTrustedBuildTheme } from "../../../shared/build-protocol/theme.js";
 import { buildInput, safeBuildPath, BuildError } from "../../../shared/builds/validation.js";
 import type { BuildInput } from "../../../shared/builds/contracts.js";
 import type { SiteBuildRequest } from "../../../shared/builds/jobs.js";
@@ -18,6 +19,7 @@ export async function projectDocumentBuild(
   theme: BuildThemeSnapshot | null,
   profile: BuildDocumentProfile | null | undefined,
   assets: BuildDocumentAssets,
+  normalizeTrusted?: NormalizeTrustedBuildTheme,
 ) {
   const { documents: records } = snapshot;
   const preset = enginePreset(request.engine);
@@ -100,7 +102,7 @@ export async function projectDocumentBuild(
   }
   try {
     return {
-      input: buildInput(input),
+      input: buildInput(input, normalizeTrusted),
       sources: records.map(({ document, revision, path, placement }) => ({
         id: document.id,
         path,

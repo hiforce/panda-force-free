@@ -1,7 +1,7 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import { validTemplateSnapshot, type ChannelTemplateStyle } from "../../../shared/presentation/template-snapshot.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { setMessageHtml } from "../../i18n.js";
+import { setMessageHtml } from "../../i18n/index.js";
 
 interface EditableStyle {
   id: string;

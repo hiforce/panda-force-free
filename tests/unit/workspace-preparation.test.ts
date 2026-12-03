@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { createWorkspacePreparation } from "../../src/client/workspace-preparation.js";
+import { createWorkspacePreparation } from "../../src/client/startup/workspace-preparation.js";
 
 const active: any[] = [];
 function fixture() {

@@ -3,7 +3,7 @@ import { extname, join } from "node:path";
 import { createHash } from "node:crypto";
 import type { SourceResourceRule } from "../../../shared/sites/profile.js";
 import { sourceRelativePath } from "../../../shared/sites/profile.js";
-import { inside } from "../../path-utils.js";
+import { inside } from "../../security/path-utils.js";
 import { readSourceBytes } from "../ingestion/files.js";
 import { DocumentError } from "../errors.js";
 

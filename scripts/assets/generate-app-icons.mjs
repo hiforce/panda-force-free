@@ -1,4 +1,4 @@
-import { PANDA_ICON_SVG, BRAND_ASSET_VERSION, PANDA_THEME } from "../../src/shared/brand.js";
+import { PANDA_ICON_SVG, BRAND_ASSET_VERSION, PANDA_APP_THEME } from "../../src/shared/brand.js";
 import { LAUNCH_SCREENS } from "../../src/shared/install-assets.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
@@ -6,7 +6,7 @@ import sharp from "sharp";
 // Keep the complete mark inside the maskable icon safe area.
 const mark = Buffer.from(PANDA_ICON_SVG);
 const stylesheet = "public/style.css";
-const themeBlock = `/* PandaForce brand theme */\n${PANDA_THEME}\n/* End PandaForce brand theme */`;
+const themeBlock = `/* PandaForce brand theme */\n${PANDA_APP_THEME}\n/* End PandaForce brand theme */`;
 const css = readFileSync(stylesheet, "utf8");
 writeFileSync(
   stylesheet,

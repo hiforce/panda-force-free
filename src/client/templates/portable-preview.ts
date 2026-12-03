@@ -2,7 +2,7 @@ import { marked } from "marked";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { PortableTemplateModel } from "../../shared/templates/types/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { presentationPreviewFrame } from "../presentation-preview.js";
+import { presentationPreviewFrame } from "../ui/presentation-preview.js";
 import { siteProfileSamplePreview } from "../publishing-styles/preview.js";
 import { richMarkup } from "../../shared/documents/rich-markup.js";
 

@@ -1,28 +1,24 @@
+import type {
+  BuildThemeMetadata,
+  DeclarativeBuildThemeSnapshot,
+  NormalizeTrustedBuildTheme,
+  TrustedBuildThemeCodec,
+  TrustedBuildThemeSnapshot,
+} from "../build-protocol/theme.js";
 import type { SiteThemeDescriptor, SiteThemeProfile } from "../presentation/themes.js";
 import { validateSiteThemeProfile } from "../presentation/theme-profile.js";
 import type { BuildEngine } from "./engines.js";
 import { BuildThemeError } from "./theme-errors.js";
-import { profilePackageIdentity, type ProfilePackageIdentity } from "./profile-identity.js";
-import { validateTrustedBuildTheme, verifyTrustedBuildTheme, type TrustedBuildThemeSnapshot } from "./trusted-theme.js";
+import { profilePackageIdentity } from "./profile-identity.js";
 export { BuildThemeError } from "./theme-errors.js";
 
-export interface DeclarativeBuildThemeSnapshot {
-  schema: 1;
-  id: string;
-  version: string;
-  engine: BuildEngine;
-  profile: SiteThemeProfile;
-  package?: ProfilePackageIdentity;
-  sha256: string;
-}
 export type BuildThemeSnapshot = DeclarativeBuildThemeSnapshot | TrustedBuildThemeSnapshot;
-export type BuildThemeMetadata = DeclarativeBuildThemeSnapshot | Omit<TrustedBuildThemeSnapshot, "bundle">;
+export type { BuildThemeMetadata, DeclarativeBuildThemeSnapshot } from "../build-protocol/theme.js";
 export function buildThemeMetadata(value: BuildThemeSnapshot): BuildThemeMetadata {
   if (value.schema === 1) return structuredClone(value);
   const { bundle: _bundle, ...metadata } = value;
   return structuredClone(metadata);
 }
-export const THEME_PROTOCOL = "site-themes/v1";
 function record(value: unknown, fields: string[]): Record<string, unknown> {
   if (
     !value ||
@@ -40,8 +36,7 @@ async function checksum(value: Omit<DeclarativeBuildThemeSnapshot, "sha256">) {
 export async function freezeDeclarativeBuildTheme(
   value: Omit<DeclarativeBuildThemeSnapshot, "sha256">,
 ): Promise<DeclarativeBuildThemeSnapshot> {
-  const parsed = validateBuildTheme({ ...value, sha256: "0".repeat(64) }, value.engine);
-  if (parsed.schema !== 1) throw new BuildThemeError("invalidTheme");
+  const parsed = validateDeclarativeTheme({ ...value, sha256: "0".repeat(64) }, value.engine);
   const { sha256: _sha256, ...data } = parsed;
   return { ...data, sha256: await checksum(data) };
 }
@@ -56,9 +51,19 @@ export async function freezeBuildTheme(theme: SiteThemeDescriptor): Promise<Decl
   });
 }
 /** Closed profiles carry no CSS, code or paths. Package provenance participates in the frozen input digest. */
-export function validateBuildTheme(value: unknown, engine: BuildEngine): BuildThemeSnapshot {
-  if (value && typeof value === "object" && "schema" in value && value.schema === 2)
-    return validateTrustedBuildTheme(value, engine);
+export function validateBuildTheme(
+  value: unknown,
+  engine: BuildEngine,
+  normalizeTrusted?: NormalizeTrustedBuildTheme,
+): BuildThemeSnapshot {
+  if (value && typeof value === "object" && "schema" in value && value.schema === 2) {
+    if (!normalizeTrusted) throw new BuildThemeError("invalidTheme");
+    return normalizeTrusted(value, engine);
+  }
+  return validateDeclarativeTheme(value, engine);
+}
+
+function validateDeclarativeTheme(value: unknown, engine: BuildEngine): DeclarativeBuildThemeSnapshot {
   const input = record(value, ["schema", "id", "version", "engine", "profile", "package", "sha256"]);
   if (
     input.schema !== 1 ||
@@ -91,9 +96,12 @@ export function validateBuildTheme(value: unknown, engine: BuildEngine): BuildTh
   };
 }
 /** Runtime adapters verify content identity before storing or executing a snapshot. */
-export async function verifyBuildTheme(value: unknown, engine: BuildEngine) {
-  const parsed = validateBuildTheme(value, engine);
-  if (parsed.schema === 2) return verifyTrustedBuildTheme(parsed, engine);
+export async function verifyBuildTheme(value: unknown, engine: BuildEngine, trusted?: TrustedBuildThemeCodec) {
+  const parsed = validateBuildTheme(value, engine, trusted?.normalize);
+  if (parsed.schema === 2) {
+    if (!trusted) throw new BuildThemeError("invalidTheme");
+    return trusted.verify(parsed, engine);
+  }
   const { sha256, ...data } = parsed;
   if (sha256 !== (await checksum(data))) throw new BuildThemeError("themeDigestMismatch");
   return parsed;

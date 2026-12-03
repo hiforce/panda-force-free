@@ -1,6 +1,6 @@
 import { HarnessError } from "../../shared/harness/contracts.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
 import type { MemoryReader, ProjectMemoryEvidence } from "./evidence.js";
 import type { ProjectMemoryMaterialSearch } from "./material-search.js";
 import { compatibleProjectMemory } from "./projection.js";
@@ -22,7 +22,7 @@ export class MemoryRecallLedger {
   private readonly reader: MemoryReader;
 
   constructor(
-    private readonly metadata: Pick<HarnessMetadata, "transaction" | "read" | "list">,
+    private readonly metadata: Pick<RecordStore, "transaction" | "read" | "list">,
     private readonly evidence: ProjectMemoryEvidence,
     private readonly sources: Pick<MemorySourceAccess, "readSource" | "recallScope" | "recallAllowed" | "authorize">,
     private readonly team: Pick<ProjectTeamMemory, "catalog">,
@@ -87,11 +87,11 @@ export class MemoryRecallLedger {
     );
   }
 
-  async recordRecall(tx: HarnessMetadataTransaction, conversation: MemoryConversation, receipt: MemoryReceipt) {
+  async recordRecall(tx: RecordTransaction, conversation: MemoryConversation, receipt: MemoryReceipt) {
     await save(tx, recallKey(receipt.runId), recallKind, conversation.id, receipt);
   }
 
-  async confirmRecall(tx: HarnessMetadataTransaction, conversation: MemoryConversation, runId: string) {
+  async confirmRecall(tx: RecordTransaction, conversation: MemoryConversation, runId: string) {
     const receipt = decode<MemoryReceipt>(await tx.get(recallKey(runId)));
     if (receipt?.status === "possible") await this.recordRecall(tx, conversation, { ...receipt, status: "sent" });
   }

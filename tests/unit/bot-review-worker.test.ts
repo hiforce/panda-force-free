@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
+import { createBotDecisionTools } from "../../src/server/bots/decision-tools.js";
 import { BotStore } from "../../src/server/bots/store.js";
 import { BotWorker } from "../../src/server/bots/worker.js";
 import { botTaskInput, type BotAction, type BotReview } from "../../src/shared/bots/contracts.js";
@@ -519,6 +521,148 @@ test("caller-defined report actions complete with their own result labels and no
       "archive-report",
     ]);
     expect(f.networkCalls).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a callback decision waits for requested image evidence and respects verification failure", async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const statuses: boolean[] = [];
+  let callbacksSent = 0;
+  const f = await fixture(
+    async (input, callbacks) => {
+      const sessionId = "original-review-session",
+        runId = "review-run-1";
+      const taskId = JSON.parse(input.prompt).taskId;
+      const image = callbacks.call({
+        sessionId,
+        runId,
+        callId: "image",
+        name: "panda_bot_images",
+        arguments: { taskId },
+      });
+      await started.promise;
+      const decision = callbacks.call({
+        sessionId,
+        runId,
+        callId: "early-decision",
+        name: "panda_bot_decide",
+        arguments: { taskId, decision: "notify-owner", reason: "Confirm the current source." },
+      });
+      try {
+        expect(await Promise.race([decision.then(() => "settled"), Bun.sleep(20).then(() => "pending")])).toBe(
+          "pending",
+        );
+      } finally {
+        release.resolve();
+      }
+      statuses.push((await image).success, (await decision).success);
+      return {
+        decision: "review",
+        reason: "The requested image could not be opened.",
+        review: question("Can you supply the image again?"),
+      };
+    },
+    async (_url, options) => {
+      if (options.method === "GET") {
+        started.resolve();
+        await release.promise;
+        return { status: 503, type: "text/plain", body: Buffer.from("Unavailable") };
+      }
+      callbacksSent++;
+      return accepted();
+    },
+  );
+  try {
+    const input = request(declaredActions());
+    input.input.images = [`https://${host}/evidence.png`];
+    const task = f.store.submit(f.bot, input, randomUUID()).task;
+    await f.worker.tick();
+    await until(() => Boolean(f.store.task(owner, task.id).review));
+    expect(statuses).toEqual([false, false]);
+    expect(callbacksSent).toBe(0);
+    expect(f.store.task(owner, task.id)).toMatchObject({ status: "review", decision: "review" });
+  } finally {
+    release.resolve();
+    await f.close();
+  }
+});
+
+test("a decision waits for earlier correlation and for a new image check admitted during lease renewal", async () => {
+  const firstLease = Promise.withResolvers<void>();
+  const renewal = Promise.withResolvers<void>();
+  const renewing = Promise.withResolvers<void>();
+  const secondRead = Promise.withResolvers<void>();
+  const readingAgain = Promise.withResolvers<void>();
+  const f = await fixture(async () => {});
+  try {
+    const task = f.submit(declaredActions());
+    task.sessionId = "tool-session";
+    task.runId = "tool-run";
+    task.input.input.images = [`https://${host}/evidence.png`];
+    const png = await sharp({ create: { width: 1, height: 1, channels: 3, background: "#ffffff" } })
+      .png()
+      .toBuffer();
+    let leases = 0;
+    let reads = 0;
+    const tools = createBotDecisionTools(
+      task,
+      ["notify-owner"],
+      new AbortController().signal,
+      async () => {
+        leases++;
+        if (leases === 1) await firstLease.promise;
+        if (leases === 4) {
+          renewing.resolve();
+          await renewal.promise;
+        }
+      },
+      async () => {
+        if (++reads === 1) return { status: 200, type: "image/png", body: png };
+        readingAgain.resolve();
+        await secondRead.promise;
+        return { status: 503, type: "text/plain", body: Buffer.from("Unavailable") };
+      },
+      () => {},
+    );
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      tools.call({
+        name,
+        callId: name,
+        sessionId: task.sessionId!,
+        runId: task.runId!,
+        arguments: { taskId: task.id, ...args },
+      });
+    const first = call("panda_bot_images");
+    let decided = false;
+    const decision = call("panda_bot_decide", { decision: "notify-owner", reason: "Confirm the current source." }).then(
+      (result) => {
+        decided = true;
+        return result;
+      },
+    );
+    try {
+      await Bun.sleep(0);
+      expect(decided).toBe(false);
+      firstLease.resolve();
+      expect((await first).success).toBe(true);
+      await renewing.promise;
+      const second = call("panda_bot_images");
+      await readingAgain.promise;
+      renewal.resolve();
+      await Bun.sleep(0);
+      expect(decided).toBe(false);
+      secondRead.resolve();
+      expect((await second).success).toBe(false);
+      expect((await decision).success).toBe(false);
+      expect(tools.result().decision).toBeNull();
+    } finally {
+      firstLease.resolve();
+      renewal.resolve();
+      secondRead.resolve();
+    }
   } finally {
     await f.close();
   }

@@ -4,12 +4,12 @@ import { launchOptions } from "../support/browser-runtime.mjs";
 import { createAppFixture } from "../support/app-fixture.mjs";
 const fixture = await createAppFixture();
 let browser;
-async function openPage() {
+async function openPage(locale = "en") {
   const context = await browser.newContext();
   await fixture.signIn(context);
-  await context.addInitScript(() => {
-    if (window === window.top) localStorage.setItem("panda-force-locale", "en");
-  });
+  await context.addInitScript((language) => {
+    if (window === window.top) localStorage.setItem("panda-force-locale", language);
+  }, locale);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -84,9 +84,6 @@ async function checkBackgroundFailure(method) {
 async function checkVisibilityFailure() {
   const { context, page, errors } = await openPage();
   try {
-    await context.addInitScript(() => {
-      if (window === window.top) localStorage.setItem("panda-force-active-thread", "old-alpha");
-    });
     await page.route("**/api/projects/visibility", (route) =>
       route.fulfill({
         status: 503,
@@ -94,7 +91,7 @@ async function checkVisibilityFailure() {
         body: '{"error":"Simulated outage"}',
       }),
     );
-    await page.goto(fixture.base, { waitUntil: "networkidle" });
+    await page.goto(fixture.base + "/task/old-alpha", { waitUntil: "networkidle" });
     await page.waitForFunction(
       (cwd) =>
         globalThis.__pandaForceDebug?.state.workspaceContext?.cwd === cwd &&
@@ -106,6 +103,9 @@ async function checkVisibilityFailure() {
     assert.equal(await page.evaluate(() => globalThis.__pandaForceDebug.state.modelLoadStatus), "ready");
     await page.unroute("**/api/projects/visibility");
     await page.evaluate(() => globalThis.__pandaForceDebug.loadInitial());
+    if (!(await page.locator("#sidebarSessionsTab").isVisible()))
+      await page.locator("#workspaceNavigationToggle").click();
+    await page.locator("#sidebarSessionsTab").click();
     await page.locator('.thread-item[data-id="old-alpha"]').waitFor({ state: "attached" });
     assert.deepEqual(errors, []);
   } finally {
@@ -172,11 +172,8 @@ async function checkRequestTimeout(prepareInput) {
   }
 }
 async function checkInterruptedPreparation(locale, persistent = false) {
-  const { context, page, errors } = await openPage();
+  const { context, page, errors } = await openPage(locale);
   try {
-    await context.addInitScript((language) => {
-      if (window === window.top) localStorage.setItem("panda-force-locale", language);
-    }, locale);
     await page.goto(fixture.base, { waitUntil: "networkidle" });
     await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "ready");
     await page.evaluate(async () => {
@@ -238,14 +235,27 @@ async function checkInterruptedPreparation(locale, persistent = false) {
         await page.evaluate(() => globalThis.__pandaForceDebug.state.composerAttachments[0].name),
         "reference.png",
       );
-      await page.locator("#composer").evaluate((form) => form.requestSubmit());
-      await page.locator('.user-turn[data-delivery="sent"]').waitFor();
+      await page.locator("#composer").evaluate((form) => {
+        globalThis.__pandaForceDebug.mutations.edit("active", (draft) => (draft.canAcceptDirectInput = false));
+        form.requestSubmit();
+      });
+      await page.waitForFunction(
+        (text) =>
+          [...document.querySelectorAll(".user-turn")].some(
+            (node) =>
+              node.textContent.includes(text) &&
+              (node.dataset.delivery === "sent" || node.dataset.optimisticUser !== "true"),
+          ),
+        text,
+      );
       assert.equal(turns, 2);
       assert.equal(await page.locator("#prompt").inputValue(), "");
-      assert.equal(
-        fixture.calls().filter((call) => call.method === "turn/start" && call.params.input?.[0]?.text === text).length,
-        1,
-      );
+      const accepted = fixture
+        .calls()
+        .filter((call) => call.method === "turn/start" && call.params.input?.[0]?.text === text);
+      assert.equal(accepted.length, 1);
+      assert.equal(accepted[0].params.threadId, "old-alpha");
+      assert.ok(accepted[0].params.input.some(({ path }) => path === "/tmp/reference.png"));
     }
     assert.deepEqual(errors, []);
   } finally {

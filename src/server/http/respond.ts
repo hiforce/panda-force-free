@@ -92,3 +92,8 @@ export function respondError(res: ServerResponse, status: number, error: unknown
       : { error: error instanceof Error ? error.message : String(error) },
   );
 }
+
+/** Preserve the standard bad-request envelope for JSON routes. */
+export function respondBadRequest({ res }: { res: ServerResponse }, error: unknown) {
+  respondError(res, 400, error);
+}

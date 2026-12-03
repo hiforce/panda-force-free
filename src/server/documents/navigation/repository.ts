@@ -8,6 +8,7 @@ import type {
 } from "../../../shared/documents/navigation.js";
 import { validateDocumentTree } from "../../../shared/documents/navigation.js";
 import { DocumentError } from "../errors.js";
+import { decodeNavigationReceipt } from "./validation.js";
 import { DocumentOwnershipRepository } from "../ownership/repository.js";
 import { assertOwnershipVisible } from "../ownership/record.js";
 import { migrateDocumentNavigation } from "./schema.js";
@@ -26,6 +27,9 @@ export class DocumentNavigationRepository {
   }
   transaction<T>(work: () => T): T {
     return this.db.transaction(work).immediate();
+  }
+  reconcileTransaction<T>(_projectId: string, work: () => T): T {
+    return this.transaction(work);
   }
   version(spaceId: string): number | null {
     return (
@@ -133,29 +137,7 @@ export class DocumentNavigationRepository {
   receipt(spaceId: string, owner: string, id: string, request: string): DocumentTreeReceipt | null {
     const row = this.operationRecord(spaceId, owner, id, request);
     if (!row) return null;
-    // Legacy metadata proves identity only; it cannot reconstruct a complete application receipt.
-    if (!row.result) throw new DocumentError("navigationConflict", 409);
-    try {
-      const receipt = JSON.parse(row.result) as DocumentTreeReceipt;
-      if (
-        !receipt ||
-        receipt.id !== id ||
-        receipt.documentId !== row.documentId ||
-        !Array.isArray(receipt.affectedDocumentIds) ||
-        !receipt.affectedDocumentIds.length ||
-        receipt.affectedDocumentIds.length > 5000 ||
-        receipt.affectedDocumentIds.some((value) => typeof value !== "string" || !value || value.length > 128) ||
-        new Set(receipt.affectedDocumentIds).size !== receipt.affectedDocumentIds.length ||
-        !receipt.affectedDocumentIds.includes(row.documentId) ||
-        !Number.isSafeInteger(receipt.treeVersion) ||
-        receipt.treeVersion < 0 ||
-        typeof receipt.restoredToRoot !== "boolean"
-      )
-        throw new Error("Invalid navigation receipt");
-      return receipt;
-    } catch {
-      throw new DocumentError("sourceUnavailable", 503);
-    }
+    return decodeNavigationReceipt(id, row.documentId, row.result);
   }
   recordOperation(
     spaceId: string,

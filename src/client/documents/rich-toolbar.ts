@@ -1,7 +1,7 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
-import { setMessageHtml, messageHtml as m, messageAttributes as attrs } from "../i18n.js";
+import { setMessageHtml, messageHtml as m, messageAttributes as attrs } from "../i18n/index.js";
 import { richActions, richActionButton, richHeadingSelect } from "./rich-actions.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { DocumentToolbarDock } from "./toolbar-dock.js";
 import { escapeHtml as e } from "../../shared/html.js";
 

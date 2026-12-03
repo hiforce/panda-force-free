@@ -15,8 +15,8 @@ import {
   type ChannelTemplateCatalog,
 } from "../../../shared/presentation/templates.js";
 import { freezeBuildTheme, type BuildThemeSnapshot } from "../../../shared/builds/theme.js";
-import { freezeTrustedBuildTheme } from "../../../shared/builds/trusted-theme.js";
-import { freezePackageProfile } from "../../../shared/builds/profile-theme.js";
+import { freezeTrustedBuildTheme } from "../../../shared/build-theme-integration/trusted.js";
+import { freezePackageProfile } from "./package-profile.js";
 import { isProfileTheme } from "../../../shared/plugins/contracts.js";
 import { sameSiteThemeProfile } from "../../../shared/presentation/theme-profile.js";
 import type { BuildInput } from "../../../shared/builds/contracts.js";

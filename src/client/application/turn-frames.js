@@ -1,7 +1,10 @@
-import { setMessageHtml } from "../i18n.js";
-import { requireElement } from "./../dom.js";
+// @ts-check
+
+import { setMessageHtml } from "../i18n/index.js";
+import { requireElement } from "../core/dom.js";
 /** @param {import("./ports.js").FeatureOptions<"state" | "mutations" | "$", never, "turnFrames">} options */
 export function assembleTurnFrames({ state, mutations, $ }) {
+  /** @param {string} turnId */
   function ensureTurnTimeline(turnId, root = $("#conversation")) {
     let turn = state.turns.get(turnId);
     if (turn?.isConnected) return turn;

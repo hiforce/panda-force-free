@@ -5,7 +5,7 @@ import {
   SKILL_WORKSPACE_LIMITS as limits,
   skillPinId,
   type SkillWorkspaceSnapshot,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 
 /** Stored preference corruption must be visible, rather than silently replacing user choices. */
 export function storedWorkspace(json: string): SkillWorkspaceSnapshot {

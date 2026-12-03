@@ -1,5 +1,6 @@
-import { HarnessError } from "../../shared/harness/contracts.js";
-import { MemoryOrganizationJobs, type CaptureMemoryImage } from "./organization-jobs.js";
+import { MemoryOrganizationJobs } from "./organization-jobs.js";
+import { MemoryOrganizationSource, type CaptureMemoryImage } from "./organization-source.js";
+import { MemorySourceChanges } from "./source-changes.js";
 import { createProjectTeamMemory } from "./team-origins.js";
 import { MemoryConflictJobs } from "./conflict-jobs.js";
 import { MemoryEvidenceWriter } from "./evidence-writer.js";
@@ -13,18 +14,17 @@ import { MemoryPolicyStore } from "./policy-store.js";
 import { ProjectMemoryRetrieval } from "./retrieval.js";
 import { ProjectMemoryEvidence } from "./evidence.js";
 import type { ProjectTeamMemory } from "./team.js";
-import type { ProjectSessionMembership } from "../projects/session-membership.js";
+import type { ProjectSessionMembership } from "../conversation-history/session-membership.js";
 import type { ProjectMemoryMaterialSearch } from "./material-search.js";
-import type { HarnessHistory, HarnessMetadata } from "../harness/ports.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore } from "../storage-records/contracts.js";
 import type { ModelReviewPort } from "./model-review.js";
 import type { MemorySearchProviders } from "./search-index.js";
 import type { MemoryArchiveAuthorize } from "./portability.js";
 
 export class ProjectMemory {
   private readonly evidence: ProjectMemoryEvidence;
-  private timer: ReturnType<typeof setInterval> | undefined;
-  private readonly conflicts: MemoryConflictJobs;
-  private readonly stopBackfills = new AbortController();
+  private readonly workers: ProjectMemoryWorkers;
   readonly organization: MemoryOrganizationJobs;
   readonly team: ProjectTeamMemory;
   readonly retrieval: ProjectMemoryRetrieval;
@@ -33,13 +33,14 @@ export class ProjectMemory {
   readonly sourceHistory: MemorySourceHistory;
   readonly graphView: ProjectMemoryGraphView;
   readonly writer: MemoryEvidenceWriter;
+  readonly sourceChanges: MemorySourceChanges;
   readonly policies: MemoryPolicyStore;
   readonly sources: MemorySourceAccess;
   readonly indexes: ProjectMemoryIndexes;
 
   constructor(
-    private readonly metadata: HarnessMetadata,
-    history: HarnessHistory,
+    private readonly metadata: RecordStore,
+    history: ConversationHistory,
     authorize: AuthorizeMemoryConversation,
     pathAllowed: (cwd: string) => boolean = () => true,
     now: () => number = Date.now,
@@ -70,7 +71,8 @@ export class ProjectMemory {
       (projectId, source) => this.sources.validLegacy(projectId, source),
     );
     this.indexes = new ProjectMemoryIndexes(metadata, this.evidence, now, searchProviders, materialSearch);
-    this.conflicts = new MemoryConflictJobs(
+    const stopBackfills = new AbortController();
+    const conflicts = new MemoryConflictJobs(
       metadata,
       history,
       this.evidence,
@@ -78,7 +80,7 @@ export class ProjectMemory {
       this.policies,
       this.indexes,
       now,
-      this.stopBackfills.signal,
+      stopBackfills.signal,
       models,
       authorizeProject,
     );
@@ -90,28 +92,37 @@ export class ProjectMemory {
       this.policies,
       this.indexes,
       now,
+      (tx, owner, project, groups, affected) => conflicts.enqueue(tx, owner, project, groups, affected),
+    );
+    this.sourceChanges = new MemorySourceChanges(
+      metadata,
+      this.evidence,
+      this.sources,
+      this.policies,
+      this.indexes,
+      now,
       !!models,
-      (tx, owner, project, groups, affected) => this.conflicts.enqueue(tx, owner, project, groups, affected),
+      (tx, owner, project, groups, affected) => conflicts.enqueue(tx, owner, project, groups, affected),
     );
     this.organization = new MemoryOrganizationJobs(
       metadata,
       history,
-      this.sources,
-      this.policies,
+      new MemoryOrganizationSource(this.sources, this.policies, models, captureImage),
       this.evidence,
       this.writer,
+      this.sourceChanges,
       now,
-      this.stopBackfills.signal,
+      stopBackfills.signal,
       models,
-      captureImage,
     );
+    this.workers = new ProjectMemoryWorkers(stopBackfills, this.organization, conflicts, this.indexes);
     this.archives = new MemoryArchives(
       metadata,
       this.evidence,
       materialSearch,
       now,
       (tx, owner, project, entries) => this.writer.refreshClaims(tx, owner, project, entries),
-      (tx, owner, project, groups, affected) => this.conflicts.enqueue(tx, owner, project, groups, affected),
+      (tx, owner, project, groups, affected) => conflicts.enqueue(tx, owner, project, groups, affected),
       (tx, owner, project) => this.indexes.dirty(tx, owner, project),
     );
     this.sourceHistory = new MemorySourceHistory(metadata, history, this.sources, this.evidence);
@@ -130,6 +141,50 @@ export class ProjectMemory {
   }
 
   start() {
+    this.workers.start();
+  }
+
+  wake() {
+    this.workers.wake();
+  }
+
+  close() {
+    return this.workers.close();
+  }
+
+  catalog(owner: string, projectId: string, history = false) {
+    return this.evidence.catalog(owner, projectId, history);
+  }
+
+  terrain(owner: string, projectId: string, topic?: string, plate?: string, options?: MemoryGraphViewOptions) {
+    void this.workers.conflicts.discover(owner, projectId);
+    return this.graphView.read(owner, projectId, topic, plate, options);
+  }
+
+  async teamView(owner: string, project: string, canPublish: boolean) {
+    return this.metadata.transaction(async (tx) => {
+      const view = await this.team.catalog(project, tx, { publisher: owner });
+      return { ...view, entries: view.entries.filter(({ state }) => state === "active"), canPublish };
+    });
+  }
+
+  find(owner: string, project: string, query: string) {
+    void this.workers.conflicts.discover(owner, project);
+    return this.retrieval.find(owner, project, query);
+  }
+}
+
+/** Owns the project-memory worker timer and the shared shutdown signal. */
+class ProjectMemoryWorkers {
+  private timer: ReturnType<typeof setInterval> | undefined;
+  constructor(
+    private readonly stopBackfills: AbortController,
+    private readonly organization: MemoryOrganizationJobs,
+    readonly conflicts: MemoryConflictJobs,
+    private readonly indexes: ProjectMemoryIndexes,
+  ) {}
+
+  start() {
     this.timer ??= setInterval(() => this.wake(), 1500);
     this.timer.unref();
     this.conflicts.start();
@@ -146,43 +201,5 @@ export class ProjectMemory {
     clearInterval(this.timer);
     this.stopBackfills.abort();
     await Promise.all([this.organization.close(), this.conflicts.close(), this.indexes.close()]);
-  }
-
-  catalog(owner: string, projectId: string, history = false) {
-    return this.evidence.catalog(owner, projectId, history);
-  }
-
-  async withSessionDetachment<T>(
-    owner: string,
-    project: string,
-    id: string,
-    detach: () => Promise<T>,
-    transaction?: import("../harness/ports.js").HarnessMetadataTransaction,
-  ) {
-    const guard = async (reader: import("../harness/ports.js").HarnessMetadataTransaction) => {
-      const { write, recall } = await this.policies.policy(owner, project, reader);
-      const { evidence } = await this.evidence.read(owner, project, reader, { includeEpisodes: true });
-      if (write || recall || evidence.some(({ conversationId }) => conversationId === id))
-        throw new HarnessError("conflict", 409);
-      return detach();
-    };
-    return transaction ? guard(transaction) : this.metadata.transaction(guard);
-  }
-
-  terrain(owner: string, projectId: string, topic?: string, plate?: string, options?: MemoryGraphViewOptions) {
-    void this.conflicts.discover(owner, projectId);
-    return this.graphView.read(owner, projectId, topic, plate, options);
-  }
-
-  async teamView(owner: string, project: string, canPublish: boolean) {
-    return this.metadata.transaction(async (tx) => {
-      const view = await this.team.catalog(project, tx, { publisher: owner });
-      return { ...view, entries: view.entries.filter(({ state }) => state === "active"), canPublish };
-    });
-  }
-
-  find(owner: string, project: string, query: string) {
-    void this.conflicts.discover(owner, project);
-    return this.retrieval.find(owner, project, query);
   }
 }

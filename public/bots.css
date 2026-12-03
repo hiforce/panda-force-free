@@ -1757,9 +1757,21 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .bot-manager-row > .bot-record-actions {
+    display: grid;
     grid-column: 1;
     grid-row: auto;
-    padding-block-start: var(--pf-space-1);
+    grid-template-columns: repeat(2, minmax(var(--pf-touch-target), 1fr)) repeat(2, var(--pf-touch-target));
+    gap: var(--pf-space-1);
+  }
+  .bot-manager-row > .bot-record-actions > a {
+    flex-wrap: wrap;
+    justify-content: center;
+    min-inline-size: 0;
+    gap: 0 var(--pf-space-1);
+    padding-inline: var(--pf-space-1);
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .bot-sidebar-link {
     min-block-size: 44px;

@@ -14,15 +14,17 @@ import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import {
   DatabaseManagementService,
   type DatabaseManagementOptions,
-} from "../../src/server/database/management/service.js";
+} from "../../src/server/application/database/management/service.js";
 import {
   DatabaseManagementState,
   type StoredDatabaseOperation,
   type StoredDatabasePlan,
-} from "../../src/server/database/management/state.js";
-import { databaseManagementRoutes } from "../../src/server/database/management/routes.js";
+} from "../../src/server/application/database/management/state.js";
+import { databaseManagementRoutes } from "../../src/server/application/database/management/routes.js";
+import { inspectDatabaseTarget } from "../../src/server/application/database/management/target.js";
 import { createRouter } from "../../src/server/http/router.js";
-import { bootstrapApplicationDatabase } from "../../src/server/database/bootstrap.js";
+import { bootstrapApplicationDatabase } from "../../src/server/application/database/bootstrap.js";
+import { executeApplicationMigration } from "../../src/server/application/database/migration/coordinator.js";
 import { ProjectCatalog } from "../../src/server/projects/catalog.js";
 
 const disposals: (() => Promise<void>)[] = [];
@@ -206,6 +208,12 @@ describe("database management protocol", () => {
       expect((await api(path, input)).status).toBe(403);
       expect((await api(path, input, { admin: true, origin: "https://untrusted.invalid" })).status).toBe(403);
     }
+    const raw = "x".repeat(65537);
+    expect((await api("/migrate", undefined, { raw })).status).toBe(403);
+    const invalid = await api("/migrate", undefined, { raw, admin: true });
+    expect(invalid.status).toBe(413);
+    expect(invalid.value).toEqual({ error: { code: "invalidDatabaseConfiguration" } });
+    expect(invalid.headers.get("cache-control")).toBe("no-store");
     expect(f.counts().connects).toBe(0);
     const plan = await f.plan(),
       req = request(plan.id);
@@ -214,6 +222,14 @@ describe("database management protocol", () => {
       expect(
         (await api(`/operations/${req.requestId}/${action}`, {}, { operationToken: req.statusToken })).status,
       ).toBe(403);
+    expect(
+      (
+        await api(`/operations/${req.requestId}`, undefined, {
+          operationToken: req.statusToken,
+          origin: "https://untrusted.invalid",
+        })
+      ).status,
+    ).toBe(200);
     expect((await f.record(req.requestId)).public.status).toBe("waiting-restart");
   });
 
@@ -410,6 +426,7 @@ describe("database management protocol", () => {
       hostname: input.hostname,
       port: input.port,
       database: input.database,
+      tls: input.tls.mode,
     };
     let bot = target;
     const f = await fixture({ bot: () => bot });
@@ -424,6 +441,197 @@ describe("database management protocol", () => {
     await expect(f.service.migrate("administrator", request(matching.id))).rejects.toMatchObject({
       code: "botDatabaseTargetMismatch",
       status: 409,
+    });
+  });
+
+  test("a Bot TLS mismatch blocks planning and admission for the same MySQL endpoint", async () => {
+    let bot: DatabaseTargetSummary = {
+      driver: "mysql",
+      hostname: input.hostname,
+      port: input.port,
+      database: input.database,
+      tls: "disabled",
+    };
+    const f = await fixture({ bot: () => bot });
+    const blocked = await f.plan();
+    expect(blocked.ready).toBe(false);
+    expect(blocked.issues).toContainEqual({ code: "botDatabaseTargetMismatch", module: "bots" });
+    expect(f.counts().connects).toBe(0);
+    bot = { ...bot, tls: undefined };
+    expect((await f.plan()).ready).toBe(false);
+    expect(f.counts().connects).toBe(0);
+    bot = { ...bot, hostname: input.hostname.toUpperCase(), tls: "verify" };
+    const approved = await f.plan();
+    expect(approved.ready).toBe(true);
+    bot = { ...bot, tls: "disabled" };
+    const rejected = request(approved.id);
+    await expect(f.service.migrate("administrator", rejected)).rejects.toMatchObject({
+      code: "botDatabaseTargetMismatch",
+      status: 409,
+    });
+    expect(await f.state.read("", "pending")).toBeNull();
+    expect(await f.state.read("operations", rejected.requestId)).toBeNull();
+  });
+
+  test("target inventory rejects an existing Bot installation using another TLS mode", async () => {
+    const f = await fixture();
+    const plan = await f.plan();
+    const stored = (await f.state.read<StoredDatabasePlan>("plans", plan.id))!;
+    const installation = await f.state.installation(false);
+    const sql = (async (statement: TemplateStringsArray) => {
+      if (statement[0]!.includes("information_schema.TABLES")) return [{ name: "panda_force_bot_control" }];
+      if (statement[0]!.includes("FROM panda_force_bot_control"))
+        return [{ value: JSON.stringify({ id: installation.id }) }];
+      throw new Error("Must reject before further target inventory");
+    }) as unknown as SQL;
+    expect(
+      await inspectDatabaseTarget({
+        sql,
+        config: stored.config,
+        registry: registry(),
+        state: f.state,
+        bot: { ...plan.target, tls: "disabled" },
+      }),
+    ).toEqual([{ code: "botDatabaseTargetMismatch" }]);
+  });
+
+  test("startup rechecks Bot TLS and the copy-or-preserve decision before opening the target", async () => {
+    const matching: DatabaseTargetSummary = {
+      driver: "mysql",
+      hostname: input.hostname,
+      port: input.port,
+      database: input.database,
+      tls: input.tls.mode,
+    };
+    for (const [planBot, startupBot] of [
+      [matching, { ...matching, tls: "disabled" }],
+      [matching, { driver: "sqlite" }],
+      [{ driver: "sqlite" }, matching],
+    ] as const) {
+      const f = await fixture({ bot: () => planBot });
+      const plan = await f.plan();
+      const req = request(plan.id);
+      await f.service.migrate("administrator", req);
+      let connected = false;
+      const failed = await executeApplicationMigration({
+        state: f.state,
+        operationId: req.requestId,
+        registry: new DatabaseRegistry(),
+        runtimeBindings: new Set(),
+        current: { schema: 1, driver: "sqlite" },
+        bot: { target: startupBot, assertCurrent: async () => {} },
+        units: [],
+        prepare: async () => {
+          throw Error("Must not capture SQLite");
+        },
+        connect: async () => {
+          connected = true;
+          throw Error("Must not connect");
+        },
+      });
+      expect(connected).toBe(false);
+      expect(failed).toMatchObject({ status: "failed", error: { code: "botDatabaseTargetMismatch" }, canRetry: true });
+      expect(await f.service.operation(req.requestId, req.statusToken)).toEqual(failed);
+    }
+  });
+
+  test("admission and restart reject a private plan whose TLS mode differs from the approved target", async () => {
+    const f = await fixture();
+    const plan = await f.plan();
+    const stored = (await f.state.read<StoredDatabasePlan>("plans", plan.id))!;
+    const changed = {
+      ...stored,
+      config: { ...stored.config, mysql: { ...stored.config.mysql, tls: { mode: "disabled" } } },
+    };
+    await f.state.write("plans", plan.id, changed);
+    await expect(f.service.migrate("administrator", request(plan.id))).rejects.toMatchObject({
+      code: "migrationTargetChanged",
+      status: 409,
+    });
+    expect(await f.state.read("", "pending")).toBeNull();
+
+    await f.state.write("plans", plan.id, stored);
+    const req = request(plan.id);
+    const admitted = await f.service.migrate("administrator", req);
+    const otherSummary: DatabaseTargetSummary = { ...plan.target, tls: "disabled" };
+    await f.state.write("plans", plan.id, { ...changed, public: { ...plan, target: otherSummary } });
+    let connected = false;
+    const execute = () =>
+      executeApplicationMigration({
+        state: f.state,
+        operationId: req.requestId,
+        registry: new DatabaseRegistry(),
+        runtimeBindings: new Set(),
+        current: { schema: 1, driver: "sqlite" },
+        units: [],
+        prepare: async () => {
+          throw Error("Must not capture SQLite");
+        },
+        connect: async () => {
+          connected = true;
+          throw Error("Must not connect");
+        },
+      });
+    const failed = await execute();
+    expect(connected).toBe(false);
+    expect(failed).toMatchObject({
+      id: req.requestId,
+      status: "failed",
+      target: admitted.target,
+      error: { code: "migrationTargetChanged" },
+    });
+    expect(await f.service.migrate("administrator", req)).toEqual(failed);
+    expect(await f.service.operation(req.requestId, req.statusToken)).toEqual(failed);
+    expect(await f.service.retry(req.requestId, req.statusToken)).toMatchObject({ status: "waiting-restart" });
+    expect(await execute()).toMatchObject({
+      id: req.requestId,
+      status: "failed",
+      error: { code: "migrationTargetChanged" },
+    });
+    expect(connected).toBe(false);
+    expect(await f.state.read("", "activation-intent")).toBeNull();
+  });
+
+  test("startup rejects a changed Bot plan action even if the current Bot storage matches it", async () => {
+    const f = await fixture({
+      bot: () => ({
+        driver: "mysql",
+        hostname: input.hostname,
+        port: input.port,
+        database: input.database,
+        tls: "verify",
+      }),
+    });
+    const plan = await f.plan();
+    const req = request(plan.id);
+    const admitted = await f.service.migrate("administrator", req);
+    const stored = (await f.state.read<StoredDatabasePlan>("plans", plan.id))!;
+    stored.public.modules = stored.public.modules.map((m) => ({ ...m, action: "copy" }));
+    await f.state.write("plans", plan.id, stored);
+    const result = await executeApplicationMigration({
+      state: f.state,
+      operationId: req.requestId,
+      registry: new DatabaseRegistry(),
+      runtimeBindings: new Set(),
+      current: { schema: 1, driver: "sqlite" },
+      bot: {
+        target: { driver: "sqlite" },
+        assertCurrent: async () => {
+          throw Error("Must reject before Bot checks");
+        },
+      },
+      units: [],
+      prepare: async () => {
+        throw Error("Must not capture SQLite");
+      },
+      connect: async () => {
+        throw Error("Must not connect");
+      },
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      error: { code: "migrationTargetChanged" },
+      modules: admitted.modules,
     });
   });
 

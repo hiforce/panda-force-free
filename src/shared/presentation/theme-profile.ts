@@ -1,12 +1,7 @@
-import type { BuildEngine } from "../builds/engines.js";
+import type { BuildEngine } from "../build-protocol/engines.js";
+import type { SiteThemeProfile } from "../build-protocol/theme.js";
+export type { SiteThemeProfile } from "../build-protocol/theme.js";
 
-export interface SiteThemeProfile {
-  layout: "reader" | "journal" | "handbook" | "reference";
-  font: "sans" | "serif";
-  accent: string;
-  width: number;
-  density: "comfortable" | "compact";
-}
 export class ThemeProfileError extends Error {
   constructor() {
     super("invalidThemeProfile");

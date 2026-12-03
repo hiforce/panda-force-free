@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { publishAssets, sha256, writeCdnOutput, verifyCdn } from "../../scripts/cdn/publish.mjs";
 import { cdnConfiguration } from "../../scripts/cdn/storage.mjs";
+import { clientBundleReferences } from "../../scripts/client-module-build.mjs";
 
 function fixture() {
   const objects = new Map<string, Buffer>();
@@ -69,6 +70,52 @@ test("rewrites feature chunks, workers, CSS fonts and images before hashing and 
   const changed = await publishAssets(f.options);
   expect(changed.uploaded).toBe(2);
   expect(changed.assets["/style.css"]).toEqual(first.assets["/style.css"]);
+});
+
+test("browser compilation and CDN publishing preserve a numeric bundle retry", async () => {
+  const root = mkdtempSync(join(tmpdir(), "panda-browser-retry-"));
+  const path = "/gadget-document.bundle.js";
+  const suffix = "?retry=17";
+  try {
+    const entrypoint = join(root, "app.js");
+    writeFileSync(entrypoint, `export const load = () => import("${path}${suffix}");`);
+    const build = await Bun.build({
+      entrypoints: [entrypoint],
+      target: "browser",
+      plugins: [clientBundleReferences],
+    });
+    const output = await build.outputs[0]!.text();
+    expect(output).toContain(`"${path}${suffix}"`);
+    const f = fixture();
+    f.options.assets.set(path, Buffer.from("export const ready = true;"));
+    f.options.assets.set("/app.bundle.js", Buffer.from(output));
+    const { assets } = await publishAssets(f.options);
+    expect(f.bodies.get("/app.bundle.js")?.toString()).toContain(`"${assets[path].url}${suffix}"`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("browser compilation rejects undeclared module paths and malformed retries", async () => {
+  const root = mkdtempSync(join(tmpdir(), "panda-browser-invalid-reference-"));
+  try {
+    const entrypoint = join(root, "app.js");
+    const localModule = join(root, "local.js");
+    writeFileSync(localModule, "export const data = true;");
+    for (const path of [localModule, "/gadget-document.bundle.js?retry=17&v=1"]) {
+      writeFileSync(entrypoint, `export const load = () => import(${JSON.stringify(path)});`);
+      const build = await Bun.build({
+        entrypoints: [entrypoint],
+        target: "browser",
+        plugins: [clientBundleReferences],
+        throw: false,
+      });
+      expect(build.success).toBe(false);
+      expect(build.logs.map(({ message }) => message).join("\n")).toContain("Unknown browser bundle reference");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("preserves extension metadata while checking explicit relative and absolute static paths", async () => {

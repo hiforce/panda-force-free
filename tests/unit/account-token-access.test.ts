@@ -5,7 +5,7 @@ import { SocialAccountRepository } from "../../src/server/connections/accounts/r
 import { SocialAccountService } from "../../src/server/connections/accounts/service.js";
 import { AccountTokens } from "../../src/server/connections/accounts/tokens.js";
 import { CredentialRepository } from "../../src/server/connections/credentials/repository.js";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 import type { OAuthTokens } from "../../src/server/connections/oauth/ports.js";
 
 async function fixture(ttl = 30000) {
@@ -25,6 +25,8 @@ async function fixture(ttl = 30000) {
   const secrets = new CredentialRepository(db, () => now),
     cipher = new CredentialCipher({ load: async () => ({ id: "fixture", bytes: Buffer.alloc(32, 7) }) });
   const accounts = new SocialAccountService(
+    "sync",
+    { transaction: (work) => db.transaction(work).immediate() },
     new SocialAccountRepository(db),
     secrets,
     cipher,

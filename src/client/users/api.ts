@@ -1,5 +1,5 @@
-import { request } from "../http-client.js";
-import { errorText } from "../i18n.js";
+import { HttpJsonError, requestJson } from "../core/http-json.js";
+import { errorText } from "../i18n/index.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 
 export async function usersRequest<T>(
@@ -9,18 +9,16 @@ export async function usersRequest<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await request(path, {
-    method,
-    cache: "no-store",
-    signal,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  let payload: unknown;
   try {
-    payload = await response.json();
-  } catch {
-    throw new Error(t("users.unavailable"));
+    return await requestJson(path, {
+      method,
+      cache: "no-store",
+      signal,
+      body,
+      error: (_status, payload) => new Error(errorText(payload, t, "users.unavailable")),
+    });
+  } catch (error) {
+    if (error instanceof HttpJsonError) throw new Error(t("users.unavailable"), { cause: error });
+    throw error;
   }
-  if (!response.ok) throw new Error(errorText(payload, t, "users.unavailable"));
-  return payload as T;
 }

@@ -5,7 +5,7 @@ import {
   type PublicationCommand,
 } from "../../src/client/documents/publication/commands.js";
 import { DocumentApiError } from "../../src/client/documents/api.js";
-import { STORAGE_KEYS } from "../../src/client/storage.js";
+import { STORAGE_KEYS } from "../../src/client/core/storage.js";
 
 const project = "11111111-1111-4111-8111-111111111111";
 const resource = "22222222-2222-4222-8222-222222222222";
@@ -206,6 +206,7 @@ test("a reopened view reconciles a command acknowledged by its previous view", a
   expect(reopened.pending).toBe(true);
   release();
   await request;
+  expect(reopened.pending).toBe(false);
   expect(await reopened.retry()).toBeNull();
   expect(reopened.pending).toBe(false);
   expect(repeated).toBe(false);

@@ -42,6 +42,15 @@ try {
             reject,
           }),
         );
+      if (window.__sendPreparationTimeout && key === "turn/steer")
+        return Response.json({
+          type: "rpc/error",
+          id: call.id,
+          code: "input_preparation_timeout",
+          error: "Conversation preparation exceeded its deadline",
+        });
+      if (window.__sendReceiptTimeout && key === "turn/steer")
+        return Response.json({ type: "rpc/error", id: call.id, code: "bridge_timeout", error: "引擎请求超时" });
       if (window.__sendReject && key === "turn/start")
         return Response.json({ type: "rpc/error", id: call.id, error: "Rejected message" });
       const id = call.params.threadId || "new-thread";
@@ -104,6 +113,14 @@ try {
     window.__sendHolds.delete("turn/start");
     window.__sendDelayed.get("turn/start").resolve({ turn: { id: "accepted-turn" } });
   });
+  await page.evaluate(() => {
+    const call = window.__sendCalls.findLast((call) => call.method === "turn/steer");
+    globalThis.__pandaForceDebug.notify("item/completed", {
+      threadId: call.params.threadId,
+      turnId: call.params.expectedTurnId,
+      item: { id: "native-before-steer-ack", type: "userMessage", content: call.params.input },
+    });
+  });
   await fillComposer(page, "Duplicate during steer");
   await page.locator("#composer").evaluate((form) => form.requestSubmit());
   assert.equal(await page.evaluate(() => window.__sendCalls.filter((call) => call.method === "turn/steer").length), 1);
@@ -113,6 +130,107 @@ try {
     window.__sendDelayed.get("turn/steer").resolve({ turnId: "accepted-turn" });
   });
   await page.waitForFunction(() => document.querySelector(".user-turn")?.dataset.delivery === "sent");
+  const earlyEcho = page.locator(".user-turn").filter({ hasText: "Steer after early echo" });
+  await earlyEcho.and(page.locator('[data-optimistic-user="true"]')).waitFor({ state: "hidden", timeout: 5000 });
+  assert.equal(await earlyEcho.count(), 1, "an early native echo and successful rpc must show one steering message");
+  await earlyEcho.locator(".steer-message-status").getByText("Sent", { exact: true }).waitFor();
+  await page.evaluate(() => (window.__sendPreparationTimeout = true));
+  await fillComposer(page, "Keep unsent steering draft");
+  await page.locator("#composer").evaluate((form) => form.requestSubmit());
+  const rejected = page.locator(".user-turn").filter({ hasText: "Keep unsent steering draft" });
+  await rejected.locator(".steer-message-status").getByText("Send failed", { exact: true }).waitFor();
+  assert.equal(await rejected.getAttribute("data-delivery"), "failed");
+  assert.equal(await page.locator("#prompt").inputValue(), "Keep unsent steering draft");
+  await page
+    .getByText("The conversation took too long to prepare. Your message was kept and was not sent. Please try again.", {
+      exact: true,
+    })
+    .waitFor();
+  const steerCalls = await page.evaluate(() => {
+    window.__sendPreparationTimeout = false;
+    const api = globalThis.__pandaForceDebug;
+    api.mutations.set("transport", "connecting");
+    api.mutations.set("ws", null);
+    return window.__sendCalls.filter((call) => call.method === "turn/steer").length;
+  });
+  await fillComposer(page, "Keep draft while reconnecting");
+  await page.locator("#composer").evaluate((form) => form.requestSubmit());
+  const reconnecting = page.locator(".user-turn").filter({ hasText: "Keep draft while reconnecting" });
+  await reconnecting.locator(".steer-message-status").getByText("Send failed", { exact: true }).waitFor();
+  assert.equal(await reconnecting.getAttribute("data-delivery"), "failed");
+  assert.equal(await page.locator("#prompt").inputValue(), "Keep draft while reconnecting");
+  await page.getByText(/The connection was interrupted before your message was sent/).waitFor();
+  assert.equal(
+    await page.evaluate(() => window.__sendCalls.filter((call) => call.method === "turn/steer").length),
+    steerCalls,
+  );
+  await page.evaluate(() => globalThis.__pandaForceDebug.mutations.set("transport", "sse"));
+  await fillComposer(page, "");
+  await page.evaluate(() => {
+    const api = globalThis.__pandaForceDebug;
+    api.notify("item/completed", {
+      threadId: "new-thread",
+      turnId: "accepted-turn",
+      item: {
+        id: "older-native-item",
+        type: "userMessage",
+        content: [{ type: "text", text: "Confirm only after native echo" }],
+      },
+    });
+    window.__sendReceiptTimeout = true;
+  });
+  await fillComposer(page, "Confirm only after native echo");
+  await page.locator("#composer").evaluate((form) => form.requestSubmit());
+  const uncertain = page.locator(".user-turn[data-delivery=unconfirmed]");
+  await uncertain.locator(".steer-message-status").getByText("Delivery unconfirmed", { exact: true }).waitFor();
+  assert.equal(await uncertain.locator(".user-message").textContent(), "Confirm only after native echo");
+  assert.equal(await page.locator("#prompt").inputValue(), "");
+  const submissions = await page.evaluate(
+    () =>
+      window.__sendCalls.filter(
+        (call) => call.method === "turn/steer" && call.params.input[0]?.text === "Confirm only after native echo",
+      ).length,
+  );
+  assert.equal(submissions, 1);
+  const pendingNotice = page.locator("#persistentErrors").getByText("Delivery unconfirmed", { exact: true });
+  await pendingNotice.waitFor();
+  await page.evaluate(() => {
+    const api = globalThis.__pandaForceDebug;
+    const call = window.__sendCalls.findLast((call) => call.method === "turn/steer");
+    api.notify("item/completed", {
+      threadId: call.params.threadId,
+      turnId: call.params.expectedTurnId,
+      item: {
+        id: "host-user-accepted-turn-1",
+        type: "userMessage",
+        content: call.params.input,
+      },
+    });
+  });
+  assert.equal(await uncertain.count(), 1, "same-turn replay with another ID must not confirm delivery");
+  assert.equal(await pendingNotice.count(), 1);
+  await page.evaluate(() => {
+    const api = globalThis.__pandaForceDebug;
+    const call = window.__sendCalls.findLast((call) => call.method === "turn/steer");
+    api.notify("item/completed", {
+      threadId: call.params.threadId,
+      turnId: call.params.expectedTurnId,
+      item: {
+        id: "late-echo",
+        clientId: call.params.clientUserMessageId,
+        type: "userMessage",
+        content: call.params.input,
+      },
+    });
+    window.__sendReceiptTimeout = false;
+  });
+  await page
+    .locator('.user-turn[data-item-id="late-echo"] .steer-message-status')
+    .getByText("Sent", { exact: true })
+    .waitFor();
+  assert.equal(await uncertain.count(), 0);
+  assert.equal(await page.locator(".user-turn").filter({ hasText: "Confirm only after native echo" }).count(), 2);
+  await pendingNotice.waitFor({ state: "hidden" });
   // Repeated text from an older turn must not consume the new pending bubble.
   await page.evaluate(async () => {
     const api = globalThis.__pandaForceDebug;

@@ -40,9 +40,31 @@ test("HTTP bot API authenticates without browser login, scopes keys, deduplicate
       headers: { "content-type": "application/json", ...headers },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    return { status: response.status, value: await response.json() };
+    return { status: response.status, value: await response.json(), allow: response.headers.get("allow") };
   };
   try {
+    expect(await call("/api/bots/connections", "PATCH", {})).toMatchObject({
+      status: 405,
+      allow: "GET, POST, DELETE",
+    });
+    expect(await call("/api/bots/navigation", "PATCH", {})).toMatchObject({
+      status: 405,
+      allow: "GET, POST",
+    });
+    expect(await call("/api/bots/navigation", "POST", {})).toMatchObject({
+      status: 405,
+      allow: null,
+      value: { error: { code: "methodNotAllowed" } },
+    });
+    expect(await call("/api/bots/retention", "PATCH", {})).toMatchObject({
+      status: 405,
+      allow: null,
+      value: { error: { code: "methodNotAllowed" } },
+    });
+    expect(await call("/api/bots", "POST", { padding: "x".repeat(512000) })).toMatchObject({
+      status: 400,
+      value: { error: { code: "invalidRequest" } },
+    });
     const bot = (
       await call("/api/bots", "POST", {
         code: "review-products",
@@ -74,6 +96,7 @@ test("HTTP bot API authenticates without browser login, scopes keys, deduplicate
     expect(edited.status).toBe(200);
     expect(edited.value.bot).toEqual({
       ...bot,
+      revision: bot.revision + 1,
       name: "Edited product reviewer",
       model: "model-two",
       instructions: "Keep uncertain items for review",
@@ -82,6 +105,7 @@ test("HTTP bot API authenticates without browser login, scopes keys, deduplicate
     });
     expect((await call(editPath, "PATCH", { callbackHosts: ["final.example.com"] })).value.bot).toEqual({
       ...edited.value.bot,
+      revision: edited.value.bot.revision + 1,
       callbackHosts: ["final.example.com"],
     });
     const path = `/api/v1/bots/${bot.code}/tasks`,

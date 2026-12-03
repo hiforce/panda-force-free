@@ -4,7 +4,7 @@ import { isAbsolute, relative } from "node:path";
 import { CliError, cliId, cliText } from "../../../shared/cli/contracts.js";
 import { CREATIVE_ASSET_LIMITS } from "../../../shared/creative/assets.js";
 import { listWorkspaceEntries } from "../../workspace/entries.js";
-import { canonicalRoots, inside } from "../../path-utils.js";
+import { canonicalRoots, inside } from "../../security/path-utils.js";
 import { DocumentError } from "../../documents/errors.js";
 import { readSourceBytes } from "../../documents/ingestion/files.js";
 import { resolveLocalFile } from "../../workspace/files.js";

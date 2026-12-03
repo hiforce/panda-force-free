@@ -13,7 +13,7 @@ import { openPluginDatabase } from "../../src/server/plugins/storage/database.js
 import { SqlitePluginRegistry } from "../../src/server/plugins/storage/repository.js";
 import { FilePluginBundles } from "../../src/server/plugins/storage/bundles.js";
 import { installedPresentation } from "../../src/server/plugins/integration/presentation.js";
-import { freezeTrustedBuildTheme } from "../../src/shared/builds/trusted-theme.js";
+import { freezeTrustedBuildTheme } from "../../src/shared/build-theme-integration/trusted.js";
 import { siteSampleInput } from "../../src/server/plugins/integration/site-sample-input.js";
 
 const roots: string[] = [],

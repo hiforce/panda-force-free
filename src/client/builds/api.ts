@@ -1,4 +1,5 @@
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
+import { requestJson, requireOkResponse } from "../core/http-json.js";
 import type { SiteBuild, SiteBuildRequest, BuildAvailability } from "../../shared/builds/jobs.js";
 
 export class SiteBuildApiError extends Error {
@@ -9,14 +10,8 @@ export class SiteBuildApiError extends Error {
     super("Site build request failed");
   }
 }
-async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await request(path, {
-    method,
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const value: unknown = await response.json();
-  if (!response.ok) throw new SiteBuildApiError(response.status, value);
-  return value as T;
+function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  return requestJson(path, { method, body, error: (status, payload) => new SiteBuildApiError(status, payload) });
 }
 export const siteBuildApi = {
   async nativeThemes() {
@@ -45,7 +40,7 @@ export const siteBuildApi = {
     const response = await request(
       `/api/site-builds/preview/${encodeURIComponent(id)}/${path.split("/").map(encodeURIComponent).join("/")}`,
     );
-    if (!response.ok) throw new SiteBuildApiError(response.status, await response.json());
+    await requireOkResponse(response, (status, payload) => new SiteBuildApiError(status, payload));
     return response.text();
   },
   availability: () => json<BuildAvailability>("/api/site-builds/availability"),
@@ -60,7 +55,7 @@ export const siteBuildApi = {
   remove: (id: string) => json<{ ok: true }>("/api/site-builds/detail?" + new URLSearchParams({ id }), "DELETE"),
   async download(id: string) {
     const response = await request("/api/site-builds/download?" + new URLSearchParams({ id }));
-    if (!response.ok) throw new SiteBuildApiError(response.status, await response.json());
+    await requireOkResponse(response, (status, payload) => new SiteBuildApiError(status, payload));
     const url = URL.createObjectURL(await response.blob()),
       link = document.createElement("a");
     link.href = url;

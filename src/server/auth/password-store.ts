@@ -2,14 +2,8 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { localAuthPaths } from "./paths.js";
 import { errorCode } from "./../../shared/errors.js";
-import { isStoredPassword } from "./security.js";
-
-export type StoredPassword = {
-  version: 1;
-  algorithm: "scrypt";
-  salt: string;
-  hash: string;
-};
+import { isStoredPassword, type StoredPassword } from "./security.js";
+export type { StoredPassword } from "./security.js";
 
 export function passwordStorePath(env: NodeJS.ProcessEnv = process.env) {
   return localAuthPaths(env).password;

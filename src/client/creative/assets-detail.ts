@@ -1,11 +1,11 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { CreativeAssetDetail } from "../../shared/creative/assets.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { creativeAssetsApi } from "./assets-api.js";
-import { slidePreviewView } from "./slides-preview.js";
-import { readerIcon, readerMore } from "./reader-toolbar.js";
-import { messageAttributes, messageHtml } from "../i18n.js";
+import { slidePreviewView } from "../ui/paged-preview.js";
+import { readerIcon, readerMore } from "../ui/reader-toolbar.js";
+import { messageAttributes, messageHtml } from "../i18n/index.js";
 import { creativeFilePreview, creativeKindMessages } from "../../shared/creative/file-types.js";
 
 function nativePreview(t: Translate, value: CreativeAssetDetail, compact: boolean) {

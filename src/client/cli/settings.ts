@@ -1,7 +1,8 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { CliRegistration } from "../../shared/cli/contracts.js";
-import { request } from "../http-client.js";
-import { setMessageHtml } from "../i18n.js";
+import { requestJson } from "../core/http-json.js";
+import { isRecord } from "../../shared/records.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { cliSettingsView, clientCards, type ClientAccess } from "./settings-view.js";
 import { readContentAccess } from "../content-access/api.js";
 import { bindContentAccessSettings } from "../content-access/settings.js";
@@ -18,14 +19,15 @@ export function createCliSettings(t: Translate) {
     if (target) target.textContent = text;
   };
   async function api<T>(method = "GET", body?: unknown): Promise<T> {
-    const r = await request("/api/cli/clients", {
+    return requestJson("/api/cli/clients", {
       method,
       signal: controller.signal,
-      ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+      body,
+      error(_status, payload) {
+        const detail = isRecord(payload) && isRecord(payload.error) ? payload.error : {};
+        return new Error(String(detail.code ?? "unavailable"));
+      },
     });
-    const p = await r.json();
-    if (!r.ok) throw new Error(String(p.error?.code ?? "unavailable"));
-    return p;
   }
   async function list() {
     const current = epoch,

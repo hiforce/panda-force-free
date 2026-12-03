@@ -1,5 +1,6 @@
-import { request } from "../http-client.js";
-import { sanitizeRichText } from "../html-safety.js";
+import { request } from "../core/http-client.js";
+import { requireOkResponse } from "../core/http-json.js";
+import { sanitizeRichText } from "../core/html-safety.js";
 import { PublishingApiError } from "./api.js";
 
 /** Transfer owns browser capabilities, not publication state or document revisions. */
@@ -18,7 +19,7 @@ export async function copyVariant(text: string, html?: string) {
 }
 export async function downloadVariant(url: string) {
   const response = await request(url);
-  if (!response.ok) throw new PublishingApiError(response.status, await response.json());
+  await requireOkResponse(response, (status, payload) => new PublishingApiError(status, payload));
   const blob = await response.blob(),
     link = document.createElement("a"),
     objectUrl = URL.createObjectURL(blob);

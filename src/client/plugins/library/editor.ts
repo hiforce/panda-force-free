@@ -3,7 +3,7 @@ import { PACKAGE_LIMITS } from "../../../shared/plugins/contracts.js";
 import { packageSha256 } from "../../../shared/plugins/validation.js";
 import type { Translate, MessageId } from "../../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { setMessageHtml, messageHtml as m } from "../../i18n.js";
+import { setMessageHtml, messageHtml as m } from "../../i18n/index.js";
 import { PluginApiError } from "../api.js";
 import { bindChannelStyleFields } from "./style-fields.js";
 

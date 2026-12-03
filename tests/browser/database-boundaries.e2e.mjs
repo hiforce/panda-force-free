@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createDatabaseUiFixture, waitForDatabaseUi as waitFor } from "../support/database-ui-fixture.mjs";
 const out = ".artifacts/mysql-integration/database-ui";
 await mkdir(out, { recursive: true });
@@ -25,7 +25,8 @@ try {
         operation = null,
         cancels = 0,
         planRequests = 0,
-        migrationRequests = 0;
+        migrationRequests = 0,
+        migrationRejection = "migrationPlanExpired";
       const recovery = { id: "f054d0e0-5ce0-4bc4-a3bb-a57b1fc414e4", statusToken: "A".repeat(43) },
         source = { driver: "sqlite" },
         target = { driver: "mysql", hostname: "db-boundary.internal", database: "database_boundary" };
@@ -58,7 +59,7 @@ try {
         }
         if (path === "/migrate") {
           migrationRequests++;
-          return json({ error: { code: "migrationPlanExpired" } }, 409);
+          return json({ error: { code: migrationRejection } }, 409);
         }
         if (path === `/operations/${operation?.id}`) {
           assert.equal(request.headers()["x-panda-database-operation"], recovery.statusToken);
@@ -91,16 +92,21 @@ try {
         password: "boundary-password",
       }))
         await panel.locator(`[data-database-field="${key}"]`).fill(value);
-      await panel.locator("[data-database-review]").click();
-      await panel.locator("[data-database-migrate]").click();
-      await panel.locator("[data-database-form]").waitFor({ state: "visible" });
-      assert.equal(await panel.locator('[data-database-field="hostname"]').inputValue(), target.hostname);
-      assert.equal(await panel.locator('[data-database-field="password"]').inputValue(), "boundary-password");
-      assert.equal(
-        await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("panda-database-operation:"))),
-        false,
-      );
-      assert.equal(planRequests, 1);
+      const localized = JSON.parse(await readFile(`src/shared/i18n/locales/${locale}/database.json`, "utf8"));
+      for (const code of ["migrationPlanExpired", "migrationTargetChanged"]) {
+        migrationRejection = code;
+        await panel.locator("[data-database-review]").click();
+        await panel.locator("[data-database-migrate]").click();
+        await panel.getByText(localized[code], { exact: true }).waitFor();
+        await panel.locator("[data-database-form]").waitFor({ state: "visible" });
+        assert.equal(await panel.locator('[data-database-field="hostname"]').inputValue(), target.hostname);
+        assert.equal(await panel.locator('[data-database-field="password"]').inputValue(), "boundary-password");
+        assert.equal(
+          await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("panda-database-operation:"))),
+          false,
+        );
+      }
+      assert.equal(planRequests, 2);
       await panel.locator("[data-database-review]").click();
       await page.evaluate(() => {
         window.__databaseOriginalSet = Storage.prototype.setItem;
@@ -112,7 +118,7 @@ try {
       });
       await panel.locator("[data-database-migrate]").click();
       await waitFor(async () => !(await panel.locator("[data-database-migrate]").isDisabled()));
-      assert.equal(migrationRequests, 1);
+      assert.equal(migrationRequests, 2);
       assert.equal(
         await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("panda-database-operation:"))),
         false,

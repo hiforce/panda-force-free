@@ -1,4 +1,4 @@
-import type { BuildEngine } from "../builds/engines.js";
+import type { BuildEngine } from "../build-protocol/engines.js";
 import type { DocumentEngine } from "../documents/contracts.js";
 import type { PresentationLabel } from "./labels.js";
 

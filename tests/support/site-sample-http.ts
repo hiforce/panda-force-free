@@ -1,3 +1,4 @@
+import { trustedBuildThemeCodec } from "../../src/shared/build-theme-integration/trusted.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,7 @@ export async function createSampleExecutorHttp(options: { native?: boolean } = {
       async cleanup() {},
     },
     () => {},
+    trustedBuildThemeCodec,
   );
   const handler = executionHandler(service, token),
     server = Bun.serve({

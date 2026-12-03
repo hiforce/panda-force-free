@@ -1,4 +1,5 @@
 import { isRecord } from "../../shared/records.js";
+import { harnessId } from "../../shared/engine/session-reference.js";
 import type { ClientRpc, RpcResults } from "../contracts/rpc.js";
 import type { SessionControlView } from "../contracts/session-workspace.js";
 import type { HarnessBrowserBoundary } from "../contracts/harness.js";
@@ -42,6 +43,9 @@ export function createHarnessBrowserBoundary() {
     },
     context() {
       return delegate?.context() ?? "codex";
+    },
+    sessionModelContext(threadId: string) {
+      return delegate ? delegate.sessionModelContext(threadId) : harnessId(threadId) ? null : "codex";
     },
     available() {
       return delegate?.available() ?? false;

@@ -102,10 +102,10 @@ try {
       assert.equal(await page.locator("#permissionMenu").isVisible(), false);
       assert.equal(await page.locator("#composerSettingsButton").evaluate((e) => e === document.activeElement), true);
       await openComposerSettings(page, "model");
-      await check("#modelMenu", "main");
-      await page.locator("#modelSubmenuButton").click();
-      await check("#modelMenu", "models");
-      await page.locator("#modelMenuBack").click();
+      await check("#sessionSettingsDialog", "model");
+      await page.locator("#sessionSettingsDialog [data-settings-back]").click();
+      await page.locator("#sessionSettingsDialog").waitFor({ state: "hidden" });
+      await page.locator("#composerSettingsMenu").waitFor();
       await page.keyboard.press("Escape");
       assert.equal(await page.locator("#composerSettingsButton").evaluate((e) => e === document.activeElement), true);
       await page.evaluate(() =>
@@ -132,9 +132,10 @@ try {
         await page.locator("#permissionMenu").evaluate((e) => e.closest("#permissionPicker") !== null),
         true,
       );
-      await openComposerSettings(page, "model");
-      await page.locator(".window-brand strong").click();
-      assert.equal(await page.locator("#modelMenu").isVisible(), false);
+      await openComposerSettings(page, "permissions");
+      if (width < 768) await page.locator(".workbench-mobile-nav button:visible").first().tap();
+      else await page.locator(".window-brand strong").click();
+      await page.locator("#permissionMenu").waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
       results.push({ width, height, locale, menus, confirmationPreserved: true, keyboardRecovery: true });
       await context.close();

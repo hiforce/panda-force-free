@@ -7,10 +7,13 @@ import { join } from "node:path";
 import {
   initializeDatabaseHostRecovery,
   type DatabaseHostRecoveryMarker,
-} from "../../src/server/database/management/host-recovery.js";
-import { DatabaseManagementState, type StoredDatabaseOperation } from "../../src/server/database/management/state.js";
-import { DatabaseManagementService } from "../../src/server/database/management/service.js";
-import { databaseManagementRoutes } from "../../src/server/database/management/routes.js";
+} from "../../src/server/application/database/management/host-recovery.js";
+import {
+  DatabaseManagementState,
+  type StoredDatabaseOperation,
+} from "../../src/server/application/database/management/state.js";
+import { DatabaseManagementService } from "../../src/server/application/database/management/service.js";
+import { databaseManagementRoutes } from "../../src/server/application/database/management/routes.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { recoverDatabaseOperation } from "../../src/server/database/recover.js";
 

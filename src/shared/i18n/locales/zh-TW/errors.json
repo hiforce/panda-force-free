@@ -2,6 +2,7 @@
   "bridgeConnectionInterrupted": "與 PandaForce 的連線中斷，暫時無法確認請求結果。",
   "bridgeInvalidResponse": "PandaForce 的回應無法讀取，暫時無法確認請求結果。",
   "messageNotSentConnectionInterrupted": "訊息傳送前連線中斷，內容已保留，請在連線恢復後重試。",
+  "messageNotSentPreparationTimeout": "對話準備逾時，訊息尚未傳送，內容已保留。請重試。",
   "couldNotEnableBrowserNotifications": "無法開啟瀏覽器通知",
   "couldNotSubmitTheDecisionTheRequestIsStillWaiting": "決定提交失敗，審批仍在等待，請重試。",
   "projectNotFound": "專案不存在",

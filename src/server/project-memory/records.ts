@@ -1,8 +1,6 @@
-import type { MemoryMaterialHit } from "../../shared/project-memory/materials.js";
-import type { MemoryPolicy, MemoryEntry, MemorySourcePolicy } from "../../shared/project-memory/contracts.js";
+import type { MemoryPolicy, MemorySourcePolicy } from "../../shared/project-memory/contracts.js";
 import { createHash } from "node:crypto";
-import type { HarnessConversation } from "../../shared/harness/contracts.js";
-import type { ProjectSessionCheckpoint } from "../projects/session-membership.js";
+import type { ProjectSessionCheckpoint } from "../conversation-history/session-membership.js";
 import type { MemoryClaim } from "./rules.js";
 
 export const policyKind = "project-memory-policy";
@@ -17,6 +15,12 @@ export const nativeMemoryKind = "memory-native-source";
 export const nativeMemoryKey = (id: string) => `memory-native-source:${id}`;
 export const conversationKey = (id: string) => `conversation:${id}`;
 export const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export function nativeMemoryIdentity(...parts: string[]) {
+  const hash = digest(parts).slice(0, 32);
+  return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20)].join("-");
+}
+export const nativeMemorySourceId = (id: string) => nativeMemoryIdentity("native-memory", id);
 export const namespace = (owner: string, projectId: string) => `pm:${digest([owner, projectId])}`;
 export const policyKey = (owner: string, projectId: string) => `memory-policy:${namespace(owner, projectId)}`;
 
@@ -46,11 +50,6 @@ export interface MemoryJob {
   modelOnly?: true;
   modelStarted?: true;
 }
-export type MemoryConversation = Pick<
-  HarnessConversation,
-  "id" | "owner" | "projectId" | "revision" | "cwd" | "archivedAt" | "historyBytes" | "lastSeq"
-> &
-  Partial<Pick<HarnessConversation, "title" | "activeRunId" | "memoryPrivate">> & { nativeId?: string };
 export interface MemoryOrder {
   id: string;
   recordedAt: number;
@@ -93,21 +92,4 @@ export type MemoryEvidence = EvidenceRecord &
         packageId?: never;
       }
   );
-export interface MemoryRecall {
-  id: string;
-  version: string;
-  sources: MemoryEntry["sources"];
-  packages?: string[];
-  manual?: string[];
-  team?: true;
-  projectId?: string;
-  event?: MemoryEntry["event"];
-  material?: Omit<MemoryMaterialHit, "excerpt">;
-  visual?: true;
-}
-export interface MemoryReceipt {
-  runId: string;
-  nativeSessionId: string;
-  status: "possible" | "sent" | "indexUnavailable";
-  references: MemoryRecall[];
-}
+export type { MemoryConversation, MemoryRecall, MemoryReceipt } from "../conversation-history/memory.js";

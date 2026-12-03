@@ -184,7 +184,7 @@
   margin: 4px 0 12px;
 }
 .project-error {
-  color: var(--app-error, #ce4242);
+  color: var(--app-error, var(--pf-form-error));
   font-size: 13px;
   white-space: pre-wrap;
 }
@@ -313,7 +313,7 @@
   border-radius: 999px;
   background: var(--pf-card);
   color: var(--pf-ink);
-  box-shadow: 0 5px 20px #0002;
+  box-shadow: 0 5px 20px var(--pf-floating-shadow-color);
   font: 600 13px/1.5 system-ui;
   cursor: pointer;
 }
@@ -387,7 +387,7 @@
 }
 .approval-submit-error {
   padding: 0 16px 12px;
-  color: var(--app-error, #ce4242);
+  color: var(--app-error, var(--pf-form-error));
   font-size: 12px;
 }
 

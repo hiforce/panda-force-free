@@ -1,12 +1,12 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import { DocumentRuntimeLoader, RuntimeLoadError } from "../documents/runtime-loader.js";
-import { isModuleNetworkError } from "../documents/module-network-error.js";
-import { setMessageHtml } from "../i18n.js";
+import { LazyRuntime, RuntimeLoadError } from "../core/lazy-runtime.js";
+import { isModuleNetworkError } from "../core/module-network-error.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { escapeHtml } from "../../shared/html.js";
 import type { settingsPageFactories } from "./runtime.js";
-import type { SettingsPageMount } from "./contracts.js";
+import type { SettingsPageMount } from "../contracts/settings-page.js";
 
-const runtime = new DocumentRuntimeLoader<typeof import("./runtime.js")>({
+const runtime = new LazyRuntime<typeof import("./runtime.js")>({
   prime: async () => {},
   isTransferFailure: isModuleNetworkError,
   evaluate: (entry) => (entry ? import("/settings-pages.bundle.js?retry=1") : import("/settings-pages.bundle.js")),

@@ -1,4 +1,4 @@
-import { storage, STORAGE_KEYS } from "../storage.js";
+import { storage, STORAGE_KEYS } from "../core/storage.js";
 import type { DocumentDetail } from "../../shared/documents/contracts.js";
 import { normalizeRichBody, type RichDocumentBody } from "../../shared/documents/rich-body.js";
 import { stableJson } from "../../shared/stable-json.js";
@@ -49,6 +49,25 @@ export class DocumentDrafts {
     if (this.identity) storage.removeSession(STORAGE_KEYS.documentDraftFor(this.identity, id));
   }
 }
+/** Debounce one editor's automatic save; the caller owns eligibility and retries. */
+export class DocumentSaveSchedule {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  cancel() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  update(delay: number, save: (() => void) | null) {
+    this.cancel();
+    if (save)
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        save();
+      }, delay);
+  }
+}
+
 export function revisionDraft(detail: DocumentDetail): DocumentDraft {
   return {
     revision: detail.document.revision,

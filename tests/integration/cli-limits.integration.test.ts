@@ -5,6 +5,8 @@ import { createRouter } from "../../src/server/http/router.js";
 import { cliApiRoute, cliRegistrationRoutes } from "../../src/server/cli/integration/http.js";
 import { CliCredentials } from "../../src/server/cli/auth/service.js";
 import { openCliCredentialStore } from "../../src/server/cli/auth/sqlite.js";
+import { createCliFeature } from "../../src/server/cli/integration/feature.js";
+import { serveRoutes } from "../support/routing-fixture.js";
 
 test("timed-out work retains its admission slot until it really stops; incomplete request bodies are terminated", async () => {
   const db = openCliCredentialStore(":memory:"),
@@ -138,3 +140,76 @@ test("late project authorization after a registration timeout cannot issue a hid
     db.close();
   }
 });
+
+test("CLI shutdown drains a browser registration and closes storage exactly once", async () => {
+  const db = openCliCredentialStore(":memory:");
+  const entered = Promise.withResolvers<void>();
+  const authorize = Promise.withResolvers<void>();
+  let closes = 0;
+  let failures = 0;
+  const feature = createCliFeature({
+    stateRoot: "/unused",
+    database: {
+      store: db.store,
+      close() {
+        closes++;
+        db.close();
+      },
+    },
+    owner: () => "fixture-owner",
+    async authorize(owner, project) {
+      expect(owner).toBe("fixture-owner");
+      expect(project).toBe("personal");
+      entered.resolve();
+      await authorize.promise;
+    },
+    commands: {},
+    report() {
+      failures++;
+    },
+  });
+  expect(failures).toBe(0);
+  try {
+    await serveRoutes(feature.routes, async (base) => {
+      const url = base + "/api/cli/clients";
+      const inFlight = fetch(url, {
+        method: "POST",
+        headers: { origin: base, "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Registration draining at shutdown",
+          kind: "cli",
+          projects: ["personal"],
+          capabilities: ["content:read"],
+          expiresInDays: 1,
+        }),
+        signal: AbortSignal.timeout(4000),
+      });
+      try {
+        await Promise.race([
+          entered.promise,
+          inFlight.then(() => {
+            throw new Error("Registration completed before authorization");
+          }),
+        ]);
+        const closing = feature.close();
+        const rejected = await fetch(url);
+        expect(rejected.status).toBe(503);
+        expect(rejected.headers.get("connection")).toBe("close");
+        expect(await rejected.json()).toEqual({ schema: 1, error: { code: "unavailable" } });
+        expect(closes).toBe(0);
+        authorize.resolve();
+        const accepted = await inFlight;
+        expect(accepted.status).toBe(201);
+        expect(await accepted.json()).toHaveProperty("apiKey");
+        await closing;
+        expect(closes).toBe(1);
+      } finally {
+        authorize.resolve();
+      }
+    });
+  } finally {
+    authorize.resolve();
+    await feature.close();
+  }
+  expect(closes).toBe(1);
+}, 10000);

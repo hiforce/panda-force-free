@@ -5,7 +5,7 @@ const generated = new Set([
   "src/server/creative/assets/vendor/css-tokenizer.js",
   "src/server/materials/vendor/pdf-parser.mjs",
   "src/server/creative/assets/vendor/css-tokenizer.d.ts",
-  "src/client/dom-elements.d.ts",
+  "src/client/core/dom-elements.d.ts",
   "src/client/contracts/state-grants.d.ts",
   "src/shared/i18n/messages.d.ts",
   "src/shared/i18n/catalogs.js",

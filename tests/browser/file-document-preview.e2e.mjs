@@ -21,7 +21,10 @@ try {
       const context = await browser.newContext({ viewport: { width, height: 900 }, locale });
       await fixture.signIn(context);
       const api = async (path, data, method = "get") => {
-        const response = await context.request[method](fixture.base + path, { data });
+        const response = await context.request[method](fixture.base + path, {
+          data,
+          headers: { Origin: fixture.base },
+        });
         assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       };
@@ -145,7 +148,7 @@ try {
       await page.locator('#authoringDocumentDialog button[type="submit"]').click();
       await waitFor(async () => (await api("/api/project-documents/editor?" + scope)).draft.dirty === false);
       await page.locator('[data-doc-action="preview"]').click();
-      if (width < 700) await page.locator('[data-authoring-action="reader-directory"]').click();
+      if (width < 700) await page.locator('[data-authoring-action="reader-directory"]:visible').click();
       await page.locator(`[data-tree-id="${id}"] .document-tree-more`).click();
       await page.locator('[data-node-command="new-child"]').click();
       await page.locator('.document-rich-content[contenteditable="true"]').waitFor();

@@ -1,21 +1,25 @@
+import { sqliteReadQueries, type ReadQueries } from "../../database/read-queries.js";
 import { assertWorkflowUnsealed } from "./workflow-lineage-read.js";
 import type { Database } from "bun:sqlite";
 import type { WorkflowCancellation, WorkflowPhase } from "../../../shared/delivery/workflow.js";
 import { DeliveryError } from "../errors.js";
 
 export function assertWorkflowContinuing(db: Database, id: string) {
-  assertWorkflowUnsealed(db, id);
+  assertWorkflowUnsealed(sqliteReadQueries(db), id);
   if (db.query("SELECT jobId FROM publication_cancellations WHERE jobId=?").get(id))
     throw new DeliveryError("cancelled", 409);
 }
 
 /** A stop request does not revoke the current lease or erase an in-flight operation's receipt. */
 export class WorkflowCancellations {
+  private readonly reads: ReadQueries;
   constructor(
     private db: Database,
     private kind: string,
     private now = Date.now,
-  ) {}
+  ) {
+    this.reads = sqliteReadQueries(db);
+  }
   get(id: string): WorkflowCancellation | null {
     return this.db
       .query<WorkflowCancellation, [string]>("SELECT actor,requestedAt FROM publication_cancellations WHERE jobId=?")
@@ -34,7 +38,7 @@ export class WorkflowCancellations {
           .get(id, owner, this.kind);
         if (!row) throw new DeliveryError("notFound", 404);
         if (this.get(id) || row.phase === "cancelled") return;
-        assertWorkflowUnsealed(this.db, id);
+        assertWorkflowUnsealed(this.reads, id);
         if (row.phase === "completed") throw new DeliveryError("conflict", 409);
         this.db
           .query("INSERT INTO publication_cancellations(jobId,actor,requestedAt) VALUES(?,?,?)")

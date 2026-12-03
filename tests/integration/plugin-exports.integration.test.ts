@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { exampleThemePackage } from "../support/theme-package.mjs";
 import type { PluginInstallReview, PluginRegistrySnapshot } from "../../src/shared/plugins/registry.js";
 import type { PluginExportRef } from "../../src/shared/plugins/exports.js";
@@ -7,26 +8,14 @@ import type { TemplateCatalogPage } from "../../src/shared/templates/catalog.js"
 
 test("template selection and individual lifecycle are authenticated, reviewed, durable and reflected by real consumer catalogs", async () => {
   const app = await createAppFixture(),
-    cookies = new Map<string, string>();
+    http = authenticatedHttp(app.base);
   async function call<T = { code: string }>(
     path: string,
     body?: unknown,
     method = body === undefined ? "GET" : "POST",
     origin?: string,
   ) {
-    const response = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": "application/json",
-        ...(origin ? { origin } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
+    const response = await http.request(path, body, method, { origin: origin ?? app.base });
     return { status: response.status, body: (await response.json()) as T };
   }
   const value = exampleThemePackage(),
@@ -38,7 +27,8 @@ test("template selection and individual lifecycle are authenticated, reviewed, d
       401,
     );
     await call("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
-    await call("/api/auth/setup", { username: "fixture-owner" });
+    expect((await call("/api/auth/setup", { username: "fixture-owner" })).status).toBe(200);
+    await http.chooseSQLiteIfNeeded();
     const catalog = (await call<TemplateCatalogPage>("/api/template-catalog?limit=2")).body;
     // The complete catalog includes seven original resources and eighteen bundled authoring skills.
     expect(catalog.total).toBe(25);

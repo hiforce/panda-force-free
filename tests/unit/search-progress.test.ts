@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openSearchDatabase } from "../../src/server/search/storage/database.js";
 import { SearchJobs } from "../../src/server/search/storage/jobs.js";
+import type { BuildUpdate } from "../../src/server/search/storage/progress.js";
 import { SearchSourceRegistry } from "../../src/server/search/storage/registry.js";
 import { DEFAULT_SEARCH_SETTINGS } from "../../src/shared/search/validation.js";
 
@@ -21,6 +22,9 @@ test("index progress survives restart, coalesces repeated rebuilds and rejects l
     expect(jobs.progress(first, { phase: "text", completed: 12, total: 80 })).toBeTrue();
     expect(jobs.progress(first, { phase: "text", completed: 3, total: 80 })).toBeFalse();
     expect(jobs.progress(first, { phase: "reading", completed: 0, total: null })).toBeFalse();
+    expect(
+      jobs.progress(first, { phase: "constructor" as BuildUpdate["phase"], completed: 1, total: null }),
+    ).toBeFalse();
     expect(jobs.progress(first, { phase: "text", completed: 81, total: 80 })).toBeFalse();
     const saved = jobs.view(jobs.get(scope)).progress;
     expect(saved).toMatchObject({ phase: "text", completed: 12, total: 80, startedAt: 1000 });

@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SearchResourceInventoryView } from "../../shared/search/resource-inventory.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { searchRequest } from "./api.js";
 import { vectorStorageResultHtml } from "./vector-storage-view.js";
 

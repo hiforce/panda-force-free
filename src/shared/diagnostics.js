@@ -1,3 +1,5 @@
+// @ts-check
+
 import { errorCode, errorStatus, isTransportSwitch } from "./errors.js";
 
 /** @type {Map<string, number>} */

@@ -43,7 +43,11 @@ export function createVectorMaintenance(options: {
       }
       const active = new Set((await connections.knowledge()).filter((k) => used.has(k.id)).map((k) => k.vectors)),
         entries: ResourceScanTarget[] = [];
-      for (const connection of (await connections.list()).filter((c) => c.kind === "milvus")) {
+      const seen = new Set<string>();
+      for (const connection of await connections.list()) {
+        if (seen.has(connection.id)) continue;
+        seen.add(connection.id);
+        if (connection.kind !== "milvus") continue;
         const owner = vectorResourceOwner(await connections.http(connection.id), instance, resources, seals, report);
         entries.push({
           connection: connection.id,

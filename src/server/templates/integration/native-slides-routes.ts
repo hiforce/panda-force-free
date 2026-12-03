@@ -1,10 +1,11 @@
 import type { Route, RouteContext } from "../../http/router.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { respondBinaryDownload } from "../../http/binary-download.js";
 import { templateObject, templateChoice } from "../../../shared/templates/portable/validation.js";
 import { NativeSlidesTemplateError } from "../../../shared/slides/templates.js";
-import { templateManagementProtection } from "./protect.js";
+import { withTemplateManagementPolicy } from "./protect.js";
 import type { NativeSlidesServicePort } from "../../slides/templates/service.js";
 function reference(url: URL) {
   if (
@@ -20,20 +21,19 @@ export function nativeSlidesRoutes(
   service: NativeSlidesServicePort,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  const protect = templateManagementProtection(owner);
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/templates/native-slides",
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         if (url.search) throw new NativeSlidesTemplateError("invalidInput");
         respondJson(res, 200, await service.snapshot(actor));
-      }),
+      },
     },
-    ...["detail", "content", "original", "export"].map((action) => ({
+    ...["detail", "content", "original", "export"].map((action): OwnedRoute => ({
       path: `/api/templates/native-slides/${action}`,
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         const ref = reference(url);
         if (action === "detail") return respondJson(res, 200, await service.detail(actor, ref));
         await service.with(actor, ref, async (template) => {
@@ -56,12 +56,12 @@ export function nativeSlidesRoutes(
               : "application/vnd.openxmlformats-officedocument.presentationml.presentation",
           );
         });
-      }),
+      },
     })),
-    ...["prepare", "part", "review", "install"].map((action) => ({
+    ...["prepare", "part", "review", "install"].map((action): OwnedRoute => ({
       path: `/api/templates/native-slides/${action}`,
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
+      handler: async ({ req, url, res }, actor) => {
         if (url.search) throw new NativeSlidesTemplateError("invalidInput");
         const input = await readJsonBody(req, action === "prepare" || action === "part" ? 8192 : 8 * 1024 * 1024);
         const value =
@@ -73,12 +73,12 @@ export function nativeSlidesRoutes(
                 ? await service.review(actor, input)
                 : await service.install(actor, input);
         respondJson(res, action === "install" ? 201 : 200, value);
-      }),
+      },
     })),
     {
       path: "/api/templates/native-slides/state",
       method: "PUT",
-      handler: protect(async ({ req, url, res }, actor) => {
+      handler: async ({ req, url, res }, actor) => {
         if (url.search) throw new NativeSlidesTemplateError("invalidInput");
         const input = templateObject(await readJsonBody(req, 4096), ["reference", "action", "expectedRevision"]);
         respondJson(res, 200, {
@@ -90,7 +90,8 @@ export function nativeSlidesRoutes(
           ),
           revision: (await service.snapshot(actor)).revision,
         });
-      }),
+      },
     },
   ];
+  return withTemplateManagementPolicy(routes, owner);
 }

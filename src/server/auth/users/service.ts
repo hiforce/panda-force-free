@@ -52,19 +52,18 @@ export class LocalAccounts {
     private readonly repository: LocalUserRepository,
     private readonly auth: Pick<AuthState, "administrator">,
   ) {}
-  async administratorPassword() {
-    const value = (await this.repository.settings()).administratorPassword;
-    if (value && !isStoredPassword(value)) throw new AccountError("unavailable", 503);
-    return value;
+  async administratorPasswordSnapshot() {
+    const { revision, administratorPassword: password } = await this.repository.settings();
+    if (!Number.isSafeInteger(revision) || revision < 0 || (password && !isStoredPassword(password)))
+      throw new AccountError("unavailable", 503);
+    return { revision, password };
   }
-  async runtimePrincipal(owner: string) {
+  async runtimeAccount(owner: string) {
     for (const user of await this.repository.list()) {
       if (identity(user).owner !== owner) continue;
-      if (!user.enabled) throw new AccountError("forbidden", 403);
-      return { owner, administrator: user.role === "admin" };
+      return { enabled: user.enabled, role: user.role };
     }
-    // Installation and authenticated federation identities retain their existing host-workspace policy.
-    return { owner, administrator: true };
+    return null;
   }
   async passwordResetAvailable() {
     return Boolean((await this.repository.settings()).smtp);

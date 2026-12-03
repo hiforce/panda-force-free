@@ -1,9 +1,9 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { ContentProject } from "./workspace.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { projectOverviewHeading } from "./project-view.js";
-import { setMessageHtml, messageHtml } from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+import { projectOverviewHeading } from "../ui/project-overview.js";
+import { setMessageHtml, messageHtml } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { accountsApi } from "../accounts/api.js";
 import { AccountEditor } from "../accounts/controller.js";
 import { deliveryApi } from "../delivery/api.js";

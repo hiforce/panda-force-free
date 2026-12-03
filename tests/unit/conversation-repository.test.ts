@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createConversationRepository } from "../../src/client/conversation-repository.js";
+import { createConversationRepository } from "../../src/client/conversation-history/repository.js";
 
 const deferred = () => {
   let resolve;
@@ -32,6 +32,12 @@ function fixture(overrides = {}) {
   return { repository: createConversationRepository({ persistent }), writes };
 }
 describe("conversation repository lifecycle", () => {
+  test("rejects capacities that cannot make progress on eviction", () => {
+    const persistent = { put: async () => true };
+    for (const maxThreads of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => createConversationRepository({ persistent, maxThreads })).toThrow(RangeError);
+  });
+
   test("cannot resurrect a deleted session from an in-flight persistent read", async () => {
     const read = deferred(),
       { repository } = fixture({ get: () => read.promise });

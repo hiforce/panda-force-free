@@ -3,7 +3,8 @@ import type { Route, RouteContext } from "../../http/router.js";
 import { RasterCoverBusyError, RasterCoverRenderer, respondRasterCover } from "../../media/raster-cover.js";
 import type { SkillCatalog } from "../catalog/service.js";
 import { SkillRegistryError } from "../errors.js";
-import { skillManagementProtection } from "./protect.js";
+import { withSkillManagementPolicy } from "./protect.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 
 export function skillArtwork(renderer: RasterCoverRenderer) {
   return async (pack: VerifiedSkillPack) => {
@@ -26,11 +27,11 @@ export function skillArtworkRoutes(
   renderer: RasterCoverRenderer,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/skill-packs/cover",
       method: "GET",
-      handler: skillManagementProtection(owner)(async ({ req, res, url }) => {
+      handler: async ({ req, res, url }) => {
         const params = url.searchParams,
           keys = ["id", "version", "digest", "exportId"];
         if (
@@ -52,7 +53,8 @@ export function skillArtworkRoutes(
           `cover-read;dur=${(loaded - started).toFixed(1)}, cover-render;dur=${(performance.now() - loaded).toFixed(1)}`,
         );
         respondRasterCover(req, res, cover, { immutable: true });
-      }),
+      },
     },
   ];
+  return withSkillManagementPolicy(routes, owner);
 }

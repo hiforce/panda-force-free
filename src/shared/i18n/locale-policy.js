@@ -1,3 +1,5 @@
+// @ts-check
+
 export const DEFAULT_LOCALE = "en";
 export const LOCALE_PREFERENCE_KEY = "panda-force-locale";
 /** @type {readonly import("./contracts.js").SupportedLocale[]} */
@@ -14,6 +16,7 @@ export function isSupportedLocale(value) {
   return SUPPORTED_LOCALES.some((entry) => entry.code === value);
 }
 
+/** @param {unknown} value */
 export function canonicalLocale(value) {
   try {
     return Intl.getCanonicalLocales(String(value || "").replaceAll("_", "-"))[0] || null;

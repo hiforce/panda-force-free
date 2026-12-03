@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { PersonalContent } from "../../src/server/creative/personal.js";
+import { PersonalContent } from "../../src/server/application/personal-content.js";
 import { fileKnowledgeGenerationSource } from "../../src/server/knowledge/integration/generation-content.js";
 import { KnowledgeGenerationSettings } from "../../src/server/knowledge/generation/service.js";
 import { KnowledgeGenerationPolicies } from "../../src/server/knowledge/storage/generation-policies.js";

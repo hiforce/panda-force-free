@@ -41,7 +41,10 @@ try {
       async function api(path, data, method = data === undefined ? "get" : "post") {
         const response = await context.request[method](app.base + path, {
           ...(data === undefined ? {} : { data: data instanceof Uint8Array ? Buffer.from(data) : data }),
-          ...(data instanceof Uint8Array ? { headers: { "content-type": "application/octet-stream" } } : {}),
+          headers: {
+            Origin: app.base,
+            ...(data instanceof Uint8Array ? { "content-type": "application/octet-stream" } : {}),
+          },
         });
         assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
         return response.json();

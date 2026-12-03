@@ -1,7 +1,7 @@
 import type { CreationTaskView } from "../../shared/creation/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 /** One title and one metadata line keep recent work readable without repeating the brief. */
 export function creationRecordTitle(task: CreationTaskView) {

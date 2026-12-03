@@ -35,6 +35,7 @@ const databaseErrorMessages: Record<string, MessageId> = {
   databaseSchemaDrift: "database.databaseSchemaDrift",
   migrationAlreadyRunning: "database.migrationAlreadyRunning",
   migrationPlanExpired: "database.migrationPlanExpired",
+  migrationTargetChanged: "database.migrationTargetChanged",
   migrationTargetAlreadyOwned: "database.migrationTargetAlreadyOwned",
   migrationSourceChanged: "database.migrationSourceChanged",
   migrationVerificationFailed: "database.migrationVerificationFailed",

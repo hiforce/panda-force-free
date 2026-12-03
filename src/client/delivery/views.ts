@@ -2,7 +2,7 @@ import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { SitePublication, PublicationPhase } from "../../shared/delivery/contracts.js";
 import type { PublicationConnection } from "../../shared/connections/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 export const phases: Record<PublicationPhase, MessageId> = {
   prepared: "delivery.prepared",

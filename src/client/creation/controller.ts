@@ -1,16 +1,17 @@
 import { LazyCreativeAssetsPanel } from "../creative/assets-lazy.js";
-import { createRuntimeModelField } from "../harness/model-field.js";
+import { createRuntimeModelField } from "../runtime-models/model-field.js";
 import type { CreationAvailability, CreationTaskView, CreationArtifact } from "../../shared/creation/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { setMessageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, errorText } from "../i18n/index.js";
 
 import { creationApiFor, CreationApiError } from "./api.js";
-import { CreationDrafts } from "./drafts.js";
-import { CreationSubmission } from "./submission.js";
+import { CreationDrafts } from "../creation-drafts/store.js";
+import { CreationSubmission, creationPanelDraft, creationPanelRequest } from "./submission.js";
 import { CreationSkills } from "./skills.js";
-import { CreationCards } from "./cards.js";
+import { CreationPanelTasks } from "./panel-tasks.js";
 import { creationFrame, creationLoadingFrame, type CreationLocation } from "./views.js";
 import { defaultCreationOutput } from "../../shared/creation/default-output.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
 
 export interface CreationContext {
   projectId: string;
@@ -22,92 +23,84 @@ export interface CreationContext {
   manual(parentId: string | null): Promise<void>;
   history?: boolean;
   prompt?: string;
+  draft?: CreationDrafts;
   submitOnOpen?: boolean;
   closed?(): void;
 }
+function creationDraft(context: CreationContext, identity: string) {
+  return context.draft ?? new CreationDrafts(identity, context.projectId);
+}
+
 /** Owns one project panel and its fetch generation. Draft identity, skill fields and task cards have separate owners. */
 export class DocumentCreationPanel {
   private modelFields?: ReturnType<typeof createRuntimeModelField>;
-  private epoch = 0;
-  private reads = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private tasks?: CreationPanelTasks;
   private skills: CreationSkills | null = null;
-  private cards: CreationCards | null = null;
-  private afterClose: (() => void) | undefined;
+  private active?: { afterClose?: () => void; lifetime: AbortController };
   private readonly assets: LazyCreativeAssetsPanel;
+  private readonly modal: ModalDialog;
   constructor(
     private readonly t: Translate,
     private readonly identity: string,
-    private readonly dialog: HTMLDialogElement = document.createElement("dialog"),
+    dialog: HTMLDialogElement = document.createElement("dialog"),
   ) {
-    this.dialog.id = document.getElementById("projectDocumentCreation")
+    this.modal = new ModalDialog(dialog);
+    dialog.id = document.getElementById("projectDocumentCreation")
       ? "projectDocumentCreation-" + crypto.randomUUID()
       : "projectDocumentCreation";
-    this.assets = new LazyCreativeAssetsPanel(t, this.dialog.id + "Assets", identity);
-    this.dialog.className = "creation-dialog";
-    document.body.append(this.dialog);
-    this.dialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      this.close();
+    this.assets = new LazyCreativeAssetsPanel(t, dialog.id + "Assets", identity);
+    dialog.className = "creation-dialog";
+    document.body.append(dialog);
+    this.modal.interceptCancel(() => this.close());
+    dialog.addEventListener("close", () => {
+      if (!dialog.open) this.tasks?.close();
     });
-    this.dialog.addEventListener("click", (event) => {
+    dialog.addEventListener("click", (event) => {
       if ((event.target as Element).closest("[data-creation-close]")) this.close();
     });
   }
   close() {
-    const closed = this.afterClose;
-    this.afterClose = undefined;
-    this.epoch++;
-    this.reads++;
-    clearTimeout(this.timer);
+    const current = this.active;
+    this.active = undefined;
+    current?.lifetime.abort();
+    this.tasks?.close();
+    this.tasks = undefined;
     this.assets.close();
     this.modelFields?.close();
     this.modelFields = undefined;
-    this.cards?.dispose();
-    this.cards = null;
     this.skills?.close();
     this.skills = null;
-    this.dialog.close();
-    this.dialog.replaceChildren();
-    closed?.();
+    this.modal.close();
+    this.modal.element.replaceChildren();
+    current?.afterClose?.();
   }
   async open(context: CreationContext) {
     this.close();
-    this.afterClose = context.closed;
+    const active = { afterClose: context.closed, lifetime: new AbortController() };
+    this.active = active;
     const creationApi = creationApiFor(context.projectId);
-    const epoch = this.epoch,
-      current = () => epoch === this.epoch && this.dialog.open;
-    setMessageHtml(this.dialog, creationLoadingFrame(this.t));
-    this.dialog.showModal();
+    const current = () => this.active === active && this.modal.element.open;
+    setMessageHtml(this.modal.element, creationLoadingFrame(this.t));
+    this.modal.show();
     let options: CreationAvailability;
     try {
-      options = await creationApi.options();
+      options = await creationApi.options(active.lifetime.signal);
     } catch {
       options = { state: "unavailable", profiles: [], defaultProfileId: null, defaultWorkflow: null, capabilities: [] };
     }
     if (!current()) return;
-    const store = new CreationDrafts(this.identity, context.projectId),
+    const store = creationDraft(context, this.identity),
       saved = store.load(),
-      valid = saved && (!saved.pending || saved.pending.projectId === context.projectId),
       submission = new CreationSubmission(
-        valid
-          ? saved
-          : {
-              prompt: "",
-              profileId: options.defaultProfileId ?? "",
-              parentId: context.parentId,
-              selections: [],
-              skillsVersion: 2,
-              pending: null,
-            },
+        creationPanelDraft(saved, context.projectId, options.defaultProfileId, context.parentId),
         store,
         creationApi,
       ),
-      get = <T extends HTMLElement>(selector: string) => this.dialog.querySelector<T>(selector)!;
+      get = <T extends HTMLElement>(selector: string) => this.modal.element.querySelector<T>(selector)!;
     const modelFields = createRuntimeModelField(this.t, "creation", () => remember());
     this.modelFields = modelFields;
     setMessageHtml(
-      this.dialog,
+      this.modal.element,
       creationFrame(this.t, options, context.locations, context.projectId === "personal", modelFields.html()),
     );
     const form = get<HTMLFormElement>("form.creation-compose"),
@@ -120,17 +113,13 @@ export class DocumentCreationPanel {
     prompt.value = submission.state.prompt;
     profile.value = submission.state.profileId;
     parent.value = submission.state.parentId ?? "";
-    let busy = false,
-      tasks: CreationTaskView[] = [],
-      focusedTask = "",
-      revealHistory = context.history === true;
+    let busy = false;
     const direct = context.submitOnOpen === true;
     form.hidden = direct;
     if (direct) {
       get(".creation-heading h2").textContent = this.t("projects.draftProgress");
       get(".creation-heading p").textContent = this.t("projects.draftProgressHint");
       get(".creation-history h3").textContent = this.t("projects.currentDraft");
-      get(".creation-history").hidden = true;
     }
     const notice = (text: string, failed = false) => {
         if (!current()) return;
@@ -164,30 +153,23 @@ export class DocumentCreationPanel {
             parentId: parent.value || null,
             selections: this.skills?.read() ?? [],
           });
+      };
+    const tasks = new CreationPanelTasks(this.modal.element, this.t, {
+      api: creationApi,
+      project: context.projectId,
+      direct,
+      revealHistory: context.history === true,
+      current,
+      report,
+      open: (artifact) => {
+        this.close();
+        if (artifact.kind === "document") void context.open(artifact.documentId).catch(report);
+        else if (context.openArtifact) void context.openArtifact(artifact).catch(report);
+        else
+          void this.assets.follow(artifact.projectId, artifact.assetId, async () => {}, artifact.version).catch(report);
       },
-      merge = (task?: CreationTaskView) => {
-        this.reads++;
-        if (!current() || !task) return;
-        tasks = [task, ...tasks.filter((value) => value.id !== task.id)].sort((a, b) => b.createdAt - a.createdAt);
-        cards.render(direct ? tasks.filter((value) => value.id === focusedTask) : tasks);
-      },
-      cards = new CreationCards(
-        get("[data-creation-tasks]"),
-        this.t,
-        merge,
-        (artifact) => {
-          this.close();
-          if (artifact.kind === "document") void context.open(artifact.documentId).catch(report);
-          else if (context.openArtifact) void context.openArtifact(artifact).catch(report);
-          else
-            void this.assets
-              .follow(artifact.projectId, artifact.assetId, async () => {}, artifact.version)
-              .catch(report);
-        },
-        report,
-        creationApi,
-      );
-    this.cards = cards;
+    });
+    this.tasks = tasks;
     this.skills = new CreationSkills(
       get("[data-creation-skills]"),
       this.t,
@@ -206,42 +188,19 @@ export class DocumentCreationPanel {
       this.close();
       void context.manual(target);
     };
-    const refresh = async () => {
-      clearTimeout(this.timer);
-      const read = ++this.reads;
-      try {
-        if (direct && !focusedTask) return;
-        const result = direct
-          ? { tasks: [(await creationApi.progress(focusedTask)).task] }
-          : await creationApi.list(context.projectId);
-        if (current() && read === this.reads) {
-          tasks = result.tasks;
-          cards.render(direct ? tasks.filter((value) => value.id === focusedTask) : tasks);
-          if (revealHistory) {
-            revealHistory = false;
-            get(".creation-history").scrollIntoView({ block: "start" });
-          }
-        }
-      } catch (error) {
-        if (current() && read === this.reads) report(error);
-      } finally {
-        if (current())
-          this.timer = setTimeout(
-            () => void refresh(),
-            document.visibilityState === "hidden"
-              ? 10000
-              : tasks.some((task) => ["queued", "running", "committing"].includes(task.state))
-                ? 1000
-                : 5000,
-          );
-      }
+    const accept = (task: CreationTaskView) => {
+      if (!submission.state.profileId) submission.state.profileId = options.defaultProfileId || "";
+      prompt.value = submission.state.prompt;
+      this.skills?.setSelected(submission.state.selections, true);
+      tasks.accept(task);
     };
-    get<HTMLButtonElement>("[data-creation-refresh]").onclick = () => void refresh();
     const send = async () => {
-      if (busy || submit.disabled) return;
+      if (!current() || busy || submit.disabled) return;
       if (!submission.state.pending) {
         await modelReady;
+        if (!current() || busy) return;
         if (!modelFields.ready()) {
+          form.hidden = false;
           report(new Error(this.t("harness.selectionError")));
           return;
         }
@@ -259,36 +218,20 @@ export class DocumentCreationPanel {
       }
       busy = true;
       controls();
-      this.reads++;
+      tasks.invalidate();
       try {
-        const task = await submission.send(() => {
-          const { prompt, profileId, parentId, selections } = submission.state;
-          return {
-            prompt,
-            profileId,
-            runtimeId: submission.state.runtimeId,
-            ...(submission.state.model ? { model: submission.state.model } : {}),
-            ...(submission.state.effort ? { effort: submission.state.effort } : {}),
-            parentId,
-            selections,
-            outputType: defaultCreationOutput(options),
-            dialogue: true,
-            id: crypto.randomUUID(),
+        const task = await submission.send(() =>
+          creationPanelRequest(submission.state, {
             projectId: context.projectId,
             treeVersion: context.treeVersion(),
             locale: document.documentElement.lang || "en",
-          };
-        });
+            outputType: defaultCreationOutput(options),
+          }),
+        );
         if (!current()) return;
-        if (!submission.state.profileId) submission.state.profileId = options.defaultProfileId || "";
-        prompt.value = submission.state.prompt;
-        this.skills?.setSelected(submission.state.selections, true);
-        focusedTask = task.id;
-        get(".creation-history").hidden = false;
-        merge(task);
+        accept(task);
         notice(this.t("creation.submitted"));
-        get(`[data-creation-task="${task.id}"]`).scrollIntoView({ block: "start" });
-        if (direct) void refresh();
+        tasks.scrollTo(task.id);
       } catch (error) {
         if (current()) {
           form.hidden = false;
@@ -322,18 +265,12 @@ export class DocumentCreationPanel {
       form.hidden = false;
       notice(this.t("creation.unavailable"));
     } else if (saved?.prompt && context.prompt === undefined) notice(this.t("creation.briefRecovered"));
-    if (!direct) void refresh();
+    if (!direct) tasks.start();
     if (submission.state.pending) {
       const accepted = await submission.confirm();
       if (current() && accepted) {
-        if (!submission.state.profileId) submission.state.profileId = options.defaultProfileId || "";
-        prompt.value = submission.state.prompt;
-        this.skills?.setSelected(submission.state.selections, true);
-        focusedTask = accepted.id;
-        get(".creation-history").hidden = false;
-        merge(accepted);
+        accept(accepted);
         controls();
-        if (direct) void refresh();
       } else if (current() && direct) await send();
     } else if (direct && options.state === "ready") await send();
     else prompt.focus({ preventScroll: true });

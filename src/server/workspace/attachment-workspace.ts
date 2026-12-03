@@ -11,7 +11,12 @@ import {
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { canonicalRoots, inside } from "../path-utils.js";
+import {
+  attachmentWorkspaceContext,
+  unavailableAttachmentWorkspaceContext,
+} from "../../shared/attachment-workspace.js";
+import { reportDiagnostic } from "../../shared/diagnostics.js";
+import { canonicalRoots, inside } from "../security/path-utils.js";
 
 /** Both the engine and HTTP service must mount the workspace at this same absolute path. */
 export function ensureAttachmentWorkspace(cwd: string, allowedRoots: readonly string[], threadId?: string) {
@@ -80,4 +85,18 @@ export function ensureAttachmentWorkspace(cwd: string, allowedRoots: readonly st
     work: threadId === undefined ? work : directory(work, threadId),
     output: threadId === undefined ? output : directory(output, threadId),
   };
+}
+
+/** Resolve only for inputs that use the shared workspace. An unavailable mount does not block the turn. */
+export async function attachmentInstructions(
+  cwd: () => string | Promise<string>,
+  allowedRoots: readonly string[],
+  id: string,
+) {
+  try {
+    return attachmentWorkspaceContext(ensureAttachmentWorkspace(await cwd(), allowedRoots, id));
+  } catch (error) {
+    reportDiagnostic("attachments.workspace", error);
+    return unavailableAttachmentWorkspaceContext();
+  }
 }

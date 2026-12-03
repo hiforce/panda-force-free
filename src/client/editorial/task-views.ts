@@ -1,7 +1,7 @@
 import { escapeHtml as e } from "../../shared/html.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { EditorialJobFailure, EditorialJobState } from "../../shared/editorial/jobs.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 import type { EditorialTasks } from "./tasks.js";
 import { reviewButton } from "./views.js";
 

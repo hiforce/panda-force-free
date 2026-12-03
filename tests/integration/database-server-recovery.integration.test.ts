@@ -3,15 +3,15 @@ import { SQL } from "bun";
 import { randomUUID } from "node:crypto";
 import { createServer, type AddressInfo } from "node:net";
 import { createAppFixture } from "../support/app-fixture.mjs";
-import { createApplicationDatabaseRegistry } from "../../src/server/database/application-registry.js";
+import { createApplicationDatabaseRegistry } from "../../src/server/application/database/application-registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { databaseConfiguration } from "../../src/server/database/config.js";
-import { DatabaseManagementState } from "../../src/server/database/management/state.js";
+import { DatabaseManagementState } from "../../src/server/application/database/management/state.js";
 import {
   claimApplicationDatabase,
   activateApplicationDatabase,
   databaseTargetHash,
-} from "../../src/server/database/migration/activation.js";
+} from "../../src/server/application/database/migration/activation.js";
 
 const guarded = test.skipIf(process.env.PANDA_FORCE_TEST_MYSQL_RECOVERY_DOCKER !== "1");
 guarded(
@@ -162,7 +162,15 @@ guarded(
       const status = async (path: string) =>
         (await fetch(app!.base + path, { headers: app!.headers, signal: AbortSignal.timeout(4000) })).status;
       expect(await status("/health/readiness")).toBe(200);
-      const catalog = await (await fetch(app.base + "/api/projects", { headers: app.headers })).json();
+      const setup = await fetch(app.base + "/api/auth/setup", {
+        method: "POST",
+        headers: { ...app.headers, Origin: app.base, "content-type": "application/json" },
+        body: JSON.stringify({ username: "recovery-owner" }),
+      });
+      expect(setup.status, await setup.text()).toBe(200);
+      const projectList = await fetch(app.base + "/api/projects", { headers: app.headers });
+      expect(projectList.status).toBe(200);
+      const catalog = await projectList.json();
       const created = await fetch(app.base + "/api/projects", {
         method: "POST",
         headers: { ...app.headers, "content-type": "application/json" },
@@ -173,7 +181,7 @@ guarded(
           revision: catalog.revision,
         }),
       });
-      expect(created.status).toBe(201);
+      expect(created.status, await created.text()).toBe(201);
       const before = await (await fetch(app.base + "/api/projects", { headers: app.headers })).json();
       expect(before.projects).toHaveLength(1);
       expect(before.projects[0].code).toBe("database-recovery-marker");

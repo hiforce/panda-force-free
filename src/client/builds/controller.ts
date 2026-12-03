@@ -2,11 +2,12 @@ import type { SiteThemeDescriptor } from "../../shared/presentation/themes.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentSpace } from "../../shared/documents/contracts.js";
 import type { SiteBuild, SiteBuildRequest, BuildAvailability } from "../../shared/builds/jobs.js";
-import { setMessageHtml, localizeText, errorText } from "../i18n.js";
+import { localizeText, errorText } from "../i18n/index.js";
 
 import { siteBuildApi, SiteBuildApiError } from "./api.js";
-import { createSitePreview } from "./preview.js";
-import { buildFrame, buildHistory, buildDetail, activeBuild } from "./views.js";
+import { activeBuild } from "./views.js";
+import { createSiteBuildWorkspaceView } from "./workspace-view.js";
+import { createBuildWorkspaceReads, type BuildWorkspaceMetadata } from "./workspace-reads.js";
 import type { DocumentPublicationScope } from "../documents/publication/port.js";
 import type { SiteSourceProfile } from "../../shared/sites/profile.js";
 import { createBuildThemeSelection } from "./theme-selection.js";
@@ -17,209 +18,69 @@ export function createSiteBuildWorkspace(
   t: Translate,
   delivery: { open(space: DocumentSpace, build: SiteBuild): void; close(): void },
 ) {
-  const preview = createSitePreview(t);
   const themeSelection = createBuildThemeSelection(t);
-  const dialog = document.createElement("dialog");
-  dialog.id = "siteBuildDialog";
-  dialog.className = "builds-dialog";
-  document.body.append(dialog);
-  let epoch = 0,
-    metadataReads = 0,
-    listReads = 0,
-    selected = "",
-    selection = 0,
-    busy = false,
-    signature = "",
-    view = "logs";
+  const view = createSiteBuildWorkspaceView(t, themeSelection);
+  const { dialog, get, notice } = view;
+  let epoch = 0;
+  let selected = "";
+  let busy = false;
   let projectId: string | undefined;
-  let space: DocumentSpace | null = null,
-    current: SiteBuild | null = null,
-    jobs: SiteBuild[] = [];
-  let themes: SiteThemeDescriptor[] = [],
-    defaults: Record<string, string> = {};
+  let reads: ReturnType<typeof createBuildWorkspaceReads> | undefined;
+  let space: DocumentSpace | null = null;
+  let current: SiteBuild | null = null;
+  let jobs: SiteBuild[] = [];
+  let themes: SiteThemeDescriptor[] = [];
+  let defaults: Record<string, string> = {};
   let sourceProfile: SiteSourceProfile | null = null;
-  let availability: BuildAvailability = { state: "unconfigured", engines: {} },
-    previous: Element | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined,
-    pending: SiteBuildRequest | null = null;
-  const get = <T extends Element>(query: string) => dialog.querySelector<T>(query)!;
+  let availability: BuildAvailability = { state: "unconfigured", engines: {} };
+  let pending: SiteBuildRequest | null = null;
+
   function close() {
     delivery.close();
     themeSelection.close();
-    preview.clear();
+    view.clearPreview();
     epoch++;
-    metadataReads++;
-    listReads++;
-    selection++;
-    clearTimeout(timer);
-    dialog.close();
+    reads?.dispose();
+    reads = undefined;
     space = null;
     projectId = undefined;
     current = null;
-    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-  }
-  function notice(value: string, error = false) {
-    const target = get<HTMLElement>("#buildNotice");
-    if (target) {
-      target.textContent = value;
-      target.dataset.error = String(error);
-    }
+    view.close();
   }
   function report(error: unknown) {
     notice(errorText(error instanceof SiteBuildApiError ? error.payload : null, t, "builds.unavailable"), true);
   }
   function controls() {
-    const engine = get<HTMLSelectElement>("#build-engine")?.value;
-    const reference = space?.theme === "default" ? defaults[engine] : space?.theme;
-    const theme = themes.find((item) => `${item.id}@${item.version}` === reference);
-    const chosen = themeSelection.current(engine, theme),
-      compatible = chosen.compatible;
-    const create = get<HTMLButtonElement>("#createSiteBuild");
-    if (create) {
-      create.disabled =
-        busy ||
-        !compatible ||
-        (chosen.native
-          ? !availability.nativeResources
-          : !availability.themes || (theme?.kind === "installed" && !availability.trustedThemes)) ||
-        (Boolean(sourceProfile) &&
-          (!availability.siteProjects || !sourceProfile?.editions[get<HTMLInputElement>("#build-locale").value])) ||
-        availability.state !== "ready" ||
-        !availability.engines[engine as "hexo" | "docusaurus"];
-      if (create.dataset.creating !== String(busy)) {
-        create.dataset.creating = String(busy);
-        localizeText(create, busy ? "builds.creating" : "builds.build", undefined, t);
-      }
-    }
-    for (const button of dialog.querySelectorAll<HTMLButtonElement>("[data-build-action]")) {
-      button.disabled = busy && !["close", "preview", "logs", "snapshot"].includes(button.dataset.buildAction!);
-    }
-    if (get("#buildPreset")) get<HTMLElement>("#buildPreset").textContent = chosen.label;
-    if (get("#buildThemeHint"))
-      get<HTMLElement>("#buildThemeHint").textContent =
-        chosen.native && !availability.nativeResources && availability.state === "ready"
-          ? t("builds.resourceBuildExecutorRequired")
-          : !chosen.native && !availability.themes && availability.state === "ready"
-            ? t("builds.themeExecutorRequired")
-            : !chosen.native && theme?.kind === "installed" && !availability.trustedThemes
-              ? t("builds.trustedThemeExecutorRequired")
-              : sourceProfile && !availability.siteProjects
-                ? t("builds.sourceProjectExecutorRequired")
-                : sourceProfile && !sourceProfile.editions[get<HTMLInputElement>("#build-locale").value]
-                  ? t("documents.sourceEditionMissing")
-                  : !compatible
-                    ? t("builds.incompatibleTheme")
-                    : chosen.description;
+    view.controls({ availability, busy, defaults, sourceProfile, space, themes });
   }
-  function history() {
-    const target = get<HTMLElement>("#buildHistory"),
-      top = target.scrollTop;
-    setMessageHtml(target, buildHistory(t, jobs, selected));
-    target.scrollTop = top;
+
+  function applyMetadata({ availability: result, themes: catalog, configuration, native }: BuildWorkspaceMetadata) {
+    space = configuration.space;
+    const firstLoad = !themes.length;
+    availability = result;
+    themes = catalog.themes;
+    defaults = catalog.defaults;
+    themeSelection.update(native.themes);
+    sourceProfile = configuration.profile;
+    if (firstLoad) applyEdition();
+    if (firstLoad && space.engine === "markdown" && space.theme !== "default") {
+      const configured = themes.find((item) => `${item.id}@${item.version}` === space?.theme);
+      if (configured) get<HTMLSelectElement>("#build-engine").value = configured.engine;
+    }
+    const labels = {
+      ready: "builds.availabilityReady",
+      unconfigured: "builds.availabilityUnconfigured",
+      unavailable: "builds.availabilityUnavailable",
+      incompatible: "builds.availabilityIncompatible",
+    } as const;
+    localizeText(get("#buildAvailability"), labels[result.state], undefined, t);
+    controls();
   }
-  function tab(next: string) {
-    view = next;
-    for (const [key, id] of [
-      ["preview", "Preview"],
-      ["logs", "Log"],
-      ["snapshot", "Snapshot"],
-    ]) {
-      const pane = get<HTMLElement>(`#build${id}Pane`);
-      if (pane) pane.hidden = next !== key;
-      const button = get<HTMLButtonElement>(`[data-build-action="${key}"]`);
-      button?.setAttribute("aria-pressed", String(next === key));
-    }
-    if (next === "preview" && current?.artifactAvailable) {
-      const mount = get<HTMLElement>("#buildPreviewMount");
-      void preview.mount(mount, current.id);
-    }
-  }
-  function detail(job: SiteBuild, logs: string) {
-    current = job;
-    const next = JSON.stringify({ ...job, updatedAt: 0 });
-    if (next !== signature) {
-      signature = next;
-      setMessageHtml(get("#buildDetail"), buildDetail(t, job));
-      const error = get<HTMLElement>("#buildError");
-      if (job.error) error.textContent = errorText({ messageId: `builds.${job.error}` }, t, "builds.buildFailed");
-      tab(view === "preview" && !job.artifactAvailable ? "logs" : view);
-      controls();
-    }
-    const target = get<HTMLElement>("#buildLogPane");
-    const following = target.scrollHeight - target.clientHeight - target.scrollTop < 24;
-    const value = logs || t("builds.noLogs");
-    if (target.textContent !== value) {
-      target.textContent = value;
-      if (following) target.scrollTop = target.scrollHeight;
-    }
-  }
-  async function loadDetail() {
-    const id = selected,
-      generation = epoch,
-      version = ++selection;
-    if (!id) return;
-    const result = await siteBuildApi.detail(id);
-    if (generation !== epoch || version !== selection || selected !== id) return;
-    detail(result.build, result.logs);
-  }
-  async function refresh(capabilities = false) {
-    if (!space) return;
-    const generation = epoch;
-    if (capabilities) {
-      const read = ++metadataReads;
-      const [result, catalog, metadata, native] = await Promise.all([
-        siteBuildApi.availability(),
-        siteBuildApi.themes(),
-        siteBuildApi.configuration(space.id, projectId),
-        siteBuildApi.nativeThemes(),
-      ]);
-      if (generation !== epoch || read !== metadataReads) return;
-      space = metadata.space;
-      const firstLoad = !themes.length;
-      availability = result;
-      themes = catalog.themes;
-      defaults = catalog.defaults;
-      themeSelection.update(native.themes);
-      sourceProfile = metadata.profile;
-      if (firstLoad) applyEdition();
-      if (firstLoad && space?.engine === "markdown" && space.theme !== "default") {
-        const selectedTheme = themes.find((item) => `${item.id}@${item.version}` === space?.theme);
-        if (selectedTheme) get<HTMLSelectElement>("#build-engine").value = selectedTheme.engine;
-      }
-      localizeText(
-        get("#buildAvailability"),
-        {
-          ready: "builds.availabilityReady",
-          unconfigured: "builds.availabilityUnconfigured",
-          unavailable: "builds.availabilityUnavailable",
-          incompatible: "builds.availabilityIncompatible",
-        }[result.state] as "builds.availabilityReady",
-        undefined,
-        t,
-      );
-      controls();
-    }
-    const read = ++listReads;
-    const result = await siteBuildApi.list(space.id, projectId);
-    if (generation !== epoch || read !== listReads) return;
-    jobs = result.builds;
+
+  function applyJobs(result: SiteBuild[]) {
+    jobs = result;
     if (!selected && jobs.length) selected = jobs[0]!.id;
-    history();
-    await loadDetail();
-  }
-  function poll() {
-    clearTimeout(timer);
-    const generation = epoch;
-    timer = setTimeout(async () => {
-      if (generation !== epoch || !space) return;
-      try {
-        if (!document.hidden && jobs.some(activeBuild)) await refresh();
-      } catch (error) {
-        if (generation === epoch) report(error);
-      } finally {
-        if (generation === epoch) poll();
-      }
-    }, 2500);
+    view.history(jobs, selected);
   }
   async function action(name: string, button: HTMLButtonElement) {
     const generation = epoch;
@@ -232,15 +93,14 @@ export function createSiteBuildWorkspace(
       return;
     }
     if (name === "refresh") {
-      await refresh(true);
+      await reads?.refresh(true);
       return;
     }
     if (name === "select") {
       selected = button.dataset.id!;
-      signature = "";
-      view = "logs";
-      history();
-      await loadDetail();
+      view.resetDetail();
+      view.history(jobs, selected);
+      await reads?.loadDetail();
       return;
     }
     if (!current) return;
@@ -249,7 +109,7 @@ export function createSiteBuildWorkspace(
       return;
     }
     if (["preview", "logs", "snapshot"].includes(name)) {
-      tab(name);
+      view.tab(name, current);
       return;
     }
     if (name === "delete" || name === "keep") {
@@ -262,21 +122,21 @@ export function createSiteBuildWorkspace(
     }
     if (name === "cancel") await siteBuildApi.cancel(current.id);
     if (name === "confirm-delete") {
-      await siteBuildApi.remove(current.id);
+      const removedId = current.id;
+      await siteBuildApi.remove(removedId);
       if (generation !== epoch) return;
-      selected = "";
-      current = null;
-      signature = "";
+      if (selected === removedId) selected = "";
+      if (current?.id === removedId) {
+        current = null;
+        view.resetDetail(false);
+      }
     }
     if (generation !== epoch) return;
-    await refresh();
+    await reads?.refresh();
     if (generation !== epoch) return;
     if (!current) localizeText(get("#buildDetail"), "builds.selectBuild", undefined, t);
   }
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    close();
-  });
+  view.interceptCancel(close);
   dialog.addEventListener("change", (event) => {
     if ((event.target as Element)?.id === "build-engine") {
       themeSelection.engineChanged();
@@ -340,11 +200,10 @@ export function createSiteBuildWorkspace(
         if (generation !== epoch) return;
         pending = null;
         selected = build.id;
-        signature = "";
-        view = "logs";
+        view.resetDetail();
         if (window.matchMedia("(max-width: 700px)").matches) get<HTMLDetailsElement>(".builds-settings").open = false;
         notice("");
-        await refresh();
+        await reads?.refresh();
       })
       .catch((error) => {
         if (generation === epoch) report(error);
@@ -363,14 +222,13 @@ export function createSiteBuildWorkspace(
       initialSelection?: { locale: string; returnFocus?: HTMLElement; scope?: DocumentPublicationScope },
     ) {
       close();
-      previous = initialSelection?.returnFocus || document.activeElement;
+      const previous = initialSelection?.returnFocus || document.activeElement;
       space = value;
       projectId = initialSelection?.scope?.storage === "files" ? initialSelection.scope.projectId : undefined;
       jobs = [];
       selected = "";
-      signature = "";
+      view.resetDetail();
       current = null;
-      view = "logs";
       busy = false;
       pending = null;
       themes = [];
@@ -378,20 +236,32 @@ export function createSiteBuildWorkspace(
       themeSelection.reset();
       sourceProfile = null;
       availability = { state: "unconfigured", engines: {} };
-      setMessageHtml(dialog, buildFrame(t, value));
-      if (initialSelection) get<HTMLInputElement>("#build-locale").value = initialSelection.locale;
-      dialog.showModal();
+      reads = createBuildWorkspaceReads({
+        spaceId: value.id,
+        projectId,
+        selected: () => selected,
+        shouldPoll: () => !document.hidden && jobs.some(activeBuild),
+        applyMetadata,
+        applyJobs,
+        applyDetail({ build, logs }) {
+          current = build;
+          view.detail(build, logs, controls);
+        },
+        report,
+      });
+      view.open(value, initialSelection?.locale, previous);
       controls();
       const generation = epoch;
       notice(t("builds.loading"));
-      void refresh(true)
+      void reads
+        .refresh(true)
         .then(() => {
           if (generation === epoch) notice("");
         })
         .catch((error) => {
           if (generation === epoch) report(error);
         });
-      poll();
+      reads.poll();
     },
   };
 }

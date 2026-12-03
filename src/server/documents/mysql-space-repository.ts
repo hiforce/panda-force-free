@@ -1,3 +1,4 @@
+import type { MySQLReader } from "../database/mysql-transaction-session.js";
 import type { MySQLDocumentSession } from "./mysql-session.js";
 import { randomUUID } from "node:crypto";
 import type { DocumentSpace, DocumentSpaceInput } from "../../shared/documents/contracts.js";
@@ -10,8 +11,8 @@ export class MySQLSpaceRepository {
       [projectId],
     );
   }
-  async get(id: string): Promise<DocumentSpace> {
-    const row = await this.db.one<DocumentSpace>("SELECT * FROM panda_force_document_spaces WHERE id=?", [id]);
+  async get(id: string, reader?: MySQLReader): Promise<DocumentSpace> {
+    const row = await this.db.one<DocumentSpace>("SELECT * FROM panda_force_document_spaces WHERE id=?", [id], reader);
     if (!row) throw new DocumentError("notFound", 404);
     return row;
   }
@@ -41,8 +42,13 @@ export class MySQLSpaceRepository {
       return await this.get(id);
     });
   }
+  async confirmMissing(id: string) {
+    return await this.db.transaction(
+      async () => !(await this.db.one("SELECT 1 FROM panda_force_document_spaces WHERE id=?", [id])),
+    );
+  }
   async setTheme(id: string, theme: string, version: number): Promise<DocumentSpace> {
-    return await this.db.transaction(async () => {
+    return await this.db.spaceTransaction(id, async () => {
       if ((await this.get(id)).version !== version) throw new DocumentError("spaceConflict", 409);
       await this.db.run("UPDATE panda_force_document_spaces SET theme=?,version=version+1,updatedAt=? WHERE id=?", [
         theme,
@@ -53,7 +59,7 @@ export class MySQLSpaceRepository {
     });
   }
   async rename(id: string, name: string, version: number): Promise<DocumentSpace> {
-    return await this.db.transaction(async () => {
+    return await this.db.spaceTransaction(id, async () => {
       if ((await this.get(id)).version !== version) throw new DocumentError("conflict", 409);
       await this.db.run("UPDATE panda_force_document_spaces SET name=?,version=version+1,updatedAt=? WHERE id=?", [
         name,

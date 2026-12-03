@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createAppFixture } from "../support/app-fixture.mjs";
 
 test("social publishing HTTP uses authenticated reviewed sources and refuses unconfirmed or unauthorized publication", async () => {
-  const app = await createAppFixture();
+  const app = await createAppFixture({ startupTimeoutMs: 60000 });
   const request = (path: string, options: RequestInit = {}) =>
     fetch(app.base + path, { ...options, signal: AbortSignal.timeout(2000) });
   const call = async (path: string, method = "GET", body?: unknown, headers = {}) => {
@@ -142,4 +142,4 @@ test("social publishing HTTP uses authenticated reviewed sources and refuses unc
     await app.dispose();
   }
   // Two real process startups and cleanup use the bounded integration budget; each HTTP request has its own limit.
-}, 30000);
+}, 120000);

@@ -1,6 +1,6 @@
 import { deleteAssistant } from "./delete-assistant.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botUi, type BotContext, type BotSnapshot } from "./ui.js";
 import { botAvatarHtml } from "./avatar.js";
 import { openBotEditor } from "./editor.js";

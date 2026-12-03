@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { projectEditorialFixture } from "../support/project-editorial-fixture.js";
+import { DocumentError } from "../../src/server/documents/errors.js";
+import { fileDocumentEditorialSources } from "../../src/server/editorial/integration/file-document-source.js";
 import { waitFor } from "../support/app-fixture.mjs";
 
 const history = (project: string) =>
@@ -47,6 +49,35 @@ test.concurrent(
       expect((await t.f.call(history(t.projectId))).body.reviews[0].applied).toBe(true);
       expect(t.state.ioInTransaction).toBe(false);
       expect(t.state.modelCalls).toBe(0);
+    } finally {
+      await t.close();
+    }
+  },
+  30000,
+);
+
+test.concurrent(
+  "file editorial rechecks the asynchronous project scope before completing a proposal",
+  async () => {
+    const t = await projectEditorialFixture();
+    try {
+      let allowed = true;
+      const { queries, changes } = t.f.application();
+      const options = {
+        queries,
+        changes,
+        async requireProject(project: string) {
+          expect(project).toBe(t.projectId);
+          if (!allowed) throw new DocumentError("notFound", 404);
+        },
+      };
+      const sources = fileDocumentEditorialSources(options, "async");
+      const check = await sources.authorize(t.documentId, t.projectId);
+      allowed = false;
+      await expect(check()!).rejects.toMatchObject({ status: 404 });
+      await expect(sources.authorize(t.documentId, t.projectId)).rejects.toMatchObject({ status: 404 });
+      const synchronous = fileDocumentEditorialSources(options, "sync");
+      await expect(synchronous.authorize(t.documentId, t.projectId)).rejects.toMatchObject({ status: 503 });
     } finally {
       await t.close();
     }

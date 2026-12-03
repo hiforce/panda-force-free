@@ -71,6 +71,7 @@ try {
         const b = cat.projects.find((p) => p.code === "project-b-" + suffix);
         page = await context.newPage();
         page.setDefaultTimeout(25000);
+        const projectCatalogPath = (url) => url.pathname === "/api/projects";
         const navigate = async (url) => {
           // Let owned snapshot reads settle before deliberately replacing the fixture document.
           await page.waitForLoadState("networkidle");
@@ -87,6 +88,27 @@ try {
         await page.locator("#harnessMenu").waitFor({ state: "hidden" });
         await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.modelLoadStatus === "ready");
         await page.locator("#prompt").fill("A project conversation " + suffix);
+        const releaseCatalog = Promise.withResolvers();
+        let assignmentWrites = 0;
+        let failCatalogRead = locale === "en";
+        const holdCatalog = async (route) => {
+          if (route.request().method() === "GET") {
+            await releaseCatalog.promise;
+            if (failCatalogRead) return route.fulfill({ status: 503, json: { error: "Fixture catalog unavailable" } });
+          }
+          await route.continue();
+        };
+        const observeAssignment = (route) => {
+          assignmentWrites++;
+          return route.continue();
+        };
+        await page.route(projectCatalogPath, holdCatalog);
+        await page.route("**/api/projects/assign", observeAssignment);
+        const firstRun = page.waitForResponse(
+          (r) =>
+            r.request().method() === "POST" &&
+            /\/api\/personal\/harness\/conversations\/[^/]+\/runs$/.test(new URL(r.url()).pathname),
+        );
         const created = page.waitForResponse(
           (r) => new URL(r.url()).pathname === "/api/personal/harness/conversations" && r.request().method() === "POST",
         );
@@ -100,12 +122,40 @@ try {
           (await api("/api/projects")).assignments.some((s) => s.id === id && s.projectId === a.id),
         );
         await page.waitForFunction((id) => globalThis.__pandaForceDebug?.state.active?.id === id, id);
-        assert.match(await page.locator("#businessProjectContext").innerText(), new RegExp(a.name));
+        const contextBanner = page.locator("#businessProjectContext");
+        try {
+          assert.equal((await firstRun).status(), 201);
+          await contextBanner.locator('[role="status"]').waitFor({ state: "attached" });
+          const heading = page.locator("#sessionHeadingProject");
+          assert.equal(await heading.textContent(), await contextBanner.locator('[role="status"]').textContent());
+          assert.equal(await contextBanner.locator('[data-wb="session-project"]').count(), 0);
+          assert.equal(await heading.isDisabled(), true);
+          assert.equal(assignmentWrites, 0, "A committed managed binding must never send a fallback assignment");
+          if (locale === "en") await page.screenshot({ path: join(out, "binding-loading-" + suffix + ".png") });
+        } finally {
+          releaseCatalog.resolve();
+        }
+        if (failCatalogRead) {
+          await page.locator("#sessionInfoButton").click();
+          await page.waitForFunction(() => document.querySelector("#sessionAssociateProject")?.title === "Retry");
+          assert.equal(await page.locator("#sessionMemoryControl").isHidden(), true);
+          await page.screenshot({ path: join(out, "binding-retry-" + suffix + ".png") });
+          failCatalogRead = false;
+          await page.locator("#sessionAssociateProject").click();
+        }
+        await page.waitForFunction(
+          (name) => document.querySelector("#sessionHeadingProject")?.textContent === name,
+          a.name,
+        );
+        assert.equal(assignmentWrites, 0, "Retrying a catalog check must only read the committed binding");
+        await page.unroute(projectCatalogPath, holdCatalog);
+        await page.unroute("**/api/projects/assign", observeAssignment);
         await waitFor(
           async () =>
             !(await api("/api/personal/harness/conversations/" + managed.conversation.id)).conversation.activeRunId,
         );
-        await page.locator("#sessionInfoButton").click();
+        if (!(await page.locator("#sessionAssociateProject").isVisible()))
+          await page.locator("#sessionInfoButton").click();
         await page.locator("#sessionAssociateProject").click();
         assert.equal(new URL(page.url()).searchParams.get("id"), a.id);
         assert.equal(await page.locator("#projectDialog").evaluate((dialog) => dialog.open), false);

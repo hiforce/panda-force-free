@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import {
-  buildApprovalModel,
+  activityRowPresentation,
+  completedActivity,
+} from "../../src/client/conversation-presentation/activity-presentation.js";
+import type { EngineItem } from "../../src/shared/engine/types.js";
+import type { Translate } from "../../src/shared/i18n/messages.js";
+import { buildApprovalModel } from "../../src/shared/engine/codex-approval.js";
+import { CODEX_MOTION, summarizeActivity } from "../../src/shared/engine/codex-activity.js";
+import {
   parseUnifiedDiff,
-  summarizeActivity,
   createReviewPreferences,
   splitDiffHunk,
   unifiedDiffFromFileChanges,
-} from "../../src/shared/codex-surfaces.js";
+} from "../../src/shared/codex-review.js";
 
 describe("Codex approval surfaces", () => {
   test("models command approval with ordered Codex decisions", () => {
@@ -30,6 +36,20 @@ describe("Codex approval surfaces", () => {
     });
     expect(model.deny.decision).toBe("decline");
     expect(model.cancel).toBeNull();
+  });
+
+  test("does not display invalid persistent proposals as approval choices", () => {
+    const model = buildApprovalModel({
+      method: "item/commandExecution/requestApproval",
+      params: {
+        proposedExecpolicyAmendment: ["bun", null],
+        proposedNetworkPolicyAmendments: [null, "persistent"],
+        availableDecisions: ["accept", "decline"],
+      },
+    });
+    expect(model.kind).toBe("exec");
+    expect(model.leading).toBeNull();
+    expect(model.scoped).toBeNull();
   });
 
   test("models file approval with conversation scope", () => {
@@ -202,9 +222,39 @@ describe("Codex execution state", () => {
 
 describe("Codex motion constants", () => {
   test("matches animation timing extracted from Codex.app", async () => {
-    const { CODEX_MOTION } = await import("../../src/shared/codex-surfaces.js");
     expect(CODEX_MOTION.shimmer).toEqual({ durationMs: 2000, steps: 48, from: "-100%", to: "250%" });
     expect(CODEX_MOTION.approvalEnter).toBeNull();
     expect(CODEX_MOTION.accordion).toEqual({ durationMs: 300, easing: "cubic-bezier(.19,1,.22,1)" });
   });
+});
+
+test("collapsed activity uses the same successful priority, count order and failed command count", () => {
+  const items = [
+    { id: "image", type: "imageView", status: "completed", imagePaths: ["picture.png"] },
+    { id: "edit", type: "fileChange", status: "failed" },
+    { id: "command", type: "commandExecution", status: "failed", command: "bun test" },
+    { id: "read", type: "commandExecution", status: "completed", command: "cat README.md" },
+  ] as const;
+  const translate: Translate = (key, values) => key + ":" + JSON.stringify(values);
+  const summary = completedActivity(items, translate, (labels) => labels.join("|"));
+  expect(summary.primary?.id).toBe("read");
+  expect(summary.label).toBe(
+    'common.summaryRead:{"position":"first"}|common.ranCount:{"count":1,"position":"other"}|common.summaryImages:{"position":"other"}',
+  );
+});
+
+test("reasoning expands during streaming, closes on settlement, and keeps text available", () => {
+  const item: EngineItem = { id: "trace", type: "reasoning", status: "inProgress" };
+  const saved = { wasActive: false, initial: true, open: false, saved: null };
+  const active = activityRowPresentation(item, summarizeActivity(item), saved, () => "Working through the result");
+  expect(active).toMatchObject({ expanded: true, expandable: false, hidden: false, streamingReasoning: true });
+  const settled = { ...item, status: "completed" };
+  const finished = activityRowPresentation(
+    settled,
+    summarizeActivity(settled),
+    { ...saved, wasActive: true, saved: true },
+    () => "Working through the result",
+  );
+  expect(finished).toMatchObject({ expanded: false, expandable: true, hidden: false, streamingReasoning: false });
+  expect(activityRowPresentation(settled, summarizeActivity(settled), saved, () => "   ").hidden).toBe(true);
 });

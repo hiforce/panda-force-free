@@ -3,7 +3,9 @@ import type { DocumentService } from "../../documents/service.js";
 import type { ProjectDocumentSpaces } from "../../documents/space-port.js";
 import type { PublicationSources } from "../ports.js";
 import { DeliveryError } from "../errors.js";
+import { requireSynchronousPublicationValue } from "../synchronous-guard.js";
 import { publicationAccess } from "./source-access.js";
+import { capturePublicationSource } from "./source-snapshot.js";
 
 export function publicationSources(
   builds: Pick<SiteBuildService, "publicationSnapshot">,
@@ -23,34 +25,13 @@ export function publicationSources(
     const { space } = await projects.spaces.get(projectId, id);
     if (space.projectId !== projectId) throw new DeliveryError("notFound", 404);
     const access = publicationAccess(() => {
-      projects.requireProject(projectId);
+      requireSynchronousPublicationValue(projects.requireProject(projectId));
     }, [space.sourceRoot]);
     access.assertCurrent();
     return access;
   };
   return {
     authorize,
-    async capture(id, ownerId) {
-      const { build, artifact } = await builds.publicationSnapshot(id, ownerId);
-      if (build.projectId !== undefined && build.sourceSnapshot?.projectId !== build.projectId)
-        throw new DeliveryError("sourceUnavailable", 409);
-      (await authorize(build.spaceId, build.projectId)).assertCurrent();
-      const projectId = build.projectId ?? documents.spaces.get(build.spaceId).projectId;
-      return {
-        projectId,
-        ...(build.projectId === undefined ? {} : { sourceProjectId: build.projectId }),
-        spaceId: build.spaceId,
-        artifact,
-        build: {
-          id: build.id,
-          site: build.site,
-          engine: build.engine,
-          inputHash: build.inputHash,
-          sources: build.sources,
-          image: build.image,
-          ...(build.sourceSnapshot === undefined ? {} : { sourceSnapshot: build.sourceSnapshot }),
-        },
-      };
-    },
+    capture: capturePublicationSource(builds, authorize, (id) => documents.spaces.get(id).projectId),
   };
 }

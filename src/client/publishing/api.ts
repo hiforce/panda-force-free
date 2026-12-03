@@ -1,4 +1,4 @@
-import { request } from "../http-client.js";
+import { requestJson } from "../core/http-json.js";
 import type { VariantDetail, VariantSummary } from "../../shared/publishing/variants.js";
 import type { ProofreadingSuggestion, PublicationFormat } from "../../shared/publishing/content.js";
 
@@ -10,14 +10,8 @@ export class PublishingApiError extends Error {
     super("Publishing request failed");
   }
 }
-async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await request(path, {
-    method,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new PublishingApiError(response.status, payload);
-  return payload as T;
+function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  return requestJson(path, { method, body, error: (status, payload) => new PublishingApiError(status, payload) });
 }
 export function publishingApiFor(projectId?: string) {
   const query = (value: Record<string, string>) =>

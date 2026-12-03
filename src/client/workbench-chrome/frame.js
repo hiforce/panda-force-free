@@ -1,8 +1,13 @@
-import { requireElement } from "../dom.js";
-import { codexIcon } from "../codex-icons.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
+// @ts-check
 
-/** Move existing controls once, preserving their identity and event owners. */
+import { requireElement } from "../core/dom.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+
+/**
+ * Move existing controls once, preserving their identity and event owners.
+ * @param {import("../../shared/i18n/messages.js").Translate} t
+ */
 export function createWorkbenchFrame(t) {
   document.body.classList.add("panda-workspace");
   const heading = document.createElement("header");

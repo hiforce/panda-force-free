@@ -2,7 +2,7 @@ import { createServer, request as httpRequest, type IncomingHttpHeaders, type In
 import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
 import type { Socket } from "node:net";
-import { readRequestBytes } from "../request-bytes.js";
+import { readRequestBytes } from "../security/request-bytes.js";
 import { respondJson } from "../http/respond.js";
 import { errorStatus } from "../../shared/errors.js";
 import { REMOTE_TERMINAL_SOCKET } from "../../shared/workspace-tools/remote.js";

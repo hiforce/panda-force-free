@@ -34,8 +34,8 @@ try {
         const response =
           data === undefined
             ? await context.request.get(app.base + path)
-            : await context.request.post(app.base + path, { data });
-        assert.ok(response.ok(), await response.text());
+            : await context.request.post(app.base + path, { data, headers: { Origin: app.base } });
+        assert.ok(response.ok(), path + " " + (await response.text()));
         return response.json();
       };
       const skill = await nativeSkillPackage("example.creation-skills-" + width);
@@ -70,12 +70,49 @@ try {
       await page.goto(app.base + "/documents?project=" + project.id);
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       const dialog = page.locator("#projectDocumentCreation");
-      await page.locator('[data-authoring-action="new-ai"]:visible').first().click();
-      await dialog.locator("[data-creation-submit]:enabled").waitFor();
+      const openCreation = page.locator('[data-authoring-action="new-ai"]:visible').first();
+      const optionsPath = (url) => url.pathname === "/api/document-creations/options";
+      await page.route(optionsPath, (route) => route.fulfill({ json: {} }), { times: 1 });
+      const invalidOptions = page.waitForResponse((response) => optionsPath(new URL(response.url())));
+      await openCreation.click();
+      await invalidOptions;
+      await dialog.waitFor({ state: "hidden" });
+      const releaseList = Promise.withResolvers();
+      const continuedList = Promise.withResolvers();
+      let listReads = 0;
+      const listPath = (url) =>
+        url.pathname === "/api/document-creations" && url.searchParams.get("project") === project.id;
+      const listRoute = async (route) => {
+        const first = ++listReads === 1;
+        if (first) await releaseList.promise;
+        try {
+          await route.continue();
+        } finally {
+          if (first) continuedList.resolve();
+        }
+      };
+      await page.route(listPath, listRoute);
+      try {
+        const requested = page.waitForRequest((request) => optionsPath(new URL(request.url())));
+        await openCreation.click();
+        await requested;
+        await dialog.locator("[data-creation-submit]:enabled").waitFor();
+        await waitFor(() => listReads === 1);
+        await dialog.locator("[data-creation-refresh]").evaluate((button) => {
+          button.click();
+          button.click();
+        });
+        await page.waitForTimeout(100);
+        assert.equal(listReads, 1, "Manual refreshes share the pending task read");
+      } finally {
+        releaseList.resolve();
+        if (listReads) await continuedList.promise;
+        await page.unroute(listPath, listRoute);
+      }
       assert.equal(await dialog.locator(".creation-skill").count(), 0);
       await dialog.locator('[name="prompt"]').fill("Write a useful introductory handbook.");
       await dialog.locator("[data-creation-close]").click();
-      await page.locator('[data-authoring-action="new-ai"]:visible').first().click();
+      await openCreation.click();
       await dialog.locator("[data-creation-submit]:enabled").waitFor();
       assert.equal(await dialog.locator('[name="prompt"]').inputValue(), "Write a useful introductory handbook.");
       await dialog.locator("[data-skill-browser-open]").click();
@@ -90,8 +127,10 @@ try {
       await dialog.locator('.creation-skill-list [data-skill-action="up"][data-index="1"]').click();
       assert.equal(await dialog.locator('[data-skill-parameter="audience"]').inputValue(), "New users");
       let accepted;
+      let submissions = 0;
       await page.route("**/api/document-creations", async (route) => {
-        if (route.request().method() !== "POST" || accepted) return route.continue();
+        if (route.request().method() !== "POST") return route.continue();
+        if (++submissions > 1) return route.continue();
         const input = route.request().postDataJSON();
         assert.deepEqual(
           input.selections.map((value) => value.id),
@@ -103,13 +142,17 @@ try {
         accepted = await response.json();
         await route.abort("failed");
       });
-      await dialog.locator("[data-creation-submit]").click();
+      await dialog.locator("form.creation-compose").evaluate((form) => {
+        form.requestSubmit();
+        form.requestSubmit();
+      });
       await waitFor(() => accepted);
       const task = dialog.locator(`[data-creation-task="${accepted.task.id}"]`);
       await task.locator(".user-input-card").waitFor();
       assert.equal(await dialog.locator(".creation-skill").count(), 0);
       assert.equal(await dialog.locator('[name="prompt"]').inputValue(), "");
       assert.equal((await api("/api/document-creations?project=" + project.id)).tasks.length, 1);
+      assert.equal(submissions, 1, "Repeated submit events share the same active submission");
       await task.locator(".user-input-option").first().click();
       await task.locator(".user-input-option").last().click();
       await task.locator(".user-input-custom").fill("A beginner who wants to learn by doing.");

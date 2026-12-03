@@ -8,7 +8,7 @@ import {
   parseFileReference,
   renderAssistantMarkdown,
   renderItemImages,
-} from "../../src/client/rendering.js";
+} from "../../src/client/conversation-presentation/markdown.js";
 
 import { JSDOM } from "jsdom";
 const previousWindow = globalThis.window;
@@ -70,7 +70,7 @@ describe("assistant Markdown and LaTeX rendering", () => {
   });
 
   test("fails closed when no DOM sanitizer environment is available", async () => {
-    const renderer = new URL("../../src/client/rendering.js", import.meta.url).pathname;
+    const renderer = new URL("../../src/client/conversation-presentation/markdown.js", import.meta.url).pathname;
     const child = Bun.spawn(
       [
         "bun",
@@ -241,4 +241,12 @@ describe("assistant Markdown and LaTeX rendering", () => {
       renderItemImages({ type: "imageView", url: "https://example.com/reference.png" }, { thumbnail: true }),
     ).not.toContain("thumbnail=1");
   });
+});
+
+test("cyclic image metadata leaves other image references available", () => {
+  const cyclic: { url?: object } = {};
+  cyclic.url = cyclic;
+  expect(itemImageReferences({ imagePaths: [cyclic, "/workspace/diagram.png"] })).toEqual([
+    { source: "/workspace/diagram.png", title: "diagram.png" },
+  ]);
 });

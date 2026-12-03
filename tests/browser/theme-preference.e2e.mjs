@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { join } from "node:path";
 import { root, launchOptions } from "../support/browser-runtime.mjs";
+const themeBuild = await Bun.build({ entrypoints: [join(root, "src/client/core/theme.ts")], target: "browser" });
+assert.ok(themeBuild.success);
+const [themeModule] = themeBuild.outputs;
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -9,7 +12,8 @@ const server = Bun.serve({
     const path = new URL(req.url).pathname;
     if (["/style.css", "/workbench.css", "/appearance.css"].includes(path))
       return new Response(Bun.file(join(root, "public", path.slice(1))));
-    if (/^\/client\/[a-z-]+\.js$/.test(path)) return new Response(Bun.file(join(root, "src", path.slice(1))));
+    if (path === "/client/theme.js")
+      return new Response(themeModule, { headers: { "content-type": "text/javascript" } });
     return new Response(
       '<!doctype html><html><head><meta name="theme-color"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workbench.css"><link rel="stylesheet" href="/appearance.css"></head><body><select id="themeSelect"><option>system</option><option>light</option><option>dark</option><option>silk</option><option>aurora</option></select><main class="conversation-shell"><section class="conversation"><article class="user-turn"><div class="user-message">Please review these changes. 中文消息也应清晰可读。</div><button class="user-message-copy">Copy</button></article></section><form class="composer"><textarea>Continue this task</textarea><button class="send-button">Send</button></form></main><script type="module">import{applyThemePreference}from"/client/theme.js";applyThemePreference();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>applyThemePreference());document.querySelector("#themeSelect").onchange=e=>applyThemePreference(e.target.value);window.ready=true;</script></body></html>',
       { headers: { "content-type": "text/html" } },

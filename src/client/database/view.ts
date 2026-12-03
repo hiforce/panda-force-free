@@ -6,6 +6,9 @@ import type {
   DatabaseIssue,
 } from "../../shared/database/contracts.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { captureDatabaseFocus, restoreDatabaseFocus } from "./focus.js";
+import { emptyDatabaseForm, readDatabaseForm, fillDatabaseForm, databaseConnectionInput } from "./form.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { databaseIssueMessage, moduleLabel, stageMessages } from "./messages.js";
 export const databaseTarget = (t: Translate, value: DatabaseTargetSummary) =>
@@ -56,4 +59,190 @@ export function databaseOperationHtml(
             ? "database.canceledHint"
             : "database.runningHint";
   return `<section class="database-operation" data-database-result><h3 tabindex="-1" data-database-operation-title>${e(t(stageMessages[operation.stage] ?? "database.operation"))}</h3><p>${e(t(hint))}</p><dl class="database-summary"><div><dt>${e(t("database.from"))}</dt><dd>${databaseTarget(t, operation.source)}</dd></div><div><dt>${e(t("database.to"))}</dt><dd>${databaseTarget(t, operation.target)}</dd></div></dl><ul class="database-module-list">${operation.modules.map((m) => `<li><strong>${e(moduleLabel(t, m.module))}</strong><span>${e(t(stageMessages[m.stage] ?? "database.stagePending"))} · ${e(m.totalRows === undefined ? t("database.rows", { count: m.rows }) : t("database.rowsTotal", { count: m.rows, total: m.totalRows }))}</span></li>`).join("")}</ul>${operation.error ? databaseIssues(t, [operation.error]) : ""}${!hasToken && operation.status !== "complete" && operation.status !== "canceled" ? `<p>${e(t("database.tokenMissing"))}</p>` : ""}<div class="database-actions">${operation.canRetry ? `<button type="button" class="wb-button primary" data-database-retry ${hasToken ? "" : "disabled"}>${e(t("database.retry"))}</button>` : ""}${operation.canCancel ? `<button type="button" class="wb-button" data-database-cancel ${hasToken ? "" : "disabled"}>${e(t("database.cancel"))}</button>` : ""}<button type="button" class="wb-button" data-database-recover>${e(t("database.checkStatus"))}</button>${operation.status === "complete" || operation.status === "canceled" ? `<button type="button" class="wb-button" data-database-done>${e(t("database.done"))}</button>` : ""}</div></section>`;
+}
+
+export type DatabaseSettingsNotice = { message: MessageId } | { code: string } | { issues: DatabaseIssue[] } | null;
+
+interface DatabaseSettingsPresentation {
+  busy: boolean;
+  ready: boolean;
+  canStart: boolean;
+  operation: DatabaseOperation | null;
+  hasReceipt: boolean;
+  ownsOperation: boolean;
+  canControl: boolean;
+  active: boolean;
+}
+
+function paintDatabaseNotice(host: HTMLElement, t: Translate, notice: DatabaseSettingsNotice) {
+  const target = host.querySelector<HTMLElement>("[data-database-notice]");
+  if (!target) return;
+  if (notice && "issues" in notice) {
+    setMessageHtml(target, databaseIssues(t, notice.issues));
+  } else {
+    target.textContent = notice ? ("code" in notice ? databaseIssueMessage(t, notice.code) : t(notice.message)) : "";
+  }
+}
+
+function renderDatabaseControls(host: HTMLElement, state: DatabaseSettingsPresentation) {
+  host.querySelector("[data-database-fields]")?.toggleAttribute("disabled", state.busy);
+  for (const button of host.querySelectorAll<HTMLButtonElement>(
+    "[data-database-refresh],[data-database-recover],[data-database-edit],[data-database-done]",
+  )) {
+    button.disabled = state.busy;
+  }
+  for (const button of host.querySelectorAll<HTMLButtonElement>("[data-database-retry],[data-database-cancel]")) {
+    button.disabled = state.busy || !state.canControl;
+  }
+  const review = host.querySelector<HTMLButtonElement>("[data-database-review]");
+  if (review) review.disabled = state.busy || !state.ready;
+  const start = host.querySelector<HTMLButtonElement>("[data-database-migrate]");
+  if (start) start.disabled = state.busy || !state.canStart;
+  const configuration = host.querySelector<HTMLElement>("[data-database-configuration]");
+  if (configuration) configuration.hidden = state.active;
+  host.setAttribute("aria-busy", String(state.busy));
+}
+
+function renderDatabasePlan(host: HTMLElement, t: Translate, plan: DatabaseMigrationPlan | null) {
+  const target = host.querySelector<HTMLElement>("[data-database-plan]");
+  if (!target) return false;
+  setMessageHtml(target, plan ? databasePlanHtml(t, plan) : "");
+  const fields = host.querySelector<HTMLElement>("[data-database-form]");
+  if (fields) fields.hidden = Boolean(plan);
+  return true;
+}
+
+function renderDatabaseOperation(host: HTMLElement, t: Translate, state: DatabaseSettingsPresentation) {
+  const target = host.querySelector<HTMLElement>("[data-database-operation]");
+  if (!target) return;
+  const focus = captureDatabaseFocus(target);
+  const diagnosticsOpen = target.querySelector<HTMLDetailsElement>(".database-diagnostics")?.open;
+  let html = "";
+  if (state.operation) {
+    html = databaseOperationHtml(t, state.operation, state.ownsOperation);
+  } else if (state.hasReceipt) {
+    html = `<section class="database-operation"><h3 tabindex="-1" data-database-operation-title>${e(t("database.operation"))}</h3><p>${e(t("database.unknown"))}</p><button type="button" class="wb-button" data-database-recover>${e(t("database.checkStatus"))}</button></section>`;
+  }
+  setMessageHtml(target, html);
+  if (diagnosticsOpen) {
+    const details = target.querySelector<HTMLDetailsElement>(".database-diagnostics");
+    if (details) details.open = true;
+  }
+  renderDatabaseControls(host, state);
+  restoreDatabaseFocus(target, focus);
+}
+
+type DatabaseSettingsAction = "refresh" | "recover" | "migrate" | "retry" | "cancel" | "edit" | "done";
+const settingsActions: DatabaseSettingsAction[] = ["refresh", "recover", "migrate", "retry", "cancel", "edit", "done"];
+
+interface DatabaseSettingsHandlers {
+  busy(): boolean;
+  change(): void;
+  submit(action: "test" | "plan"): void;
+  activate: Record<DatabaseSettingsAction, () => void>;
+}
+
+export function bindDatabaseSettings(host: HTMLElement, handlers: DatabaseSettingsHandlers, signal: AbortSignal) {
+  host.addEventListener("input", handlers.change, { signal });
+  host.addEventListener(
+    "submit",
+    (event) => {
+      if (!(event.target instanceof HTMLFormElement) || !event.target.hasAttribute("data-database-form")) return;
+      event.preventDefault();
+      const button = event.submitter as HTMLButtonElement | null;
+      if (!handlers.busy()) handlers.submit(button?.value === "plan" ? "plan" : "test");
+    },
+    { signal },
+  );
+  host.addEventListener(
+    "click",
+    (event) => {
+      if (handlers.busy()) return;
+      const target = (event.target as Element).closest("button");
+      const action = target && settingsActions.find((name) => target.hasAttribute("data-database-" + name));
+      if (action) handlers.activate[action]();
+    },
+    { signal },
+  );
+}
+
+/** Preserves the form, focus and scroll position across settings renders and mounts. */
+export class DatabaseSettingsView {
+  private host: HTMLElement | null = null;
+  private form = emptyDatabaseForm();
+  private scrollPosition = 0;
+  private notice: DatabaseSettingsNotice = null;
+
+  constructor(private readonly t: Translate) {}
+
+  get element() {
+    return this.host;
+  }
+
+  attach(host: HTMLElement) {
+    this.host = host;
+    requestAnimationFrame(() => {
+      if (this.host !== host) return;
+      const scroll = host.closest<HTMLElement>(".settings-content");
+      if (scroll) scroll.scrollTop = this.scrollPosition;
+    });
+  }
+
+  detach() {
+    this.captureForm();
+    this.scrollPosition = this.host?.closest<HTMLElement>(".settings-content")?.scrollTop ?? this.scrollPosition;
+    this.forgetPassword();
+    this.host = null;
+  }
+
+  captureForm() {
+    if (this.host) this.form = readDatabaseForm(this.host, this.form);
+  }
+
+  connectionInput() {
+    this.captureForm();
+    return databaseConnectionInput(this.form);
+  }
+
+  forgetPassword() {
+    const password = this.host?.querySelector<HTMLInputElement>('[data-database-field="password"]');
+    if (password) password.value = "";
+    this.form.password = "";
+  }
+
+  setNotice(notice: DatabaseSettingsNotice) {
+    this.notice = notice;
+    if (this.host) paintDatabaseNotice(this.host, this.t, notice);
+  }
+
+  updateControls(state: DatabaseSettingsPresentation) {
+    if (this.host) renderDatabaseControls(this.host, state);
+  }
+
+  showOperation(state: DatabaseSettingsPresentation) {
+    if (this.host) renderDatabaseOperation(this.host, this.t, state);
+  }
+
+  showPlan(plan: DatabaseMigrationPlan | null, state: DatabaseSettingsPresentation) {
+    if (!this.host || !renderDatabasePlan(this.host, this.t, plan)) return false;
+    this.updateControls(state);
+    return true;
+  }
+
+  render(overview: DatabaseOverview | null, plan: DatabaseMigrationPlan | null, state: DatabaseSettingsPresentation) {
+    const host = this.host;
+    if (!host) return false;
+    this.captureForm();
+    const focus = captureDatabaseFocus(host);
+    const scroll = host.closest<HTMLElement>(".settings-content");
+    const position = scroll?.scrollTop ?? 0;
+    setMessageHtml(host, databaseSettingsHtml(this.t, overview));
+    fillDatabaseForm(host, this.form);
+    const planVisible = this.showPlan(plan, state);
+    this.showOperation(state);
+    paintDatabaseNotice(host, this.t, this.notice);
+    if (scroll) scroll.scrollTop = position;
+    restoreDatabaseFocus(host, focus);
+    return planVisible;
+  }
 }

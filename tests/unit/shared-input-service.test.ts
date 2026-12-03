@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import { createSharedThreadSubscriptions } from "../../src/server/conversation/shared-subscriptions.js";
 import {
   prepareSharedInput,
   readSharedRecoveryState,
   submitPreparedInput,
 } from "../../src/server/bridge/shared-input.js";
+import type { RpcRequest } from "../../src/shared/rpc-types.js";
 
 test("an already loaded CLI thread accepts preparation without scanning its journal", async () => {
   const calls: any[] = [];
@@ -48,7 +50,7 @@ test("a disconnected daemon is not treated as an unloaded thread", async () => {
         request: async () => {
           throw new Error("Daemon disconnected");
         },
-        getThreadMetadata: async () => ({}),
+        getThreadMetadata: async () => ({ id: "cli" }),
       },
       { threadId: "cli" },
     ),
@@ -80,6 +82,9 @@ test("loaded input is submitted once without hydrating history or falsely markin
         },
         getThreadMetadata: async () => ({ id: "loaded", canAcceptDirectInput: false }),
         recordPrepared: (prepared) => expect(prepared.thread.canAcceptDirectInput).toBe(true),
+        subscribeLoaded: async (threadId) => {
+          calls.push({ operation: "subscribe", input: threadId });
+        },
         markSubscribed: () => {
           throw new Error("The loaded-list check is not a subscription");
         },
@@ -88,8 +93,9 @@ test("loaded input is submitted once without hydrating history or falsely markin
       params,
     );
     expect(result).toEqual({ accepted: true });
-    expect(calls.map((call) => call.operation)).toEqual(["thread/loaded/list", method]);
-    expect(calls[1].input).toEqual(params);
+    expect(calls.map((call) => call.operation)).toEqual(["thread/loaded/list", "subscribe", method]);
+    expect(calls[1].input).toBe("loaded");
+    expect(calls[2].input).toEqual(params);
   }
 });
 
@@ -114,6 +120,9 @@ test("unloaded input resumes on the same connection before submission and never 
         },
         recordPrepared: () => calls.push("record"),
         markSubscribed: () => calls.push("subscribed"),
+        subscribeLoaded: async () => {
+          throw new Error("Unloaded thread must resume only once");
+        },
       },
       "turn/start",
       { threadId: "stored", input: [{ type: "text", text: "Answer" }] },
@@ -142,10 +151,194 @@ test("an input acknowledgement timeout is propagated without replaying an accept
         getThreadMetadata: async () => ({ id: "loaded" }),
         recordPrepared: () => {},
         markSubscribed: () => {},
+        subscribeLoaded: async () => {},
       },
       "turn/start",
       { threadId: "loaded", input: [{ type: "text", text: "Answer" }] },
     ),
   ).rejects.toBe(failure);
   expect(calls).toEqual(["thread/loaded/list", "turn/start"]);
+});
+
+test("a slow loaded lookup or subscription cannot send input after preparation has expired", async () => {
+  for (const stage of ["loaded", "subscribe"]) {
+    const held = Promise.withResolvers<void>();
+    const continued = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const timeout = submitPreparedInput(
+      {
+        request: async (method) => {
+          calls.push(method);
+          if (method === "thread/loaded/list") {
+            if (stage === "loaded") {
+              await held.promise;
+              continued.resolve();
+              return { data: [], nextCursor: "too-late" };
+            }
+            return { data: ["active"] };
+          }
+          throw Error("Input crossed the preparation deadline");
+        },
+        getThreadMetadata: async () => ({ id: "active" }),
+        recordPrepared: () => calls.push("record"),
+        subscribeLoaded: async () => {
+          calls.push("subscribe");
+          await held.promise;
+          continued.resolve();
+        },
+        markSubscribed: () => {
+          throw Error("Unexpected native resume");
+        },
+      },
+      "turn/steer",
+      { threadId: "active", expectedTurnId: "running" },
+      30,
+    );
+    await expect(timeout).rejects.toMatchObject({ code: "input_preparation_timeout" });
+    held.resolve();
+    await continued.promise;
+    await Bun.sleep(0);
+    expect(calls).toEqual(stage === "loaded" ? ["thread/loaded/list"] : ["thread/loaded/list", "record", "subscribe"]);
+  }
+});
+
+test("an expired input does not start a subscription after an older history lookup says unloaded", async () => {
+  const calls: string[] = [];
+  const loaded = Promise.withResolvers<boolean>();
+  const request: RpcRequest = async (method) => {
+    calls.push(method);
+    if (method === "thread/loaded/list") return { data: ["active"] };
+    throw Error("An expired input cannot request another operation");
+  };
+  const subscriptions = createSharedThreadSubscriptions(request, true);
+  const old = subscriptions.subscribeSharedThread("active", () => loaded.promise);
+  const pending = submitPreparedInput(
+    {
+      request,
+      getThreadMetadata: async () => ({ id: "active" }),
+      recordPrepared: () => {},
+      markSubscribed: subscriptions.markSubscribed,
+      subscribeLoaded: subscriptions.subscribeSharedThread,
+    },
+    "turn/steer",
+    { threadId: "active", expectedTurnId: "running" },
+    30,
+  );
+  await expect(pending).rejects.toMatchObject({ code: "input_preparation_timeout" });
+  loaded.resolve(false);
+  await old;
+  await Bun.sleep(0);
+  expect(calls).toEqual(["thread/loaded/list"]);
+});
+
+test("prepared steering never submits after an in-flight subscription is superseded", async () => {
+  for (const stage of ["loaded", "rejoin"]) {
+    const calls: string[] = [];
+    const waiting = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
+    const request: RpcRequest = async (method) => {
+      calls.push(method);
+      if (method === "thread/loaded/list") return { data: ["active"] };
+      if (method === "thread/resume") {
+        waiting.resolve();
+        await finish.promise;
+        return { thread: { id: "active" } };
+      }
+      throw new Error("The unprepared input reached the transport");
+    };
+    const subscriptions = createSharedThreadSubscriptions(request, true);
+    const history = subscriptions.subscribeSharedThread("active", async () => {
+      if (stage === "loaded") {
+        waiting.resolve();
+        await finish.promise;
+      }
+      return true;
+    });
+    await waiting.promise;
+    const submission = submitPreparedInput(
+      {
+        request,
+        getThreadMetadata: async () => ({ id: "active" }),
+        recordPrepared: () => prepared.resolve(),
+        subscribeLoaded: subscriptions.subscribeSharedThread,
+        markSubscribed: subscriptions.markSubscribed,
+      },
+      "turn/steer",
+      { threadId: "active", expectedTurnId: "turn" },
+    );
+    await prepared.promise;
+    subscriptions.clearSubscriptions();
+    finish.resolve();
+    await expect(submission).rejects.toMatchObject({ code: "input_preparation_disconnected" });
+    await history;
+    expect(calls).toEqual(stage === "loaded" ? ["thread/loaded/list"] : ["thread/resume", "thread/loaded/list"]);
+  }
+});
+
+test("prepared input never dispatches when resume did not confirm the requested native thread", async () => {
+  const calls: string[] = [];
+  await expect(
+    submitPreparedInput(
+      {
+        request: async (method) => {
+          calls.push(method);
+          if (method === "thread/loaded/list") return { data: [] };
+          return { thread: { id: "another-thread" } };
+        },
+        getThreadMetadata: async () => ({ id: "requested" }),
+        recordPrepared: () => {
+          throw new Error("Invalid results must not be recorded");
+        },
+        markSubscribed: () => {
+          throw new Error("Invalid results must not mark the thread subscribed");
+        },
+        subscribeLoaded: async () => {
+          throw new Error("Invalid results must not subscribe");
+        },
+      },
+      "turn/start",
+      { threadId: "requested" },
+    ),
+  ).rejects.toThrow("wrong thread");
+  expect(calls).toEqual(["thread/loaded/list", "thread/resume"]);
+});
+
+test("a malformed loaded page does not trigger a shared journal resume", async () => {
+  for (const page of [{}, { data: { id: "stored" } }, { data: ["stored"], nextCursor: 123 }, { data: [undefined] }]) {
+    const calls: string[] = [];
+    await expect(
+      prepareSharedInput(
+        {
+          request: async (method) => {
+            calls.push(method);
+            return page;
+          },
+          getThreadMetadata: async () => ({ id: "stored" }),
+        },
+        { threadId: "stored" },
+      ),
+    ).rejects.toThrow("loaded thread list unavailable");
+    expect(calls).toEqual(["thread/loaded/list"]);
+  }
+});
+
+test("a loaded-thread cursor cycle fails without resuming or submitting input", async () => {
+  const cursors: unknown[] = [];
+  await expect(
+    prepareSharedInput(
+      {
+        request: async (method, params) => {
+          expect(method).toBe("thread/loaded/list");
+          const cursor = params?.cursor;
+          cursors.push(cursor);
+          if (cursors.length > 3) throw new Error("Too many test requests");
+          return { data: [], nextCursor: cursor === "first" ? "second" : "first" };
+        },
+        getThreadMetadata: async () => ({ id: "cli" }),
+      },
+      { threadId: "cli" },
+    ),
+  ).rejects.toThrow("cursor repeated");
+  expect(cursors).toEqual([undefined, "first", "second"]);
 });

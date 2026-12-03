@@ -24,7 +24,10 @@ try {
       await app.signIn(context);
       const api = async (path, data) => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined) return app.legacyProject(data);
-        const r = await context.request[data ? "post" : "get"](app.base + path, { data });
+        const r = await context.request[data ? "post" : "get"](app.base + path, {
+          data,
+          headers: { Origin: app.base },
+        });
         assert.ok(r.ok(), await r.text());
         return r.json();
       };
@@ -80,9 +83,7 @@ try {
       const navigation = page.locator(width > 700 ? ".workbench-navigation" : ".workbench-mobile-nav");
       await navigation.locator('[data-wb="route"][data-route="projects"]').click();
       assert.equal(runtimeRequests, 0, "The project list must not download the editor runtime");
-      await page
-        .locator('#workbenchContent [data-wb="route"][data-route="/documents?project=' + project.id + '"]')
-        .click();
+      await page.goto(app.base + "/documents?" + new URLSearchParams({ project: project.id, document: id }));
       const documentLink = page.locator('[data-tree-id="' + id + '"] .document-tree-title');
       await documentLink.waitFor({ state: "attached" });
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });

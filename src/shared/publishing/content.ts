@@ -1,6 +1,10 @@
 import type { TemplateSnapshot } from "../presentation/template-snapshot.js";
 import type { RichDocumentBody } from "../documents/rich-body.js";
 import type { ContentSourceScope } from "./source-scope.js";
+import type { PublicationFormat } from "../publication-protocol/formats.js";
+
+export type { PublicationFormat } from "../publication-protocol/formats.js";
+
 /** Channel-neutral content keeps source provenance; platform DTOs belong to adapters. */
 export interface SourceSpan {
   start: number;
@@ -93,7 +97,6 @@ export interface ContentIR extends ContentSourceScope {
   blocks: ContentBlock[];
   issues: ContentIssue[];
 }
-export type PublicationFormat = "html" | "plain" | "x-post" | "x-thread" | "x-article" | "wechat" | "toutiao";
 export type ContentMode = "format" | "proofread" | "summary" | "rewrite";
 export interface VariantSource extends ContentSourceScope {
   documentId: string;

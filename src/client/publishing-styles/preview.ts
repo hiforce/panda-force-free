@@ -3,8 +3,8 @@ import type { TemplateFixturePreview } from "../../shared/plugins/library.js";
 import type { SiteThemeDescriptor } from "../../shared/presentation/themes.js";
 import type { SiteThemeProfile } from "../../shared/presentation/theme-profile.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
-import { presentationPreviewFrame } from "../presentation-preview.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { presentationPreviewFrame } from "../ui/presentation-preview.js";
 
 export function channelSamplePreview(host: HTMLElement, sample: TemplateFixturePreview, t: Translate) {
   if (sample.posts.length) {

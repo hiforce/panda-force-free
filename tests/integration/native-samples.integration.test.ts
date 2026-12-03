@@ -62,6 +62,33 @@ test("native sample inputs live in owned binary files and recover admission, exe
   }
 });
 
+test("native sample archive rolls back the artifact and reservation when marking the row removed fails", async () => {
+  const f = await nativeSampleFixture();
+  try {
+    const theme = await f.install();
+    const job = await f.samples.start("owner", { id: randomUUID(), theme });
+    const completed = f.jobs.update(job.id, { phase: "completed", artifactAvailable: true });
+    const reservation = f.jobs.reservation(job.id);
+    expect(reservation.reservedBytes).toBeGreaterThan(0);
+    f.advance();
+    f.db.exec(`
+      CREATE TRIGGER abort_sample_archive BEFORE UPDATE OF removed ON native_sample_runs
+      WHEN NEW.removed = 1 BEGIN SELECT RAISE(ABORT, 'fixture archive failure'); END
+    `);
+    expect(() => f.jobs.archive(job.id)).toThrow("fixture archive failure");
+    expect(f.jobs.owner(job.id)).toBe("owner");
+    expect(f.jobs.artifacts()).toEqual([completed]);
+    expect(f.jobs.reservation(job.id)).toEqual(reservation);
+    f.db.exec("DROP TRIGGER abort_sample_archive");
+    f.jobs.archive(job.id);
+    expect(f.jobs.artifacts()).toEqual([]);
+    expect(f.jobs.reservation(job.id)).toEqual({ ...reservation, job: f.jobs.get(job.id) });
+    expect(f.jobs.get(job.id).artifactAvailable).toBe(false);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test("accepted native execution survives a lost response, removed local input and disabled theme without a second execution", async () => {
   const f = await nativeSampleFixture();
   try {

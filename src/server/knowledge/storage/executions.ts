@@ -9,7 +9,7 @@ import {
   type KnowledgeTaskRow,
   type KnowledgeTaskReads,
 } from "../tasks/contracts.js";
-import { type StoredTask } from "./records.js";
+import { type StoredTask } from "./task-records.js";
 import { generationBudgetFailure } from "./generation-budget.js";
 
 /** Owns executions metadata transitions on the application's one transactional connection. */

@@ -3,11 +3,11 @@ import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import { isPublishingTemplate, publishingTemplateTypes, type TemplateDomain } from "../../shared/templates/domain.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { presentationLabel } from "../presentation-labels.js";
-import { publicationFormatLabels } from "../publication-format-labels.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
+import { publicationFormatLabels } from "../ui/publication-format-labels.js";
 import type { SkillOutput } from "../../shared/skills/contracts.js";
-import { codexIcon } from "../codex-icons.js";
-import { messageHtml as m, messageAttributes as a } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { messageHtml as m, messageAttributes as a } from "../i18n/index.js";
 
 const typeNames: Record<string, MessageId> = {
   "panda.site-theme": "templates.site",

@@ -1,9 +1,10 @@
 import { originalStorageKinds, type OriginalStorageKind } from "../../shared/storage/contracts.js";
 import { creativeKindMessages } from "../../shared/creative/file-types.js";
-import { storageToolsPath, type RegisteredStorageConnection } from "../../shared/workspace-tools/storage.js";
-import { storageProviderLabel } from "../workspace-tools/storage-editor.js";
-import type { Translate } from "../../shared/i18n/messages.js";
+import { storageToolsPath, type RegisteredStorageConnection } from "../../shared/storage/connection-catalog.js";
+import { storageProviderLabel } from "../storage-connections/providers.js";
+import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
+import { setMessageHtml } from "../i18n/index.js";
 
 export interface OriginalStorageForm {
   kinds: OriginalStorageKind[];
@@ -57,4 +58,113 @@ export function originalStorageHtml(
     </fieldset></form></div>
     ${connections?.some((row) => row.provider === "google-drive") ? `<p class="original-storage-hint">${e(t("storage.drivePlacementHint"))}</p>` : ""}
   </section>`;
+}
+
+interface StorageSettingsViewState {
+  form: OriginalStorageForm;
+  connections: RegisteredStorageConnection[] | null;
+  pending: boolean;
+  canRetry: boolean;
+  busy: boolean;
+  hasSettings: boolean;
+  feedbackAtSubmit: boolean;
+  notice: MessageId | null;
+  refreshNotice: MessageId | null;
+}
+
+type StorageViewAction = "reload" | "current" | "check" | "retry";
+
+export function createOriginalStorageView(host: HTMLElement, t: Translate) {
+  const get = <T extends HTMLElement>(selector: string) => host.querySelector<T>(selector);
+  function paintNotice({ notice, refreshNotice, feedbackAtSubmit, pending }: StorageSettingsViewState) {
+    const target = get("[data-storage-notice]");
+    const inline = get("[data-storage-inline-notice]");
+    const hasInline = feedbackAtSubmit && !pending;
+    const message = [notice, refreshNotice].flatMap((key) => (key ? [t(key)] : [])).join(" ");
+    if (target) {
+      target.textContent = message;
+      target.classList.toggle("sr-only", hasInline);
+    }
+    if (inline) inline.textContent = hasInline ? message : "";
+  }
+  function controls({ busy, pending, hasSettings, connections, canRetry }: StorageSettingsViewState) {
+    for (const fieldset of host.querySelectorAll<HTMLFieldSetElement>("[data-storage-fields]"))
+      fieldset.disabled = busy || pending || !hasSettings || !connections;
+    for (const button of host.querySelectorAll<HTMLButtonElement>("[data-storage-action]")) button.disabled = busy;
+    host.setAttribute("aria-busy", String(busy));
+    const save = get<HTMLButtonElement>("[data-storage-save]");
+    if (save) save.textContent = t(busy && canRetry ? "storage.saving" : "storage.savePlacement");
+  }
+  return {
+    host,
+    read: (form: OriginalStorageForm) => readOriginalStorageForm(host, form),
+    paintNotice,
+    controls,
+    revealFeedback({ notice, pending, feedbackAtSubmit }: StorageSettingsViewState) {
+      if (!notice) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && !host.contains(active)) return;
+      const target =
+        (!pending && feedbackAtSubmit ? get("[data-storage-inline-notice]") : null) ?? get("[data-storage-notice]");
+      target?.scrollIntoView({ block: "nearest" });
+      if (active === document.body)
+        get<HTMLButtonElement>(pending ? '[data-storage-action="check"]' : "[data-storage-save]")?.focus({
+          preventScroll: true,
+        });
+    },
+    render(state: StorageSettingsViewState) {
+      const active = document.activeElement;
+      const key =
+        active instanceof HTMLElement && host.contains(active)
+          ? (active.dataset.storageField ?? active.dataset.storageAction ?? active.dataset.storageKind)
+          : undefined;
+      const { connections, form, pending, canRetry } = state;
+      setMessageHtml(host, originalStorageHtml(t, connections, form, pending, canRetry));
+      paintNotice(state);
+      controls(state);
+      if (key)
+        get(`[data-storage-field="${key}"],[data-storage-action="${key}"],[data-storage-kind="${key}"]`)?.focus({
+          preventScroll: true,
+        });
+    },
+    listen(
+      signal: AbortSignal,
+      readDraft: () => OriginalStorageForm,
+      submit: () => void,
+      commands: Record<StorageViewAction, () => void>,
+    ) {
+      host.addEventListener("input", readDraft, { signal });
+      host.addEventListener(
+        "change",
+        (event) => {
+          const form = readDraft();
+          if (event.target instanceof HTMLElement && event.target.dataset.storageField === "profileId") {
+            const kinds = get("[data-storage-s3]");
+            if (kinds) kinds.hidden = !form.profileId;
+          }
+        },
+        { signal },
+      );
+      host.addEventListener(
+        "submit",
+        (event) => {
+          if (!(event.target instanceof HTMLFormElement) || !event.target.dataset.storageForm) return;
+          event.preventDefault();
+          submit();
+        },
+        { signal },
+      );
+      host.addEventListener(
+        "click",
+        (event) => {
+          const action =
+            event.target instanceof Element
+              ? event.target.closest<HTMLElement>("[data-storage-action]")?.dataset.storageAction
+              : undefined;
+          if (action && Object.hasOwn(commands, action)) commands[action as StorageViewAction]();
+        },
+        { signal },
+      );
+    },
+  };
 }

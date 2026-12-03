@@ -40,6 +40,29 @@ test("storage aliases report the same automatic policy without probing providers
     });
   try {
     const ctx = {} as RouteContext;
+    await connections.add({ id: "historical-vector", kind: "milvus", url: "http://127.0.0.1:9" });
+    const configuredModel = {
+      id: "historical-vector",
+      kind: "openai" as const,
+      model: "local",
+      dimensions: 4,
+      url: "http://127.0.0.1:9",
+    };
+    const shadowed = createVectorMaintenance({
+      db,
+      connections: new SearchConnections(db, [configuredModel], root),
+      sources,
+      instance: "isolated",
+      resources: new SearchIndexResources(db),
+      seals: new VectorSealStore(join(root, "shadowed-seals")),
+      admin: () => {},
+      report: () => {},
+    });
+    try {
+      await expect(shadowed.api.vectorStorage(ctx, configuredModel.id)).rejects.toMatchObject({ code: "notFound" });
+    } finally {
+      await shadowed.close();
+    }
     expect((await maintenance.api.vectorStorage(ctx, "alias")).automatic).toBeFalse();
     sources.save(
       {

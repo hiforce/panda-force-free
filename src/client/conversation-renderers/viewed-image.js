@@ -1,4 +1,6 @@
-import { requireElement } from "../dom.js";
+// @ts-check
+
+import { requireElement } from "../core/dom.js";
 
 // Standalone viewed images retain their loaded media across same-session history projections.
 /** @param {Pick<import("./types.js").ConversationRendererServices, "activityPort" | "turnFramesPort">} services */

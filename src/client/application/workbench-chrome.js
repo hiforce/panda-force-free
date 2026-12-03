@@ -1,3 +1,5 @@
+// @ts-check
+
 import { createWorkbenchChrome } from "../workbench-chrome/controller.js";
 
 /** Global chrome coordinates feature ports without owning or mutating session state. */

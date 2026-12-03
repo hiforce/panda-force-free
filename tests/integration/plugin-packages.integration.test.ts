@@ -7,7 +7,12 @@ import { randomUUID } from "node:crypto";
 test("authenticated package review, install, pinned builds and disable survive app restart without exposing executable bytes", async () => {
   const fixture = await createSiteBuildFixture(),
     cookies = new Map<string, string>();
-  const call = async (path: string, body?: unknown, method = body === undefined ? "GET" : "POST", origin?: string) => {
+  const call = async (
+    path: string,
+    body?: unknown,
+    method = body === undefined ? "GET" : "POST",
+    origin = fixture.app.base,
+  ) => {
     const response =
       path === "/api/projects" && method === "POST"
         ? Response.json(fixture.app.legacyProject(body), { status: 201 })
@@ -16,7 +21,7 @@ test("authenticated package review, install, pinned builds and disable survive a
             headers: {
               cookie: [...cookies.values()].join("; "),
               "content-type": "application/json",
-              ...(origin ? { origin } : {}),
+              origin,
             },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           });

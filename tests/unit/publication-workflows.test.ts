@@ -12,6 +12,20 @@ import { initializePublicationSchema } from "../../src/server/delivery/storage/s
 
 import { workflowFixture as fixture, runWorkflow as run } from "../support/workflow-fixture.js";
 
+test("SQLite keeps the publication unqueued when final authorization is asynchronous", () => {
+  const f = fixture();
+  try {
+    expect(() => f.store.queue("owner", f.input.id, f.record.plan.fingerprint, () => Promise.resolve())).toThrow(
+      "cannot run inside a SQLite transaction",
+    );
+    expect(f.store.get(f.input.id)).toEqual(f.record);
+    expect(f.store.leases.acquire()).toBeNull();
+    expect(f.queue().confirmations).toHaveLength(1);
+  } finally {
+    f.dispose();
+  }
+});
+
 test("replacement receipts require explicit resume and cannot erase pending, successful or unrelated operations", () => {
   const f = fixture();
   try {

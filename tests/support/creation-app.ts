@@ -25,7 +25,13 @@ import { NotificationCenter, type NotificationSource } from "../../src/server/no
 import { notificationRoutes } from "../../src/server/notifications/routes.js";
 
 type RunInput = Parameters<ApplicationToolEngine["run"]>[0];
-export type CreationTestHandler = (
+import { createMySQLCreationStorage } from "../../src/server/creation/storage/mysql.js";
+import { mysqlCreationModule } from "../../src/server/database/modules/creation.js";
+import { DatabaseRegistry } from "../../src/server/database/registry.js";
+import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
+import { isolatedMySQLDatabase } from "./mysql-database.js";
+
+type CreationTestHandler = (
   input: RunInput,
   callbacks: ApplicationRunCallbacks,
   scope: ApplicationRunScope,
@@ -96,7 +102,7 @@ export async function creationAppFixture(
       },
       new Set(["codex"]),
       async () => "unused",
-      undefined,
+      async () => ({ data: [{ id: profileModel, supportedReasoningEfforts: [] }] }),
       options.runtimes,
     );
     return createCreationFeature({
@@ -151,6 +157,7 @@ export async function creationAppFixture(
       actor = value;
     },
     runs: () => runs,
+    stopFeature: () => feature.close(),
     changeProfile(value: string) {
       profileModel = value;
     },
@@ -205,4 +212,32 @@ export async function creationAppFixture(
       await files.close();
     },
   };
+}
+
+export async function creationAppWithDatabase(
+  backend: "sqlite" | "mysql",
+  options: Omit<NonNullable<Parameters<typeof creationAppFixture>[0]>, "storage"> = {},
+) {
+  if (backend === "sqlite") return creationAppFixture(options);
+  const database = await isolatedMySQLDatabase("creation");
+  try {
+    await new DatabaseRegistry().register(mysqlCreationModule).upgrade(new MySQLSchemaConnection(database.sql));
+    const app = await creationAppFixture({
+      ...options,
+      storage: createMySQLCreationStorage(database.sql, "application"),
+    });
+    return {
+      ...app,
+      async close() {
+        try {
+          await app.close();
+        } finally {
+          await database.close();
+        }
+      },
+    };
+  } catch (error) {
+    await database.close();
+    throw error;
+  }
 }

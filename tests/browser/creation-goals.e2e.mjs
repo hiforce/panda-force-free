@@ -80,9 +80,11 @@ try {
       for (const attribute of ["title", "aria-label"])
         assert.equal(await page.locator("#modelButton").getAttribute(attribute), modelHint);
       await openComposerSettings(page, "model");
-      await page.locator('[name="session-runtime-model"] option[value="gpt-fixture"]').waitFor({ state: "attached" });
-      assert.equal(await page.locator('[name="session-runtime-model"]').inputValue(), "gpt-fixture");
-      assert.equal(await page.locator('[name="session-runtime-effort"]').inputValue(), "medium");
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[name="session-runtime-model"]')?.value === "gpt-fixture" &&
+          document.querySelector('[name="session-runtime-effort"]')?.value === "medium",
+      );
       await page.screenshot({ path: `${out}/effort-${locale}-${width}.png` });
       if (locale === "zh-TW") {
         await chooseReasoning(page.locator('[name="session-runtime-effort"]'), "low");
@@ -117,14 +119,32 @@ try {
         throw error;
       });
       assert.equal(result.status(), 202, await result.text());
+      const { task } = await result.json();
+      assert.deepEqual(
+        result
+          .request()
+          .postDataJSON()
+          .selections.map((selection) => selection.id),
+        ["software-prd"],
+      );
       assert.equal(
-        (await result.json()).task.effort,
+        task.effort,
         locale === "zh-TW" ? "low" : "medium",
         "Creation uses the advertised model default and preserves explicit choices",
       );
       await page.waitForURL("**/creation/**");
       await page.locator(".creation-session-status .user-input-card").waitFor();
       const taskUrl = page.url();
+      const detail = await context.request.get(
+        app.base + "/api/personal/document-creations/detail?" + new URLSearchParams({ id: task.id }),
+      );
+      assert.equal(detail.status(), 200);
+      assert.deepEqual(
+        (await detail.json()).task.selections.map((selection) => selection.id),
+        ["software-prd"],
+      );
+      const usedSkill = page.locator('#composerSkills [data-selected-skill="software-prd"]');
+      await usedSkill.waitFor({ state: "detached" });
       const inspect = async () => {
         if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
       };
@@ -171,6 +191,14 @@ try {
       await page.waitForFunction(() => document.querySelector("#sessionGoalPlan")?.open === true);
       await closeInspector();
       await page.locator("#prompt").fill("Keep this unfinished message. " + locale);
+      await page.locator('[data-composer-control="add"]').click();
+      await page.locator(".composer-add-menu[open] [data-session-skills]").click();
+      const picker = page.locator(".creation-skill-browser[open]");
+      await picker.locator('[data-skill-category="research"]').click();
+      await picker.locator('[data-skill-id="research-digest"]:enabled').click();
+      await picker.locator("footer [data-skill-browser-close]").click();
+      const draftSkill = page.locator('#composerSkills [data-selected-skill="research-digest"]');
+      await draftSkill.waitFor();
       const uploaded = page.waitForResponse(
         (response) =>
           response.url().includes("/api/creation-materials?name=") && response.request().method() === "POST",
@@ -235,7 +263,9 @@ try {
       await closeInspector();
       assert.equal(await page.locator("#prompt").inputValue(), "Keep this unfinished message. " + locale);
       assert.match(await page.locator("#composerAttachments").textContent(), /fields.csv/);
-      assert.equal(await page.locator('#composerSkills [data-selected-skill="software-prd"]').count(), 1);
+      assert.equal(await usedSkill.count(), 0, "A submitted skill does not reappear in the next draft");
+      await draftSkill.waitFor();
+      assert.equal(await draftSkill.count(), 1, "The unsent skill survives goal actions and reload");
       await openGoal();
       await page.locator("#clearGoalDialog").click();
       await page.locator("#goalDialog").waitFor({ state: "hidden" });

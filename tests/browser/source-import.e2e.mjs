@@ -129,6 +129,7 @@ try {
       await page.unroute("**/api/package-sources/upload?**");
 
       const seed = await context.request.post(app.base + "/api/package-sources", {
+        headers: { Origin: app.base },
         data: {
           purpose: "templates",
           operationId: randomUUID(),
@@ -178,10 +179,79 @@ try {
       await resumed.locator('[data-source-action="remove"]').click();
       await resumed.waitFor({ state: "hidden" });
       await dialog.locator('[data-source-action="close"]').click();
+      const sourceList = "**/api/package-sources?purpose=templates";
+      await page.unroute(sourceList);
+      let oldListObserved;
+      const oldList = new Promise((resolve) => {
+        oldListObserved = resolve;
+      });
+      const oldListGate = new Promise((resolve) => {
+        releaseList = resolve;
+      });
+      let hold = true;
+      await page.route(sourceList, async (route) => {
+        if (!hold) return route.continue();
+        hold = false;
+        const response = await route.fetch();
+        oldListObserved();
+        await oldListGate;
+        await route.fulfill({ response });
+      });
+      const reservationUrl = "**/api/package-sources";
+      await page.route(reservationUrl, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const response = await route.fetch();
+        assert.equal(response.status(), 202);
+        await route.abort();
+      });
+      await open();
+      await oldList;
+      await dialog.locator("[data-source-file]").setInputFiles({
+        name: "lost-receipt.zip",
+        mimeType: "application/zip",
+        buffer: Buffer.from(archive),
+      });
+      await dialog.locator("[data-source-submit]:enabled").click();
+      await dialog.locator('[data-source-notice][data-error="true"]').waitFor();
+      releaseList();
+      const recovered = dialog.locator(".source-task").filter({ hasText: "lost-receipt.zip" });
+      await recovered.waitFor();
+      await recovered.locator('[data-source-action="remove"]').click();
+      await recovered.waitFor({ state: "hidden" });
+      await dialog.locator('[data-source-action="close"]').click();
+      await page.unroute(sourceList);
+      await page.unroute(reservationUrl);
+      await page.clock.install();
+      let failedReads = 0;
+      await page.route(sourceList, async (route) => {
+        failedReads++;
+        await route.fulfill({ status: 503, json: { messageId: "sources.stageUnavailable" } });
+      });
+      await open();
+      const readStatus = dialog.locator("[data-source-read-status]");
+      await readStatus.waitFor({ state: "visible" });
+      for (const delay of [3100, 6100]) {
+        const failed = page.waitForResponse((response) =>
+          response.url().endsWith("/api/package-sources?purpose=templates"),
+        );
+        await page.clock.fastForward(delay);
+        await failed;
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      assert.match(await readStatus.textContent(), locale === "en" ? /Automatic refresh paused/ : /已暂停自动刷新/);
+      await dialog.locator("[data-source-empty]").waitFor({ state: "hidden" });
+      await page.screenshot({ path: `.artifacts/source-product-stage/source-refresh-paused-${width}.png` });
+      await page.clock.fastForward(15000);
+      assert.equal(failedReads, 3);
+      await page.unroute(sourceList);
+      await dialog.locator('[data-source-action="refresh"]').click();
+      await readStatus.waitFor({ state: "hidden" });
+      await dialog.locator("[data-source-empty]").waitFor({ state: "visible" });
+      await dialog.locator('[data-source-action="close"]').click();
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
       console.log(
-        `${engine.name()} ${width}: real linked ZIP upload, v2 inspection, stale-list fencing, stable form input, retained tasks, file pagination and exact-original resume passed`,
+        `${engine.name()} ${width}: real linked ZIP upload, v2 inspection, stale-list fencing, stable form input, file pagination, exact-original resume, lost reservation receipt, bounded polling and manual recovery passed`,
       );
     } catch (error) {
       if (page) await page.screenshot({ path: `.artifacts/source-product-stage/failure-${width}.png` });

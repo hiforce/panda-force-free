@@ -1,10 +1,31 @@
-import type { Route, RouteContext } from "../../http/router.js";
-import { readJsonBody } from "../../http/body.js";
+import { parseJson, type Route, type RouteContext, type RouteGuard } from "../../http/router.js";
 import { respondJson } from "../../http/respond.js";
 import type { CreationService } from "../service.js";
 import { CreationError } from "../contracts.js";
 import { creationNotificationPosition, creationRecord, creationText } from "../validation.js";
-import { creationProtection } from "./protect.js";
+import { withCreationRoutePolicy } from "./protect.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
+
+function creationWriteGuards(
+  maximum: number,
+  {
+    method,
+    available,
+    failure = "invalidInput",
+  }: {
+    method?: "POST";
+    available?: () => boolean;
+    failure?: "invalidInput" | "unavailable";
+  } = {},
+): RouteGuard[] {
+  return [
+    ({ req, url }) => {
+      if (method && req.method !== method) return;
+      if (url.search || (available && !available())) throw new CreationError(failure);
+    },
+    parseJson(maximum, method),
+  ];
+}
 
 export function creationRoutes(
   service: Pick<
@@ -16,17 +37,16 @@ export function creationRoutes(
     >,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  const protect = creationProtection(owner),
-    query = (url: URL, key: string) => {
-      if ([...url.searchParams.keys()].some((name) => name !== key) || url.searchParams.getAll(key).length !== 1)
-        throw new CreationError("invalidInput");
-      return creationText(url.searchParams.get(key));
-    };
-  return [
+  const query = (url: URL, key: string) => {
+    if ([...url.searchParams.keys()].some((name) => name !== key) || url.searchParams.getAll(key).length !== 1)
+      throw new CreationError("invalidInput");
+    return creationText(url.searchParams.get(key));
+  };
+  const routes: OwnedRoute[] = [
     {
       path: "/api/document-creations/notifications",
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         const params = url.searchParams;
         if (
           !service.notifications ||
@@ -42,20 +62,20 @@ export function creationRoutes(
         }
         if ((view !== null && view !== "preview") || cursor !== null) throw new CreationError("invalidInput");
         respondJson(res, 200, await service.notifications(actor, view ?? undefined));
-      }),
+      },
     },
     {
       path: "/api/document-creations/notifications/read",
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
-        if (url.search || !service.readNotification) throw new CreationError("invalidInput");
-        respondJson(res, 200, await service.readNotification(actor, await readJsonBody(req, 4096)));
-      }),
+      guards: creationWriteGuards(4096, { available: () => !!service.readNotification }),
+      handler: async ({ res, json }, actor) => {
+        respondJson(res, 200, await service.readNotification!(actor, json!));
+      },
     },
     {
       path: "/api/document-creations/rounds",
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         if (
           !service.rounds ||
           [...url.searchParams.keys()].some((key) => !["id", "cursor"].includes(key)) ||
@@ -72,40 +92,32 @@ export function creationRoutes(
             url.searchParams.has("cursor") ? creationText(url.searchParams.get("cursor"), 128) : undefined,
           ),
         );
-      }),
+      },
     },
     {
       path: "/api/document-creations/history/clear",
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
-        if (url.search || !service.clearHistory) throw new CreationError("unavailable");
-        respondJson(res, 200, await service.clearHistory(actor, await readJsonBody(req, 4096)));
-      }),
+      guards: creationWriteGuards(4096, { available: () => !!service.clearHistory, failure: "unavailable" }),
+      handler: async ({ res, json }, actor) => {
+        respondJson(res, 200, await service.clearHistory!(actor, json!));
+      },
     },
     {
       path: "/api/document-creations/goal",
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
-        if (url.search || !service.goal) throw new CreationError("unavailable");
-        const value = creationRecord(await readJsonBody(req, 96 * 1024), [
-          "taskId",
-          "id",
-          "action",
-          "objective",
-          "runtimeId",
-          "model",
-          "effort",
-        ]);
+      guards: creationWriteGuards(96 * 1024, { available: () => !!service.goal, failure: "unavailable" }),
+      handler: async ({ res, json }, actor) => {
+        const value = creationRecord(json!, ["taskId", "id", "action", "objective", "runtimeId", "model", "effort"]);
         const { taskId, ...command } = value;
-        respondJson(res, 200, await service.goal(actor, creationText(taskId), command));
-      }),
+        respondJson(res, 200, await service.goal!(actor, creationText(taskId), command));
+      },
     },
     {
       path: "/api/document-creations/message",
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
-        if (url.search || !service.message) throw new CreationError("unavailable");
-        const value = creationRecord(await readJsonBody(req, 128 * 1024), [
+      guards: creationWriteGuards(128 * 1024, { available: () => !!service.message, failure: "unavailable" }),
+      handler: async ({ res, json }, actor) => {
+        const value = creationRecord(json!, [
           "taskId",
           "id",
           "prompt",
@@ -120,44 +132,44 @@ export function creationRoutes(
           "updateGeneration",
         ]);
         const { taskId, ...input } = value;
-        respondJson(res, 202, { task: await service.message(actor, creationText(taskId), input) });
-      }),
+        respondJson(res, 202, { task: await service.message!(actor, creationText(taskId), input) });
+      },
     },
     {
       path: "/api/document-creations/options",
       method: "GET",
-      handler: protect(async ({ url, res }) => {
+      handler: async ({ url, res }) => {
         if (url.search) throw new CreationError("invalidInput");
         respondJson(res, 200, await service.options());
-      }),
+      },
     },
     {
       path: "/api/document-creations",
       method: ["GET", "POST"],
-      handler: protect(async ({ req, url, res }, actor) => {
+      guards: creationWriteGuards(2 * 1024 * 1024, { method: "POST" }),
+      handler: async ({ req, url, res, json }, actor) => {
         if (req.method === "GET") {
           const tasks = await service.list(actor, query(url, "project"));
           return respondJson(res, 200, { tasks, before: Date.now() + 1 });
         }
-        if (url.search) throw new CreationError("invalidInput");
-        respondJson(res, 202, { task: await service.submit(actor, await readJsonBody(req, 2 * 1024 * 1024)) });
-      }),
+        respondJson(res, 202, { task: await service.submit(actor, json!) });
+      },
     },
     {
       path: "/api/document-creations/follow-up",
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
-        if (url.search) throw new CreationError("invalidInput");
-        const input = creationRecord(await readJsonBody(req, 128 * 1024), ["taskId", "id", "prompt"]);
+      guards: creationWriteGuards(128 * 1024),
+      handler: async ({ res, json }, actor) => {
+        const input = creationRecord(json!, ["taskId", "id", "prompt"]);
         respondJson(res, 202, {
           task: await service.followUp(actor, creationText(input.taskId), { id: input.id, prompt: input.prompt }),
         });
-      }),
+      },
     },
     {
       path: "/api/document-creations/detail",
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         if (
           [...url.searchParams.keys()].some((key) => !["id", "view"].includes(key)) ||
           url.searchParams.getAll("id").length !== 1 ||
@@ -173,15 +185,15 @@ export function creationRoutes(
           );
         res.setHeader("server-timing", `creation-read;dur=${(performance.now() - started).toFixed(1)}`);
         respondJson(res, 200, { task });
-      }),
+      },
     },
-    ...["cancel", "retry", "answer"].map((action): Route => ({
+    ...["cancel", "retry", "answer"].map((action): OwnedRoute => ({
       path: "/api/document-creations/" + action,
       method: "POST",
-      handler: protect(async ({ req, url, res }, actor) => {
-        if (url.search) throw new CreationError("invalidInput");
+      guards: creationWriteGuards(128 * 1024),
+      handler: async ({ res, json }, actor) => {
         const input = creationRecord(
-            await readJsonBody(req, 128 * 1024),
+            json!,
             action === "retry" ? ["id", "operationId"] : action === "answer" ? ["id", "answers"] : ["id"],
           ),
           id = creationText(input.id);
@@ -192,7 +204,8 @@ export function creationRoutes(
               ? await service.answer(actor, id, { answers: input.answers })
               : await service.cancel(actor, id);
         respondJson(res, 200, { task });
-      }),
+      },
     })),
   ];
+  return withCreationRoutePolicy(routes, owner);
 }

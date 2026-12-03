@@ -1,7 +1,8 @@
 import type { Route, RouteContext } from "../../http/router.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import { respondJson } from "../../http/respond.js";
-import { readRequestBytes } from "../../request-bytes.js";
-import { templateManagementProtection } from "./protect.js";
+import { readRequestBytes } from "../../security/request-bytes.js";
+import { withTemplateManagementPolicy } from "./protect.js";
 import { PortableRegistryError } from "../portable/errors.js";
 import type { TemplateDraftImages } from "../authoring/images.js";
 import type { TemplateDraftAuthoringPort } from "../authoring/service.js";
@@ -15,7 +16,6 @@ export function templateImageRoutes(
   decoder: TemplateImageDecoder,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  const protect = templateManagementProtection(owner);
   const query = (context: RouteContext, keys: readonly string[]) => {
     const params = context.url.searchParams;
     if ([...params.keys()].some((key) => !keys.includes(key)) || keys.some((key) => params.getAll(key).length !== 1))
@@ -42,11 +42,11 @@ export function templateImageRoutes(
     });
     context.res.end(value.bytes);
   };
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/template-drafts/images",
       method: "POST",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         const params = query(context, ["draft"]);
         const image = await images.upload(
           actor,
@@ -54,20 +54,20 @@ export function templateImageRoutes(
           await readRequestBytes(context.req, TEMPLATE_IMAGE_BYTES),
         );
         respondJson(context.res, 201, { image });
-      }),
+      },
     },
     {
       path: "/api/template-drafts/images/content",
       method: "GET",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         const params = query(context, ["draft", "id"]);
         await respond(context, await drafts.image(actor, params.get("draft")!, params.get("id")!));
-      }),
+      },
     },
     {
       path: "/api/templates/images/content",
       method: "GET",
-      handler: protect(async (context) => {
+      handler: async (context) => {
         const params = query(context, ["id", "version", "digest", "image"]);
         await respond(
           context,
@@ -78,7 +78,8 @@ export function templateImageRoutes(
             params.get("image")!,
           ),
         );
-      }),
+      },
     },
   ];
+  return withTemplateManagementPolicy(routes, owner);
 }

@@ -99,7 +99,7 @@
 .sidebar-session-tabs button[aria-selected="true"] {
   color: var(--pf-ink);
   background: var(--pf-card);
-  box-shadow: 0 1px 3px #0000000a;
+  box-shadow: 0 1px 3px var(--pf-selected-tab-shadow-color);
   font-weight: 600;
 }
 .sidebar-section-tabs {

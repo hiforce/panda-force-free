@@ -1,20 +1,18 @@
-import type { Translate } from "../../../shared/i18n/messages.js";
 import type { DocumentRecord, DocumentSpace } from "../../../shared/documents/contracts.js";
 import type { DocumentPlacement } from "../../../shared/documents/placements.js";
-import type { DocumentSourceActionResult } from "../../../shared/documents/action-result.js";
 import type { EditorialReceipt } from "../../../shared/editorial/contracts.js";
+import type { DocumentSourceActionResult } from "../../../shared/editorial/document-action.js";
+import type { Translate } from "../../../shared/i18n/messages.js";
+import { errorText } from "../../i18n/index.js";
 import type { DocumentPublicationActions } from "../action-port.js";
-import { setMessageHtml, errorText } from "../../i18n.js";
-
 import { DocumentApiError } from "../api.js";
+import { DocumentDialogs } from "../dialogs.js";
+import { DocumentModal } from "../modal.js";
 import { SourceProfileDialog } from "../source-profile.js";
 import { publicationConfigurationApi } from "./configuration-api.js";
-import type { DocumentPublicationScope } from "./port.js";
-import { DocumentModal } from "../modal.js";
-import { DocumentDialogs } from "../dialogs.js";
 import { DocumentPlacementDialogs } from "./dialogs.js";
-
-import { publicationFrame, publicationLinks } from "./views.js";
+import type { DocumentPublicationScope, PublicationConfigurationApi } from "./port.js";
+import { DocumentPublicationView, requiresPublicationDestination } from "./workspace-view.js";
 
 export interface PublicationBuildActions {
   open(
@@ -33,244 +31,209 @@ export interface PublicationWorkspaceOptions {
   identityKey?: string;
   destinations?: { open(space: DocumentSpace, scope?: DocumentPublicationScope): void; close(): void };
 }
-/** This workspace coordinates destination configuration; the editor, builds and publishers own their own state. */
-export function createDocumentPublicationWorkspace(t: Translate, options: PublicationWorkspaceOptions) {
-  const { building, channels, editorial, identityKey = "", destinations } = options;
-  const dialog = document.createElement("dialog"),
-    modal = new DocumentModal(t, "documentPlacementDialog");
-  let api = publicationConfigurationApi(undefined, identityKey),
-    dialogs = new DocumentPlacementDialogs(t, modal, api),
-    spacesDialog = new DocumentDialogs(t, modal, api.spaces),
-    profileDialog = new SourceProfileDialog(t, modal, api.spaces),
-    scope: DocumentPublicationScope | undefined;
-  dialog.id = "documentPublicationDialog";
-  dialog.setAttribute("aria-labelledby", "documentPublicationTitle");
-  dialog.className = "document-publication-dialog";
-  document.body.append(dialog);
-  let epoch = 0,
-    reads = 0,
-    busy = false,
-    ready = false,
-    projectId = "",
-    original: DocumentRecord | null = null,
-    placements: DocumentPlacement[] = [],
-    spaces: DocumentSpace[] = [];
-  let previous: Element | null = null,
-    settle: ((result: DocumentSourceActionResult | null) => void) | null = null;
-  const get = <T extends Element>(selector: string) => dialog.querySelector<T>(selector);
-  function notice(text: string, error = false) {
-    const node = get<HTMLElement>("#placementNotice");
-    if (node) {
-      node.textContent = text;
-      node.hidden = !text;
-      node.dataset.error = String(error);
-    }
-  }
-  function report(error: unknown) {
-    notice(errorText(error instanceof DocumentApiError ? error.payload : null, t, "documents.unavailable"), true);
-  }
-  function controls() {
-    const pending = !!api.recovery?.pending;
-    const recovery = get<HTMLElement>("#placementRecoveryNotice");
-    if (recovery) recovery.hidden = !pending;
-    for (const button of dialog.querySelectorAll<HTMLButtonElement>("[data-placement-action]")) {
-      const action = button.dataset.placementAction;
-      button.disabled =
-        action !== "close" &&
-        (busy ||
-          (!ready && !["refresh", "retry"].includes(action!)) ||
-          (pending && !["refresh", "history", "retry"].includes(action!)) ||
-          (action === "add" && !spaces.length));
-    }
-  }
-  function render() {
-    const body = get<HTMLElement>(".document-publication-body"),
-      top = body?.scrollTop || 0;
-    setMessageHtml(get("#documentPlacementList"), publicationLinks(t, placements, spaces, !!destinations));
-    controls();
-    if (body) body.scrollTop = top;
-  }
-  function close(result: DocumentSourceActionResult | null = null) {
-    epoch++;
-    reads++;
-    modal.close();
-    building.close();
-    destinations?.close();
-    channels?.close();
-    editorial?.close();
-    dialog.close();
-    original = null;
-    projectId = "";
-    placements = [];
-    spaces = [];
-    ready = false;
-    busy = false;
-    const finish = settle;
-    settle = null;
-    finish?.(result);
-    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-    previous = null;
-  }
-  async function refresh() {
-    if (!original) return;
-    const generation = epoch,
-      read = ++reads,
-      id = original.id,
-      ports = api;
-    const [detail, origin, links] = await Promise.all([
-      ports.sources.detail(id),
-      ports.spaces.sourceProfile(original.spaceId),
-      ports.placements.list(id),
-    ]);
-    if (generation !== epoch || read !== reads) return;
-    const targets = await ports.spaces.spaces(origin.space.projectId);
-    if (generation !== epoch || read !== reads) return;
-    original = detail.document;
-    projectId = origin.space.projectId;
-    placements = links.placements;
-    spaces = targets.spaces;
-    ready = true;
-    render();
-  }
-  async function action(name: string, id: string | undefined, trigger: HTMLButtonElement) {
-    const generation = epoch,
-      ports = api,
-      linkDialogs = dialogs,
-      configuration = spacesDialog,
-      profiles = profileDialog;
-    if (name === "retry") {
-      await ports.recovery?.retry();
-      if (generation === epoch) await refresh();
-      return;
-    }
-    if (name === "refresh") {
-      await refresh();
-      return;
-    }
-    if (!original || !ready) return;
-    if (name === "channels" && channels) {
-      const result = await channels.open(original, { richtext: true, scope });
-      if (generation === epoch && result) close(result);
-      return;
-    }
-    if (name === "spacing" && editorial) {
-      const receipt = await editorial.open(
-        original,
-        scope?.storage === "files" ? { projectId: scope.projectId } : undefined,
-      );
-      if (generation === epoch && receipt) close({ kind: "source-applied", receipt });
-      return;
-    }
-    const placement = placements.find((value) => value.id === id),
-      space = spaces.find((value) => value.id === placement?.spaceId);
-    if (name === "build" && placement && space) {
-      building.open(space, { locale: placement.locale, returnFocus: trigger, scope });
-      return;
-    }
-    if (name === "delivery" && space && destinations) {
-      destinations.open(space, scope);
-      return;
-    }
-    if (name === "history" && placement) {
-      await linkDialogs.history(placement);
-      return;
-    }
-    if (name === "remove" && placement) await linkDialogs.remove(placement, space!.version);
-    else if (name === "edit" && placement) await linkDialogs.edit(original, spaces, placement);
-    else if (name === "add") await linkDialogs.edit(original, spaces);
-    else if (name === "theme" && space) await configuration.theme(space);
-    else if (name === "source-profile" && space) await profiles.open(space);
-    else if (name === "new-space") {
-      const created = await configuration.space(projectId, { engine: "hexo", locale: original.locale });
-      if (!created || generation !== epoch) return;
-      await refresh();
-      if (generation !== epoch || !original) return;
-      await linkDialogs.edit(original, spaces, undefined, created.id);
-    } else return;
-    if (generation !== epoch) return;
-    await refresh();
-  }
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    close();
-  });
-  dialog.addEventListener("click", (event) => {
-    const trigger =
-      event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-placement-action]") : null;
-    if (!trigger || trigger.disabled) return;
-    const name = trigger.dataset.placementAction!;
-    if (name === "close") {
-      close();
-      return;
-    }
-    if (busy) return;
-    const generation = epoch;
-    busy = true;
-    controls();
-    notice("");
-    const id = trigger.dataset.id;
-    void action(name, id, trigger)
-      .catch((error) => {
-        if (generation === epoch) report(error);
-      })
-      .finally(() => {
-        if (generation === epoch) {
-          busy = false;
-          controls();
-          if (name !== "build" && name !== "delivery") {
-            const selector =
-              `[data-placement-action="${CSS.escape(name)}"]` + (id ? `[data-id="${CSS.escape(id)}"]` : "");
-            const target = get<HTMLButtonElement>(selector) || get<HTMLButtonElement>('[data-placement-action="add"]');
-            target?.focus({ preventScroll: true });
-          }
-        }
-      });
-  });
-  return {
-    close: () => close(),
-    open(
-      document: DocumentRecord,
-      options?: { scope?: DocumentPublicationScope },
-    ): Promise<DocumentSourceActionResult | null> {
-      close();
-      scope = options?.scope;
-      api = publicationConfigurationApi(scope, identityKey);
-      dialogs = new DocumentPlacementDialogs(t, modal, api);
-      spacesDialog = new DocumentDialogs(t, modal, api.spaces);
-      profileDialog = new SourceProfileDialog(t, modal, api.spaces);
-      previous = window.document.activeElement;
-      original = document;
-      setMessageHtml(dialog, publicationFrame(t, document));
-      for (const [name, available] of [
-        ["channels", !!channels],
-        ["spacing", !!editorial],
-      ] as const) {
-        const button = get<HTMLButtonElement>(`[data-placement-action="${name}"]`);
-        if (button) button.hidden = !available;
-      }
-      const channelSection = get<HTMLElement>(".document-publication-channels");
-      if (channelSection) channelSection.hidden = !editorial && !channels;
-      dialog.showModal();
-      const generation = epoch;
-      busy = true;
-      notice(t("documents.loadingPublicationLinks"));
-      controls();
-      void refresh()
-        .then(() => {
-          if (generation === epoch) notice("");
-        })
-        .catch((error) => {
-          if (generation === epoch) report(error);
-        })
-        .finally(() => {
-          if (generation === epoch) {
-            busy = false;
-            controls();
-          }
-        });
-      return new Promise((resolve) => {
-        settle = resolve;
-      });
-    },
+
+interface PublicationSession {
+  readonly api: PublicationConfigurationApi;
+  readonly scope?: DocumentPublicationScope;
+  readonly links: DocumentPlacementDialogs;
+  readonly siteSettings: DocumentDialogs;
+  readonly sourceProfile: SourceProfileDialog;
+  finish(result: DocumentSourceActionResult | null): void;
+  source: DocumentRecord;
+  busy: boolean;
+  catalog?: {
+    projectId: string;
+    placements: DocumentPlacement[];
+    spaces: DocumentSpace[];
   };
+}
+
+export function createDocumentPublicationWorkspace(t: Translate, options: PublicationWorkspaceOptions) {
+  return new DocumentPublicationWorkspace(t, options);
+}
+
+/** Owns the current document's publication settings and delegates execution to the nested workspaces. */
+class DocumentPublicationWorkspace {
+  private readonly view: DocumentPublicationView;
+  private readonly modal: DocumentModal;
+  private session?: PublicationSession;
+
+  constructor(
+    private readonly t: Translate,
+    private readonly options: PublicationWorkspaceOptions,
+  ) {
+    this.modal = new DocumentModal(t, "documentPlacementDialog");
+    this.view = new DocumentPublicationView(
+      t,
+      () => this.close(),
+      (trigger) => void this.run(trigger),
+    );
+  }
+
+  open(source: DocumentRecord, { scope }: { scope?: DocumentPublicationScope } = {}) {
+    this.close();
+    const api = publicationConfigurationApi(scope, this.options.identityKey ?? "");
+    const completion = Promise.withResolvers<DocumentSourceActionResult | null>();
+    const session: PublicationSession = {
+      api,
+      scope,
+      links: new DocumentPlacementDialogs(this.t, this.modal, api),
+      siteSettings: new DocumentDialogs(this.t, this.modal, api.spaces),
+      sourceProfile: new SourceProfileDialog(this.t, this.modal, api.spaces),
+      finish: completion.resolve,
+      source,
+      busy: true,
+    };
+    this.session = session;
+    this.view.open(source, Boolean(this.options.channels), Boolean(this.options.editorial));
+    this.view.notice(this.t("documents.loadingPublicationLinks"));
+    this.controls(session);
+    void this.load(session);
+    return completion.promise;
+  }
+
+  close(result: DocumentSourceActionResult | null = null) {
+    const session = this.session;
+    this.session = undefined;
+    this.modal.close();
+    this.options.building.close();
+    this.options.destinations?.close();
+    this.options.channels?.close();
+    this.options.editorial?.close();
+    this.view.close();
+    session?.finish(result);
+  }
+
+  private controls(session: PublicationSession) {
+    this.view.controls(session.catalog, session.busy, Boolean(session.api.recovery?.pending));
+  }
+
+  private report(session: PublicationSession, error: unknown) {
+    if (this.session !== session) return;
+    this.view.notice(
+      errorText(error instanceof DocumentApiError ? error.payload : null, this.t, "documents.unavailable"),
+      true,
+    );
+  }
+
+  private async load(session: PublicationSession) {
+    try {
+      await this.refresh(session);
+      if (this.session === session) this.view.notice("");
+    } catch (error) {
+      this.report(session, error);
+    } finally {
+      if (this.session === session) {
+        session.busy = false;
+        this.controls(session);
+      }
+    }
+  }
+
+  private async refresh(session: PublicationSession) {
+    if (this.session !== session) return;
+    const { api, source } = session;
+    const [detail, origin, links] = await Promise.all([
+      api.sources.detail(source.id),
+      api.spaces.sourceProfile(source.spaceId),
+      api.placements.list(source.id),
+    ]);
+    if (this.session !== session) return;
+    const projectId = origin.space.projectId;
+    const { spaces } = await api.spaces.spaces(projectId);
+    if (this.session !== session) return;
+    session.source = detail.document;
+    session.catalog = { projectId, placements: links.placements, spaces };
+    this.view.render(session.catalog, Boolean(this.options.destinations));
+    this.controls(session);
+  }
+
+  private async run(trigger: HTMLButtonElement) {
+    const session = this.session;
+    const name = trigger.dataset.placementAction;
+    if (!session || session.busy || !name) return;
+    const id = trigger.dataset.id;
+    session.busy = true;
+    this.controls(session);
+    this.view.notice("");
+    try {
+      await this.execute(session, name, id, trigger);
+    } catch (error) {
+      this.report(session, error);
+    } finally {
+      if (this.session === session) {
+        session.busy = false;
+        this.controls(session);
+        if (name !== "build" && name !== "delivery") this.view.focusAction(name, id);
+      }
+    }
+  }
+
+  private async execute(session: PublicationSession, name: string, id: string | undefined, trigger: HTMLButtonElement) {
+    if (name === "retry") {
+      await session.api.recovery?.retry();
+      return this.refresh(session);
+    }
+    if (name === "refresh") return this.refresh(session);
+    const catalog = session.catalog;
+    if (!catalog) return;
+    if (name === "channels" || name === "spacing") return this.openSourceTool(session, name);
+    const placement = catalog.placements.find((item) => item.id === id);
+    const space = catalog.spaces.find((item) => item.id === placement?.spaceId);
+    if (requiresPublicationDestination(name) && (!placement || !space))
+      throw new DocumentApiError(404, { messageId: "documents.notFound" });
+
+    if (name === "build" && placement && space) {
+      this.options.building.open(space, { locale: placement.locale, returnFocus: trigger, scope: session.scope });
+      return;
+    }
+    if (name === "delivery" && space) {
+      this.options.destinations?.open(space, session.scope);
+      return;
+    }
+    if (name === "history" && placement) return session.links.history(placement);
+    if (await this.configure(session, catalog, name, placement, space)) await this.refresh(session);
+  }
+
+  private async openSourceTool(session: PublicationSession, name: "channels" | "spacing") {
+    const { source, scope } = session;
+    if (name === "channels") {
+      const result = await this.options.channels?.open(source, { richtext: true, scope });
+      if (this.session === session && result) this.close(result);
+      return;
+    }
+    const receipt = await this.options.editorial?.open(
+      source,
+      scope?.storage === "files" ? { projectId: scope.projectId } : undefined,
+    );
+    if (this.session === session && receipt) this.close({ kind: "source-applied", receipt });
+  }
+
+  private async configure(
+    session: PublicationSession,
+    catalog: NonNullable<PublicationSession["catalog"]>,
+    name: string,
+    placement: DocumentPlacement | undefined,
+    space: DocumentSpace | undefined,
+  ) {
+    if (name === "remove" && placement && space) await session.links.remove(placement, space.version);
+    else if (name === "edit" && placement) await session.links.edit(session.source, catalog.spaces, placement);
+    else if (name === "add") await session.links.edit(session.source, catalog.spaces);
+    else if (name === "theme" && space) await session.siteSettings.theme(space);
+    else if (name === "source-profile" && space) await session.sourceProfile.open(space);
+    else if (name === "new-space") return this.createSite(session, catalog.projectId);
+    else return false;
+    return true;
+  }
+
+  private async createSite(session: PublicationSession, projectId: string) {
+    const created = await session.siteSettings.space(projectId, { engine: "hexo", locale: session.source.locale });
+    if (!created || this.session !== session) return false;
+    await this.refresh(session);
+    if (this.session !== session || !session.catalog) return false;
+    if (!session.catalog.spaces.some(({ id }) => id === created.id))
+      throw new DocumentApiError(404, { messageId: "documents.notFound" });
+    await session.links.edit(session.source, session.catalog.spaces, undefined, created.id);
+    return true;
+  }
 }

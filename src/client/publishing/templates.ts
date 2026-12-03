@@ -2,9 +2,9 @@ import type { ChannelTemplateDescriptor } from "../../shared/presentation/templa
 import { templateReference } from "../../shared/presentation/templates.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { presentationLabel } from "../presentation-labels.js";
-import { setMessageHtml } from "../i18n.js";
-import { styleCard } from "../publishing-styles/views.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { styleCard } from "../ui/publishing-style-card.js";
 
 export function templateOptions(t: Translate, templates: ChannelTemplateDescriptor[], selected: string) {
   const known = templates.some((item) => templateReference(item) === selected);

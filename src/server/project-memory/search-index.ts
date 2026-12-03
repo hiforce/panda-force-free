@@ -1,10 +1,15 @@
+import type { MemorySearchSnapshot } from "../conversation-history/memory.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryIndexStatus } from "../../shared/project-memory/contracts.js";
 import { SEARCH_LIMITS, type SearchDocument } from "../../shared/search/contracts.js";
-import type { HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
-import { IndexIntegrityError } from "../search/integrity.js";
-import type { IndexReference, SearchCandidate, TextIndexProvider } from "../search/ports.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
+import {
+  IndexIntegrityError,
+  type IndexReference,
+  type SearchCandidate,
+  type TextIndexProvider,
+} from "../text-index/contracts.js";
 import { digest, namespace } from "./records.js";
 import { memorySearchAnalyzer as analyzer } from "./search-documents.js";
 
@@ -27,14 +32,13 @@ export interface MemorySearchProviders {
   external?: string;
   resolveExternal?(connection: string): Promise<TextIndexProvider>;
 }
-type SearchResult = { hits: Map<string, string>; available: boolean; salt?: string };
 const buildTimeout = 115_000;
 const auditInterval = 300_000;
 const retirementGrace = 2000;
 
 async function write(
-  tx: HarnessMetadataTransaction,
-  previous: HarnessRecord | null,
+  tx: RecordTransaction,
+  previous: StoredRecord | null,
   record: { id: string; kind: string; owner: string },
   state: unknown,
   updatedAt: number,
@@ -51,7 +55,7 @@ export class ProjectMemorySearch {
   private readonly stopping = new AbortController();
 
   constructor(
-    private readonly metadata: HarnessMetadata,
+    private readonly metadata: RecordStore,
     private readonly providers: MemorySearchProviders,
     private readonly snapshot: (owner: string, project: string, salt: string) => Promise<SearchDocument[]>,
     private readonly now: () => number = Date.now,
@@ -85,7 +89,7 @@ export class ProjectMemorySearch {
     return value;
   }
 
-  private async retirement(tx: HarnessMetadataTransaction, bucket: string, resource: Resource) {
+  private async retirement(tx: RecordTransaction, bucket: string, resource: Resource) {
     const id = "memory-index-retire:" + resource.name;
     if (!(await tx.get(id)))
       await write(
@@ -97,7 +101,7 @@ export class ProjectMemorySearch {
       );
   }
 
-  async dirty(tx: HarnessMetadataTransaction, owner: string, project: string, createOnly = false) {
+  async dirty(tx: RecordTransaction, owner: string, project: string, createOnly = false) {
     const local = decode<IndexState>(await tx.get(this.anchor({ owner, project }, "local")));
     const salt = local?.salt ?? randomUUID();
     for (const tier of this.tiers) {
@@ -123,7 +127,7 @@ export class ProjectMemorySearch {
     }
   }
 
-  private async removeExternal(row: HarnessRecord) {
+  private async removeExternal(row: StoredRecord) {
     await this.metadata.transaction(async (tx) => {
       if ((await tx.get(row.id))?.revision !== row.revision) return;
       const state = decode<IndexState>(row)!;
@@ -171,7 +175,7 @@ export class ProjectMemorySearch {
     await Promise.all(this.working.values());
   }
 
-  private async retire(tier: Tier, rows: HarnessRecord[]) {
+  private async retire(tier: Tier, rows: StoredRecord[]) {
     for (const row of rows) {
       const resource = decode<Resource>(row)!;
       try {
@@ -192,7 +196,7 @@ export class ProjectMemorySearch {
     }
   }
 
-  private async postpone(row: HarnessRecord) {
+  private async postpone(row: StoredRecord) {
     await this.metadata.transaction(async (tx) => {
       if ((await tx.get(row.id))?.revision !== row.revision) return;
       const state = decode<IndexState>(row)!;
@@ -201,7 +205,7 @@ export class ProjectMemorySearch {
     });
   }
 
-  private async invalidate(row: HarnessRecord, resource: Published) {
+  private async invalidate(row: StoredRecord, resource: Published) {
     await this.metadata.transaction(async (tx) => {
       const current = await tx.get(row.id);
       const state = decode<IndexState>(current);
@@ -263,7 +267,7 @@ export class ProjectMemorySearch {
     }
   }
 
-  private async rebuild(row: HarnessRecord, state: IndexState, provider: TextIndexProvider) {
+  private async rebuild(row: StoredRecord, state: IndexState, provider: TextIndexProvider) {
     const attempt: Attempt = {
       tier: provider.id,
       revision: state.revision,
@@ -321,7 +325,7 @@ export class ProjectMemorySearch {
   }
 
   private async candidates(
-    row: HarnessRecord | null,
+    row: StoredRecord | null,
     index: Published | undefined,
     query: string,
     signal: AbortSignal,
@@ -348,7 +352,7 @@ export class ProjectMemorySearch {
     }
   }
 
-  async lookup(owner: string, project: string, text: string, waitMs = 500): Promise<SearchResult> {
+  async lookup(owner: string, project: string, text: string, waitMs = 500): Promise<MemorySearchSnapshot> {
     await this.ensure(owner, project);
     const scope = { owner, project };
     const signal = AbortSignal.any([this.stopping.signal, AbortSignal.timeout(waitMs)]);

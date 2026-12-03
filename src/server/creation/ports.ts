@@ -75,3 +75,25 @@ export interface CreationNotificationStore {
   ): CreationResult<CreationNotificationRecord[]>;
   readNotification(owner: string, taskId: string, generation: number, now: number): CreationResult<void>;
 }
+
+export interface CreationManagement extends Partial<CreationNotificationStore> {
+  get(owner: string, id: string): CreationResult<CreationTask>;
+  cancel(owner: string, id: string, now: number): CreationResult<CreationTask>;
+}
+export interface CreationHistory {
+  rounds?(
+    owner: string,
+    id: string,
+    cursor?: string,
+  ): CreationResult<import("./history/contracts.js").CreationRoundPage>;
+  list(owner: string, projectId?: string): CreationResult<CreationTask[]>;
+  clearHistory?(
+    owner: string,
+    command: import("./history/contracts.js").CreationHistoryCommand,
+    now: number,
+  ): CreationResult<import("./history/contracts.js").CreationHistoryReceipt>;
+  retry(owner: string, id: string, operationId: string, now: number): CreationResult<CreationTask>;
+}
+export interface CreationOperationScope {
+  using<T>(work: () => Promise<T>): Promise<T>;
+}

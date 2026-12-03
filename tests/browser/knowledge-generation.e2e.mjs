@@ -23,7 +23,7 @@ const app = await createAppFixture({
       },
     ],
   }),
-  out = ".artifacts/knowledge-generation-rules";
+  out = process.env.PANDA_KNOWLEDGE_RULES_PROOF || ".artifacts/knowledge-generation-rules";
 await mkdir(out, { recursive: true });
 try {
   for (const [engine, width, locale] of [
@@ -39,7 +39,11 @@ try {
     try {
       await app.signIn(context);
       const api = async (path, data, method = data ? "POST" : "GET") => {
-        const response = await context.request.fetch(app.base + path, { method, data });
+        const response = await context.request.fetch(app.base + path, {
+          method,
+          data,
+          headers: { ...app.headers, Origin: app.base },
+        });
         assert.ok(response.ok(), path + ": " + (await response.text()));
         return response.json();
       };
@@ -137,10 +141,14 @@ try {
       await page.goto(app.base + "/documents?" + new URLSearchParams({ project: project.id, document: parent }));
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       await page.locator("#documentReadTitle").waitFor();
-      if (width < 700 && !(await page.locator(".document-workspace-more > summary").isVisible()))
-        await page.locator('[data-authoring-action="reader-directory"]').click();
-      await page.locator(".document-workspace-more > summary").click();
-      await page.locator('[data-authoring-action="knowledge"]').click();
+      const openPanel = async () => {
+        const menu = page.locator(".document-workspace-more > summary:visible");
+        if (width < 700 && !(await menu.isVisible()))
+          await page.locator('.authoring-reader-tools [data-authoring-action="reader-directory"]:visible').click();
+        if (!(await menu.evaluate((summary) => summary.parentElement.open))) await menu.click();
+        await page.locator('[data-authoring-action="knowledge"]:visible').click();
+      };
+      await openPanel();
       const panel = page.locator(".knowledge-panel[open]");
       await panel.locator("[data-knowledge-submit]:enabled").waitFor();
       assert.equal(policyReads, 0, "Rule configuration must not delay the manual knowledge view");
@@ -181,6 +189,7 @@ try {
       await page.screenshot({ path: out + "/rule-sources-" + width + ".png" });
       assert.equal(await form.locator("[data-rule-apply]").isDisabled(), true);
       let release, observed;
+      const earlierRouteSettled = Promise.withResolvers();
       const gate = new Promise((resolve) => (release = resolve)),
         entered = new Promise((resolve) => (observed = resolve));
       await page.route(
@@ -189,7 +198,11 @@ try {
           const response = await route.fetch();
           observed();
           await gate;
-          await route.fulfill({ response });
+          try {
+            await route.fulfill({ response });
+          } finally {
+            earlierRouteSettled.resolve();
+          }
         },
         { times: 1 },
       );
@@ -200,12 +213,78 @@ try {
       });
       await field("purpose").fill("Revised intended audience");
       release();
-      await cancelled;
+      await Promise.all([cancelled, earlierRouteSettled.promise]);
       assert.equal(
         await form.locator("[data-rule-apply]").isDisabled(),
         true,
         "A preview for old inputs must not approve new inputs",
       );
+      const statusRoute = (url) =>
+        url.pathname === "/api/knowledge/generation-status" && url.searchParams.get("project") === project.id;
+      const previewRoute = (url) => url.pathname === "/api/knowledge/generation-preview";
+      const nextPaint = () =>
+        page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const holdRead = async (match) => {
+        const requested = Promise.withResolvers();
+        const releaseHold = Promise.withResolvers();
+        await page.route(
+          match,
+          async (route) => {
+            const response = await route.fetch();
+            assert.equal(response.status(), 200);
+            requested.resolve();
+            await releaseHold.promise;
+            await route.fulfill({ response });
+          },
+          { times: 1 },
+        );
+        return { started: requested.promise, release: releaseHold.resolve };
+      };
+      const malformedPreview = page.waitForResponse(
+        (response) =>
+          previewRoute(new URL(response.url())) && response.headers()["x-fixture-preview"] === "missing-commit",
+      );
+      await page.route(
+        previewRoute,
+        (route) => route.fulfill({ json: { count: 2 }, headers: { "x-fixture-preview": "missing-commit" } }),
+        { times: 1 },
+      );
+      await form.locator("[data-rule-preview]").click();
+      assert.deepEqual(await (await malformedPreview).json(), { count: 2 });
+      await nextPaint();
+      assert.equal(
+        await form.locator("[data-rule-apply]").isDisabled(),
+        true,
+        "Preview without commit must not approve a rule",
+      );
+
+      await form.locator("[data-rule-preview]").click();
+      await waitFor(() => form.locator("[data-rule-apply]").isEnabled());
+      const olderPreview = await holdRead(previewRoute);
+      const olderStatus = await holdRead(statusRoute);
+      try {
+        await form.locator("[data-rule-preview]").click();
+        await panel.locator("[data-rule-status-refresh]").click();
+        await Promise.all([olderPreview.started, olderStatus.started]);
+        assert.equal(await form.locator("[data-rule-apply]").isDisabled(), true, "Apply waits for the current preview");
+        const previewAborted = page.waitForEvent("requestfailed", {
+          predicate: (request) => previewRoute(new URL(request.url())),
+        });
+        const statusAborted = page.waitForEvent("requestfailed", {
+          predicate: (request) => statusRoute(new URL(request.url())),
+        });
+        await panel.locator('[data-knowledge-section="tasks"]').click();
+        await Promise.all([previewAborted, statusAborted]);
+        const resumedStatus = page.waitForResponse((response) => statusRoute(new URL(response.url())));
+        await panel.locator('[data-knowledge-section="rules"]').click();
+        await resumedStatus;
+        assert.equal(await field("purpose").inputValue(), "Revised intended audience");
+        assert.equal(await form.locator("[data-rule-apply]").isDisabled(), true);
+      } finally {
+        olderPreview.release();
+        olderStatus.release();
+      }
+
       await form.locator("[data-rule-preview]").click();
       await waitFor(() => form.locator("[data-rule-apply]").isEnabled());
       assert.ok(
@@ -232,6 +311,7 @@ try {
         "**/api/knowledge/generation-policy",
         async (route) => {
           await route.fetch();
+          await page.route(statusRoute, (status) => status.fulfill({ status: 503 }), { times: 1 });
           await route.abort("failed");
         },
         { times: 1 },
@@ -245,6 +325,12 @@ try {
           locale === "en" ? "The rule may have changed" : "规则可能已经变化",
         ),
       );
+      await panel.locator("[data-rule-status-notice]:visible").waitFor();
+      assert.match(
+        await panel.locator("[data-rule-notice]").innerText(),
+        locale === "en" ? /rule may have changed/ : /规则可能已经变化/,
+      );
+      assert.equal(await form.locator("[data-rule-preview]").isDisabled(), true);
       assert.equal(
         await form.locator("[data-rule-apply]").isDisabled(),
         true,
@@ -292,6 +378,75 @@ try {
       const tasks = (await api("/api/knowledge/tasks?project=" + project.id)).tasks;
       assert.equal(tasks[0].state, "review");
       assert.equal(tasks[0].origin.manual, true);
+      await form.locator("[data-rule-apply]:enabled").waitFor();
+      const savedNotice = await panel.locator("[data-rule-notice]").innerText();
+      const status = await api("/api/knowledge/generation-status?project=" + project.id);
+      const staleStatus = page.waitForResponse((response) => statusRoute(new URL(response.url())));
+      await page.route(
+        statusRoute,
+        (route) => route.fulfill({ json: { ...status, policyRevision: status.policyRevision - 1 } }),
+        { times: 1 },
+      );
+      await panel.locator("[data-rule-status-refresh]").click();
+      await staleStatus;
+      await nextPaint();
+      assert.equal(await panel.locator("[data-rule-notice]").innerText(), savedNotice);
+      assert.equal(await form.locator("[data-rule-apply]").isEnabled(), true);
+
+      const savedPolicy = (await api("/api/knowledge/generation-policy?project=" + project.id)).policy;
+      const policyPut = (url) => url.pathname === "/api/knowledge/generation-policy" && !url.search;
+      await page.route(policyPut, (route) => route.fulfill({ json: { policy: savedPolicy } }), { times: 1 });
+      await form.locator("[data-rule-apply]").click();
+      await waitFor(async () =>
+        (await panel.locator("[data-rule-notice]").innerText()).includes(
+          locale === "en" ? "The rule may have changed" : "规则可能已经变化",
+        ),
+      );
+      assert.equal(await form.locator("[data-rule-apply]").isDisabled(), true);
+      await form.locator("[data-rule-reload]").click();
+      await waitFor(async () => !(await panel.locator("[data-rule-notice]").innerText()));
+      await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("zh-TW"));
+      await page.waitForFunction(() => document.documentElement.lang === "zh-TW");
+      assert.equal(await panel.locator("[data-rule-notice]").innerText(), "");
+      await page.evaluate((code) => globalThis.__pandaForceI18n.setPreference(code), locale);
+      await page.waitForFunction((code) => document.documentElement.lang === code, locale);
+
+      // Returning to the rules tab retries a failed first load without a manual reload.
+      await panel.locator("[data-knowledge-close]").click();
+      await openPanel();
+      const policyRoute = (url) =>
+        url.pathname === "/api/knowledge/generation-policy" && url.searchParams.get("project") === project.id;
+      const failedLoad = page.waitForResponse(
+        (response) => policyRoute(new URL(response.url())) && response.status() === 503,
+      );
+      await page.route(policyRoute, (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await panel.locator('[data-knowledge-section="rules"]').click();
+      await failedLoad;
+      await form.locator("[data-rule-reload]:enabled").waitFor();
+      assert.equal(await field("enabled").isDisabled(), true);
+      await panel.locator('[data-knowledge-section="tasks"]').click();
+      const resumedLoad = page.waitForResponse((response) => policyRoute(new URL(response.url())) && response.ok());
+      await panel.locator('[data-knowledge-section="rules"]').click();
+      await resumedLoad;
+      await field("enabled").and(form.locator("input:enabled")).waitFor();
+      assert.equal(await field("enabled").isChecked(), false);
+
+      const abandonedPolicy = await holdRead(policyRoute);
+      try {
+        await form.locator("[data-rule-reload]").click();
+        await abandonedPolicy.started;
+        const abandoned = page.waitForEvent("requestfailed", {
+          predicate: (request) => policyRoute(new URL(request.url())),
+        });
+        await panel.locator('[data-knowledge-section="tasks"]').click();
+        await abandoned;
+        const replacement = page.waitForResponse((response) => policyRoute(new URL(response.url())) && response.ok());
+        await panel.locator('[data-knowledge-section="rules"]').click();
+        await replacement;
+        await waitFor(() => field("enabled").isEnabled());
+      } finally {
+        abandonedPolicy.release();
+      }
       const geometry = await panel.evaluate((e) => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
         scrollerOverflow:
@@ -339,7 +494,7 @@ try {
     }
   }
   console.log(
-    "Knowledge generation rules: deferred entry, scoped preview, stale-input/source guards, explicit baseline, rule origin and manual adoption verified on PC/H5.",
+    "Knowledge generation rules: preview credentials, tab and status recovery, lost saves, rule origin and manual adoption verified on PC/H5.",
   );
 } finally {
   await app.dispose();

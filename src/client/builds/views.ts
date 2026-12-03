@@ -2,10 +2,10 @@ import { escapeHtml as e } from "../../shared/html.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { SiteBuild } from "../../shared/builds/jobs.js";
 import type { DocumentSpace } from "../../shared/documents/contracts.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 import { sourceSnapshot } from "./source-snapshot.js";
 
-import { phaseLabels } from "../build-phase-labels.js";
+import { phaseLabels } from "../i18n/build-phase-labels.js";
 
 export const activeBuild = (build: SiteBuild) => !["completed", "failed", "cancelled"].includes(build.phase);
 export function buildButton(t: Translate, label: MessageId, action: string, primary = false) {

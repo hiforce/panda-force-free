@@ -1,3 +1,5 @@
+import { EditorialRepository } from "../../src/server/editorial/repository.js";
+import { EditorialJobRepository } from "../../src/server/editorial/jobs/repository.js";
 import { Database } from "bun:sqlite";
 import sharp from "sharp";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -91,34 +93,37 @@ export async function projectEditorialFixture(options: { image?: boolean } = {})
   };
   function open() {
     feature = createEditorialFeature(
-      db,
+      { proposals: new EditorialRepository(db), jobs: new EditorialJobRepository(db) },
       routeEditorialSources(
         { authorize: noLegacy, current: noLegacy, revision: noLegacy, apply: noLegacy, applied: noLegacy },
-        fileDocumentEditorialSources({
-          requireProject(id) {
-            if (!f.grants.has(id)) throw new DocumentError("notFound", 404);
+        fileDocumentEditorialSources(
+          {
+            requireProject(id) {
+              if (!f.grants.has(id)) throw new DocumentError("notFound", 404);
+            },
+            queries: {
+              record(...args) {
+                state.ioInTransaction ||= db.inTransaction;
+                return f.application().queries.record(...args);
+              },
+              revision(...args) {
+                state.ioInTransaction ||= db.inTransaction;
+                return f.application().queries.revision(...args);
+              },
+            },
+            changes: {
+              apply(...args) {
+                state.ioInTransaction ||= db.inTransaction;
+                return f.application().changes.apply(...args);
+              },
+              receipt(...args) {
+                state.ioInTransaction ||= db.inTransaction;
+                return f.application().changes.receipt(...args);
+              },
+            },
           },
-          queries: {
-            record(...args) {
-              state.ioInTransaction ||= db.inTransaction;
-              return f.application().queries.record(...args);
-            },
-            revision(...args) {
-              state.ioInTransaction ||= db.inTransaction;
-              return f.application().queries.revision(...args);
-            },
-          },
-          changes: {
-            apply(...args) {
-              state.ioInTransaction ||= db.inTransaction;
-              return f.application().changes.apply(...args);
-            },
-            receipt(...args) {
-              state.ioInTransaction ||= db.inTransaction;
-              return f.application().changes.receipt(...args);
-            },
-          },
-        }),
+          "sync",
+        ),
       ),
       { models: new Map([[model.profile.id, model]]) },
     );

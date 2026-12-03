@@ -1,11 +1,11 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { CreativeAssetKind } from "../../shared/creative/assets.js";
 import { creativeKindIcons, creativeKindMessages } from "../../shared/creative/file-types.js";
-import { codexIcon } from "../codex-icons.js";
-import { messageAttributes, messageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { messageAttributes, messageHtml } from "../i18n/index.js";
 import type { CreativeFilter } from "./cards.js";
-import { projectCreationPath } from "./project-view.js";
-import { readerIcon } from "./reader-toolbar.js";
+import { projectCreationPath } from "../../shared/project-creation-route.js";
+import { readerIcon } from "../ui/reader-toolbar.js";
 
 export function projectAssetKind(filter: CreativeFilter): CreativeAssetKind | undefined {
   return filter === "all" || filter === "document" || filter === "trash" ? undefined : filter;

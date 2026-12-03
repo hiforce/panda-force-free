@@ -1,8 +1,9 @@
-import { syncComposerPanelViewport } from "../session-controls/menu.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
+import { syncComposerPanelViewport } from "../ui/composer-panel-viewport.js";
 import { CreationSkillCategories } from "./skill-categories.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { CreationSkillSelection } from "../../shared/creation/contracts.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { coverFailed } from "../templates/covers.js";
 import { creationSkillBrowserFrame, creationSkillOptions, type CreationSkillEntry } from "./skill-views.js";
 
@@ -15,7 +16,8 @@ interface BrowserSnapshot {
 }
 /** Owns the picker layer, focus and browsing position; the creation controller owns selected versions. */
 export class CreationSkillBrowser {
-  private readonly dialog = document.createElement("dialog");
+  private readonly modal = new ModalDialog(document.createElement("dialog"));
+  private readonly dialog = this.modal.element;
   private readonly search: HTMLInputElement;
   private readonly scroll: HTMLElement;
   private readonly options: HTMLElement;
@@ -62,10 +64,7 @@ export class CreationSkillBrowser {
         if (button && !button.disabled) action(button);
       }
     };
-    this.dialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      this.close();
-    });
+    this.modal.interceptCancel(() => this.close());
     this.dialog.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
@@ -91,7 +90,7 @@ export class CreationSkillBrowser {
     this.search.autofocus = !touch;
     // iOS keeps a textarea focused when a toolbar button is tapped. Do this in the opening gesture.
     if (touch && document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    this.dialog.showModal();
+    this.modal.show({ returnFocus: trigger });
     this.syncViewport();
     this.render();
     (touch ? this.dialog.querySelector<HTMLElement>("h2")! : this.search).focus({
@@ -151,7 +150,7 @@ export class CreationSkillBrowser {
     this.beforeClose();
     if (!this.open) return;
     this.position = this.scroll.scrollTop;
-    this.dialog.close();
+    this.modal.close();
     this.syncViewport();
     const target = this.trigger?.isConnected
       ? this.trigger

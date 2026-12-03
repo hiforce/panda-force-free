@@ -20,7 +20,7 @@ import { BuildRunReconciler } from "../../builds/runtime/reconciler.js";
 import { staticSiteSampleRoutes } from "../../builds/integration/sample-routes.js";
 import { reportDiagnostic } from "../../../shared/diagnostics.js";
 import { nativeBuildThemes } from "./native-build-themes.js";
-import { templateManagementProtection } from "./protect.js";
+import { withTemplateManagementPolicy } from "./protect.js";
 
 interface NativeSampleOptions {
   stateRoot: string;
@@ -98,11 +98,9 @@ export function createNativeSampleFeature(options: NativeSampleOptions) {
       service,
       preview: (actor: string) =>
         new SiteBuildPreview({ requireArtifact: async (id) => service.requireArtifact(actor, id) }, artifacts),
-      routes: staticSiteSampleRoutes(
-        "/api/templates/native/samples",
-        service,
-        artifacts,
-        templateManagementProtection(options.owner),
+      routes: withTemplateManagementPolicy(
+        staticSiteSampleRoutes("/api/templates/native/samples", service, artifacts),
+        options.owner,
       ),
       start() {
         if (!timer && !closing) {

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { createI18nRuntime } from "../../src/shared/i18n/runtime.js";
-import { createTransport } from "../../src/client/transport.js";
+import { BRIDGE_NOT_DISPATCHED } from "../../src/shared/bridge-errors.js";
+import { createTransport } from "../../src/client/transport/index.js";
+import { assembleConnection } from "../../src/client/application/connection.js";
 import { deliveryIsUncertain } from "../../src/client/application/input-errors.js";
 import { createStateFixture } from "../support/state-fixture.js";
 
@@ -47,20 +49,45 @@ function fixture(transport = "ws") {
     pending: new Map(),
   });
   const onAuthCheck = mock();
+  const onMessage = mock();
   const api = createTransport({
     state,
     mutations,
-    onMessage: () => {},
+    onMessage,
     setStatus: () => {},
     onAuthCheck,
     onSseDisrupted: () => {},
-    onProjectVisibility: () => {},
     translate: createI18nRuntime({ preference: "en" }).t,
   });
-  return { api, state, mutations, socket, sent, onAuthCheck };
+  return { api, state, mutations, socket, sent, onAuthCheck, onMessage };
 }
 
 describe("bridge request delivery deadlines", () => {
+  test("reports that an input was never sent when the socket is still connecting", async () => {
+    const f = fixture();
+    f.socket.readyState = WebSocket.CONNECTING;
+    const error = await f.api.rpc("turn/steer", { threadId: "cli" }).catch((failure) => failure);
+    expect(error.code).toBe(BRIDGE_NOT_DISPATCHED);
+    expect(deliveryIsUncertain(error, true)).toBe(false);
+    expect(f.sent).toHaveLength(0);
+    expect(f.state.pending.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("a switch still leaves already submitted steering unconfirmed", async () => {
+    const f = fixture();
+    const previous = f.api.rpc("thread/list").catch((failure) => failure);
+    jest.advanceTimersByTime(1_000);
+    const steering = f.api.rpc("turn/steer", { threadId: "cli" }).catch((failure) => failure);
+    jest.advanceTimersByTime(44_000);
+    expect((await previous).code).toBe("bridge_timeout");
+    const error = await steering;
+    expect(error.silentTransportSwitch).toBe(true);
+    expect(deliveryIsUncertain(error, true)).toBe(true);
+    expect(f.sent.map((call) => call.method)).toEqual(["thread/list", "turn/steer"]);
+    expect(f.state.pending.size).toBe(0);
+  });
+
   test("a lost preparation reply times out and switches transport without submitting input", async () => {
     const f = fixture();
     const result = f.api.rpc("thread/resume", { threadId: "cli", pandaPrepareInput: true }).catch((error) => error);
@@ -70,6 +97,43 @@ describe("bridge request delivery deadlines", () => {
     expect(f.state.transport).toBe("sse");
     expect(f.socket.close).toHaveBeenCalledTimes(1);
     expect(f.sent.map((call) => call.method)).toEqual(["thread/resume"]);
+  });
+
+  test("ignores messages and authentication prompts from a retired event stream", async () => {
+    const f = fixture();
+    const request = f.api.rpc("thread/list").catch(() => undefined);
+    jest.advanceTimersByTime(45_000);
+    await request;
+    const retired = f.state.events;
+    const message = retired.onmessage;
+    message({ data: JSON.stringify({ type: "bridge/status", status: "connected" }) });
+    expect(f.onMessage).toHaveBeenCalledTimes(1);
+    f.mutations.set("events", null);
+    message({ data: JSON.stringify({ type: "bridge/status", status: "connected" }) });
+    message({ data: JSON.stringify({ type: "auth/required" }) });
+    expect(f.onMessage).toHaveBeenCalledTimes(1);
+    expect(f.onAuthCheck).not.toHaveBeenCalled();
+  });
+
+  test("invalid visibility hints cannot block successful acknowledgements", async () => {
+    const result = { thread: { id: "original" } };
+    for (const transport of ["ws", "sse"]) {
+      const f = fixture(transport);
+      const applyProjectVisibility = mock();
+      const connection = assembleConnection({
+        state: f.state,
+        mutations: f.mutations,
+        sidebarPort: { applyProjectVisibility },
+      } as unknown as Parameters<typeof assembleConnection>[0]);
+      const message = { type: "rpc/result", result, projectVisibility: { revision: 1 } };
+      f.onMessage.mockImplementation(connection.handle);
+      if (transport === "sse") globalThis.fetch = mock(async () => Response.json(message)) as typeof fetch;
+      const response = f.api.rpc("thread/read");
+      if (transport === "ws") connection.handle({ ...message, id: f.sent[0].id });
+      await expect(response).resolves.toEqual(result);
+      expect(applyProjectVisibility).not.toHaveBeenCalled();
+      expect(f.state.pending.size).toBe(0);
+    }
   });
 
   test("a lost turn acknowledgement is never automatically sent again", async () => {
@@ -225,5 +289,33 @@ describe("HTTP bridge connection failures", () => {
     expect(error.message).toBe("Failed to fetch");
     expect(error.code).toBe("codex_error");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HTTP engine answer acknowledgements", () => {
+  test("accepts a matching answer acknowledgement", async () => {
+    const { api } = fixture("sse");
+    const fetchMock = mock(async (_path, options) => {
+      const answer = JSON.parse(options.body);
+      expect(answer).toMatchObject({ requestId: "approval", result: { decision: "accept" } });
+      return Response.json({ type: "ack", id: answer.id });
+    });
+    globalThis.fetch = fetchMock as any;
+    await expect(api.respondToEngine("approval", { decision: "accept" })).resolves.toMatchObject({ type: "ack" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["HTML", () => new Response("<h1>Gateway sign-in</h1>", { status: 200 })],
+    ["wrong request ID", () => Response.json({ type: "ack", id: 99 })],
+    ["missing request ID", () => Response.json({ type: "ack" })],
+    ["unexpected message", () => Response.json({ type: "rpc/result" })],
+  ])("rejects %s without confirming or repeating an engine answer", async (_kind, response) => {
+    const { api } = fixture("sse");
+    const fetchMock = mock(async () => response());
+    globalThis.fetch = fetchMock as any;
+    await expect(api.respondToEngine("approval", { decision: "accept" })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

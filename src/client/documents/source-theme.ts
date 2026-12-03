@@ -3,7 +3,7 @@ import type { DocumentSpace } from "../../shared/documents/contracts.js";
 import { BUILD_ENGINES } from "../../shared/builds/engines.js";
 import { DEFAULT_THEME_DEPENDENCIES } from "../../shared/builds/toolchain.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 import { pluginApi, PluginApiError } from "../plugins/api.js";
 import { documentApi, DocumentApiError } from "./api.js";
 import { field } from "./views.js";

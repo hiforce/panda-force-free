@@ -1,12 +1,12 @@
 import { ConnectionError } from "../errors.js";
-import type { MySQLConnectionService } from "../mysql-service.js";
 import type { ConnectionPersistence } from "../persistence.js";
+import type { ConnectionService } from "../service.js";
 import { connectionVersion } from "../validation.js";
 import { sftpHostKey } from "./sftp-input.js";
 /** Trust changes are explicit, versioned configuration changes, never automatic host discovery. */
 export class MySQLSftpHostTrust {
   constructor(
-    private connections: MySQLConnectionService,
+    private connections: ConnectionService<"async">,
     private records: ConnectionPersistence["records"],
     private transaction: ConnectionPersistence["transaction"],
   ) {}

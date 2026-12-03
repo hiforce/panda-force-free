@@ -5,9 +5,10 @@ import { zip, type Zippable } from "fflate";
 import type { BuildArtifact } from "../../shared/builds/contracts.js";
 import { buildArtifact, buildId } from "../../shared/builds/validation.js";
 import { SiteBuildError } from "./errors.js";
+import type { SiteBuildArtifactStore } from "./runtime/ports.js";
 
 /** Generated output lives under the product state directory, never alongside source projects. */
-export class SiteBuildArtifacts {
+export class SiteBuildArtifacts implements SiteBuildArtifactStore {
   private readers = 0;
   constructor(private root: string) {}
   private file(id: string) {

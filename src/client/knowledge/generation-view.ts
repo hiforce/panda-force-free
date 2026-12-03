@@ -6,7 +6,7 @@ import type {
   KnowledgeGenerationStatus,
 } from "../../shared/knowledge/generation.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 export function knowledgeGenerationHtml(t: Translate) {
   return `<section class="knowledge-rules"><h3>${e(t("knowledge.rulesTitle"))}</h3><p>${e(t("knowledge.rulesHint"))}</p>
@@ -24,7 +24,7 @@ export function knowledgeGenerationHtml(t: Translate) {
     <label class="wb-choice"><input type="checkbox" name="pf-knowledge-rule-backfill"><span>${e(t("knowledge.rulesBackfill"))}</span></label><small>${e(t("knowledge.rulesBackfillHint"))}</small>
     <p>${e(t("knowledge.rulesPauseHint"))}</p><p data-rule-preview-notice role="status">${e(t("knowledge.rulesPreviewHint"))}</p>
     <div class="resource-actions"><button type="button" class="wb-button" data-rule-preview>${e(t("knowledge.rulesPreview"))}</button><button type="submit" class="wb-button primary" data-rule-apply disabled>${e(t("knowledge.rulesApply"))}</button></div></fieldset><div class="resource-actions"><button type="button" class="wb-button" data-rule-reload>${e(t("knowledge.rulesReload"))}</button></div><small>${e(t("knowledge.rulesReloadHint"))}</small>
-    </form><section class="knowledge-rule-progress"><header><h3>${e(t("knowledge.rulesProgress"))}</h3><button type="button" class="wb-button" data-rule-status-refresh>${e(t("knowledge.refresh"))}</button></header><div data-rule-status role="status"></div></section></section>`;
+    </form><section class="knowledge-rule-progress"><header><h3>${e(t("knowledge.rulesProgress"))}</h3><button type="button" class="wb-button" data-rule-status-refresh>${e(t("knowledge.refresh"))}</button></header><div data-rule-status role="status"></div><p data-rule-status-notice role="status" hidden></p></section></section>`;
 }
 export function knowledgeRuleSourcesHtml(
   page: KnowledgeGenerationSourcePage,

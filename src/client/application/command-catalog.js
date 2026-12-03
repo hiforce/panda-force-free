@@ -1,3 +1,5 @@
+// @ts-check
+
 // One catalog owns suggestion metadata and dispatch classification.
 const commands = [
   {
@@ -108,6 +110,7 @@ const commands = [
   },
 ];
 export const slashCommandCatalog = Object.freeze(commands.map((command) => Object.freeze(command)));
+/** @param {unknown} text @param {"native" | "local"} kind */
 export function parseSlashCommand(text, kind) {
   const value = String(text || "")
     .trim()

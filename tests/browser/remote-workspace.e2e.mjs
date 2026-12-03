@@ -166,6 +166,39 @@ try {
       await credential.fill("");
       await page.screenshot({ path: `${out}/register-${width}.png` });
       await credential.fill(fixtureCredential);
+      const hostField = dialog.locator('[name="ssh-host"]');
+      const hostProbePath = "**/api/remote-connections/host-key";
+      const error = dialog.locator("[data-remote-editor-error]");
+      async function ignoreStaleHostProbe(response, restoreEndpoint) {
+        const started = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        await page.route(
+          hostProbePath,
+          async (route) => {
+            started.resolve();
+            await release.promise;
+            await route.fulfill(response);
+          },
+          { times: 1 },
+        );
+        try {
+          await submit.click();
+          await started.promise;
+          await hostField.fill("127.0.0.2");
+          if (restoreEndpoint) await hostField.fill("127.0.0.1");
+          release.resolve();
+          await submit.locator(".busy-indicator").waitFor({ state: "hidden" });
+          assert.equal(await error.isVisible(), false, "An old endpoint error must not be shown");
+          assert.equal(await review.isVisible(), false, "An old endpoint result must be checked again");
+        } finally {
+          release.resolve();
+        }
+      }
+      await ignoreStaleHostProbe({ status: 503, json: { messageId: "remoteTools.hostKeyUnavailable" } }, false);
+      assert.equal(await hostField.inputValue(), "127.0.0.2");
+      await hostField.fill("127.0.0.1");
+      await ignoreStaleHostProbe({ json: { host: "127.0.0.1", port, hostKey: fingerprint } }, true);
+
       let requested = 0;
       const interceptProbe = async (request) => {
         const { host, port: askedPort, ...extra } = request.request().postDataJSON();
@@ -197,11 +230,15 @@ try {
       );
       await readFingerprint();
       await page.unroute("**/api/remote-connections/host-key", interceptProbe);
+      const saveRequests = [];
       if (width === 1440) {
         // A response lost after committing keeps the confirmation and retries the same operation.
         let loseResponse = true;
         await page.route("**/api/remote-connections", async (route) => {
-          if (!loseResponse || route.request().method() !== "POST") return route.continue();
+          if (route.request().method() !== "POST") return route.continue();
+          const { id, version, operationId } = route.request().postDataJSON();
+          saveRequests.push({ id, version, operationId });
+          if (!loseResponse) return route.continue();
           loseResponse = false;
           await new Promise((resolve) => setTimeout(resolve, 600));
           const response = await route.fetch();
@@ -215,7 +252,71 @@ try {
         assert(await review.isVisible());
       }
       await saveRegistration(name);
+      if (width === 1440) {
+        assert.equal(saveRequests.length, 2);
+        assert.deepEqual(saveRequests[0], saveRequests[1]);
+      }
       assert.equal((await saved()).filter((item) => item.name === name).length, 1);
+      const editSaved = () =>
+        page.locator(".remote-connection-row").filter({ hasText: name }).locator("[data-remote-edit]").click();
+      const savedName = dialog.locator('[name="ssh-name"]');
+      const savedMethod = dialog.locator('[name="ssh-method"]');
+      const heldSave = Promise.withResolvers();
+      const releaseSave = Promise.withResolvers();
+      await page.route(
+        "**/api/remote-connections",
+        async (route) => {
+          assert.equal(route.request().method(), "POST");
+          heldSave.resolve();
+          await releaseSave.promise;
+          await route.fulfill({ status: 503, json: { messageId: "remoteTools.unavailable" } });
+        },
+        { times: 1 },
+      );
+      try {
+        await editSaved();
+        await submit.click();
+        await heldSave.promise;
+        assert(await savedName.evaluate((field) => field.readOnly));
+        assert(await savedMethod.isDisabled());
+        await savedName.focus();
+        await page.keyboard.type(" additional text");
+        assert.equal(await savedName.inputValue(), name);
+        releaseSave.resolve();
+        await error.waitFor();
+        assert.equal(await savedName.evaluate((field) => field.readOnly), false);
+        assert.equal(await savedMethod.isDisabled(), false);
+        await savedName.fill(name + " retry draft");
+        assert.equal(await savedName.inputValue(), name + " retry draft");
+        await dialog.locator("[data-remote-cancel]").click();
+      } finally {
+        releaseSave.resolve();
+      }
+
+      let abandonedDeletes = 0;
+      const watchDelete = (route) => {
+        if (route.request().method() === "DELETE") abandonedDeletes++;
+        return route.continue();
+      };
+      await page.route("**/api/remote-connections", watchDelete);
+      try {
+        await editSaved();
+        await dialog.locator("[data-remote-remove]").click();
+        const confirmation = page.locator(".confirmation-dialog[open]");
+        await confirmation.waitFor();
+        await page.goBack();
+        await page.waitForURL((url) => url.pathname === "/tasks");
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await confirmation.count(), 0, "Leaving the workspace dismisses an unsubmitted deletion");
+        assert.equal(abandonedDeletes, 0);
+        await openMenu();
+        await remote.click();
+        await page.waitForURL("**/tools/remote");
+        await page.getByText(name, { exact: true }).waitFor();
+      } finally {
+        await page.unroute("**/api/remote-connections", watchDelete);
+      }
+
       const oldFingerprint = "SHA256:" + Buffer.alloc(32).toString("base64").replace(/=+$/, "");
       if (width === 1440) {
         const seed = await context.request.post(route, {
@@ -428,6 +529,9 @@ try {
         reconnected: true,
         reviewedFingerprint: true,
         stableActions: true,
+        staleHostProbeIgnored: true,
+        deletionAbandonedOnBack: true,
+        draftFrozenDuringSave: true,
         terminalControls: true,
         compactHeader: true,
       });

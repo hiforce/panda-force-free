@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { fileSocialSources } from "../../src/server/delivery/integration/file-social-sources.js";
-import { mysqlFileSocialSources } from "../../src/server/delivery/integration/mysql-file-social-sources.js";
 import type { VariantService } from "../../src/server/publishing/variant-service.js";
 import type { SocialSource } from "../../src/shared/delivery/social.js";
 
@@ -19,26 +18,26 @@ test("social source capture awaits a saved variant guard before exposing content
       },
     }),
   } as unknown as Pick<VariantService, "capture">;
-  for (const create of [fileSocialSources, mysqlFileSocialSources]) {
-    const sources = create({
-      variants,
-      reference: () => {
+  const options = {
+    variants,
+    reference: () => {
+      throw Error("unused");
+    },
+    queries: { record: async () => ({ spaceId, revisionId }) as never },
+    assets: {
+      list: async () => [],
+      content: async () => {
         throw Error("unused");
       },
-      queries: { record: async () => ({ spaceId, revisionId }) as never },
-      assets: {
-        list: async () => [],
-        content: async () => {
-          throw Error("unused");
-        },
+    },
+    spaces: {
+      get: async () => {
+        throw Error("unused");
       },
-      spaces: {
-        get: async () => {
-          throw Error("unused");
-        },
-      },
-      requireProject() {},
-    });
+    },
+    requireProject() {},
+  };
+  for (const sources of [fileSocialSources(options, "sync"), fileSocialSources(options, "async")]) {
     await expect(sources.capture("owner", randomUUID())).rejects.toThrow("revoked");
   }
 });
@@ -74,7 +73,7 @@ test("native final source guards await current review identity and reject a late
       review: reviewed ? { digest: source.variantDigest } : null,
     } as never;
   };
-  const sources = mysqlFileSocialSources({
+  const options = {
     variants: {
       capture: async () => {
         throw Error("unused");
@@ -99,7 +98,8 @@ test("native final source guards await current review identity and reject a late
       await Promise.resolve();
       if (!permitted) throw Error("revoked");
     },
-  });
+  };
+  const sources = fileSocialSources(options, "async");
   const guard = await sources.authorize("owner", source, projectId, spaceId);
   await guard();
   reviewed = false;
@@ -107,4 +107,9 @@ test("native final source guards await current review identity and reject a late
   reviewed = true;
   permitted = false;
   await expect(guard()).rejects.toThrow("revoked");
+  const synchronous = fileSocialSources(options, "sync");
+  await expect(synchronous.authorize("owner", source, projectId, spaceId)).rejects.toMatchObject({
+    code: "unavailable",
+    status: 503,
+  });
 });

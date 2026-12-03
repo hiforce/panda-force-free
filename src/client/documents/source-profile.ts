@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentSpace } from "../../shared/documents/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 import { DocumentApiError } from "./api.js";
 import { legacyDocumentSpaces, type DocumentSpaceApi } from "./space-api.js";
 import { field } from "./views.js";

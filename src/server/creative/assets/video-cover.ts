@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { creationVideoProcess } from "../../creation/integration/rendering/video-process.js";
+import { runMediaCommand } from "../../processes/media-command.js";
 import { DocumentError } from "../../documents/errors.js";
 import { creativeFileExtension } from "../../../shared/creative/file-types.js";
 
@@ -12,7 +12,7 @@ export async function renderVideoCover(source: Buffer, name: string, signal: Abo
     const frame = join(directory, "frame.png");
     await writeFile(join(directory, "source"), source, { mode: 0o600, signal });
     const webm = creativeFileExtension(name) === "webm";
-    await creationVideoProcess(
+    await runMediaCommand(
       process.env.PANDA_FORCE_CREATION_FFMPEG || "ffmpeg",
       [
         "-nostdin",

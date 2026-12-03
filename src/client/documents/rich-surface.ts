@@ -2,8 +2,8 @@ import type { RichEditorOptions, RichEditorPort, RichRuntimePort } from "./rich-
 import { enhanceReadingCodeBlocks } from "./code-block/reading.js";
 import { richDocumentReader } from "./rich-reader.js";
 import { loadRichEditor } from "./rich-loader.js";
-import { RuntimeLoadError } from "./runtime-loader.js";
-import { localizeText } from "../i18n.js";
+import { RuntimeLoadError } from "../core/lazy-runtime.js";
+import { localizeText } from "../i18n/index.js";
 
 interface RichSurfaceOptions extends RichEditorOptions {
   content: string;

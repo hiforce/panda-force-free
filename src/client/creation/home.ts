@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { CreationActivity } from "./activity.js";
 
 export function createCreationHome(

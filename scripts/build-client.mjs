@@ -1,10 +1,11 @@
-import { CLIENT_ENTRYPOINTS, CLIENT_BUNDLES } from "../src/shared/client-entrypoints.js";
+import { CLIENT_ENTRYPOINTS, CLIENT_SHARED_RUNTIMES } from "../src/shared/client-entrypoints.js";
 import { syncCatalogModules } from "./i18n/catalog-modules.mjs";
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { SUPPORTED_LOCALES } from "../src/shared/i18n/locale-policy.js";
 import { assertPublishedCatalogs } from "./i18n/published-catalogs.mjs";
+import { clientBundleReferences } from "./client-module-build.mjs";
 import { clientStyles } from "./client-styles.mjs";
 
 clientStyles(true);
@@ -39,34 +40,29 @@ const options = {
   minify: true,
   define: { PANDA_LOCALE_VERSION: JSON.stringify(localeVersion) },
 };
-const sharedRuntime = {
-  name: "shared-i18n-runtime",
+const runtimeOutputs = new Map(
+  Object.entries(CLIENT_SHARED_RUNTIMES).map(([source, output]) => [
+    resolve("src/client", source.replace(/\.ts$/, ".js")),
+    output,
+  ]),
+);
+const sharedRuntime = (entryOutput) => ({
+  name: "shared-browser-runtimes",
   setup(build) {
-    build.onResolve({ filter: /(?:^|\/)(?:i18n|http-client)\.js$/ }, (args) => {
-      if (
-        args.kind !== "entry-point" &&
-        ["i18n.js", "http-client.js"].some(
-          (name) => resolve(args.resolveDir, args.path) === resolve("src/client/" + name),
-        )
-      )
-        return {
-          path: "/" + args.path.split("/").at(-1) + (args.path.endsWith("/i18n.js") ? "?v=" + localeVersion : ""),
-          external: true,
-        };
+    build.onResolve({ filter: /(?:i18n\/index|http-client)\.[jt]s$/ }, (args) => {
+      const output = runtimeOutputs.get(resolve(args.resolveDir, args.path).replace(/\.ts$/, ".js"));
+      if (output && output !== entryOutput)
+        return { path: "/" + output + (output === "i18n.js" ? "?v=" + localeVersion : ""), external: true };
     });
   },
-};
+});
 for (const [entry, output] of Object.entries(CLIENT_ENTRYPOINTS)) {
   const result = await Bun.build({
     ...options,
     entrypoints: ["src/client/" + entry],
     outdir: "public",
     naming: output,
-    plugins: ["i18n.js", "http-client.js"].includes(entry) ? [] : [sharedRuntime],
-    external: [
-      ...CLIENT_BUNDLES,
-      ...CLIENT_BUNDLES.flatMap((path) => [1, 2, 3].map((entry) => path + "?retry=" + entry)),
-    ],
+    plugins: [clientBundleReferences, sharedRuntime(output)],
   });
   if (!result.success) throw new AggregateError(result.logs, "Client build failed: " + entry);
 }

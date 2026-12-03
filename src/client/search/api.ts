@@ -1,4 +1,5 @@
-import { request } from "../http-client.js";
+import { isRecord } from "../../shared/records.js";
+import { requestJson } from "../core/http-json.js";
 import { readContentAccess } from "../content-access/api.js";
 import type {
   AnalyzerPackage,
@@ -56,15 +57,21 @@ export class SearchRequestError extends Error {
   }
 }
 export async function searchRequest<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await request("/api/search" + path, {
+  return requestJson("/api/search" + path, {
     method,
     signal,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    body,
+    error: (_, result) =>
+      new SearchRequestError(isRecord(result) && typeof result.code === "string" ? result.code : "unavailable"),
   });
-  const result = await response.json();
-  if (!response.ok) throw new SearchRequestError(typeof result.code === "string" ? result.code : "unavailable");
-  return result as T;
 }
+export function bindSearchApi(signal: AbortSignal) {
+  return async <T>(path: string, method?: string, body?: unknown) => {
+    signal.throwIfAborted();
+    return searchRequest<T>(path, method, body, signal);
+  };
+}
+
 export async function searchProjects(signal?: AbortSignal): Promise<{ id: string; name: string }[]> {
   return (await readContentAccess(signal)).projects;
 }

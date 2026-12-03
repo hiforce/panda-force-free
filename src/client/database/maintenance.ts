@@ -1,6 +1,7 @@
 import type { DatabaseOperation, DatabaseOverview } from "../../shared/database/contracts.js";
-import { getBrowserI18n, setMessageHtml } from "../i18n.js";
-import { request } from "../http-client.js";
+import { getBrowserI18n, setMessageHtml } from "../i18n/index.js";
+import { request } from "../core/http-client.js";
+import { readJsonResponse } from "../core/http-json.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { databaseRequest, DatabaseRequestError } from "./api.js";
 import { findDatabaseRecovery } from "./recovery.js";
@@ -47,7 +48,7 @@ export async function initializeDatabaseMaintenance(root: HTMLElement) {
       });
       if (response.status === 401 || response.status === 403) return true;
       if (!response.ok) return false;
-      const result = (await response.json()) as DatabaseOverview;
+      const result = await readJsonResponse<DatabaseOverview>(response);
       return result.schema === 1 && typeof result.administrator === "boolean";
     } catch {
       return false;

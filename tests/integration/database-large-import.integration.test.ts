@@ -9,6 +9,7 @@ import { migrateSQLiteModule, type MigrationTable } from "../../src/server/datab
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlDataMigrationModule } from "../../src/server/database/modules/migrations.js";
+import { isolatedMySQLDatabase } from "../support/mysql-database.js";
 const path = process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE;
 test.skipIf(!path)(
   "wide frozen records import with bounded batches, exact binary checksums and resumable policy correction",
@@ -100,4 +101,158 @@ test.skipIf(!path)(
     }
   },
   90000,
+);
+
+test.skipIf(!path)(
+  "frozen import rejects an inexact source cursor before committing rows",
+  async () => {
+    const fixture = await isolatedMySQLDatabase("cursor");
+    const root = await mkdtemp(join(tmpdir(), "pf-import-cursor-"));
+    try {
+      const sql = fixture.sql;
+      await new DatabaseRegistry().register(mysqlDataMigrationModule).upgrade(new MySQLSchemaConnection(sql));
+      await sql.unsafe("CREATE TABLE panda_force_cursor_fixture(id VARCHAR(16) PRIMARY KEY NOT NULL)");
+      const snapshotPath = join(root, "source.sqlite");
+      const source = new Database(snapshotPath, { create: true, strict: true });
+      try {
+        source.exec("CREATE TABLE cursor_fixture(id TEXT PRIMARY KEY NOT NULL)");
+        source.exec("INSERT INTO cursor_fixture(rowid,id) VALUES(9007199254740993,'wide')");
+      } finally {
+        source.close();
+      }
+      const tables: MigrationTable[] = [
+        {
+          source: "cursor_fixture",
+          target: "panda_force_cursor_fixture",
+          columns: ["id"],
+          sourceKeys: ["id"],
+          targetKeys: ["id"],
+          project: (row) => [row.id!],
+        },
+      ];
+      await expect(
+        migrateSQLiteModule({
+          sql,
+          snapshotPath,
+          migrationId: randomUUID(),
+          module: "verify-cursor",
+          converterVersion: 1,
+          tables,
+        }),
+      ).rejects.toThrow("migrationNumericOverflow");
+      expect(await sql`SELECT id FROM panda_force_cursor_fixture`).toEqual([]);
+      expect((await sql`SELECT state FROM panda_force_data_migration_runs WHERE module='verify-cursor'`)[0].state).toBe(
+        "failed",
+      );
+    } finally {
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  12000,
+);
+
+test.skipIf(!path)(
+  "frozen import stops verification at rows beyond the source snapshot",
+  async () => {
+    const fixture = await isolatedMySQLDatabase("extrarows");
+    const root = await mkdtemp(join(tmpdir(), "pf-import-extra-"));
+    try {
+      const sql = fixture.sql;
+      await new DatabaseRegistry().register(mysqlDataMigrationModule).upgrade(new MySQLSchemaConnection(sql));
+      await sql.unsafe("CREATE TABLE panda_force_extra_fixture(id VARCHAR(16) PRIMARY KEY NOT NULL)");
+      const snapshotPath = join(root, "source.sqlite");
+      const source = new Database(snapshotPath, { create: true, strict: true });
+      try {
+        source.exec("CREATE TABLE extra_fixture(id TEXT PRIMARY KEY NOT NULL)");
+        source.exec("INSERT INTO extra_fixture VALUES ('frozen')");
+      } finally {
+        source.close();
+      }
+      const tables: MigrationTable[] = [
+        {
+          source: "extra_fixture",
+          target: "panda_force_extra_fixture",
+          columns: ["id"],
+          sourceKeys: ["id"],
+          targetKeys: ["id"],
+          project: (row) => [row.id!],
+        },
+      ];
+      await expect(
+        migrateSQLiteModule({
+          sql,
+          snapshotPath,
+          migrationId: randomUUID(),
+          module: "verify-count",
+          converterVersion: 1,
+          tables,
+          async progress(value) {
+            if (value.stage === "copy") await sql`INSERT INTO panda_force_extra_fixture VALUES ('outside')`;
+          },
+        }),
+      ).rejects.toMatchObject({
+        message: "migrationVerificationFailed",
+        details: { sourceCount: 1, targetRowsAtLeast: 2 },
+      });
+      expect((await sql`SELECT state FROM panda_force_data_migration_runs WHERE module='verify-count'`)[0].state).toBe(
+        "failed",
+      );
+    } finally {
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  12000,
+);
+
+test.skipIf(!path)(
+  "frozen import advances across MySQL bigint key pages",
+  async () => {
+    const fixture = await isolatedMySQLDatabase("bigintkey");
+    const sql = new SQL({ ...fixture.sql.options, bigint: true });
+    const root = await mkdtemp(join(tmpdir(), "pf-import-bigint-"));
+    try {
+      await new DatabaseRegistry().register(mysqlDataMigrationModule).upgrade(new MySQLSchemaConnection(sql));
+      await sql.unsafe("CREATE TABLE panda_force_bigint_fixture(id BIGINT PRIMARY KEY NOT NULL)");
+      const snapshotPath = join(root, "source.sqlite");
+      const source = new Database(snapshotPath, { create: true, strict: true });
+      const firstId = 4_294_967_296;
+      try {
+        source.exec("CREATE TABLE bigint_fixture(id INTEGER PRIMARY KEY NOT NULL)");
+        const insert = source.query("INSERT INTO bigint_fixture VALUES(?)");
+        source.transaction(() => {
+          for (let row = 0; row < 101; row++) insert.run(firstId + row);
+        })();
+      } finally {
+        source.close();
+      }
+      const table: MigrationTable = {
+        source: "bigint_fixture",
+        target: "panda_force_bigint_fixture",
+        columns: ["id"],
+        sourceKeys: ["id"],
+        targetKeys: ["id"],
+        numericColumns: ["id"],
+        project: (row) => [row.id!],
+      };
+      const result = await migrateSQLiteModule({
+        sql,
+        snapshotPath,
+        migrationId: randomUUID(),
+        module: "verify-bigint",
+        converterVersion: 1,
+        tables: [table],
+      });
+      expect(result.state).toBe("complete");
+      expect((await sql`SELECT id FROM panda_force_bigint_fixture ORDER BY id DESC LIMIT 1`)[0].id).toBe(
+        BigInt(firstId + 100),
+      );
+    } finally {
+      await sql.close({ timeout: 1 });
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  12000,
 );

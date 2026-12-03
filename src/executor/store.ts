@@ -17,6 +17,7 @@ import type { BuildInput, BuildExecution, BuildArtifact } from "../shared/builds
 import { buildId, buildArtifact, BuildError } from "../shared/builds/validation.js";
 import { utf8Prefix } from "../shared/utf8.js";
 import { ResourceBuildRequest } from "../shared/builds/resources.js";
+import type { NormalizeTrustedBuildTheme } from "../shared/build-protocol/theme.js";
 import { encodeResourceBuild, decodeResourceBuild } from "../shared/builds/resource-frame.js";
 import { readResourceFile } from "./resource-file.js";
 
@@ -165,10 +166,10 @@ export class ExecutionStore {
   input(id: string): BuildInput {
     return JSON.parse(readFileSync(this.file(id, "input.json"), "utf8"));
   }
-  async request(id: string) {
+  async request(id: string, normalizeTrusted?: NormalizeTrustedBuildTheme) {
     const path = this.file(id, "input.build");
     if (!existsSync(path)) return this.input(id);
-    const input = await decodeResourceBuild(readResourceFile(path));
+    const input = await decodeResourceBuild(readResourceFile(path), normalizeTrusted);
     if (input.digest !== this.get(id).inputHash) throw new BuildError("inputDigestMismatch");
     return input;
   }

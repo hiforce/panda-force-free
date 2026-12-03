@@ -1,4 +1,4 @@
-import type { SkillWorkspaceSnapshot } from "../../shared/skill-workspace.js";
+import type { SkillWorkspaceSnapshot } from "../../shared/skill-workspace/model.js";
 export interface SkillWorkspaceRepository {
   read(owner: string): SkillWorkspaceSnapshot | Promise<SkillWorkspaceSnapshot>;
   replay(

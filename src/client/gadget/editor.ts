@@ -1,12 +1,12 @@
-import { captureRenderFocus, restoreRenderFocus } from "../render-focus.js";
+import { captureRenderFocus, restoreRenderFocus } from "../ui/render-focus.js";
 import type { GadgetInstance, GadgetLayout, GadgetManifest } from "../../shared/gadget/contracts.js";
 import { collides, settleGadgetLayout, validateGadgetConfig } from "../../shared/gadget/layout.js";
 import { gadgetName } from "../../shared/gadget/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { gt } from "./messages.js";
+import { gt, type GadgetMessage } from "./messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { gadgetIcon as codexIcon } from "./icons.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 export interface GadgetEditorHost {
   t: Translate;
   locale(): string;
@@ -15,7 +15,7 @@ export interface GadgetEditorHost {
   change(run: (layout: GadgetLayout) => void, preserveControl?: boolean): void;
   selected: string | null;
   render(): void;
-  notice(text: string): void;
+  notice(message: GadgetMessage): void;
   confirmRestore(): void;
 }
 export class GadgetEditor {
@@ -225,7 +225,7 @@ export class GadgetEditor {
         const valid = validateGadgetConfig(next, m);
         h.change(() => (item.config = valid));
       } catch {
-        h.notice(gt(h.t, "invalidInput"));
+        h.notice("invalidInput");
       }
     }
   }
@@ -237,11 +237,11 @@ export class GadgetEditor {
     if (existing && m.singleton) {
       h.selected = existing.id;
       this.show("config");
-      h.notice(gt(h.t, "alreadyToast"));
+      h.notice("alreadyToast");
       return;
     }
     if (h.layout().items.length >= 24) {
-      h.notice(gt(h.t, "invalidInput"));
+      h.notice("invalidInput");
       return;
     }
     h.change((l) => {
@@ -263,7 +263,7 @@ export class GadgetEditor {
       h.selected = i.id;
     });
     if (innerWidth < 1050) this.close();
-    h.notice(gt(h.t, "addedToast"));
+    h.notice("addedToast");
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>(`[data-gadget-instance="${h.selected}"]`)
@@ -275,7 +275,7 @@ export class GadgetEditor {
       l.items = l.items.filter((i) => i.id !== id);
       l.mobileOrder = l.mobileOrder.filter((i) => i !== id);
     });
-    this.host.notice(gt(this.host.t, "removedToast"));
+    this.host.notice("removedToast");
   }
   order(id: string, offset: number) {
     this.host.change((l) => {

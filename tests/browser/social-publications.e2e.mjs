@@ -4,8 +4,8 @@ import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { chromium, webkit } from "playwright";
 import sharp from "sharp";
-import { createAppFixture } from "../support/app-fixture.mjs";
-const fixture = await createAppFixture();
+import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+const fixture = await createAppFixture({ startupTimeoutMs: 60000 });
 const artifacts = ".artifacts/social-publications-browser";
 await mkdir(artifacts, { recursive: true });
 try {
@@ -19,7 +19,10 @@ try {
       await fixture.signIn(context);
       const api = async (path, body, method = "post") => {
         if (path === "/api/projects" && body !== undefined && body.id === undefined) return fixture.legacyProject(body);
-        const res = await context.request[method](fixture.base + path, { data: body });
+        const res = await context.request[method](fixture.base + path, {
+          data: body,
+          headers: method === "get" ? undefined : { Origin: fixture.base },
+        });
         assert.ok(res.ok(), `${path}: ${res.status()} ${await res.text()}`);
         return res.json();
       };
@@ -48,7 +51,7 @@ try {
         .toBuffer();
       const assetResponse = await context.request.post(
         fixture.base + "/api/document-assets?document=" + doc.document.id + "&name=reviewed.png",
-        { data: imageBytes, headers: { "content-type": "image/png" } },
+        { data: imageBytes, headers: { Origin: fixture.base, "content-type": "image/png" } },
       );
       assert.ok(assetResponse.ok());
       const { asset } = await assetResponse.json();
@@ -96,15 +99,29 @@ try {
       await page.route("**/api/publication-accounts?*", (route) => route.fulfill({ json: { accounts: [account] } }));
       let loseReply = true,
         releaseMediaWait = false;
+      let failContext = true;
+      let heldHistory;
       await page.route("**/api/social-publications**", async (route) => {
         const request = route.request(),
           url = new URL(request.url());
-        if (url.pathname.endsWith("/context")) return route.continue();
+        if (url.pathname.endsWith("/context")) {
+          if (!failContext) return route.continue();
+          failContext = false;
+          return route.fulfill({ status: 503, json: { messageId: "delivery.unavailable" } });
+        }
         if (url.pathname.endsWith("/detail")) {
           const publication = records.find((item) => item.plan.id === url.searchParams.get("id"));
           return route.fulfill({ json: { publication } });
         }
         if (request.method() === "GET") {
+          if (heldHistory) {
+            const hold = heldHistory;
+            const oldPublications = structuredClone(records.slice(0, 50));
+            heldHistory = undefined;
+            hold.request = request;
+            await hold.release.promise;
+            return route.fulfill({ json: { publications: oldPublications } }).catch(() => {});
+          }
           for (const record of records)
             if (record.phase === "waiting" && releaseMediaWait) {
               record.phase = "failed";
@@ -351,7 +368,7 @@ try {
       await openConnectedDocumentSources(page);
       await page.locator(".document-file").click();
       await page.locator('[data-doc-action="publishing"]').click();
-      const prepareVariant = async (format) => {
+      const prepareVariant = async (format, recoverContext = false) => {
         const collapsed = await page.locator(".publishing-settings").getAttribute("data-collapsed");
         if (collapsed === "true") await page.locator('[data-pub-action="settings"]').click();
         await page.locator("#publicationFormat").selectOption(format);
@@ -361,10 +378,27 @@ try {
         for (const box of await page.locator("[data-issue]").all()) await box.check();
         await page.locator('[data-pub-action="review"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-pub-action="publish"]').disabled);
+        const failedContext = recoverContext
+          ? page.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname === "/api/social-publications/context" && response.status() === 503,
+            )
+          : undefined;
         await page.locator('[data-pub-action="publish"]').click();
+        if (failedContext) {
+          await failedContext;
+          await page
+            .locator("#socialNotice")
+            .filter({
+              hasText: locale === "en" ? "Publishing is temporarily unavailable" : "发布暂时不可用",
+            })
+            .waitFor();
+          assert.equal(await page.locator('[data-social-action="prepare"]').isDisabled(), true);
+          await page.locator('[data-social-action="refresh"]').click();
+        }
         await page.waitForFunction(() => !document.querySelector('[data-social-action="prepare"]').disabled);
       };
-      await prepareVariant("x-thread");
+      await prepareVariant("x-thread", true);
       assert.equal(
         await page.locator(".social-layout").evaluate((el) => getComputedStyle(el).display),
         width === 1440 ? "grid" : "flex",
@@ -441,8 +475,20 @@ try {
       const beforeStop = submissions.length;
       const stop = page.locator('[data-social-action="cancel"]');
       assert.equal(await stop.innerText(), locale === "en" ? "Stop remaining steps" : "停止后续步骤");
-      await stop.click();
-      await page.locator(".social-stop-note").waitFor();
+      const hold = { request: undefined, release: Promise.withResolvers() };
+      heldHistory = hold;
+      try {
+        const oldRead = await waitFor(() => hold.request, 6000);
+        const cancelled = page.waitForEvent("requestfailed", {
+          predicate: (request) => request === oldRead,
+          timeout: 5000,
+        });
+        await stop.click();
+        await cancelled;
+        await page.locator(".social-stop-note").waitFor();
+      } finally {
+        hold.release.resolve();
+      }
       assert.equal(await page.locator('[data-social-action="cancel"]').count(), 0);
       assert.equal(await page.locator('[data-social-action="submit"]').count(), 0);
       assert.match(

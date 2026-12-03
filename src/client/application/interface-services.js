@@ -1,15 +1,14 @@
-import { createLazySettingsPage } from "../settings-pages/lazy.js";
-import { createAccountView } from "../account-view.js";
-import { createActivityRenderer } from "../activity-renderer.js";
-import { createComposerUploads } from "../composer-uploads.js";
-import { createComposerAddMenu } from "../composer-add-menu.js";
-import { creationSessionRoute } from "../creation/session-route.js";
-import { localizeText } from "../i18n.js";
-import { createReviewController } from "../review-controller.js";
-import { createSettingsPanel } from "../settings.js";
-import { createExtensionSettings } from "../creative/extensions.js";
-import { createUsagePanel } from "../usage-panel.js";
-import { findElement, findElements, requireElement } from "./../dom.js";
+// @ts-check
+
+import { createAccountView } from "../model-accounts/account-view.js";
+import { createActivityRenderer } from "../conversation-presentation/activity-renderer.js";
+import { createComposerUploads } from "../composer/uploads.js";
+import { createComposerAddMenu } from "../composer/add-menu.js";
+import { creationSessionRoute } from "../navigation/creation-session-route.js";
+import { localizeText } from "../i18n/index.js";
+import { createReviewController } from "../review/controller.js";
+import { createUsagePanel } from "../model-accounts/usage-panel.js";
+import { findElement, requireElement } from "../core/dom.js";
 /** @param {import("./ports.js").FeatureOptions<"renderBatch" | "state" | "mutations" | "$" | "escapeHtml" | "shortPath", "notices" | "panels", "review">} options */
 export function assembleReview({ renderBatch, $, escapeHtml, shortPath, noticesPort, panelsPort, state, mutations }) {
   const reviewController = createReviewController({
@@ -58,6 +57,7 @@ export function assembleActivity({
     mutations,
   });
   const { ensureActivity, activityItemId, updateActivitySummary, addActivity } = activityRenderer;
+  /** @type {import("../contracts/features.js").ActivityPort["setApprovalWaiting"]} */
   function setApprovalWaiting(group, itemId, waiting) {
     if (!group?.matches("[data-agent-activity-group]")) return;
     const row = itemId ? findElement(`[data-item-id="${CSS.escape(itemId)}"]`, group) : null,
@@ -78,7 +78,7 @@ export function assembleActivity({
   }
   return { setApprovalWaiting, ensureActivity, activityRenderer, activityItemId, updateActivitySummary, addActivity };
 }
-/** @param {import("./ports.js").FeatureOptions<"drafts" | "viewUpdates" | "state" | "mutations" | "$" | "t", "images" | "notices" | "projects" | "workbench" | "transport", "uploads">} options */
+/** @param {import("./ports.js").FeatureOptions<"drafts" | "viewUpdates" | "state" | "mutations" | "$" | "t", "images" | "notices" | "projects" | "transport", "uploads"> & {activeCreation: import("../contracts/session-workspace.js").ActiveCreationSession}} options */
 export function assembleUploads({
   viewUpdates,
   $,
@@ -86,7 +86,7 @@ export function assembleUploads({
   imagesPort,
   noticesPort,
   projectsPort,
-  workbenchPort,
+  activeCreation,
   transportPort,
   state,
   mutations,
@@ -117,8 +117,7 @@ export function assembleUploads({
       t,
       project: () =>
         creationSessionRoute()
-          ? workbenchPort.workbench?.creationSession()?.read().project?.id ||
-            (creationSessionRoute()?.id ? "" : "personal")
+          ? activeCreation()?.read().project?.id || (creationSessionRoute()?.id ? "" : "personal")
           : state.active
             ? projectsPort.businessProjects.projectForSession(state.active.id)?.id || ""
             : state.newSessionProjectId || "",
@@ -135,8 +134,8 @@ export function assembleUploads({
     composerAttachmentsReady,
   };
 }
-/** @param {import("./ports.js").FeatureOptions<"state" | "mutations" | "$" | "t" | "i18n", "transport", "usage">} options */
-export function assembleUsage({ transportPort, $, t, i18n, state, mutations }) {
+/** @param {import("./ports.js").FeatureOptions<"state" | "$" | "t" | "i18n", "transport", "usage">} options */
+export function assembleUsage({ transportPort, $, t, i18n, state }) {
   const panel = createUsagePanel({
     $,
     t,
@@ -152,63 +151,6 @@ export function assembleUsage({ transportPort, $, t, i18n, state, mutations }) {
     pauseUsageRefresh: panel.pauseRefresh,
     showUsageDisconnected: panel.showDisconnected,
     applyPushedUsageLimits: panel.applyPushedLimits,
-  };
-}
-/** @param {import("./ports.js").FeatureOptions<"identity" | "state" | "$" | "t" | "shortPath", "models" | "panels", "settings">} options */
-export function assembleSettings({ $, t, shortPath, modelsPort, panelsPort, state }) {
-  const {
-    openSettings,
-    showSettings,
-    closeSettings,
-    hideSettings,
-    setSettingsPage,
-    settingsRoutePage,
-    filterSettingsNavigation,
-  } = createSettingsPanel({
-    $,
-    t,
-    shortPath: (path) => shortPath(path),
-    agentRows: () => [
-      ["Model", modelsPort.modelDisplay(modelsPort.selectedModel())],
-      ["Reasoning effort", modelsPort.reasoningLabel($("#effortSelect").value)],
-      ["Approval", modelsPort.selectedPermission().label],
-      ["Web search", "Automatic"],
-    ],
-    permissionLabel: () => modelsPort.selectedPermission().label,
-    openUsageSummary: () => panelsPort.openUsageSummary(),
-    syncPermissionSettings: () => modelsPort.syncPermissionSettings(),
-    pageViews: {
-      agent: createLazySettingsPage(t, "harness"),
-      "media-executors": createLazySettingsPage(t, "mediaExecutors"),
-      "media-credentials": createLazySettingsPage(t, "mediaCredentials"),
-      users: createLazySettingsPage(t, "users"),
-      "encryption-keys": createLazySettingsPage(t, "encryptionKeys"),
-      "plugins-settings": createExtensionSettings(t),
-      "search-settings": createLazySettingsPage(t, "search"),
-      storage: createLazySettingsPage(t, "storage"),
-      bots: createLazySettingsPage(t, "bots"),
-      "client-access": createLazySettingsPage(t, "clients"),
-      "memory-settings": createLazySettingsPage(t, "memory"),
-    },
-    state,
-  });
-  function bind() {
-    for (const button of findElements("[data-settings-page]"))
-      button.onclick = () => setSettingsPage(button.dataset.settingsPage);
-    $("#settingsDialog").addEventListener("cancel", (event) => {
-      event.preventDefault();
-      closeSettings();
-    });
-  }
-  return {
-    bind,
-    openSettings,
-    settingsRoutePage,
-    hideSettings,
-    showSettings,
-    setSettingsPage,
-    filterSettingsNavigation,
-    closeSettings,
   };
 }
 /** @param {import("./ports.js").FeatureOptions<"mutations" | "$" | "t", "settings" | "models" | "panels" | "usage", "account">} options */

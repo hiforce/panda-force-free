@@ -1,12 +1,14 @@
-import { localizeAttribute, messageHtml, setMessageHtml, setOpaqueText } from "../i18n.js";
-import { findElement, requireElement } from "../dom.js";
+// @ts-check
+
+import { localizeAttribute, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
+import { findElement, requireElement } from "../core/dom.js";
 import { attachmentDisplayUrl } from "../../shared/attachment-urls.js";
-import { codexIcon } from "../codex-icons.js";
-import { attachmentsFromInput, composerInputKey, composerTextFromInput } from "../composer-attachments.js";
-import { renderItemImages } from "../rendering.js";
-import { setConversationContent } from "./content.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { attachmentsFromInput, composerInputKey, composerTextFromInput } from "../../shared/engine/composer-input.js";
+import { renderItemImages } from "../conversation-presentation/markdown.js";
+import { setConversationContent } from "../conversation-presentation/content.js";
 import { sessionSkillsFromInput } from "../../shared/session-skills.js";
-import { bindSessionSkillLabel } from "../session-skill-labels.js";
+import { bindSessionSkillLabel } from "../conversation-presentation/skill-labels.js";
 
 // Owns this element type; identity, transactions and lifecycle belong to the caller.
 /** @param {Pick<import("./types.js").ConversationRendererServices, "state" | "turnFramesPort" | "queuePort" | "timingPort" | "identityPort" | "clipboardPort" | "t">} services */

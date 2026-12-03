@@ -103,3 +103,20 @@ test("cancelled or closed waiters neither leak capacity nor acquire a slot after
   fourth.close();
   expect(slots.available).toBe(true);
 });
+
+test("returning an unused reservation grants waiting runs without waking the scheduler", async () => {
+  let wakes = 0;
+  const slots = new CreationRunSlots(1, () => wakes++);
+  const running = slots.reserve()!;
+  running.suspend();
+  const reservation = slots.reserve()!;
+  const resumed = running.resume(new AbortController().signal);
+  expect(wakes).toBe(1);
+  reservation.discard();
+  await resumed;
+  expect(slots.available).toBe(false);
+  expect(wakes).toBe(1);
+  running.close();
+  expect(slots.available).toBe(true);
+  expect(wakes).toBe(2);
+});

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { root, launchOptions } from "../support/browser-runtime.mjs";
 
 // A 20KB Python file contains identifiers that also occur in the UI dictionary.
@@ -16,8 +16,8 @@ try {
   await writeFile(
     entry,
     `
-import {createFilePreview} from ${JSON.stringify(`${root}/src/client/file-preview.js`)};
-import {createI18n} from ${JSON.stringify(`${root}/src/client/i18n.js`)};
+import {createFilePreview} from ${JSON.stringify(`${root}/src/client/file-preview/controller.ts`)};
+import {createI18n} from ${JSON.stringify(`${root}/src/client/i18n/index.js`)};
 const locale = new URL(location.href).searchParams.get('locale');
 const i18n = createI18n({storage:{getItem:()=>locale},languages:[]});
 await i18n.ready;
@@ -35,19 +35,24 @@ window.ready = preview.open({path:'example.py'}).then(()=>new Promise(resolve=>s
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
-      if (path === "/locales/zh-CN.json") return new Response(Bun.file(`${root}/public/locales/zh-CN.json`));
+      if (/^\/locales\/zh-(CN|HK|TW)\.json$/.test(path)) return new Response(Bun.file(`${root}/public${path}`));
       if (path === "/bundle.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
-      if (path === "/file-preview.css") return new Response(Bun.file(`${root}/public/file-preview.css`));
+      if (path === "/file-preview.css" || path === "/style.css" || path === "/workbench.css") {
+        return new Response(Bun.file(`${root}/public${path}`));
+      }
       if (path === "/api/files/download") return new Response(text);
       return new Response(
-        '<!doctype html><button id="ui" data-pf-message="common.settings">Settings</button><script type="module" src="/bundle.js"></script>',
+        '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workbench.css"><button id="ui" data-pf-message="common.settings">Settings</button><script type="module" src="/bundle.js"></script>',
         { headers: { "content-type": "text/html" } },
       );
     },
   });
-  browser = await chromium.launch(launchOptions());
-  for (const locale of ["en", "zh-CN"]) {
-    const page = await browser.newPage();
+  for (const [engine, locale, width] of [
+    [chromium, "en", 1440],
+    [webkit, "zh-CN", 390],
+  ]) {
+    browser = await engine.launch(engine === chromium ? launchOptions() : { headless: true });
+    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 500 });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     let timer;
@@ -73,6 +78,8 @@ window.ready = preview.open({path:'example.py'}).then(()=>new Promise(resolve=>s
           );
           await page.evaluate(async () => {
             await Promise.all([window.api.i18n.setPreference("en"), window.api.i18n.setPreference("zh-CN")]);
+            await window.api.i18n.setPreference("zh-HK");
+            await window.api.i18n.setPreference("zh-TW");
           });
           assert.ok(
             await page
@@ -80,8 +87,74 @@ window.ready = preview.open({path:'example.py'}).then(()=>new Promise(resolve=>s
               .allTextContents()
               .then((lines) => lines.some((line) => line.includes("class Error(Exception)"))),
           );
+          await page.evaluate(() =>
+            window.api.preview.open({ path: "example.md", gitStatus: { repoPath: "example.md" } }),
+          );
+          const held = Promise.withResolvers();
+          const entered = Promise.withResolvers();
+          await page.route("**/api/git/diff?*", async (route) => {
+            entered.resolve();
+            await held.promise;
+            await route.fulfill({ json: { diff: "+stale diff body" } }).catch(() => {});
+          });
+          try {
+            await page.locator('[data-file-view="diff"]').click();
+            await entered.promise;
+            const cancelled = page.waitForEvent("requestfailed", {
+              predicate: (request) => new URL(request.url()).pathname === "/api/git/diff",
+              timeout: 2400,
+            });
+            await page.locator('[data-file-view="preview"]').click();
+            await cancelled;
+            await page.locator(".file-preview-markdown").waitFor();
+            assert.equal(await page.locator(".file-preview-diff").count(), 0);
+          } finally {
+            held.resolve();
+          }
+          await page.evaluate(() => {
+            window.api.preview.close();
+            return window.api.preview.open({ path: "next.py" });
+          });
+          await page.locator(".cm-content").waitFor();
+          assert.equal(await page.locator("#filePreviewTitle").textContent(), "next.py");
+          if (process.env.PANDA_FILE_PREVIEW_PROOF) {
+            await mkdir(process.env.PANDA_FILE_PREVIEW_PROOF, { recursive: true });
+            await page.screenshot({ path: join(process.env.PANDA_FILE_PREVIEW_PROOF, `preview-${width}.png`) });
+          }
           await page.locator("#closeFilePreview").click();
           assert.equal(await page.locator("#filePreview").evaluate((node) => node.open), false);
+
+          await page.evaluate(() => {
+            document.body.classList.add("files-workspace");
+            document.querySelector("#ui").focus();
+            return window.api.preview.open({ path: "workspace.py" });
+          });
+          assert.equal(await page.locator("#filePreview").evaluate((node) => node.matches(":modal")), false);
+          await page.locator("#closeFilePreview").click();
+          assert.equal(await page.locator("#ui").evaluate((node) => document.activeElement === node), true);
+          const finishResponse = Promise.withResolvers();
+          await page.route("**/api/files/download?*path=stalled.py*", async (route) => {
+            await finishResponse.promise;
+            await route.fulfill({ body: text }).catch(() => {});
+          });
+          try {
+            await page.evaluate(async () => {
+              const timeout = AbortSignal.timeout.bind(AbortSignal);
+              AbortSignal.timeout = (milliseconds) => timeout(milliseconds === 30_000 ? 50 : milliseconds);
+              try {
+                await window.api.preview.open({ path: "stalled.py" });
+              } finally {
+                AbortSignal.timeout = timeout;
+              }
+            });
+            assert.equal(
+              await page.locator(".file-preview-status").textContent(),
+              "預覽載入逾時。請重新開啟檔案再試一次。",
+            );
+            assert.equal(await page.locator("#filePreviewContent").getAttribute("aria-busy"), "false");
+          } finally {
+            finishResponse.resolve();
+          }
           assert.deepEqual(errors, []);
         })(),
         new Promise((_, reject) => {
@@ -91,14 +164,19 @@ window.ready = preview.open({path:'example.py'}).then(()=>new Promise(resolve=>s
     } finally {
       clearTimeout(timer);
       await page.close();
+      await browser.close();
+      browser = undefined;
     }
   }
   console.log(
     JSON.stringify({
       pythonBytes: Buffer.byteLength(text),
-      locales: ["en", "zh-CN"],
+      locales: ["en", "zh-CN", "zh-HK", "zh-TW"],
       highlightedSourcePreserved: true,
-      closeResponsive: true,
+      cancelledDiffOnViewChange: true,
+      immediateReopenPreservesNewContent: true,
+      timedOutPreviewRecovers: true,
+      desktopAndMobile: true,
     }),
   );
 } finally {

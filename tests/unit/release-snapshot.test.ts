@@ -48,11 +48,27 @@ test("filtered exports exclude private state and internal history; three-way upd
     const stylesheets = ["workbench-chrome.css", "workbench-layout.css", "appearance.css"];
     mkdirSync(join(source, "public"), { recursive: true });
     for (const name of stylesheets) writeFileSync(join(source, "public", name), "body { color: #222; }");
+    mkdirSync(join(source, "scripts/testing"), { recursive: true });
+    mkdirSync(join(source, "tests/browser"), { recursive: true });
+    const suite = "browser/fixture.e2e.mjs",
+      internalSuite = "browser/unapproved.e2e.mjs";
+    for (const path of [suite, internalSuite]) writeFileSync(join(source, "tests", path), "export {};\n");
+    writeFileSync(
+      join(source, "scripts/testing/suites.json"),
+      JSON.stringify({
+        browser: [suite, internalSuite],
+        groups: { runtime: [suite, internalSuite] },
+        live: [{ file: "live/unapproved.live.test.ts", requires: "A private fixture" }],
+        tooling: [],
+      }),
+    );
     const approved = [
       ...stylesheets.map((name) => "public/" + name),
       "package.json",
       "bun.lock",
       "src/example.js",
+      "scripts/testing/suites.json",
+      "tests/" + suite,
       "release/community/public-files.json",
       "release/community/edition.json",
       ...templates.map((name) => "release/community/" + name),
@@ -68,6 +84,12 @@ test("filtered exports exclude private state and internal history; three-way upd
     expect(first.files.some((f) => /\.codex|\.claude|docs\/design|proprietary/.test(f.path))).toBe(false);
     expect(readFileSync(join(before, "package.json"), "utf8")).toContain("panda-force-free");
     expect(JSON.parse(readFileSync(join(before, "package.json"), "utf8")).version).toBe("0.1.0");
+    expect(JSON.parse(readFileSync(join(before, "scripts/testing/suites.json"), "utf8"))).toEqual({
+      browser: [suite],
+      groups: { runtime: [suite] },
+      live: [],
+      tooling: [],
+    });
     repository(publicRepo);
     cpSync(before, publicRepo, { recursive: true });
     commit(publicRepo);

@@ -1,18 +1,18 @@
-import { packageId, packageVersion, packageRecord } from "../plugins/validation.js";
+import type { ProfilePackageIdentity } from "../build-protocol/theme.js";
+import { isExtensionId, isExtensionRecord, isExtensionVersion } from "../packages/extension-identity.js";
 import { BuildThemeError } from "./theme-errors.js";
 
-export const PROFILE_THEME_PROTOCOL = "profile-theme-packages/v1";
-export interface ProfilePackageIdentity {
-  id: string;
-  version: string;
-  digest: string;
-}
 export function profilePackageIdentity(value: unknown): ProfilePackageIdentity {
   try {
-    const input = packageRecord(value, ["id", "version", "digest"]);
-    if (typeof input.digest !== "string" || !/^[a-f0-9]{64}$/.test(input.digest))
+    if (
+      !isExtensionRecord(value, ["id", "version", "digest"]) ||
+      !isExtensionId(value.id) ||
+      !isExtensionVersion(value.version) ||
+      typeof value.digest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.digest)
+    )
       throw new BuildThemeError("invalidTheme");
-    return { id: packageId(input.id), version: packageVersion(input.version), digest: input.digest };
+    return { id: value.id, version: value.version, digest: value.digest };
   } catch {
     throw new BuildThemeError("invalidTheme");
   }

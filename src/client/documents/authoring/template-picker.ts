@@ -5,16 +5,14 @@ import type { DocumentLayoutTemplate, RichDocumentLayoutTemplate } from "../../.
 import type { TreeIntent } from "./tree-api.js";
 import type { DocumentTreeMutation } from "../../../shared/documents/navigation.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { setMessageHtml, localizeText, errorText } from "../../i18n.js";
+import { setMessageHtml, localizeText, errorText } from "../../i18n/index.js";
 
-import { PluginApiError } from "../../plugins/api.js";
-import { managedTemplatesApi } from "../../templates/api.js";
-import { portableTemplatesApi } from "../../templates/portable-api.js";
-import { portableTemplatePreview } from "../../templates/portable-preview.js";
-import { templatePreviewImages } from "../../templates/preview-images.js";
 import { presentationText } from "../../../shared/presentation/labels.js";
 import { DocumentModal } from "../modal.js";
+import { AsyncViewState } from "../../core/async-view-state.js";
+import { SearchResults } from "../../ui/search-results.js";
 import { applicationFields, readApplicationFields } from "./template-fields.js";
+import type { AuthoringTemplateCatalog } from "./integrations.js";
 
 type Selection = {
   reference: { id: string; version: string; digest: string };
@@ -24,7 +22,10 @@ type Selection = {
 /** Discovery and form lifetime stay local; the existing tree session owns creation identity, durable retry and navigation. */
 export class DocumentTemplatePicker {
   private readonly modal: DocumentModal;
-  constructor(private t: Translate) {
+  constructor(
+    private readonly t: Translate,
+    private readonly templates: AuthoringTemplateCatalog,
+  ) {
     this.modal = new DocumentModal(t, "documentTemplatePicker");
   }
   close() {
@@ -34,15 +35,14 @@ export class DocumentTemplatePicker {
     parentId: string | null,
     create: (intent: Extract<TreeIntent, { kind: "create-template" }>) => Promise<DocumentTreeMutation | null>,
   ) {
-    const { t, modal } = this;
+    const { t, modal, templates } = this;
+    const previews = new AsyncViewState();
     let selection: Selection | null = null,
       cursor: string | null = null,
-      reads = 0,
-      previews = 0,
       creating = false;
     const pending = modal.form(
       t("templates.createDocumentFromTemplate"),
-      `<p>${e(t("templates.documentApplicationHint"))}</p><div class="document-template-picker"><section><label for="documentTemplateSearch">${e(t("templates.search"))}</label><input id="documentTemplateSearch" type="search" maxlength="200" autocomplete="off"><p data-picker-notice role="status"></p><div data-picker-choices></div><button type="button" class="wb-button" data-picker-more hidden>${e(t("templates.loadMore"))}</button></section><section><div data-picker-fields></div><details data-picker-preview hidden><summary>${e(t("templates.structurePreview"))}</summary><div></div></details></section></div>`,
+      `<p>${e(t("templates.documentApplicationHint"))}</p><div class="document-template-picker"><section><label for="documentTemplateSearch">${e(t("templates.search"))}</label><input id="documentTemplateSearch" type="search" maxlength="200" autocomplete="off"><p data-picker-notice role="status"></p><div data-picker-choices></div><button type="button" class="wb-button" data-picker-more hidden>${e(t("templates.loadMore"))}</button><button type="button" class="wb-button" data-picker-retry hidden>${e(t("common.retry"))}</button></section><section><div data-picker-fields></div><details data-picker-preview hidden><summary>${e(t("templates.structurePreview"))}</summary><div></div></details></section></div>`,
       t("templates.createEditableDocument"),
       async (fields) => {
         if (!selection || creating) return null;
@@ -58,7 +58,7 @@ export class DocumentTemplatePicker {
         dialog.setAttribute("aria-busy", "true");
         const inputs = [
           ...dialog.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
-            "input,select,textarea,.document-template-choice,[data-picker-more]",
+            "input,select,textarea,.document-template-choice,[data-picker-more],[data-picker-retry]",
           ),
         ];
         for (const node of inputs) node.disabled = true;
@@ -82,30 +82,34 @@ export class DocumentTemplatePicker {
       search = get<HTMLInputElement>("#documentTemplateSearch"),
       choices = get("[data-picker-choices]"),
       more = get<HTMLButtonElement>("[data-picker-more]"),
+      retry = get<HTMLButtonElement>("[data-picker-retry]"),
       submit = get<HTMLButtonElement>('[type="submit"]'),
       current = () => generation === modal.generation && dialog.open;
+    const results = new SearchResults({ list: choices, status: get("[data-picker-notice]"), more, retry }, current, t);
     const notice = (text: string) => {
       if (current()) get("[data-picker-notice]").textContent = text;
     };
     const error = (reason: unknown) =>
-      notice(errorText(reason instanceof PluginApiError ? reason.payload : null, t, "plugins.packageUnavailable"));
+      notice(errorText(templates.errorPayload(reason), t, "plugins.packageUnavailable"));
     const name = (entry: ManagedTemplate) => presentationText(t, entry.label, "name", document.documentElement.lang);
     const select = async (entry: ManagedTemplate) => {
       const ref = entry.reference;
       if (creating || ref.registry !== "portable") return;
-      const preview = ++previews;
+      const preview = previews.start();
       selection = null;
       submit.disabled = true;
       get("[data-picker-fields]").replaceChildren();
-      get<HTMLDetailsElement>("[data-picker-preview]").hidden = true;
+      const details = get<HTMLDetailsElement>("[data-picker-preview]");
+      const host = details.querySelector<HTMLElement>("div")!;
+      details.ontoggle = null;
+      details.open = false;
+      details.hidden = true;
+      host.replaceChildren();
       notice(t("documents.loading"));
       try {
         const reference = { id: ref.id, version: ref.version, digest: ref.digest },
-          query = new URLSearchParams(reference),
-          value = await portableTemplatesApi.preview(query);
-        if (!current() || previews !== preview) return;
-        if (value.model.kind !== "document")
-          throw new PluginApiError(400, { messageId: "templates.unsupportedAuthoring" });
+          value = await templates.preview(reference, preview.signal);
+        if (!current() || !preview.isCurrent()) return;
         selection = { reference, manifest: value.manifest, model: value.model };
         setMessageHtml(
           get("[data-picker-fields]"),
@@ -115,19 +119,18 @@ export class DocumentTemplatePicker {
         notice("");
         for (const button of choices.querySelectorAll<HTMLButtonElement>("button"))
           button.setAttribute("aria-pressed", String(button.dataset.templateKey === entry.key));
-        const details = get<HTMLDetailsElement>("[data-picker-preview]"),
-          host = details.querySelector<HTMLElement>("div")!;
         details.hidden = false;
         let rendered = false;
         details.ontoggle = () => {
           if (!details.open || rendered) return;
           rendered = true;
-          void templatePreviewImages(value.model, query)
-            .then((images) => {
-              if (current() && previews === preview) portableTemplatePreview(host, value.model, t, images);
+          void value
+            .preparePreview()
+            .then((render) => {
+              if (current() && preview.isCurrent()) render(host);
             })
             .catch((reason) => {
-              if (current() && previews === preview) {
+              if (current() && preview.isCurrent()) {
                 rendered = false;
                 error(reason);
               }
@@ -135,24 +138,14 @@ export class DocumentTemplatePicker {
         };
         get<HTMLInputElement>("#document-template-title").focus({ preventScroll: true });
       } catch (reason) {
-        if (current() && previews === preview) error(reason);
+        if (current() && preview.isCurrent()) error(reason);
       }
     };
     const list = async (append = false) => {
-      const read = ++reads,
-        params = new URLSearchParams({
-          registry: "portable",
-          type: "panda.document-template",
-          state: "enabled",
-          search: search.value.trim(),
-          limit: "30",
-        });
-      if (append && cursor) params.set("cursor", cursor);
-      more.disabled = true;
-      notice(t("documents.loading"));
+      const read = results.start("documents.loading");
       try {
-        const page = await managedTemplatesApi.list(params);
-        if (!current() || reads !== read) return;
+        const page = await templates.list(search.value.trim(), append ? cursor : null, read.signal);
+        if (!read.current()) return;
         if (!append) choices.replaceChildren();
         for (const entry of page.templates) {
           const button = document.createElement("button");
@@ -170,21 +163,19 @@ export class DocumentTemplatePicker {
           choices.append(button);
         }
         cursor = page.nextCursor;
-        more.hidden = !cursor;
-        notice(page.total ? "" : t("templates.noDocumentTemplates"));
+        results.page(!!cursor, page.total ? null : "templates.noDocumentTemplates");
       } catch (reason) {
-        if (current() && reads === read) error(reason);
+        if (read.current())
+          results.failedText(errorText(templates.errorPayload(reason), t, "plugins.packageUnavailable"), () => {
+            if (!creating) void list(append);
+          });
       } finally {
-        if (current() && reads === read) more.disabled = creating;
+        if (read.current()) results.settled(creating);
       }
     };
-    let timer: ReturnType<typeof setTimeout> | undefined;
     search.oninput = () => {
-      clearTimeout(timer);
-      reads++;
-      timer = setTimeout(() => {
-        if (current()) void list();
-      }, 250);
+      cursor = null;
+      results.schedule(() => void list(), 250, "documents.loading");
     };
     more.onclick = () => {
       if (cursor) void list(true);
@@ -193,7 +184,8 @@ export class DocumentTemplatePicker {
     localizeText(submit, "templates.createEditableDocument", undefined, t);
     void list();
     const result = await pending;
-    clearTimeout(timer);
+    results.cancel();
+    previews.cancel();
     return result;
   }
 }

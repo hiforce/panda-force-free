@@ -26,6 +26,17 @@ export const SKILL_BUNDLE_BYTES = 48 * 1024 * 1024;
 export type SkillOutput = (typeof SKILL_OUTPUTS)[number];
 export type SkillCapability = (typeof SKILL_CAPABILITIES)[number];
 export type LocalizedSkillText = Readonly<Record<string, string>>;
+export interface SkillSelection {
+  packageId: string;
+  version: string;
+  digest: string;
+  id: string;
+  parameters: Readonly<Record<string, string | number | boolean>>;
+}
+export interface SkillSelectionSummary {
+  selection: SkillSelection;
+  name: LocalizedSkillText;
+}
 export type SkillParameter = {
   id: string;
   label: LocalizedSkillText;

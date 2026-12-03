@@ -1,4 +1,4 @@
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
 
 /** Fetch warming avoids poisoning the browser's module map when a download fails before evaluation. */
 export async function prepareDocumentModule(url: string): Promise<void> {

@@ -4,19 +4,13 @@ import { join } from "node:path";
 import { isRecord } from "../../shared/records.js";
 import { errorMessage } from "./../../shared/errors.js";
 
+import type { AccountIdentity } from "../contracts/runtime.js";
+export type { AccountIdentity } from "../contracts/runtime.js";
+
 export type CodexProfile = {
   displayName: string | null;
   imageUrl: string | null;
   username: string | null;
-};
-
-export type AccountIdentity = {
-  type: "chatgpt" | "apiKey" | "amazonBedrock" | "unknown";
-  displayName: string;
-  imageUrl: string | null;
-  email: string | null;
-  planType: string | null;
-  initials: string;
 };
 
 export type PublicAccountIdentity = {

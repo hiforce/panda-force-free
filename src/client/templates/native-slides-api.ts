@@ -1,5 +1,6 @@
 import { templateJson } from "./api.js";
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
+import { requireOkResponse } from "../core/http-json.js";
 import { PluginApiError } from "../plugins/api.js";
 import type {
   NativeSlidesInput,
@@ -41,7 +42,7 @@ export const nativeSlidesApi = {
   originalUrl: (ref: NativeSlidesReference) => "/api/templates/native-slides/original?" + new URLSearchParams(ref),
   async export(ref: NativeSlidesReference) {
     const response = await request("/api/templates/native-slides/export?" + new URLSearchParams(ref));
-    if (!response.ok) throw new PluginApiError(response.status, await response.json());
+    await requireOkResponse(response, (status, payload) => new PluginApiError(status, payload));
     return response.blob();
   },
   state: (reference: NativeSlidesReference, action: "enable" | "disable" | "activate", expectedRevision: number) =>

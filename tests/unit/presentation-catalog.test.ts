@@ -14,6 +14,7 @@ import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { documentBuildSources } from "../../src/server/builds/integration/document-sources.js";
 import { SiteBuildRepository } from "../../src/server/builds/repository.js";
 import { createPublishingFeature } from "../../src/server/publishing/integration/feature.js";
+import { VariantRepository } from "../../src/server/publishing/variant-repository.js";
 import { scaffold } from "../../src/document-worker/scaffold.js";
 import { resolveWorkerImage } from "../../src/executor/docker/images.js";
 import { ExecutionService } from "../../src/executor/service.js";
@@ -196,7 +197,7 @@ test("declarative template ports freeze custom styles and remain exportable afte
     },
   };
   const feature = createPublishingFeature(
-    db,
+    new VariantRepository(db),
     {
       authorize: () => () => {},
       current: () => ({ revisionId: "rev" }),
@@ -253,7 +254,7 @@ test("template selection checks versions and rejects unsafe plugin style values"
     engine: "markdown" as const,
   };
   const feature = createPublishingFeature(
-    db,
+    new VariantRepository(db),
     { authorize: () => () => {}, current: () => ({ revisionId: "rev" }), revision: () => source },
     {
       async content() {
@@ -277,7 +278,7 @@ test("template selection checks versions and rejects unsafe plugin style values"
       style: { ...builtinChannelTemplates.resolve("technical").style, font: "url(https://example.invalid)" },
     };
     const bad = createPublishingFeature(
-      db,
+      new VariantRepository(db),
       { authorize: () => () => {}, current: () => ({ revisionId: "rev" }), revision: () => source },
       {
         async content() {

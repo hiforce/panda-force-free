@@ -38,7 +38,10 @@ try {
     try {
       await app.signIn(context);
       const api = async (path, data, method = data ? "post" : "get", headers) => {
-        const response = await context.request[method](app.base + path, { data, headers });
+        const response = await context.request[method](app.base + path, {
+          data,
+          headers: { Origin: app.base, ...headers },
+        });
         assert.ok(response.ok(), path + ": " + (await response.text()));
         return response.json();
       };
@@ -114,7 +117,7 @@ try {
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       await page.locator("#documentReadTitle").waitFor();
       if (width < 700 && !(await page.locator(".document-workspace-more > summary").isVisible()))
-        await page.locator('[data-authoring-action="reader-directory"]').click();
+        await page.locator('[data-authoring-action="reader-directory"]:visible').click();
       await page.locator(".document-workspace-more > summary").click();
       let releaseModule, observeModule;
       const moduleGate = new Promise((resolve) => {
@@ -139,7 +142,7 @@ try {
       assert.equal(await page.locator(".knowledge-panel[open]").count(), 0);
       await page.unroute("**/knowledge.bundle.js");
       if (width < 700 && !(await page.locator(".document-workspace-more > summary").isVisible()))
-        await page.locator('[data-authoring-action="reader-directory"]').click();
+        await page.locator('[data-authoring-action="reader-directory"]:visible').click();
       await page.locator(".document-workspace-more > summary").click();
       await page.locator('[data-authoring-action="knowledge"]').click();
       const panel = page.locator(".knowledge-panel[open]");
@@ -148,6 +151,42 @@ try {
       const toggle = panel.locator("[data-knowledge-automatic]");
       assert.equal(await toggle.isChecked(), false);
       assert.equal(await panel.locator("[data-knowledge-filter]").isVisible(), true);
+      const filterText = "Reliable";
+      const exactSources = await api(
+        "/api/content-sources?" +
+          new URLSearchParams({ project: project.id, contentKinds: "document", search: filterText }),
+      );
+      assert.ok(exactSources.sources.some((source) => source.id === id));
+      const sourceReads = [];
+      const filteredSources = (url) =>
+        url.pathname === "/api/content-sources" && url.searchParams.get("search") === filterText;
+      const testSources = (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        const offset = query.get("offset");
+        sourceReads.push({ offset, head: query.get("head") });
+        return offset === "100"
+          ? route.fulfill({ status: 409, json: { code: "conflict" } })
+          : route.fulfill({ json: { ...exactSources, total: 101, nextOffset: 100, head: "source-test-snapshot" } });
+      };
+      await page.route(filteredSources, testSources);
+      const sourceFilter = panel.locator("[data-knowledge-filter]");
+      await sourceFilter.fill(filterText);
+      const nextSource = panel.locator("[data-source-next]:enabled");
+      await nextSource.click();
+      const changed = await page.evaluate(() => globalThis.__pandaForceI18n.t("knowledge.rulesSourcesChanged"));
+      await panel.locator("[data-source-notice]").getByText(changed, { exact: true }).waitFor();
+      await panel.locator("[data-source-reload]").click();
+      await nextSource.waitFor();
+      assert.deepEqual(sourceReads, [
+        { offset: "0", head: null },
+        { offset: "100", head: "source-test-snapshot" },
+        { offset: "0", head: null },
+      ]);
+      assert.equal(await sourceFilter.inputValue(), filterText);
+      assert.equal(await panel.locator(`[data-source-remove="${id}"]`).count(), 1);
+      await page.unroute(filteredSources, testSources);
+      await sourceFilter.fill("");
+      await waitFor(() => panel.locator("[data-knowledge-submit]").isEnabled());
       await page.screenshot({ path: out + "/settings-" + width + ".png" });
       await panel.locator('[name="pf-knowledge-purpose"]').fill("ask-audience: Make a reusable guide for maintainers.");
       await panel.locator("[data-knowledge-submit]").click();
@@ -309,6 +348,7 @@ try {
       assert.equal(protectedTask.automaticReview, null);
       assert.equal(protectedDetail.previous.reviewRequired, true);
       const unacknowledged = await context.request.post(app.base + "/api/knowledge/tasks/approve", {
+        headers: { Origin: app.base },
         data: { id: protectedTask.id, revision: protectedTask.reviewRevision },
       });
       assert.equal(unacknowledged.status(), 409);
@@ -384,7 +424,7 @@ try {
       await page.goto(app.base + "/documents?" + new URLSearchParams({ project: project.id, document: autoDocument }));
       await page.locator("#documentReadTitle").waitFor();
       if (width < 700 && !(await page.locator(".document-workspace-more > summary").isVisible()))
-        await page.locator('[data-authoring-action="reader-directory"]').click();
+        await page.locator('[data-authoring-action="reader-directory"]:visible').click();
       await page.locator(".document-workspace-more > summary").click();
       await page.locator('[data-authoring-action="knowledge"]').click();
       await waitFor(() => panel.locator("[data-knowledge-submit]").isEnabled());
@@ -509,7 +549,7 @@ try {
       await page.goto(app.base + "/documents?" + new URLSearchParams({ project: project.id, document: autoDocument }));
       await page.locator("#documentReadTitle").waitFor();
       if (width < 700 && !(await page.locator(".document-workspace-more > summary").isVisible()))
-        await page.locator('[data-authoring-action="reader-directory"]').click();
+        await page.locator('[data-authoring-action="reader-directory"]:visible').click();
       await page.locator(".document-workspace-more > summary").click();
       await page.locator('[data-authoring-action="knowledge"]').click();
       await panel.waitFor();

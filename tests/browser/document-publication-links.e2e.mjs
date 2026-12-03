@@ -27,7 +27,10 @@ try {
       const api = async (path, data, method = "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined)
           return fixture.app.legacyProject(data);
-        const response = await context.request[method](fixture.app.base + path, { data });
+        const response = await context.request[method](fixture.app.base + path, {
+          data,
+          headers: { Origin: fixture.app.base },
+        });
         assert.ok(response.ok(), `${method} ${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       };
@@ -185,8 +188,34 @@ try {
           document.querySelector("#documentSaveState")?.textContent?.match(/All changes saved|所有修改已保存/),
       );
       await page.locator('[data-doc-action="publishing"]').click();
-      await root.locator(`[data-placement-id="${pinned.id}"]`).waitFor();
-      await root.locator(`[data-placement-id="${pinned.id}"] [data-placement-action="build"]`).click();
+      const pinnedCard = root.locator(`[data-placement-id="${pinned.id}"]`);
+      await pinnedCard.waitFor();
+      const sitesUrl = (url) =>
+        url.pathname === "/api/document-spaces" && url.searchParams.get("project") === project.id;
+      const omitDestination = async (route) => {
+        const response = await route.fetch();
+        assert.ok(response.ok());
+        const payload = await response.json();
+        await route.fulfill({
+          response,
+          json: { ...payload, spaces: payload.spaces.filter((site) => site.id !== website.space.id) },
+        });
+      };
+      await page.route(sitesUrl, omitDestination);
+      try {
+        await root.locator('[data-placement-action="refresh"]').click();
+        await pinnedCard.locator('[data-placement-action="history"]:enabled').waitFor();
+        assert.equal(await pinnedCard.locator('[data-placement-action="remove"]').isDisabled(), true);
+        assert.equal(await pinnedCard.locator('[data-placement-action="edit"]').isDisabled(), true);
+        assert.equal(await pinnedCard.locator('[data-placement-action="build"]').isDisabled(), true);
+        await pinnedCard.locator('[data-placement-action="history"]').click();
+        await form.locator(".placement-history li").waitFor();
+        await form.locator("[data-doc-close]").click();
+      } finally {
+        await page.unroute(sitesUrl, omitDestination);
+      }
+      await root.locator('[data-placement-action="refresh"]').click();
+      await pinnedCard.locator('[data-placement-action="build"]').click();
       const build = page.locator("#siteBuildDialog");
       await build.locator("#createSiteBuild").waitFor();
       assert.equal(await build.locator("#build-locale").inputValue(), "en-US");
@@ -209,7 +238,43 @@ try {
       await root.locator(`[data-placement-id="${pinned.id}"] [data-placement-action="history"]`).click();
       await form.locator(".placement-history li").waitFor();
       await form.locator("[data-doc-close]").click();
-      await root.locator(`[data-placement-id="${pinned.id}"] [data-placement-action="edit"]`).click();
+      const holdConflict = Promise.withResolvers();
+      const oldEditStarted = Promise.withResolvers();
+      const oldEditUrl = (url) =>
+        url.pathname === "/api/document-placements/detail" && url.searchParams.get("id") === pinned.id;
+      const conflict = async (route) => {
+        if (route.request().method() !== "PUT") return route.continue();
+        oldEditStarted.resolve();
+        await holdConflict.promise;
+        await route.fulfill({ status: 409, json: { messageId: "documents.conflict" } });
+      };
+      await page.route(oldEditUrl, conflict);
+      try {
+        await pinnedCard.locator('[data-placement-action="edit"]').click();
+        await form.locator("#doc-path").fill("guide/held-edit.md");
+        await form.locator('[type="submit"]:enabled').click();
+        await oldEditStarted.promise;
+        await form.locator("[data-doc-close]").click();
+        await root.locator('[data-placement-action="close"]').click();
+        await page.locator('[data-doc-action="publishing"]').click();
+        await root.locator('[data-placement-action="new-space"]').click();
+        await form.locator("#doc-name").fill("New site draft");
+        const oldReply = page.waitForResponse(
+          (response) => oldEditUrl(new URL(response.url())) && response.request().method() === "PUT",
+        );
+        holdConflict.resolve();
+        await (await oldReply).finished();
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        assert.equal(await form.locator('[type="submit"]').isDisabled(), false);
+        assert.equal(await form.locator("#doc-name").inputValue(), "New site draft");
+        await form.locator("[data-doc-close]").click();
+      } finally {
+        holdConflict.resolve();
+        await page.unroute(oldEditUrl, conflict);
+      }
+      await pinnedCard.locator('[data-placement-action="edit"]').click();
       assert.equal(await form.locator("#doc-link-space").isDisabled(), true);
       await form.locator("#doc-path").fill("guide/reviewed.md");
       await page.waitForFunction(() => !document.querySelector('#documentPlacementDialog [type="submit"]')?.disabled);

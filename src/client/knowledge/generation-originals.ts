@@ -1,14 +1,15 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { SavedSourcePage, SavedSourceSummary } from "../../shared/content-sources/catalog.js";
+import type { SavedSourceSummary } from "../../shared/content-sources/catalog.js";
 import type {
   KnowledgeGenerationOriginals,
   GenerationOriginalKind,
 } from "../../shared/knowledge/generation-originals.js";
 import { GENERATION_LIMITS } from "../../shared/knowledge/generation.js";
-import { documentJson, DocumentApiError } from "../documents/api.js";
-import { setMessageHtml } from "../i18n.js";
+import { SearchResults } from "../ui/search-results.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { knowledgeOriginalRows } from "./generation-original-view.js";
+import { readKnowledgeSources, sourceCatalogFailure, sourceCatalogRange } from "./source-catalog.js";
 
 /** Native overrides remain flat, explicit and separate from document ancestry; reads use the shared metadata-only catalog. */
 export class KnowledgeGenerationOriginalSources {
@@ -18,9 +19,7 @@ export class KnowledgeGenerationOriginalSources {
   private offset = 0;
   private next: number | null = null;
   private busy = false;
-  private sequence = 0;
-  private read: AbortController | null = null;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly results: SearchResults;
   constructor(
     private host: HTMLElement,
     private project: string,
@@ -28,13 +27,22 @@ export class KnowledgeGenerationOriginalSources {
     private signal: AbortSignal,
     private changed: () => void,
   ) {
+    this.results = new SearchResults(
+      {
+        list: this.get("[data-native-sources]"),
+        status: this.get("[data-native-notice]"),
+        more: this.get<HTMLButtonElement>("[data-native-next]"),
+      },
+      () => !signal.aborted,
+      t,
+      signal,
+    );
     const section = this.get("[data-rule-native]");
     section.oninput = (event) => event.stopPropagation();
     section.onchange = (event) => {
       const input = event.target as HTMLInputElement | HTMLSelectElement;
       if (input.matches("[data-native-enable],[data-native-kind]")) {
-        this.read?.abort();
-        this.sequence++;
+        this.results.cancel();
         this.rows = [];
         this.head = undefined;
         this.offset = 0;
@@ -54,7 +62,7 @@ export class KnowledgeGenerationOriginalSources {
           !this.overrides[target].includes(id) &&
           this.overrides[target].length >= GENERATION_LIMITS.selection
         ) {
-          this.notice(t("knowledge.rulesBudget"));
+          this.results.status("knowledge.rulesBudget");
           this.render();
           return;
         }
@@ -67,13 +75,26 @@ export class KnowledgeGenerationOriginalSources {
     };
     this.get<HTMLInputElement>("[data-native-search]").oninput = (event) => {
       event.stopPropagation();
-      this.read?.abort();
-      this.sequence++;
-      clearTimeout(this.timer);
       this.head = undefined;
       this.busy = true;
       this.render();
-      this.timer = setTimeout(() => void this.load(), 200);
+      this.results.schedule(
+        () => {
+          if (this.canBrowse) void this.load();
+          else {
+            this.busy = false;
+            this.rows = [];
+            this.offset = 0;
+            this.next = null;
+            this.results.settled();
+            this.results.status(null);
+            this.render();
+          }
+        },
+        200,
+        "knowledge.loading",
+        false,
+      );
     };
     this.get<HTMLDetailsElement>("[data-native-picker]").ontoggle = () => {
       if (this.canBrowse && !this.rows.length && !this.busy) void this.load();
@@ -91,14 +112,7 @@ export class KnowledgeGenerationOriginalSources {
     this.get("[data-native-next]").onclick = () => {
       if (this.next !== null) void this.load(this.next);
     };
-    signal.addEventListener(
-      "abort",
-      () => {
-        this.read?.abort();
-        clearTimeout(this.timer);
-      },
-      { once: true },
-    );
+    signal.addEventListener("abort", () => this.results.cancel(), { once: true });
   }
   private get<T extends HTMLElement = HTMLElement>(query: string) {
     return this.host.querySelector<T>(query)!;
@@ -126,10 +140,7 @@ export class KnowledgeGenerationOriginalSources {
       : undefined;
   }
   fill(rule?: KnowledgeGenerationOriginals) {
-    this.read?.abort();
-    this.sequence++;
-    this.busy = false;
-    clearTimeout(this.timer);
+    this.results.cancel();
     this.get<HTMLInputElement>("[data-native-enable]").checked = !!rule;
     for (const input of this.host.querySelectorAll<HTMLInputElement>("[data-native-kind]"))
       input.checked = !!rule?.contentKinds.includes(input.value as GenerationOriginalKind);
@@ -160,11 +171,9 @@ export class KnowledgeGenerationOriginalSources {
     );
     if (this.kinds.includes(prior as GenerationOriginalKind)) browse.value = prior;
     this.busy = false;
+    this.results.settled();
     this.render();
-    this.notice(this.kinds.length ? "" : this.t("knowledge.rulesOriginalsChooseTypes"));
-  }
-  private notice(text: string) {
-    if (!this.signal.aborted) this.get("[data-native-notice]").textContent = text;
+    this.results.status(this.kinds.length ? null : "knowledge.rulesOriginalsChooseTypes");
   }
   private render() {
     setMessageHtml(this.get("[data-native-sources]"), knowledgeOriginalRows(this.rows, this.overrides, this.t));
@@ -181,54 +190,37 @@ export class KnowledgeGenerationOriginalSources {
   }
   async load(offset = 0) {
     if (!this.canBrowse || this.signal.aborted) return;
-    this.read?.abort();
-    clearTimeout(this.timer);
-    const read = new AbortController(),
-      sequence = ++this.sequence;
-    this.read = read;
+    const read = this.results.start("knowledge.loading");
     this.busy = true;
     this.render();
-    this.notice(this.t("knowledge.loading"));
     try {
-      const page = await documentJson<SavedSourcePage>(
-        "/api/content-sources?" +
-          new URLSearchParams({
-            project: this.project,
-            contentKinds: this.get<HTMLSelectElement>("[data-native-browse]").value,
-            search: this.get<HTMLInputElement>("[data-native-search]").value,
-            offset: String(offset),
-            ...(this.head ? { head: this.head } : {}),
-          }),
-        "GET",
-        undefined,
-        AbortSignal.any([this.signal, read.signal, AbortSignal.timeout(30000)]),
+      const page = await readKnowledgeSources(
+        {
+          project: this.project,
+          kind: this.get<HTMLSelectElement>("[data-native-browse]").value,
+          search: this.get<HTMLInputElement>("[data-native-search]").value,
+          offset,
+          head: this.head,
+        },
+        read.signal,
       );
-      if (this.signal.aborted || read.signal.aborted || sequence !== this.sequence) return;
+      if (!read.current()) return;
       this.rows = page.sources;
       this.head = page.head;
       this.offset = offset;
       this.next = page.nextOffset;
-      this.get("[data-native-page]").textContent = this.t("knowledge.sourcePage", {
-        start: page.total ? offset + 1 : 0,
-        end: offset + page.sources.length,
-        total: page.total,
-      });
-      this.notice(page.sources.length ? "" : this.t("knowledge.sourceEmpty"));
+      this.get("[data-native-page]").textContent = this.t("knowledge.sourcePage", sourceCatalogRange(page, offset));
+      this.results.status(page.sources.length ? null : "knowledge.sourceEmpty");
     } catch (error) {
-      if (!this.signal.aborted && !read.signal.aborted && sequence === this.sequence) {
+      if (read.current()) {
         this.rows = [];
         this.next = null;
-        this.notice(
-          this.t(
-            error instanceof DocumentApiError && error.status === 409
-              ? "knowledge.rulesSourcesChanged"
-              : "knowledge.sourceUnavailable",
-          ),
-        );
+        this.results.status(sourceCatalogFailure(error));
       }
     } finally {
-      if (!this.signal.aborted && sequence === this.sequence) {
+      if (read.current()) {
         this.busy = false;
+        this.results.settled();
         this.render();
       }
     }

@@ -3,7 +3,7 @@ import type { CreativeAssetRouteServices, CreativeAssetRouteProtection } from ".
 import { CREATIVE_ASSET_LIMITS as limits } from "../../../shared/creative/assets.js";
 import { fileDigest, fileText } from "../../project-content/codec-values.js";
 import { projectContentId } from "../../project-content/paths.js";
-import { readRequestBytes } from "../../request-bytes.js";
+import { readRequestBytes } from "../../security/request-bytes.js";
 import { respondJson } from "../../http/respond.js";
 import { DocumentError } from "../../documents/errors.js";
 import { creativeAssetId } from "./codec.js";

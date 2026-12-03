@@ -2,7 +2,14 @@ import { REMOTE_CONNECTIONS_PATH, REMOTE_HOST_KEY_PATH } from "../../shared/work
 import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { sharedWorkspaceAllowed } from "../auth/users/access.js";
 import { matchesCookieMutationOrigin } from "../auth/origin.js";
-import { RequestBodyError, readJsonBody } from "../http/body.js";
+import { readJsonBody } from "../http/body.js";
+import {
+  localizedRouteError,
+  requireRouteIdentity,
+  RouteIdentityError,
+  withRouteOwner,
+  type OwnedRoute,
+} from "../http/route-policy.js";
 import { respondJson } from "../http/respond.js";
 import type { Route, RouteContext } from "../http/router.js";
 import { type RemoteRegistry, remoteId } from "./registry.js";
@@ -10,60 +17,51 @@ import { RemoteError } from "./errors.js";
 import type { RemoteHostKeyProbe } from "./host-key.js";
 import type { RemoteTerminalSessions } from "./sessions.js";
 
+const errorStatus: Partial<Record<RemoteError["code"], number>> = {
+  conflict: 409,
+  notFound: 404,
+  limit: 429,
+  unavailable: 503,
+  hostKeyUnavailable: 503,
+};
+
+const remoteConnectionError = localizedRouteError({
+  classify(error) {
+    if (error instanceof RouteIdentityError) return { status: 403, messageId: "remoteTools.denied" };
+    if (error instanceof RemoteError) {
+      return { status: errorStatus[error.code] ?? 400, messageId: `remoteTools.${error.code}` };
+    }
+  },
+  invalidBody: { messageId: "remoteTools.invalidInput" },
+  fallback: { status: 503, messageId: "remoteTools.unavailable" },
+  report: (error) => reportDiagnostic("remote-connections", error),
+});
+
 export function remoteConnectionRoutes(
   registry: RemoteRegistry,
   sessions: RemoteTerminalSessions,
   probe: RemoteHostKeyProbe,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  const protect =
-    (handle: (context: RouteContext, actor: string) => Promise<void>): Route["handler"] =>
-    async (context) => {
-      const { req, res } = context;
-      let actor: string;
-      try {
-        if (!sharedWorkspaceAllowed(req) || !matchesCookieMutationOrigin(req)) throw new RemoteError("denied");
-        actor = owner(context);
-      } catch {
-        return respondJson(res, 403, { error: "remoteTools.denied" });
-      }
-      try {
-        await handle(context, actor);
-      } catch (error) {
-        if (error instanceof RemoteError) {
-          const code = error.code;
-          const status =
-            code === "conflict"
-              ? 409
-              : code === "notFound"
-                ? 404
-                : code === "limit"
-                  ? 429
-                  : code === "unavailable" || code === "hostKeyUnavailable"
-                    ? 503
-                    : 400;
-          return respondJson(res, status, { error: `remoteTools.${code}` });
-        }
-        if (error instanceof RequestBodyError)
-          return respondJson(res, error.status, { error: "remoteTools.invalidInput" });
-        reportDiagnostic("remote-connections", error);
-        respondJson(res, 503, { error: "remoteTools.unavailable" });
-      }
-    };
-  return [
+  const actor = requireRouteIdentity((context) => {
+    if (!sharedWorkspaceAllowed(context.req) || !matchesCookieMutationOrigin(context.req))
+      throw new RemoteError("denied");
+    return owner(context);
+  });
+  const routes: OwnedRoute[] = [
     {
       path: REMOTE_HOST_KEY_PATH,
       method: "POST",
-      handler: protect(async ({ req, res, url }, actor) => {
+      async handler({ req, res, url }, actor) {
         if (url.search) throw new RemoteError("invalidInput");
         const fingerprint = await probe.read(actor, await readJsonBody(req, 2048));
         respondJson(res, 200, fingerprint);
-      }),
+      },
     },
     {
       path: REMOTE_CONNECTIONS_PATH,
       method: ["GET", "POST", "DELETE"],
-      handler: protect(async ({ req, res, url }, actor) => {
+      async handler({ req, res, url }, actor) {
         if (req.method === "GET") {
           if (!url.search) return respondJson(res, 200, { items: registry.list(actor) });
           if (url.searchParams.getAll("id").length !== 1 || [...url.searchParams.keys()].some((key) => key !== "id"))
@@ -82,7 +80,8 @@ export function remoteConnectionRoutes(
         const { connection, replayed } = await registry.save(actor, body);
         if (!replayed && connection.version > 1) sessions.revoke(actor, connection.id);
         respondJson(res, 200, { connection });
-      }),
+      },
     },
   ];
+  return withRouteOwner(routes, actor, { guards: [], onError: remoteConnectionError });
 }

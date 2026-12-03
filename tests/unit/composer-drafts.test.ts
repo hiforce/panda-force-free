@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { createComposerDrafts } from "../../src/client/composer-drafts.js";
+import { createComposerDrafts } from "../../src/client/composer/draft-repository.js";
+import { createInputHistory } from "../../src/client/composer/input-history.js";
 test("legacy new-task draft migrates once and stays isolated between projects", () => {
   const dom = new JSDOM("", { url: "https://fixture.test" }),
     old = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -119,6 +120,85 @@ test("input recall skips an empty filtered page without declaring older history 
     await drafts.loadComposerHistory();
     expect(calls).toBe(2);
     expect(drafts.composerHistory.navigate(-1, "", 0)?.text).toBe("Authorized older input");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("input recall stops on a cursor cycle and retries from the original position", async () => {
+  const original = globalThis.fetch;
+  const cursors: (string | null)[] = [];
+  globalThis.fetch = (async (input) => {
+    const cursor = new URL(String(input), "https://fixture.test").searchParams.get("cursor");
+    cursors.push(cursor);
+    if (cursors.length > 3) return Response.json({ entries: [{ text: "Recovered input" }], nextCursor: null });
+    return Response.json({ entries: [], nextCursor: cursor === "first" ? "second" : "first" });
+  }) as typeof fetch;
+  try {
+    const { composerHistory, loadComposerHistory } = createInputHistory();
+    await expect(loadComposerHistory()).rejects.toThrow("Input history cursor did not advance");
+    expect(cursors).toEqual([null, "first", "second"]);
+    await loadComposerHistory();
+    expect(cursors.at(-1)).toBeNull();
+    expect(composerHistory.navigate(-1, "", 0)?.text).toBe("Recovered input");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("one recall has a finite page budget and the next recall resumes a filtered scan", async () => {
+  const original = globalThis.fetch;
+  const cursors: (string | null)[] = [];
+  globalThis.fetch = (async (input) => {
+    cursors.push(new URL(String(input), "https://fixture.test").searchParams.get("cursor"));
+    return Response.json(
+      cursors.length < 6
+        ? { entries: [], nextCursor: String(cursors.length) }
+        : { entries: [{ text: "Matching input" }], nextCursor: null },
+    );
+  }) as typeof fetch;
+  try {
+    const { composerHistory, loadComposerHistory } = createInputHistory();
+    await expect(loadComposerHistory()).rejects.toThrow("Input history reached its page limit");
+    expect(cursors).toEqual([null, "1", "2", "3"]);
+    await loadComposerHistory();
+    expect(cursors.slice(4)).toEqual(["4", "5"]);
+    expect(composerHistory.navigate(-1, "", 0)?.text).toBe("Matching input");
+    await loadComposerHistory();
+    expect(cursors).toHaveLength(6);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("history revocation and cursor invalidation take effect even if the error body broke", async () => {
+  const original = globalThis.fetch;
+  const cursors: (string | null)[] = [];
+  function brokenResponse(status: number) {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new Error("Interrupted response body"));
+      },
+    });
+    return new Response(body, { status });
+  }
+  globalThis.fetch = (async (input) => {
+    cursors.push(new URL(String(input), "https://fixture.test").searchParams.get("cursor"));
+    if (cursors.length === 1) return Response.json({ entries: [{ text: "Previously visible" }], nextCursor: "older" });
+    if (cursors.length === 2) return brokenResponse(403);
+    if (cursors.length === 3) return brokenResponse(409);
+    return Response.json({ entries: [{ text: "Currently visible" }], nextCursor: null });
+  }) as typeof fetch;
+  try {
+    const { composerHistory, loadComposerHistory } = createInputHistory();
+    await loadComposerHistory();
+    expect(composerHistory.navigate(-1, "", 0)?.text).toBe("Previously visible");
+    await expect(loadComposerHistory()).rejects.toMatchObject({ status: 403 });
+    expect(composerHistory.navigate(-1, "", 0)).toBeNull();
+    await expect(loadComposerHistory()).rejects.toMatchObject({ status: 409 });
+    await loadComposerHistory();
+    expect(cursors).toEqual([null, "older", "older", null]);
+    expect(composerHistory.navigate(-1, "", 0)?.text).toBe("Currently visible");
   } finally {
     globalThis.fetch = original;
   }

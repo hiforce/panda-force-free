@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApplicationDatabaseRegistry } from "../../src/server/database/application-registry.js";
+import { createApplicationDatabaseRegistry } from "../../src/server/application/database/application-registry.js";
 import { databaseTableOwnership } from "../../src/server/database/table-ownership.js";
-import { applicationMySQLRuntimeBindings } from "../../src/server/database/runtime-stores.js";
-import { createLegacySQLiteMigrationSources } from "../../src/server/database/migration/legacy-sources.js";
-import { isApplicationMigrationControlTable } from "../../src/server/database/migration/coordinator.js";
+import { applicationMySQLRuntimeBindings } from "../../src/server/application/database/runtime-bindings.js";
+import { createLegacySQLiteMigrationSources } from "../../src/server/application/database/migration/legacy-sources.js";
+import { isApplicationMigrationControlTable } from "../../src/server/application/database/migration/coordinator.js";
 
 test("every application business table has exactly one owned SQLite migration unit", async () => {
   const root = await mkdtemp(join(tmpdir(), "pf-migration-coverage-"));

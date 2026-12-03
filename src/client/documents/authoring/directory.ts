@@ -1,6 +1,12 @@
+import { DocumentTreeDrag } from "./tree-drag.js";
+import type { DocumentTreeIndex } from "./tree-model.js";
+
 /** The mobile directory alone owns its modal focus boundary and editor inert state. */
 export class AuthoringDirectory {
   readonly mobile = matchMedia("(max-width:700px)");
+  private drag: DocumentTreeDrag | null = null;
+  private rememberedScroll = 0;
+
   constructor(
     private root: HTMLElement,
     private changed: () => void,
@@ -27,6 +33,38 @@ export class AuthoringDirectory {
       }
     });
   }
+  connectSearch(query: string, search: (value: string) => void) {
+    const input = this.root.querySelector<HTMLInputElement>("#documentSearch")!;
+    input.value = query;
+    input.oninput = () => {
+      search(input.value);
+      this.cancelDrag();
+    };
+  }
+  connectReorder(
+    index: () => DocumentTreeIndex,
+    available: () => boolean,
+    expand: (id: string) => void,
+    move: ConstructorParameters<typeof DocumentTreeDrag>[4],
+  ) {
+    const tree = this.root.querySelector<HTMLElement>("#documentTree")!;
+    this.drag = new DocumentTreeDrag(tree, index, available, expand, move);
+  }
+  cancelDrag() {
+    this.drag?.cancel();
+  }
+  rememberScroll(scroll: Element | null) {
+    this.rememberedScroll = scroll?.scrollTop ?? 0;
+  }
+  restoreScroll() {
+    this.root.closest(".workbench-view")?.scrollTo(0, this.rememberedScroll);
+  }
+  reset() {
+    this.rememberedScroll = 0;
+    this.drag?.destroy();
+    this.drag = null;
+  }
+
   set(open: boolean, restore = false) {
     this.root.classList.toggle("directory-open", open);
     const aside = this.root.querySelector<HTMLElement>("#authoringDirectory"),
@@ -57,7 +95,9 @@ export class AuthoringDirectory {
       trigger?.focus({ preventScroll: true });
     }
   }
-  toggle() {
+  toggleFromReader() {
+    const more = this.root.querySelector<HTMLDetailsElement>(".document-editor-more");
+    if (more) more.open = false;
     this.set(!this.root.classList.contains("directory-open"));
   }
 }

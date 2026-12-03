@@ -121,16 +121,18 @@ try {
       await panel.locator('[data-storage-kind="image"]').check();
       await panel.locator('[data-storage-kind="video"]').check();
       let saves = 0;
-      if (locale === "en")
+      const interruptedSave = locale === "en" || locale === "zh-HK";
+      if (interruptedSave)
         await page.route("**/api/system/storage", async (route) => {
           if (route.request().method() !== "POST") return route.continue();
           saves++;
           const response = await route.fetch();
           assert(response.ok());
-          await route.abort("connectionfailed");
+          if (locale === "en") await route.abort("connectionfailed");
+          else await route.fulfill({ status: 409, contentType: "text/html", body: "<p>Gateway error</p>" });
         });
       await panel.locator("[data-storage-save]").click();
-      if (locale === "en") {
+      if (interruptedSave) {
         await panel.locator(".original-storage-recovery").waitFor();
         assert.equal(await field("profileId").isDisabled(), true);
         const receipt = await page.evaluate(() => JSON.parse(sessionStorage.getItem("pf-original-storage-save")));
@@ -335,7 +337,8 @@ try {
         permanentCleanup: true,
         apiOriginsRemainApplication: true,
         draftPreserved: true,
-        unknownSaveReceiptRecoveredWithoutRepeat: locale === "en",
+        unknownSaveReceiptRecoveredWithoutRepeat: interruptedSave,
+        gatewayConflictRetainedReceipt: locale === "zh-HK",
         realSettingsLanguageSwitch: ["en", "zh-HK"].includes(locale),
       });
     } finally {

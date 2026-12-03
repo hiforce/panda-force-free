@@ -91,3 +91,41 @@ test("a corrupt old variant rolls back the whole schema upgrade without silently
     f.db.close();
   }
 });
+
+test("failed review history rolls back the latest review and an identical retry appends history", () => {
+  const f = legacy();
+  try {
+    const repo = new VariantRepository(f.db);
+    const previous = repo.get(f.variant.id).review;
+    const review = { ...previous!, reviewer: "replacement-reviewer", reviewedAt: 101 };
+    f.db.exec(`CREATE TEMP TRIGGER reject_review_history BEFORE INSERT ON publication_reviews
+      BEGIN SELECT RAISE(FAIL, 'fixture-review-history-write'); END`);
+    expect(() => repo.review(f.variant.id, review)).toThrow("fixture-review-history-write");
+    expect(repo.get(f.variant.id).review).toEqual(previous);
+    expect(f.db.query("SELECT payload FROM publication_reviews").all()).toEqual([]);
+    f.db.exec("DROP TRIGGER reject_review_history");
+    expect(repo.review(f.variant.id, review)).toEqual(review);
+    expect(repo.review(f.variant.id, review)).toEqual(review);
+    expect(f.db.query("SELECT payload FROM publication_reviews ORDER BY id").all()).toEqual([
+      { payload: JSON.stringify(review) },
+      { payload: JSON.stringify(review) },
+    ]);
+  } finally {
+    f.db.close();
+  }
+});
+
+test("the SQLite variant write boundary requires a synchronous guard", () => {
+  const f = legacy();
+  try {
+    const repo = new VariantRepository(f.db);
+    const previous = repo.get(f.variant.id).review;
+    expect(() => repo.review(f.variant.id, { ...previous!, reviewer: "replacement-reviewer" }, async () => {})).toThrow(
+      "cannot run inside a SQLite transaction",
+    );
+    expect(repo.get(f.variant.id).review).toEqual(previous);
+    expect(f.db.query("SELECT payload FROM publication_reviews").all()).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});

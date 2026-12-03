@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { link, lstat, open, realpath, unlink } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
+import { syncDirectoryNoFollow } from "../../fs/durability.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import { FilePackageContent } from "../../packages/content-store.js";
 import { readPackageFile, PackageContentError } from "../../packages/file-bytes.js";
 import { CreationError } from "../contracts.js";
 import { creationDigest, creationInteger, creationRecord, creationText, creationUuid } from "../validation.js";
-import { attachmentImageType } from "../../workspace/attachments.js";
+import { rasterImageType } from "../../security/raster-image.js";
 
 const maximumBytes = 8 * 1024 * 1024;
 const textBytes = 2 * 1024 * 1024;
@@ -92,14 +93,6 @@ async function optional<T>(store: FilePackageContent<T>, id: string) {
     throw error;
   }
 }
-async function syncDirectory(path: string) {
-  const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
 /** First-writer intents and hard-link publication recover an interrupted write without adopting or replacing user files. */
 export class CreationAuthoredFiles {
   private readonly intents: FilePackageContent<Intent>;
@@ -127,7 +120,7 @@ export class CreationAuthoredFiles {
   }
   writeImage(owner: string, id: string, directory: CreationFileDirectory, filename: string, input: Uint8Array) {
     const bytes = Buffer.from(input),
-      mime = attachmentImageType(bytes),
+      mime = rasterImageType(bytes),
       extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as Record<string, string>)[
         mime || ""
       ];
@@ -238,13 +231,13 @@ export class CreationAuthoredFiles {
       targetInfo.ino !== preparedInfo.ino
     )
       throw new CreationError("conflict");
-    await syncDirectory(value.directory);
+    await syncDirectoryNoFollow(value.directory);
     const receipt = await this.inspect(value);
     await this.directory(value, directory);
     await this.receipts.put(value);
     if (request(await this.receipts.read(identity)) !== request(value)) throw new CreationError("conflict");
     await unlink(prepared);
-    await syncDirectory(value.directory);
+    await syncDirectoryNoFollow(value.directory);
     return receipt;
   }
 }

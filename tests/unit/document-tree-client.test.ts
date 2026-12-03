@@ -204,6 +204,82 @@ test("a callback from a closed session cannot clear a different command created 
   expect(stored.has("p")).toBe(false);
 });
 
+test("an old receipt clears only the reopened matching command and waits for a current authoritative read", async () => {
+  const { stored, recovery } = memory();
+  const reads: { signal: AbortSignal; deliver: (value: ProjectDocumentTree) => void }[] = [];
+  let command!: FrozenTreeCommand, acknowledge!: (value: DocumentTreeMutation) => void, writes = 0;
+  const api: DocumentTreePort = {
+    read: (_project, signal) =>
+      new Promise((deliver) => {
+        reads.push({ signal: signal!, deliver });
+      }),
+    commit: (sent) =>
+      new Promise((deliver) => {
+        writes++;
+        command = sent;
+        acknowledge = deliver;
+      }),
+    definitive: () => false,
+  };
+  const session = new DocumentTreeSession(api, recovery, () => {});
+  session.open("p");
+  const original = session.mutate({ kind: "rename", documentId: "a", title: "Renamed", revision: 1 });
+  session.open("other");
+  session.open("p");
+  const opening = session.refresh();
+  expect(session.pending?.id).toBe(command.id);
+
+  acknowledge(response(command, 2));
+  expect(await original).toBeNull();
+  expect(stored.has("p")).toBe(false);
+  expect(session.pending).toBeNull();
+  expect(session.snapshot.version).toBe(0);
+  expect(reads[0]!.signal.aborted).toBe(false);
+
+  reads[0]!.deliver(tree(1));
+  await opening;
+  expect(reads).toHaveLength(2);
+  reads[1]!.deliver(tree(3));
+  await Promise.resolve();
+  expect(session.snapshot.version).toBe(3);
+  expect(writes).toBe(1);
+});
+
+test("a confirmed earlier dispatch supersedes a failed replay of the same command", async () => {
+  const { recovery } = memory();
+  let acknowledge!: (value: DocumentTreeMutation) => void, fail!: (reason: unknown) => void;
+  const commits: FrozenTreeCommand[] = [];
+  let reads = 0;
+  const api: DocumentTreePort = {
+    read: async () => {
+      reads++;
+      return tree(3);
+    },
+    commit: (command) =>
+      new Promise((resolve, reject) => {
+        commits.push(command);
+        if (commits.length === 1) acknowledge = resolve;
+        else fail = reject;
+      }),
+    definitive: () => false,
+  };
+  const session = new DocumentTreeSession(api, recovery, () => {});
+  session.open("p");
+  const original = session.mutate({ kind: "rename", documentId: "a", title: "Renamed", revision: 1 });
+  session.open("other");
+  session.open("p");
+  const replay = session.retry();
+  acknowledge(response(commits[0]!));
+  expect(await original).toBeNull();
+  expect(reads).toBe(0);
+  fail(new TypeError("Replay lost its reply"));
+  expect(await replay).toBeNull();
+  expect(session.pending).toBeNull();
+  expect(session.snapshot.version).toBe(3);
+  expect(reads).toBe(1);
+  expect(commits[1]).toEqual(commits[0]);
+});
+
 test("a malformed successful response remains recoverable instead of clearing an uncertain write", async () => {
   const { stored, recovery } = memory();
   let wrong = true;
@@ -224,4 +300,32 @@ test("a malformed successful response remains recoverable instead of clearing an
   wrong = false;
   await session.retry();
   expect(stored.has("p")).toBe(false);
+});
+
+test("a stale denial cannot erase the frozen command of an uncertain current replay", async () => {
+  const { recovery } = memory();
+  const denial = Error("Original request was denied");
+  const requests: { command: FrozenTreeCommand; reject: (error: unknown) => void }[] = [];
+  const api: DocumentTreePort = {
+    read: async () => tree(),
+    commit: (command) =>
+      new Promise((_resolve, reject) => {
+        requests.push({ command, reject });
+      }),
+    definitive: (error) => error === denial,
+  };
+  const session = new DocumentTreeSession(api, recovery, () => {});
+  session.open("p");
+  const original = session.mutate({ kind: "rename", documentId: "a", title: "Renamed", revision: 1 });
+  session.open("other");
+  session.open("p");
+  const replay = session.retry();
+  requests[0]!.reject(denial);
+  expect(await original).toBeNull();
+  requests[1]!.reject(new TypeError("Replay lost its reply"));
+  await expect(replay).rejects.toThrow("Replay lost its reply");
+  expect(requests[1]!.command).toEqual(requests[0]!.command);
+  session.close();
+  session.open("p");
+  expect(session.pending).toEqual(requests[0]!.command);
 });

@@ -1,25 +1,12 @@
-import { request } from "../http-client.js";
+import { requestPluginJson } from "../core/http-json.js";
 import type { PluginPackage } from "../../shared/plugins/contracts.js";
 import type { PluginAuditEvent, PluginInstallReview, PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
 import type { PluginExportRef } from "../../shared/plugins/exports.js";
 
-export class PluginApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly payload: unknown,
-  ) {
-    super("Package request failed");
-  }
-}
-async function json<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await request("/api/document-packages" + path, {
-    method,
-    signal,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new PluginApiError(response.status, payload);
-  return payload as T;
+export { PluginApiError } from "../core/http-errors.js";
+
+function json<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+  return requestPluginJson("/api/document-packages" + path, method, body, signal);
 }
 export const pluginApi = {
   export: (id: string, version: string) => json<PluginPackage>("/export?" + new URLSearchParams({ id, version })),

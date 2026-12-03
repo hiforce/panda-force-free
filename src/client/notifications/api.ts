@@ -1,16 +1,14 @@
 import type { NotificationItem, NotificationPage, NotificationPreview } from "../../shared/notifications/contracts.js";
-import { request } from "../http-client.js";
+import { requestJson } from "../core/http-json.js";
 
-async function json<T>(path: string, signal: AbortSignal, body?: unknown): Promise<T> {
-  const response = await request("/api/notifications" + path, {
+function json<T>(path: string, signal: AbortSignal, body?: unknown): Promise<T> {
+  return requestJson("/api/notifications" + path, {
     cache: "no-store",
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-    ...(body === undefined
-      ? {}
-      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    method: body === undefined ? "GET" : "POST",
+    body,
+    error: () => new Error("Notification request failed"),
   });
-  if (!response.ok) throw new Error("Notification request failed");
-  return response.json();
 }
 
 export const notificationApi = {

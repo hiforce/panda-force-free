@@ -22,9 +22,9 @@ import {
   pmfWrappedKeyBytes,
 } from "../../shared/project-memory/pmf-envelope.js";
 import { SourceError } from "../../shared/packages/sources/contracts.js";
-import { zipDirectory } from "../packages/zip/headers.js";
-import { zipPayloads } from "../packages/zip/layout.js";
-import { decodeZipPayload } from "../packages/zip/payload.js";
+import { zipDirectory } from "../security/zip/headers.js";
+import { zipPayloads } from "../security/zip/layout.js";
+import { decodeZipPayload } from "../security/zip/payload.js";
 
 const manifestPath = "manifest.json";
 const archiveBytes = memoryArchiveMaxBytes + 256 * 1024;

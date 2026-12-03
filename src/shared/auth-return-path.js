@@ -1,4 +1,7 @@
+// @ts-check
+
 // Only return to application pages on this origin, never an OAuth/API endpoint.
+/** @param {unknown} value */
 export function safeAuthReturnPath(value) {
   if (
     typeof value !== "string" ||
@@ -24,6 +27,7 @@ export function safeAuthReturnPath(value) {
   }
 }
 
+/** @param {unknown} returnTo */
 export function sessionLoginUrl(returnTo) {
   const path = safeAuthReturnPath(returnTo);
   return path === "/" ? "/auth/login" : "/auth/login?returnTo=" + encodeURIComponent(path);

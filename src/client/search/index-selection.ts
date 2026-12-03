@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import type { KnowledgeRules, SearchSettings } from "../../shared/search/contracts.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { searchChoice, searchField } from "./form-fields.js";
 
 export interface SearchScopePreview {

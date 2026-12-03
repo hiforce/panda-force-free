@@ -1,3 +1,5 @@
+// @ts-check
+
 import manifest from "./state-contracts.json";
 
 // Capability data is reviewed independently of the state implementation.

@@ -9,7 +9,7 @@ export class MySQLPublicationEffects {
     private now = Date.now,
   ) {}
   async intent(lease: PublicationLease, operation: string) {
-    return await this.db.atomic(async () => {
+    return await this.db.write(async () => {
       return await this.leases.guard(lease, async () => {
         if (!/^[a-z][a-zA-Z.]{0,63}$/.test(operation)) throw new DeliveryError("invalidInput");
         const count = (await this.db.one<{
@@ -28,7 +28,7 @@ export class MySQLPublicationEffects {
     });
   }
   async acknowledged(lease: PublicationLease, id: number) {
-    return await this.db.atomic(async () => {
+    return await this.db.write(async () => {
       await this.leases.guard(
         lease,
         async () =>

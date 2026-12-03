@@ -3,7 +3,7 @@ import { sameTemplateLineage } from "../../shared/templates/catalog.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { PluginApiError } from "../plugins/api.js";
-import { errorText, setMessageHtml } from "../i18n.js";
+import { errorText, setMessageHtml } from "../i18n/index.js";
 
 import { managedTemplatesApi as api } from "./api.js";
 import { templateState } from "./views.js";

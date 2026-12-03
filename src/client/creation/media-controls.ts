@@ -1,13 +1,13 @@
 import type { CreationRequestedOutput } from "../../shared/creation/contracts.js";
 import type { CreationMediaChoice } from "../../shared/creation/media-executors.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { harnessApi } from "../harness/api.js";
-import { localizeText, messageHtml, setMessageHtml } from "../i18n.js";
-import { executorEndpoint } from "../settings-pages/executor-catalog.js";
-import type { ExecutorCatalog } from "../settings-pages/executor-catalog.js";
-import type { ExecutorBrand } from "../settings-pages/executor-brands.js";
-import { createExecutorPicker } from "../settings-pages/executor-picker.js";
-import { createExecutorDialog } from "../settings-pages/executor-dialog.js";
+import { runtimeRequest } from "../runtime-access/request.js";
+import { localizeText, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { executorEndpoint } from "../executors/executor-catalog.js";
+import type { ExecutorCatalog } from "../executors/executor-catalog.js";
+import type { ExecutorBrand } from "../executors/executor-brands.js";
+import { createExecutorPicker } from "../executors/executor-picker.js";
+import { createExecutorDialog } from "../executors/executor-dialog.js";
 
 export const creationOutputLabels = {
   auto: "creation.mediaAutomatic",
@@ -35,20 +35,23 @@ export class CreationMediaControls {
   readonly root = document.createElement("div");
   private readonly sourcePicker: ReturnType<typeof createExecutorPicker>;
   private readonly editor: ReturnType<typeof createExecutorDialog>;
-  private readonly api: ReturnType<typeof harnessApi>;
-  private catalog?: ExecutorCatalog;
-  private loading?: Promise<void>;
+  private readonly api: ReturnType<typeof runtimeRequest>;
+  private readonly directory: {
+    catalog?: ExecutorCatalog;
+    loading?: Promise<void>;
+    failed: boolean;
+    management: number;
+  } = { failed: false, management: 0 };
   private selection: Selection = { nativeImage: "unsupported", disabled: false };
-  private loadFailed = false;
 
   constructor(
     private readonly t: Translate,
     private readonly change: (output: CreationRequestedOutput, media: CreationMediaChoice | undefined) => void,
   ) {
-    this.api = harnessApi(t);
+    this.api = runtimeRequest(t);
     this.editor = createExecutorDialog(t, async () => {
       await this.load(true);
-      return this.catalog;
+      return this.directory.catalog;
     });
     this.root.className = "creation-media-controls wb-form";
     setMessageHtml(
@@ -110,27 +113,29 @@ export class CreationMediaControls {
   }
 
   private async load(refresh = false) {
-    if (this.loading) return this.loading;
-    if (this.catalog && !refresh) return;
+    if (this.directory.loading) return this.directory.loading;
+    if (this.directory.catalog && !refresh) return;
     const pending = this.api<ExecutorCatalog>(executorEndpoint)
       .then(
         (catalog) => {
-          this.catalog = catalog;
-          this.loadFailed = false;
+          this.directory.catalog = catalog;
+          this.directory.failed = false;
         },
         () => {
-          this.loadFailed = true;
+          this.directory.failed = true;
         },
       )
       .finally(() => {
-        this.loading = undefined;
+        this.directory.loading = undefined;
         this.render();
       });
-    this.loading = pending;
+    this.directory.loading = pending;
     return pending;
   }
 
   show(selection: Selection) {
+    if (this.kind() !== this.kind(selection.output ?? "auto") || (selection.disabled && !this.selection.disabled))
+      this.directory.management++;
     this.selection = selection;
     if (this.kind()) void this.load();
     this.render();
@@ -139,7 +144,8 @@ export class CreationMediaControls {
   private render() {
     const selected = this.selection.media,
       kind = this.kind(),
-      executors = this.catalog?.executors.filter((item) => item.kind === kind && !item.credentialUnavailable) ?? [],
+      executors =
+        this.directory.catalog?.executors.filter((item) => item.kind === kind && !item.credentialUnavailable) ?? [],
       native = kind === "image" && this.selection.nativeImage === "available",
       field = this.root.querySelector<HTMLElement>("[data-media-executor-field]")!,
       label = this.root.querySelector<HTMLElement>("[data-media-executor-label]")!,
@@ -153,7 +159,7 @@ export class CreationMediaControls {
     output.disabled = this.selection.disabled;
     field.hidden = !kind;
     if (!kind) this.sourcePicker.close();
-    add.hidden = !kind || this.catalog?.configured === false;
+    add.hidden = !kind || this.directory.catalog?.configured === false;
     add.disabled = source.disabled = this.selection.disabled;
     model.disabled = this.selection.disabled;
     localizeText(label, kind === "video" ? "creation.mediaVideoExecutor" : "creation.mediaImageExecutor", {}, this.t);
@@ -168,12 +174,14 @@ export class CreationMediaControls {
     const brands = new Map<string, ExecutorBrand>();
     if (native) brands.set("harness", "harness");
     for (const executor of executors) {
-      const preset = this.catalog?.presets.find((item) => item.id === executor.preset);
+      const preset = this.directory.catalog?.presets.find((item) => item.id === executor.preset);
       if (preset?.provider || preset?.transport === "cli") brands.set(executor.id, preset.provider ?? "cli");
     }
     this.sourcePicker.update(label.textContent ?? "", brands);
     const executor = executors.find((item) => item.id === value);
-    const offered = executor ? (this.catalog?.presets.find((item) => item.id === executor.preset)?.models ?? []) : [];
+    const offered = executor
+      ? (this.directory.catalog?.presets.find((item) => item.id === executor.preset)?.models ?? [])
+      : [];
     const models = executor?.model ? offered.filter((model) => model.id === executor.model) : offered;
     modelField.hidden = models.length < 2;
     model.replaceChildren(...models.map((item) => this.option(item.id, "creation.mediaModel", item.name)));
@@ -182,9 +190,9 @@ export class CreationMediaControls {
       ? null
       : absent
         ? "creation.mediaUnavailable"
-        : this.catalog?.configured === false && kind === "image" && !native
+        : this.directory.catalog?.configured === false && kind === "image" && !native
           ? "creation.mediaWorkerUnavailable"
-          : this.loadFailed
+          : this.directory.failed
             ? "creation.mediaLoadFailed"
             : executor?.status === "unverified"
               ? "creation.mediaUnverified"
@@ -198,14 +206,20 @@ export class CreationMediaControls {
   private async manage(trigger: HTMLElement) {
     const kind = this.kind();
     if (!kind || this.selection.disabled) return;
-    if (!this.catalog) await this.load();
-    if (!this.catalog || this.kind() !== kind || this.selection.disabled) return;
+    const management = ++this.directory.management;
+    const current = () =>
+      this.directory.management === management &&
+      trigger.isConnected &&
+      this.kind() === kind &&
+      !this.selection.disabled;
+    if (!this.directory.catalog) await this.load();
+    if (!this.directory.catalog || !current()) return;
     this.editor.open(trigger, {
-      catalog: this.catalog,
+      catalog: this.directory.catalog,
       kind,
-      saved: async (saved) => {
+      saved: async (saved, signal) => {
         await this.load(true);
-        if (trigger.isConnected && this.kind() === kind && !this.selection.disabled)
+        if (!signal.aborted && current())
           this.change(this.selection.output ?? "auto", {
             kind,
             source: "executor",
@@ -217,6 +231,7 @@ export class CreationMediaControls {
   }
 
   close() {
+    this.directory.management++;
     this.sourcePicker.close();
     this.editor.close();
   }

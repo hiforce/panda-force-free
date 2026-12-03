@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { ContentAccessGrant, ContentAccessPersistence } from "./ports.js";
 import { creatorFromProjectReceipt } from "./creation-receipt.js";
 import {
   ContentAccessError,
@@ -8,10 +9,20 @@ import {
   type LegacyProjectOwnership,
 } from "../contracts.js";
 
-export interface ContentAccessGrant {
-  owner: string;
-  role: ContentAccessRole;
-  updatedAt: number;
+export function createSQLiteContentAccessPersistence(db: Database): ContentAccessPersistence {
+  const store = new ContentAccessStore(db);
+  return {
+    store,
+    catalogReservation: {
+      get active() {
+        return db.inTransaction;
+      },
+      reserveCreator(owner, project, now, members) {
+        store.reserveCreator(owner, project, now, members);
+        return undefined;
+      },
+    },
+  };
 }
 /** Membership metadata shares the existing project catalog database, never a document or search body store. */
 export class ContentAccessStore {

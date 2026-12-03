@@ -2,8 +2,8 @@ import { botTaskState, botTaskDecision } from "../../shared/bots/task-state.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { BotConfig, BotTask } from "../../shared/bots/contracts.js";
 import { escapeHtml } from "../../shared/html.js";
-import { messageHtml, messageAttributes } from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+import { messageHtml, messageAttributes } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 export interface BotKey {
   id: string;
@@ -17,7 +17,7 @@ export interface BotSnapshot {
 }
 export interface BotContext {
   t: Translate;
-  api<T>(path?: string, method?: string, body?: unknown): Promise<T>;
+  api<T>(path?: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   execute(work: () => Promise<void>): Promise<void>;
   notice(message: string): void;
   reload(replace?: boolean): Promise<void>;

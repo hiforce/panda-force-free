@@ -2,12 +2,10 @@ import type { MemoryMaterialHit, MemoryMaterialSearchPage } from "../../shared/p
 import { memoryMaterialAnchorSupported, memoryMaterialOriginals } from "../../shared/project-memory/materials.js";
 import { SEARCH_LIMITS, type SearchDocument } from "../../shared/search/contracts.js";
 import { creativeFileExtension, creativeFilePreview } from "../../shared/creative/file-types.js";
-import type { HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
-import { MaterialTextWorkers } from "../materials/workers.js";
-import { MaterialTextError } from "../materials/contracts.js";
-import { ImageTextRecognizer, imageTextRevision, isRasterTextSource } from "../materials/image-text.js";
-import type { TextIndexProvider } from "../search/ports.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
+import type { MemoryMaterialText } from "./material-text-port.js";
+import type { TextIndexProvider } from "../text-index/contracts.js";
 import { indexedMemoryVersion, memorySearchAnalyzer } from "./search-documents.js";
 import { ProjectMemorySearch } from "./search-index.js";
 import type { MemoryMaterialStore } from "./materials.js";
@@ -20,7 +18,8 @@ import {
 import { digest, namespace } from "./records.js";
 import { memoryControlPattern, memoryCredentialPattern } from "./rules.js";
 
-type Reader = Pick<HarnessMetadataTransaction, "get" | "list">;
+type Reader = Pick<RecordTransaction, "get" | "list">;
+type MaterialSources = { store: Pick<MemoryMaterialStore, "read">; text: MemoryMaterialText };
 type Location = NonNullable<MemoryMaterialHit["location"]>;
 type Work = {
   owner: string;
@@ -56,6 +55,13 @@ const bound = (text: string) =>
     .join(" ")
     .replace(/\s+/gu, " ")
     .trim();
+function passages(input: string, location?: Location): Section[] {
+  const text = bound(input);
+  const sections: Section[] = [];
+  for (let start = 0; start < text.length; start += 1050)
+    sections.push({ text: text.slice(start, start + 1200), ...(location ? { location } : {}) });
+  return sections;
+}
 const filesOf = (receipt: MemoryArchiveReceipt) =>
   (receipt.materials ?? []).flatMap((material) =>
     memoryMaterialOriginals(material).map((file): FileRef => {
@@ -73,11 +79,11 @@ function excerpt(text: string, terms: ReadonlySet<string>) {
 }
 
 async function putJob(
-  tx: HarnessMetadataTransaction,
+  tx: RecordTransaction,
   id: string,
   bucket: string,
   job: Work,
-  previous: HarnessRecord | null,
+  previous: StoredRecord | null,
   updatedAt: number,
   complete = false,
 ) {
@@ -97,15 +103,12 @@ async function putJob(
 /** Imported text is indexed on the application host. File bytes and extracted terms never go to the external provider. */
 export class ProjectMemoryMaterialSearch {
   private readonly index: ProjectMemorySearch;
-  private readonly workers = new MaterialTextWorkers(1);
-  private readonly ocr = new ImageTextRecognizer();
   private readonly checked = new Map<string, Promise<void>>();
-  private processing?: Promise<void>;
-  private closing = false;
+  private readonly worker: MaterialProjectionWorker;
   constructor(
-    private readonly metadata: HarnessMetadata,
+    private readonly metadata: RecordStore,
     local: TextIndexProvider,
-    private readonly store: Pick<MemoryMaterialStore, "read">,
+    private readonly materials: MaterialSources,
     private readonly authorize: MemoryArchiveAuthorize,
     private readonly now: () => number = Date.now,
   ) {
@@ -116,9 +119,10 @@ export class ProjectMemoryMaterialSearch {
       now,
       "materials",
     );
+    this.worker = new MaterialProjectionWorker(metadata, materials, authorize, this.index, now);
   }
   async enqueue(
-    tx: HarnessMetadataTransaction,
+    tx: RecordTransaction,
     owner: string,
     project: string,
     receipt: MemoryArchiveReceipt,
@@ -132,8 +136,8 @@ export class ProjectMemoryMaterialSearch {
     const upgrade =
       ocr &&
       previous?.kind === completeKind &&
-      (rebuild || decode<Work>(previous)!.ocrRevision !== imageTextRevision) &&
-      filesOf(receipt).some(({ file }) => isRasterTextSource(file.name));
+      (rebuild || decode<Work>(previous)!.ocrRevision !== this.materials.text.imageRevision) &&
+      filesOf(receipt).some(({ file }) => this.materials.text.supportsImage(file.name));
     if (!previous || upgrade)
       await putJob(
         tx,
@@ -152,7 +156,7 @@ export class ProjectMemoryMaterialSearch {
         this.now(),
       );
   }
-  async withdraw(tx: HarnessMetadataTransaction, owner: string, project: string, receipt: MemoryArchiveReceipt) {
+  async withdraw(tx: RecordTransaction, owner: string, project: string, receipt: MemoryArchiveReceipt) {
     if (!receipt.materialDigest) return;
     const bucket = namespace(owner, project);
     const job = await tx.get(jobKey(bucket, receipt.packageId));
@@ -171,7 +175,7 @@ export class ProjectMemoryMaterialSearch {
     const bucket = namespace(owner, project);
     let existing = this.checked.get(bucket);
     if (!existing || rebuild) {
-      existing = this.ocr
+      existing = this.materials.text
         .language()
         .then((language) =>
           this.metadata.transaction(async (tx) => {
@@ -191,176 +195,13 @@ export class ProjectMemoryMaterialSearch {
     return existing;
   }
   wake() {
-    if (this.closing) return;
-    this.index.wake();
-    this.processing ??= this.process()
-      .catch(() => {})
-      .finally(() => {
-        this.processing = undefined;
-      });
+    this.worker.wake();
   }
-  async close() {
-    this.closing = true;
-    this.ocr.close();
-    await this.workers.close();
-    await Promise.all([this.index.close(), this.processing]);
+
+  close() {
+    return this.worker.close();
   }
-  private async process() {
-    for (let step = 0; step < 6 && !this.closing; step++) {
-      const [row] = await this.metadata.list(jobKind, undefined, {
-        limit: 1,
-        oldestFirst: true,
-        updatedThrough: this.now(),
-      });
-      if (!row) return;
-      const job = decode<Work>(row)!;
-      const leased = await this.metadata.transaction(async (tx) => {
-        if ((await tx.get(row.id))?.revision !== row.revision) return false;
-        await putJob(tx, row.id, row.owner, job, row, this.now() + 45_000);
-        return true;
-      });
-      if (!leased) continue;
-      const { owner, project } = job;
-      const receiptId = archiveImportKey(row.owner, job.packageId);
-      try {
-        await this.authorize(owner, project, "read");
-        const receipt = decode<MemoryArchiveReceipt>(await this.metadata.read(receiptId));
-        const file =
-          receipt && !receipt.withdrawn && receipt.materialDigest === job.checksum
-            ? filesOf(receipt)[job.file]
-            : undefined;
-        const language = await this.ocr.language();
-        const projection =
-          file && (!job.imageOnly || (language && isRasterTextSource(file.file.name)))
-            ? await this.capture(job, receipt!, file, language)
-            : undefined;
-        await this.authorize(owner, project, "read");
-        await this.metadata.transaction(async (tx) => {
-          const lease = await tx.get(row.id);
-          if (!lease || lease.revision !== row.revision + 1) return;
-          const current = decode<MemoryArchiveReceipt>(await tx.get(receiptId));
-          if (!current || current.withdrawn || current.materialDigest !== job.checksum) {
-            await tx.remove(lease.id, lease.revision);
-            return;
-          }
-          const fileIndex = job.file + 1,
-            files = filesOf(current);
-          const complete = !file || fileIndex >= files.length;
-          const ocrRevision =
-            language && (job.file === 0 || job.ocrRevision === imageTextRevision) ? imageTextRevision : undefined;
-          const catchup = !!(
-            complete &&
-            language &&
-            !ocrRevision &&
-            !job.imageOnly &&
-            files.some(({ file }) => isRasterTextSource(file.name))
-          );
-          if (projection) await save(tx, fileKey(fileId(row.owner, projection)), fileKind, row.owner, projection);
-          await putJob(
-            tx,
-            lease.id,
-            row.owner,
-            {
-              ...job,
-              file: catchup ? 0 : fileIndex,
-              imageOnly: catchup ? true : job.imageOnly,
-              ocrRevision,
-              attempts: 0,
-            },
-            lease,
-            this.now(),
-            complete && !catchup,
-          );
-          if (complete && files.length) await this.index.dirty(tx, owner, project);
-        });
-      } catch {
-        await this.metadata.transaction(async (tx) => {
-          const lease = await tx.get(row.id);
-          if (!lease || lease.revision !== row.revision + 1) return;
-          const attempts = Math.min(job.attempts + 1, 10);
-          await putJob(
-            tx,
-            lease.id,
-            row.owner,
-            { ...job, attempts },
-            lease,
-            this.now() + Math.min(60_000, 1000 * 2 ** attempts),
-          );
-        });
-      }
-    }
-  }
-  private async capture(
-    job: Work,
-    receipt: MemoryArchiveReceipt,
-    file: FileRef,
-    language?: string,
-  ): Promise<Projection> {
-    const { name, digest: checksum, size } = file.file;
-    const material = receipt.materials!.find((item) => item.id === file.material.id)!;
-    const extension = creativeFileExtension(name);
-    const office = ["pptx", "pdf", "docx", "xlsx"].includes(extension);
-    const plain = creativeFilePreview(name).kind === "text";
-    const sections: Section[] = [];
-    const image = !!language && isRasterTextSource(name);
-    if (plain || office || image) {
-      const bytes = await this.store.read(job.owner, job.project, job.checksum, checksum, size);
-      if (image && language) {
-        for (const { text, region } of await this.ocr.read(bytes, language, material.locale)) {
-          const recognized = bound(text);
-          if (recognized)
-            sections.push({
-              text: recognized.slice(0, 1200),
-              location: { kind: "image", ...region },
-              recognition: "ocr",
-            });
-        }
-      } else if (office) {
-        try {
-          const source = await this.workers.readSections(name, bytes);
-          for (const [index, offset] of source.offsets.entries()) {
-            const text = bound(source.text.slice(offset, source.offsets[index + 1]));
-            for (let start = 0; start < text.length; start += 1050) {
-              sections.push({
-                text: text.slice(start, start + 1200),
-                ...(extension === "pdf" || extension === "pptx"
-                  ? { location: { kind: extension === "pdf" ? "page" : "slide", number: index + 1 } }
-                  : {}),
-              });
-            }
-          }
-        } catch (error) {
-          if (!(error instanceof MaterialTextError) || error.code === "busy") throw error;
-        }
-      } else {
-        const source = new TextDecoder().decode(bytes.subarray(0, 128 * 1024));
-        for (const paragraph of source.split(/\r?\n\s*\r?\n/u).slice(0, 160)) {
-          const text = bound(paragraph);
-          for (let start = 0; start < text.length; start += 1050)
-            sections.push({ text: text.slice(start, start + 1200) });
-        }
-      }
-    }
-    const cues =
-      material.files[0]?.digest === checksum
-        ? (material.anchors ?? []).filter((anchor) => memoryMaterialAnchorSupported(material, anchor))
-        : [];
-    // Keep a bounded, replaceable local projection. The protected original is retained independently.
-    const selected: Section[] = [];
-    let total = 0;
-    for (const part of sections) {
-      total += Buffer.byteLength(part.text);
-      if (total > 96 * 1024) break;
-      selected.push(part);
-    }
-    return {
-      ...file,
-      checksum: job.checksum,
-      version: digest(["material/1", job.checksum, file, selected, cues]),
-      sections: selected,
-      cues,
-    };
-  }
+
   private async snapshot(owner: string, project: string, salt: string): Promise<SearchDocument[]> {
     await this.authorize(owner, project, "read");
     const bucket = namespace(owner, project);
@@ -458,6 +299,181 @@ export class ProjectMemoryMaterialSearch {
           ? "ready"
           : (await this.index.status(owner, project)).state,
       hits: await this.results(owner, project, query, found, reader, 20),
+    };
+  }
+}
+
+/** Owns bounded projection processing, lease settlement and shutdown. */
+class MaterialProjectionWorker {
+  private processing?: Promise<void>;
+  private closing = false;
+
+  constructor(
+    private readonly metadata: RecordStore,
+    private readonly materials: MaterialSources,
+    private readonly authorize: MemoryArchiveAuthorize,
+    private readonly index: Pick<ProjectMemorySearch, "wake" | "close" | "dirty">,
+    private readonly now: () => number,
+  ) {}
+
+  wake() {
+    if (this.closing) return;
+    this.index.wake();
+    this.processing ??= this.process()
+      .catch(() => {})
+      .finally(() => {
+        this.processing = undefined;
+      });
+  }
+  async close() {
+    this.closing = true;
+    await this.materials.text.close();
+    await Promise.all([this.index.close(), this.processing]);
+  }
+  private async process() {
+    for (let step = 0; step < 6 && !this.closing; step++) {
+      const [row] = await this.metadata.list(jobKind, undefined, {
+        limit: 1,
+        oldestFirst: true,
+        updatedThrough: this.now(),
+      });
+      if (!row) return;
+      const job = decode<Work>(row)!;
+      const leased = await this.metadata.transaction(async (tx) => {
+        if ((await tx.get(row.id))?.revision !== row.revision) return false;
+        await putJob(tx, row.id, row.owner, job, row, this.now() + 45_000);
+        return true;
+      });
+      if (!leased) continue;
+      const { owner, project } = job;
+      const receiptId = archiveImportKey(row.owner, job.packageId);
+      try {
+        await this.authorize(owner, project, "read");
+        const receipt = decode<MemoryArchiveReceipt>(await this.metadata.read(receiptId));
+        const file =
+          receipt && !receipt.withdrawn && receipt.materialDigest === job.checksum
+            ? filesOf(receipt)[job.file]
+            : undefined;
+        const language = await this.materials.text.language();
+        const projection =
+          file && (!job.imageOnly || (language && this.materials.text.supportsImage(file.file.name)))
+            ? await this.capture(job, receipt!, file, language)
+            : undefined;
+        await this.authorize(owner, project, "read");
+        await this.metadata.transaction(async (tx) => {
+          const lease = await tx.get(row.id);
+          if (!lease || lease.revision !== row.revision + 1) return;
+          const current = decode<MemoryArchiveReceipt>(await tx.get(receiptId));
+          if (!current || current.withdrawn || current.materialDigest !== job.checksum) {
+            await tx.remove(lease.id, lease.revision);
+            return;
+          }
+          const fileIndex = job.file + 1,
+            files = filesOf(current);
+          const complete = !file || fileIndex >= files.length;
+          const ocrRevision =
+            language && (job.file === 0 || job.ocrRevision === this.materials.text.imageRevision)
+              ? this.materials.text.imageRevision
+              : undefined;
+          const catchup = !!(
+            complete &&
+            language &&
+            !ocrRevision &&
+            !job.imageOnly &&
+            files.some(({ file }) => this.materials.text.supportsImage(file.name))
+          );
+          if (projection) await save(tx, fileKey(fileId(row.owner, projection)), fileKind, row.owner, projection);
+          await putJob(
+            tx,
+            lease.id,
+            row.owner,
+            {
+              ...job,
+              file: catchup ? 0 : fileIndex,
+              imageOnly: catchup ? true : job.imageOnly,
+              ocrRevision,
+              attempts: 0,
+            },
+            lease,
+            this.now(),
+            complete && !catchup,
+          );
+          if (complete && files.length) await this.index.dirty(tx, owner, project);
+        });
+      } catch {
+        await this.metadata.transaction(async (tx) => {
+          const lease = await tx.get(row.id);
+          if (!lease || lease.revision !== row.revision + 1) return;
+          const attempts = Math.min(job.attempts + 1, 10);
+          await putJob(
+            tx,
+            lease.id,
+            row.owner,
+            { ...job, attempts },
+            lease,
+            this.now() + Math.min(60_000, 1000 * 2 ** attempts),
+          );
+        });
+      }
+    }
+  }
+  private async capture(
+    job: Work,
+    receipt: MemoryArchiveReceipt,
+    file: FileRef,
+    language?: string,
+  ): Promise<Projection> {
+    const { name, digest: checksum, size } = file.file;
+    const material = receipt.materials!.find((item) => item.id === file.material.id)!;
+    const extension = creativeFileExtension(name);
+    const office = ["pptx", "pdf", "docx", "xlsx"].includes(extension);
+    const plain = creativeFilePreview(name).kind === "text";
+    const sections: Section[] = [];
+    const image = !!language && this.materials.text.supportsImage(name);
+    if (plain || office || image) {
+      const bytes = await this.materials.store.read(job.owner, job.project, job.checksum, checksum, size);
+      if (image && language) {
+        for (const { text, region } of await this.materials.text.readImage(bytes, language, material.locale)) {
+          const recognized = bound(text);
+          if (recognized)
+            sections.push({
+              text: recognized.slice(0, 1200),
+              location: { kind: "image", ...region },
+              recognition: "ocr",
+            });
+        }
+      } else if (office) {
+        const source = await this.materials.text.readDocument(name, bytes);
+        const kind = extension === "pdf" ? "page" : extension === "pptx" ? "slide" : undefined;
+        if (source) {
+          for (const [index, offset] of source.offsets.entries()) {
+            const location: Location | undefined = kind ? { kind, number: index + 1 } : undefined;
+            sections.push(...passages(source.text.slice(offset, source.offsets[index + 1]), location));
+          }
+        }
+      } else {
+        const source = new TextDecoder().decode(bytes.subarray(0, 128 * 1024));
+        for (const paragraph of source.split(/\r?\n\s*\r?\n/u).slice(0, 160)) sections.push(...passages(paragraph));
+      }
+    }
+    const cues =
+      material.files[0]?.digest === checksum
+        ? (material.anchors ?? []).filter((anchor) => memoryMaterialAnchorSupported(material, anchor))
+        : [];
+    // Keep a bounded, replaceable local projection. The protected original is retained independently.
+    const selected: Section[] = [];
+    let total = 0;
+    for (const part of sections) {
+      total += Buffer.byteLength(part.text);
+      if (total > 96 * 1024) break;
+      selected.push(part);
+    }
+    return {
+      ...file,
+      checksum: job.checksum,
+      version: digest(["material/1", job.checksum, file, selected, cues]),
+      sections: selected,
+      cues,
     };
   }
 }

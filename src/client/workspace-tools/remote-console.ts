@@ -4,10 +4,10 @@ import {
   type RemoteTerminalMessage,
 } from "../../shared/workspace-tools/remote.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { busyIndicator } from "../busy-indicator.js";
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { localizeText, messageAttributes, messageHtml, setMessageHtml, setOpaqueText } from "../i18n.js";
+import { busyIndicator } from "../ui/busy-indicator.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { localizeText, messageAttributes, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import { remoteApi, RemoteApiError } from "./remote-api.js";
 
 const FONT_SIZE = { minimum: 11, initial: 13, maximum: 18 } as const;

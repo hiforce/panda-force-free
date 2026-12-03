@@ -30,13 +30,12 @@ function fixture({ enabled = true, own = true } = {}) {
       enabled,
       now: () => clock,
       random: () => 0,
-      schedule: (callback: any, delay: number) => {
+      schedule: (callback, delay) => {
         const timer = { callback, delay, cancelled: false };
         timers.push(timer);
-        return timer;
-      },
-      cancel: (timer: any) => {
-        timer.cancelled = true;
+        return () => {
+          timer.cancelled = true;
+        };
       },
     },
   );
@@ -91,7 +90,7 @@ describe("automatic Continue after terminal capacity failures", () => {
       {
         schedule: () => {
           calls.push("timer");
-          return 1 as any;
+          return () => {};
         },
       },
     );
@@ -140,13 +139,18 @@ describe("automatic Continue after terminal capacity failures", () => {
     { status: { type: "active" }, turns: [failure("original")] },
     { status: { type: "idle" }, turns: [failure("original"), { id: "new", status: "inProgress" }] },
     { status: { type: "idle" }, turns: [failure("original"), { id: "new", status: "completed" }] },
+    { status: { type: "idle" }, turns: [null, failure("original")] },
+    { status: { type: "idle" }, turns: [{ id: "earlier", status: "unknown" }, failure("original")] },
+    { status: { type: "unknown" }, turns: [failure("original")] },
     { status: { type: "idle" }, turns: [{ id: "original", status: "completed" }] },
     { status: { type: "idle" }, turns: [{ id: "original", status: "failed", error: { message: "Network failure" } }] },
   ])("fresh backend state must still show the same terminal capacity failure: %j", async (thread) => {
     const f = fixture();
+    f.notify("turn/started", { id: "original", status: "inProgress" });
     f.notify("turn/completed", failure("original"));
     f.snapshot({ thread });
     await f.flush();
+    expect(f.calls.map(({ method }) => method)).toEqual(["thread/read"]);
     expect(f.starts()).toHaveLength(0);
   });
 

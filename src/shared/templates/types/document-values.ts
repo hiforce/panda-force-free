@@ -1,7 +1,46 @@
 import type { DocumentLayoutTemplate } from "./contracts.js";
 import type { PortableTemplateManifest } from "../portable/contracts.js";
 import { templateAssert } from "../portable/errors.js";
-import { templateObject, templateText } from "../portable/validation.js";
+import {
+  templateChoice,
+  templateField,
+  templateList,
+  templateObject,
+  templateText,
+  templateUnique,
+} from "../portable/validation.js";
+
+/** Both document formats share the same namespace for input slots and manifest parameters. */
+export function documentTemplateFields(value: unknown, manifest: PortableTemplateManifest) {
+  const contentSlots = templateList(
+    value,
+    (entry) => {
+      const slot = templateObject(entry, ["id", "kind", "default"]);
+      return {
+        id: templateField(slot.id),
+        kind: templateChoice(slot.kind, ["rich-text", "plain-text"]),
+        default: templateText(slot.default, 64000, true),
+      };
+    },
+    64,
+  );
+  templateUnique(contentSlots, (slot) => slot.id);
+  const allowed = new Set(manifest.parameters.map((parameter) => parameter.id));
+  for (const { id } of contentSlots) {
+    templateAssert(!allowed.has(id));
+    allowed.add(id);
+  }
+  return { contentSlots, allowed };
+}
+
+export function validateDocumentPlaceholders(
+  text: string,
+  allowed: ReadonlySet<string>,
+  unknown: "invalidPayload" | "unknownPlaceholder",
+) {
+  for (const match of text.matchAll(/\{\{([^{}]*)\}\}/g)) templateAssert(allowed.has(match[1]!), unknown);
+  templateAssert(!text.replace(/\{\{[^{}]*\}\}/g, "").includes("{{"), "invalidPayload");
+}
 
 /** One value contract feeds native rich text and Markdown projections without reinterpreting inserted values. */
 export function documentTemplateValues(

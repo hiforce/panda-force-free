@@ -1,5 +1,5 @@
 import type { CredentialLease, SecretEnvelope } from "../credentials/ports.js";
-import type { OAuthAttemptTarget } from "../oauth/attempts.js";
+import type { OAuthAttemptTarget } from "../oauth/attempt-policy.js";
 import type { OAuthProvider, OAuthTokens } from "../oauth/ports.js";
 
 export interface AccountTokenTarget extends OAuthAttemptTarget {

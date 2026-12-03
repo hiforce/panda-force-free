@@ -7,7 +7,7 @@ import {
   type TemplateLibraryEntry,
 } from "./contracts.js";
 import { templateAssert } from "./errors.js";
-import { validatePortableTemplateIndex } from "./manifest.js";
+import { readPortableTemplateFields, validatePortableTemplateIndex } from "./manifest.js";
 import { templateResourcePolicy, verifyPortableTemplateResources } from "./resources.js";
 import {
   freezeTemplate,
@@ -68,25 +68,7 @@ export async function verifyPortableTemplateTree(
     templateAssert(raw, "resourceMissing");
     templateAssert(raw.length <= policy.manifestBytes, "packageTooLarge");
     templateAssert((await contentSha256(raw)) === entry.sha256, "resourceMismatch");
-    const metadata = templateObject(templateJson(raw), [
-      "schemaVersion",
-      "kind",
-      "id",
-      "version",
-      "templateType",
-      "categories",
-      "name",
-      "description",
-      "publisher",
-      "license",
-      "tags",
-      "parameters",
-      "payload",
-      "requires",
-      "composition",
-      "previews",
-      "files",
-    ]);
+    const metadata = readPortableTemplateFields(templateJson(raw));
     const prefix = entry.manifest.includes("/") ? entry.manifest.slice(0, entry.manifest.lastIndexOf("/") + 1) : "";
     const resources = templateList(
       metadata.files,

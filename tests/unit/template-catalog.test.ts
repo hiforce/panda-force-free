@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { openPluginDatabase } from "../../src/server/plugins/storage/database.js";
 import { SqlitePluginRegistry } from "../../src/server/plugins/storage/repository.js";
 import { FilePluginBundles } from "../../src/server/plugins/storage/bundles.js";
@@ -56,6 +56,29 @@ test("Post discovery includes thread-only layouts and keeps Article layouts sepa
   expect((await scoped.list({ section: "channel", format: "x-article" })).templates.map((item) => item.key)).toEqual([
     templates[1]!.key,
   ]);
+  const query = { section: "channel", order: "purpose", limit: 1 } as const;
+  const binding = createHash("sha256")
+    .update(
+      JSON.stringify({
+        revisions: { builtin: "1" },
+        view: "versions",
+        section: "channel",
+        engine: "",
+        format: "",
+        type: "",
+        category: "",
+        state: "all",
+        search: "",
+        limit: 1,
+        order: "purpose",
+        actor: "owner",
+      }),
+    )
+    .digest("hex");
+  const cursor = Buffer.from(JSON.stringify({ binding, offset: 1 })).toString("base64url");
+  expect((await scoped.list({ ...query, cursor }, "owner")).templates).toEqual([templates[1]!]);
+  await expect(scoped.list({ ...query, cursor }, "another-owner")).rejects.toThrow("catalogChanged");
+  await expect(scoped.list({ lineages: "invalid" as never })).rejects.toThrow("invalidQuery");
 });
 
 test("the federated directory reflects native template state, separates classifications and returns no package content or invented actions", async () => {

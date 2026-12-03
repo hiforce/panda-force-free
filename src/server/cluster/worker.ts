@@ -1,3 +1,4 @@
+import { BROWSER_STEERING_RECEIPT } from "../../shared/browser-rpc-compat.js";
 import { stableJson } from "../../shared/stable-json.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
@@ -6,10 +7,11 @@ import type { ClusterConfig } from "./config.js";
 import type { CoordinationStore, JournalEvent, OwnerLease } from "./contracts.js";
 import { ClusterError } from "./contracts.js";
 import { createPostgresCoordination } from "./postgres.js";
-import { verifyRequestBody } from "../request-bytes.js";
+import { verifyRequestBody } from "../security/request-bytes.js";
 import { requestDigest, verifyClusterHead } from "./signing.js";
 
 const READS = new Set([
+  BROWSER_STEERING_RECEIPT,
   "model/list",
   "permissionProfile/list",
   "account/read",

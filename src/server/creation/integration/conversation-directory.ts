@@ -1,19 +1,11 @@
-import { constants } from "node:fs";
 import { lstat, mkdtemp, open, realpath, rename, rm } from "node:fs/promises";
 import { join, basename } from "node:path";
+import { syncDirectoryNoFollow } from "../../fs/durability.js";
 import { readPackageFile } from "../../packages/file-bytes.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import { CreationError } from "../contracts.js";
 
 const markerName = ".panda-creation.json";
-async function sync(path: string) {
-  const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
 /** A complete marked directory is published at once. Partial initialization never reserves the final conversation name. */
 export async function openCreationDirectory(
   parent: string,
@@ -57,14 +49,14 @@ export async function openCreationDirectory(
       } finally {
         await marker.close();
       }
-      await sync(staged);
+      await syncDirectoryNoFollow(staged);
       // A concurrent complete publisher has a non-empty destination, so rename cannot replace it.
       try {
         await rename(staged, path);
       } catch (publish) {
         if (!["EEXIST", "ENOTEMPTY"].includes((publish as NodeJS.ErrnoException).code || "")) throw publish;
       }
-      await sync(canonical);
+      await syncDirectoryNoFollow(canonical);
     } finally {
       await rm(staged, { recursive: true, force: true });
     }

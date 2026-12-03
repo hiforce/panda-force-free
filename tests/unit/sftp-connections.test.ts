@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { createPublicationConnections } from "../../src/server/connections/integration/feature.js";
+import { createApplicationSQLiteConnections } from "../../src/server/application/publication-connections.js";
 import { sftpInput, sftpCredential } from "../../src/server/connections/adapters/sftp-input.js";
 import { sftpLimits } from "../../src/server/connections/integration/config.js";
 import { SftpSites } from "../../src/server/remote-files/site.js";
@@ -34,7 +34,7 @@ test("SFTP credentials stay encrypted, versioned and owner-bound across reopen; 
     expect(stored.envelope).not.toContain("rotated-fixture-secret");
     expect(JSON.stringify(f.connections.list(f.owner, f.projectId))).not.toContain("rotated-fixture-secret");
     expect(readFileSync(join(f.root, "state.sqlite")).includes(Buffer.from("rotated-fixture-secret"))).toBe(false);
-    const reopened = createPublicationConnections({
+    const reopened = createApplicationSQLiteConnections({
       db: f.db,
       stateRoot: join(f.root, "state"),
       sourceRoots: () => [],
@@ -78,6 +78,82 @@ test("concurrent credential replacement cannot diverge public and secret version
     const password = (await f.credentials.read(f.owner, saved)).password;
     if (typeof password !== "string") throw new Error("Expected a decrypted password string");
     expect(["one", "two"]).toContain(password);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("SQLite credentials are fenced by project access and record version across an async read", async () => {
+  const f = await sftpPublicationFixture();
+  try {
+    let allowed = true;
+    const feature = createApplicationSQLiteConnections({
+      db: f.db,
+      stateRoot: join(f.root, "state"),
+      sourceRoots: () => [],
+      requireProject: (id) => {
+        expect(id).toBe(f.projectId);
+        if (!allowed) throw new Error("project access changed");
+      },
+      env: {},
+      remoteSites: f.sites,
+    });
+    const unauthorised = feature.credentials.read(f.owner, f.connection);
+    allowed = false;
+    await expect(unauthorised).rejects.toThrow("project access changed");
+    allowed = true;
+
+    const stale = feature.credentials.read(f.owner, f.connection);
+    const updated = feature.connections.update(f.owner, f.connection.id, {
+      version: f.connection.version,
+      name: "Updated target",
+      publicUrl: f.connection.publicUrl,
+      enabled: true,
+    });
+    await expect(stale).rejects.toThrow("credentialConflict");
+    expect(await feature.credentials.read(f.owner, updated)).toMatchObject({ method: "password" });
+
+    const write = feature.credentials.write(f.owner, updated.id, {
+      version: updated.version,
+      credential: { method: "password", password: "discarded-fixture-password" },
+    });
+    f.connections.update(f.owner, updated.id, {
+      version: updated.version,
+      name: "Changed concurrently",
+      publicUrl: updated.publicUrl,
+      enabled: true,
+    });
+    allowed = false;
+    await expect(write).rejects.toThrow("project access changed");
+    const saved = f.connections.owned(f.owner, updated.id).connection;
+    expect(saved.version).toBe(updated.version + 1);
+    expect(saved.credentialRevision).toBe(updated.credentialRevision);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("SQLite credentials fail closed when a caller supplies asynchronous project authorization", async () => {
+  const f = await sftpPublicationFixture();
+  try {
+    const feature = createApplicationSQLiteConnections({
+      db: f.db,
+      stateRoot: join(f.root, "state"),
+      sourceRoots: () => [],
+      // @ts-expect-error An untyped asynchronous caller must still fail closed at run time.
+      requireProject: async () => {},
+      env: {},
+      remoteSites: f.sites,
+    });
+    const error = "An asynchronous publication connection operation cannot run inside a SQLite transaction";
+    await expect(feature.credentials.read(f.owner, f.connection)).rejects.toThrow(error);
+    await expect(
+      feature.credentials.write(f.owner, f.connection.id, {
+        version: f.connection.version,
+        credential: { method: "password", password: "discarded-fixture-password" },
+      }),
+    ).rejects.toThrow(error);
+    expect(f.connections.owned(f.owner, f.connection.id).connection).toEqual(f.connection);
   } finally {
     f.dispose();
   }

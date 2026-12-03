@@ -1,4 +1,5 @@
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
+import { readJsonResponse, requestJson } from "../core/http-json.js";
 import { personalContentPath } from "../../shared/creative/scope.js";
 import type {
   DocumentDetail,
@@ -18,15 +19,13 @@ export class DocumentApiError extends Error {
     super("Document request failed");
   }
 }
-async function json<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await request(personalContentPath(path, body), {
+function json<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+  return requestJson(personalContentPath(path, body), {
     method,
     signal,
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    body,
+    error: (status, payload) => new DocumentApiError(status, payload),
   });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new DocumentApiError(response.status, payload);
-  return payload as T;
 }
 export { json as documentJson };
 export const documentApi = {
@@ -99,9 +98,10 @@ export const documentResourcesApi = {
       headers: { "Content-Type": "application/octet-stream" },
       body: file,
     });
-    const payload = await response.json();
-    if (!response.ok) throw new DocumentApiError(response.status, payload);
-    return payload as { asset: import("../../shared/documents/contracts.js").DocumentAsset };
+    return readJsonResponse<{ asset: import("../../shared/documents/contracts.js").DocumentAsset }>(
+      response,
+      (status, payload) => new DocumentApiError(status, payload),
+    );
   },
   languages: (id: string) =>
     json<{ documents: import("../../shared/documents/contracts.js").DocumentRecord[] }>(

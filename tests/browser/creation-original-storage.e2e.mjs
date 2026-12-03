@@ -127,7 +127,10 @@ try {
         assert.equal((await missingSource.json()).code, "runtimeSelectionUnavailable");
         const source = page.locator("[data-media-executor]");
         await source.locator('option[value="harness"]').waitFor({ state: "attached" });
-        await source.selectOption("harness");
+        const picker = page.locator("[data-media-executor-field] .executor-picker");
+        await picker.locator("summary").click();
+        await picker.locator('button[data-value="harness"]').click();
+        assert.equal(await source.inputValue(), "harness");
       }
       await page
         .locator("#prompt")

@@ -3,7 +3,7 @@ import type { InstalledSkillPack } from "../../shared/skills/registry.js";
 import type { SkillDefinition } from "../../shared/skills/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { localizedText } from "../../shared/presentation/localized.js";
 import { managedCover } from "../templates/covers.js";
 import { managedTemplateKey } from "../../shared/templates/catalog.js";

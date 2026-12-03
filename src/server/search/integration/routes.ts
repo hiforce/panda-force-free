@@ -1,6 +1,6 @@
 import type { Route, RouteContext } from "../../http/router.js";
 import { readJsonBody, RequestBodyError } from "../../http/body.js";
-import { matchesRequestOrigin } from "../../auth/origin.js";
+import { requireWriteOrigin, withRoutePolicy } from "../../http/route-policy.js";
 import { respondJson } from "../../http/respond.js";
 import { SearchError } from "../../../shared/search/contracts.js";
 import { DocumentError } from "../../documents/errors.js";
@@ -27,66 +27,47 @@ export interface SearchApi {
   install(c: RouteContext, p: unknown): Promise<unknown>;
   export(c: RouteContext, ref: string): Promise<unknown>;
 }
+function searchFailure(error: unknown): { code: string; status: number } {
+  if (error instanceof SearchError) return { code: error.code, status: error.status };
+  if (error instanceof SourceError) return { code: "invalidInput", status: 400 };
+  if (error instanceof RequestBodyError) return { code: "invalidInput", status: error.status };
+  if (error instanceof DocumentError || error instanceof ConnectionError) {
+    const { status } = error;
+    if (status === 403) return { code: "forbidden", status };
+    if (error instanceof DocumentError && status === 404) return { code: "notFound", status };
+    if (error instanceof DocumentError && status === 400) return { code: "invalidInput", status };
+    return { code: "unavailable", status };
+  }
+  return { code: "unavailable", status: 503 };
+}
+
 export function searchRoutes(api: SearchApi): Route[] {
   const route = (
     path: string,
-    method: string,
+    method: "GET" | "POST" | "PUT",
     work: (c: RouteContext, p: Record<string, unknown>, s: AbortSignal) => unknown | Promise<unknown>,
+    maximum = 128 * 1024,
   ): Route => ({
     path,
     method,
     handler: async (c) => {
-      const controller = new AbortController(),
-        abort = () => {
-          if (!c.res.writableEnded) controller.abort();
-        };
+      const controller = new AbortController();
+      const abort = () => {
+        if (!c.res.writableEnded) controller.abort();
+      };
       c.req.once("aborted", abort);
       c.res.once("close", abort);
       try {
-        if (
-          method !== "GET" &&
-          !matchesRequestOrigin({
-            hostHeader: c.req.headers.host,
-            origin: c.req.headers.origin,
-            fetchSite: c.req.headers["sec-fetch-site"],
-          })
-        )
-          throw new SearchError("forbidden", 403);
-        const p =
-          method === "GET" ? {} : await readJsonBody(c.req, path.endsWith("/review") ? 4 * 1024 * 1024 : 128 * 1024);
-        const value = await work(c, p, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]));
-        respondJson(c.res, 200, value, { "cache-control": "no-store" });
-      } catch (error) {
-        const known =
-            error instanceof SearchError ||
-            error instanceof DocumentError ||
-            error instanceof RequestBodyError ||
-            error instanceof ConnectionError,
-          code =
-            error instanceof SearchError
-              ? error.code
-              : error instanceof SourceError
-                ? "invalidInput"
-                : (error instanceof DocumentError || error instanceof ConnectionError) && error.status === 403
-                  ? "forbidden"
-                  : error instanceof DocumentError && error.status === 404
-                    ? "notFound"
-                    : error instanceof RequestBodyError || (error instanceof DocumentError && error.status === 400)
-                      ? "invalidInput"
-                      : "unavailable";
-        respondJson(
-          c.res,
-          known ? error.status : error instanceof SourceError ? 400 : 503,
-          { code, messageKey: "search." + code },
-          { "cache-control": "no-store" },
-        );
+        const input = method === "GET" ? {} : await readJsonBody(c.req, maximum);
+        const value = await work(c, input, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]));
+        respondJson(c.res, 200, value);
       } finally {
         c.req.removeListener("aborted", abort);
         c.res.removeListener("close", abort);
       }
     },
   });
-  return [
+  const routes = [
     route("/api/search/vector-storage", "GET", (c) => {
       if (c.url.searchParams.size !== 1 || c.url.searchParams.getAll("connection").length !== 1)
         throw new SearchError("invalidInput");
@@ -119,8 +100,15 @@ export function searchRoutes(api: SearchApi): Route[] {
     route("/api/search/health", "POST", (c, p) => api.health(c, p)),
     route("/api/search/connections", "POST", (c, p) => api.addConnection(c, p)),
     route("/api/search/knowledge-profiles", "POST", (c, p) => api.addKnowledge(c, p)),
-    route("/api/search/analyzers/review", "POST", (c, p, s) => api.review(c, p, s)),
+    route("/api/search/analyzers/review", "POST", (c, p, s) => api.review(c, p, s), 4 * 1024 * 1024),
     route("/api/search/analyzers/install", "POST", (c, p) => api.install(c, p)),
     route("/api/search/analyzers/export", "GET", (c) => api.export(c, c.url.searchParams.get("reference") || "")),
   ];
+  return withRoutePolicy(routes, {
+    guards: [requireWriteOrigin(() => new SearchError("forbidden", 403))],
+    onError: ({ res }, error) => {
+      const { code, status } = searchFailure(error);
+      respondJson(res, status, { code, messageKey: "search." + code });
+    },
+  });
 }

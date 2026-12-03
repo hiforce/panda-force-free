@@ -1,3 +1,5 @@
+// @ts-check
+
 import { reportDiagnostic } from "../../shared/diagnostics.js";
 
 // One registry per application. Registration is explicit and deterministic; no

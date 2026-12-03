@@ -157,7 +157,9 @@ for (const [engine, width, browserLocale, initial] of [
         locale === "zh-HK" ? /投影片/ : /簡報/,
       );
       await page.screenshot({ path: `${out}/skills-${locale}-${width}.png`, scale: "css" });
-      await page.locator('.skills-gallery-tools [data-skills-action="categories"]').click();
+      const skillMenu = page.locator("[data-template-menu]");
+      await skillMenu.locator("summary").click();
+      await skillMenu.locator('[data-skills-action="categories"]').click();
       const categories = page.locator("#skillWorkspaceDialog[open]");
       await categories.locator('[data-skills-action="new-category"]').click();
       assert.equal(await categories.locator("[data-skill-category-locale]").count(), 4);
@@ -176,9 +178,14 @@ for (const [engine, width, browserLocale, initial] of [
     await page.screenshot({ path: `${out}/languages-${initial}-${width}.png`, scale: "css" });
     await page.locator(".chrome-menu-close").click();
     await navigate("create");
-    await page.locator("#gadgetDocumentPrompt").fill("Write an English PRD. Preserve 软件 and Settings in my brief.");
-    const creation = page.locator(".gadget-document-form");
-    await creation.locator("[data-gd-skills]").click();
+    const creation = page.locator("#composer"),
+      brief = "Write an English PRD. Preserve 软件 and Settings in my brief.",
+      openSkills = async () => {
+        await creation.locator('[data-composer-control="add"]').click();
+        await page.locator("[data-session-skills]").click();
+      };
+    await creation.locator("#prompt").fill(brief);
+    await openSkills();
     const picker = page.locator(".creation-skill-browser[open]");
     await picker.locator(".creation-skill-option").first().waitFor();
     const expected = initial === "zh-HK" ? "軟件需求 PRD" : "軟體需求 PRD";
@@ -192,7 +199,8 @@ for (const [engine, width, browserLocale, initial] of [
     await page.screenshot({ path: `${out}/picker-${initial}-${width}.png`, scale: "css" });
     await picker.locator("footer [data-skill-browser-close]").click();
     assert.equal(await creation.locator('[data-selected-skill="software-prd"]').count(), 1);
-    await creation.locator("[data-gd-skills]").click();
+    assert.equal(await creation.locator("#prompt").inputValue(), brief);
+    await openSkills();
     assert.equal(await prd.locator(".creation-skill-choose").getAttribute("aria-pressed"), "true");
     await page.keyboard.press("Escape");
     await page.reload();

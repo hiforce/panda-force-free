@@ -8,7 +8,7 @@ import {
   readApplicationDatabaseConfig,
 } from "../../src/server/database/config.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
-import { openApplicationDatabase } from "../../src/server/database/provider.js";
+import { openApplicationDatabase } from "../../src/server/application/database/provider.js";
 const external = () => ({
   schema: 1,
   driver: "mysql",

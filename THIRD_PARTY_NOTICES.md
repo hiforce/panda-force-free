@@ -20,7 +20,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Lucide
 
-The interface icons in `src/client/codex-icons.js` use the exact Lucide icon path data bundled with the locally installed Codex.app (`lucide-react` 0.456.0).
+The interface icons in `src/client/core/codex-icons.ts` use the exact Lucide icon path data bundled with the locally installed Codex.app (`lucide-react` 0.456.0).
 
 ISC License
 
@@ -131,3 +131,7 @@ PandaForce includes an ACP adapter for the operator-provided Google Antigravity 
 ## Anthropic Claude Code and Claude Agent ACP
 
 Claude Code support uses the operator's original [Claude Code CLI](https://github.com/anthropics/claude-code) and the [Claude Agent ACP adapter](https://github.com/agentclientprotocol/claude-agent-acp). The public images ship the installation script and dependency locks. The operator obtains the CLI and adapter from their upstream distributions. Their own licenses and [Anthropic's Claude Code terms](https://code.claude.com/docs/en/legal-and-compliance) apply.
+
+## Executor provider icons
+
+The executor brand icons include artwork from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/05260484d9f4de68f90cc87a634ae68fa4043efd), copyright (c) 2023 LobeHub, under the MIT license. The full notice is retained in [LICENSES/lobe-icons-MIT.txt](./LICENSES/lobe-icons-MIT.txt).

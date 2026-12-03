@@ -3,10 +3,13 @@ import { mkdtemp, rm, readFile, writeFile, mkdir, readdir, truncate, symlink } f
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
+import historicalInputs from "../fixtures/build-themes/v1.json";
+import { trustedBuildThemeCodec } from "../../src/shared/build-theme-integration/trusted.js";
 import { resourceBuildFixture, resourceBuildArtifact } from "../support/resource-build.js";
 import { ResourceBuildRequest } from "../../src/shared/builds/resources.js";
 import {
   RESOURCE_FRAME_CONTENT_TYPE,
+  RESOURCE_FRAME_HEADER,
   RESOURCE_FRAME_MAX,
   encodeResourceBuild,
 } from "../../src/shared/builds/resource-frame.js";
@@ -193,6 +196,57 @@ test("native disk quotas reject work before admission and forged input payloads 
     await symlink(join(root, "other.bin"), path);
     await expect(store.request(id)).rejects.toThrow();
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("native HTTP admission and stored-frame recovery reject a legacy executable theme with the same error", async () => {
+  const root = await mkdtemp(join(tmpdir(), "native-build-legacy-theme-"));
+  const store = new ExecutionStore(root);
+  const service = new ExecutionService(
+    store,
+    {
+      async run() {
+        throw Error("A mixed transport request cannot run");
+      },
+      async cleanup() {},
+    },
+    () => {},
+    trustedBuildThemeCodec,
+  );
+  const token = "native-legacy-fixture";
+  try {
+    const { request } = await resourceBuildFixture();
+    const native = Buffer.from(encodeResourceBuild(request));
+    const header = Buffer.from(native.subarray(0, RESOURCE_FRAME_HEADER));
+    const oldIndexEnd = RESOURCE_FRAME_HEADER + header.readUInt32BE(8);
+    const theme = JSON.parse(historicalInputs.executable.wire).theme;
+    const index = Buffer.from(
+      JSON.stringify({
+        ...request.descriptor,
+        input: { ...request.descriptor.input, theme },
+      }),
+    );
+    header.writeUInt32BE(index.length, 8);
+    const mixed = Buffer.concat([header, index, native.subarray(oldIndexEnd)]);
+    const id = randomUUID();
+    const handler = executionHandler(service, token);
+    const result = await handler(
+      new Request(`http://executor/v2/builds/${id}`, {
+        method: "PUT",
+        headers: { authorization: "Bearer " + token, "content-type": RESOURCE_FRAME_CONTENT_TYPE },
+        body: mixed,
+      }),
+    );
+    expect(result.status).toBe(400);
+    expect(await result.json()).toEqual({ error: "invalidNativeTheme" });
+    expect(store.ids()).toEqual([]);
+
+    store.createResource(id, request);
+    await writeFile(join(root, "jobs", id, "input.build"), mixed);
+    await expect(store.request(id, service.normalizeTrustedTheme)).rejects.toThrow("invalidNativeTheme");
+  } finally {
+    service.close();
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ProjectError, projectFields } from "../catalog.js";
+import { ProjectError, projectFields } from "../catalog-values.js";
 import type { ProjectSnapshot } from "../../../shared/engine/types.js";
 import { projectCreationHash } from "../../content-access/storage/creation-receipt.js";
 import { ProjectWorkspaceDirectory } from "./directory.js";

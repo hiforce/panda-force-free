@@ -2,6 +2,7 @@
   "bridgeConnectionInterrupted": "The connection to PandaForce was interrupted. The request could not be confirmed.",
   "bridgeInvalidResponse": "PandaForce returned an unreadable response. The request could not be confirmed.",
   "messageNotSentConnectionInterrupted": "The connection was interrupted before your message was sent. Your message has been kept; please try again when the connection returns.",
+  "messageNotSentPreparationTimeout": "The conversation took too long to prepare. Your message was kept and was not sent. Please try again.",
   "couldNotEnableBrowserNotifications": "Could not enable browser notifications",
   "couldNotSubmitTheDecisionTheRequestIsStillWaiting": "Could not submit the decision. The request is still waiting; please retry.",
   "projectNotFound": "Project not found",

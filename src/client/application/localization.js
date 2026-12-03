@@ -1,6 +1,8 @@
-import { SUPPORTED_LOCALES, localizeText, setOpaqueText } from "../i18n.js";
-import { findElement } from "./../dom.js";
-import { refreshSessionSkillLabels } from "../session-skill-labels.js";
+// @ts-check
+
+import { SUPPORTED_LOCALES, localizeText, setOpaqueText } from "../i18n/index.js";
+import { findElement } from "../core/dom.js";
+import { refreshSessionSkillLabels } from "../conversation-presentation/skill-labels.js";
 
 // Refreshes localized UI surfaces while preserving conversation content.
 /** @param {import("./ports.js").FeatureOptions<"viewUpdates" | "$" | "i18n" | "state" | "t", "workspace" | "account" | "models" | "usage" | "notices" | "settings" | "composer", "localization">} options */

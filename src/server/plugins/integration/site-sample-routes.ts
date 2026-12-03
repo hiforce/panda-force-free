@@ -1,16 +1,16 @@
 import type { Route, RouteContext } from "../../http/router.js";
 import type { SiteSampleServicePort } from "../site-sample-service.js";
-import type { SiteBuildArtifacts } from "../../builds/artifacts.js";
+import type { SiteBuildArtifactStore } from "../../builds/runtime/ports.js";
 import { staticSiteSampleRoutes } from "../../builds/integration/sample-routes.js";
-import { pluginRouteProtection } from "./protect.js";
+import { withPluginRoutePolicy } from "./protect.js";
 
 /** Legacy samples keep their actor placement and validation behind the shared static HTTP adapter. */
 export function siteSampleRoutes(
   service: SiteSampleServicePort,
-  artifacts: SiteBuildArtifacts,
+  artifacts: Pick<SiteBuildArtifactStore, "read" | "download">,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  return staticSiteSampleRoutes(
+  const routes = staticSiteSampleRoutes(
     "/api/site-samples",
     {
       lookup: (actor, source) => service.lookup(source, actor),
@@ -23,6 +23,6 @@ export function siteSampleRoutes(
       remove: (actor, id) => service.remove(id, actor),
     },
     artifacts,
-    pluginRouteProtection(owner),
   );
+  return withPluginRoutePolicy(routes, owner);
 }

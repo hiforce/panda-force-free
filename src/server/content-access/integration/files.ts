@@ -1,13 +1,10 @@
-import { createFileDocumentApplication } from "../../documents/files/application.js";
+import type { FileDocumentOptions } from "../../documents/files/application.js";
 import type { ContentAccessAction } from "../contracts.js";
 
-type Application = ReturnType<typeof createFileDocumentApplication>;
 /** Cached application adapters retain no authority; each operation rechecks membership under the project's file lease. */
-export function scopedFileDocuments(
-  options: Omit<
-    Parameters<typeof createFileDocumentApplication>[0],
-    "requireProject" | "principal" | "authorizeUnderLease"
-  >,
+export function scopedFileDocuments<Application>(
+  create: (options: FileDocumentOptions) => Application,
+  options: Omit<FileDocumentOptions, "requireProject" | "principal" | "authorizeUnderLease">,
   authorize: (owner: string, project: string, action: ContentAccessAction) => void | Promise<void>,
 ) {
   const cache = new Map<string, Application>();
@@ -15,7 +12,7 @@ export function scopedFileDocuments(
     const key = owner + ":" + action;
     let application = cache.get(key);
     if (!application) {
-      application = createFileDocumentApplication({
+      application = create({
         ...options,
         principal: () => owner,
         requireProject: (project) => authorize(owner, project, action),

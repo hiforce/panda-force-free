@@ -5,14 +5,14 @@ import type {
   MemorySourcePolicy,
 } from "../../shared/project-memory/contracts.js";
 import { escapeHtml as escape } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { harnessApi } from "../harness/api.js";
-import { localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { runtimeRequest } from "../runtime-access/request.js";
+import { localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import { conversationHref, parseMemorySource } from "./memory-source-link.js";
-import { confirmAction } from "../confirmation-dialog.js";
+import { confirmAction } from "../ui/confirmation-dialog.js";
 
 export function createMemorySourceReader(t: Translate) {
-  const api = harnessApi(t);
+  const api = runtimeRequest(t);
   let active: { host: HTMLElement; key: string; request: AbortController } | undefined;
   const m = (id: MessageId) => messageHtml(id, {}, t);
 

@@ -1,3 +1,5 @@
+// @ts-check
+
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 // Keep migration compatibility at one boundary; public configuration uses PandaForce.
@@ -14,6 +16,7 @@ export function pandaEnvironment(source = process.env) {
 }
 
 // Reuse existing application state during upgrades; never move or delete it.
+/** @param {string} canonical */
 export function existingApplicationPath(canonical) {
   if (existsSync(canonical)) return canonical;
   const legacy = join(dirname(canonical), basename(canonical).replace(/^panda-force/, "codex-webui"));

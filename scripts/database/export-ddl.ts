@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createApplicationDatabaseRegistry } from "../../src/server/database/application-registry.js";
+import { createApplicationDatabaseRegistry } from "../../src/server/application/database/application-registry.js";
 import { migrationChecksum } from "../../src/server/database/registry.js";
 
 /** Exports registered versions only. Missing runtime domains remain visible in readiness, never invented as empty tables. */

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
+import { DocumentNavigationRepository } from "../../src/server/documents/navigation/repository.js";
+import { ProjectDocumentNavigation } from "../../src/server/documents/navigation/service.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { emptyRichBody, type RichDocumentBody } from "../../src/shared/documents/rich-body.js";
 import { contentHash } from "../../src/server/documents/content-hash.js";
@@ -355,6 +357,32 @@ test("operation journal failures roll back content, topology and trash before a 
   expect(deleted.operation.affectedDocumentIds).toEqual([a, c]);
   expect(f.feature.navigation.trash("blocked", trash).operation).toEqual(deleted.operation);
   expect(f.feature.persistence.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+});
+
+test("SQLite cannot commit when a navigation storage method unexpectedly returns a Promise", async () => {
+  const f = await fixture();
+  const id = f.create("Before");
+  const tree = f.feature.navigation.tree("project");
+  const document = f.feature.service.detail(id);
+  const receipts = () => f.feature.persistence.query("SELECT * FROM document_tree_operations ORDER BY id").all();
+  const initial = receipts();
+  const repo = new DocumentNavigationRepository(f.feature.persistence);
+  const record = repo.recordOperation.bind(repo);
+  Object.defineProperty(repo, "recordOperation", {
+    value(...args: Parameters<typeof record>) {
+      record(...args);
+      return Promise.resolve();
+    },
+  });
+  const navigation = new ProjectDocumentNavigation(repo, f.feature.library, f.feature.service);
+  const command = f.command({ documentId: id, title: "During", revision: document.document.revision });
+  expect(() => navigation.rename("owner", command)).toThrow("asynchronous navigation operation");
+  expect(navigation.tree("project")).toEqual(tree);
+  expect(f.feature.service.detail(id)).toEqual(document);
+  expect(receipts()).toEqual(initial);
+  const retried = f.feature.navigation.rename("owner", command);
+  expect(retried.operation.treeVersion).toBe(tree.version + 1);
+  expect(f.feature.navigation.rename("owner", command).operation).toEqual(retried.operation);
 });
 
 test("the active document limit excludes trash and rejects oversized restores without losing their recovery records", async () => {

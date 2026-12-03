@@ -1,18 +1,27 @@
 import type { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
 import type {
   EditorialApplicationIntent,
   EditorialProposal,
   EditorialReceipt,
 } from "../../shared/editorial/contracts.js";
-import { stableJson } from "../../shared/stable-json.js";
 import { EditorialError } from "./errors.js";
 import { migrateEditorial } from "./schema.js";
 import { EditorialHistoryRepository } from "./history/repository.js";
+import type { EditorialProposalStore } from "./ports.js";
 
-const digest = (payload: string) => createHash("sha256").update(payload).digest("hex");
+import {
+  assertEditorialIntentReplay,
+  assertEditorialProposal,
+  editorialPayloadDigest,
+  readEditorialIntent,
+  readEditorialProposal,
+  type EditorialProposalRow,
+  type EditorialReceiptRow,
+  type EditorialStoredPayload,
+} from "./proposal-records.js";
+
 /** Immutable proposals and application intents do not pretend that native source storage shares their transaction. */
-export class EditorialRepository {
+export class EditorialRepository implements EditorialProposalStore {
   private history: EditorialHistoryRepository;
   constructor(private db: Database) {
     migrateEditorial(db);
@@ -45,7 +54,7 @@ export class EditorialRepository {
           owner,
           request,
           payload,
-          digest(payload),
+          editorialPayloadDigest(payload),
           proposal.createdAt,
           proposal.source.projectId ?? null,
         );
@@ -58,47 +67,23 @@ export class EditorialRepository {
   }
   get(owner: string, id: string) {
     const row = this.db
-      .query<{ payload: string; digest: string; documentId: string; sourceProjectId: string | null }, [string, string]>(
+      .query<EditorialProposalRow, [string, string]>(
         "SELECT payload,digest,documentId,sourceProjectId FROM editorial_proposals WHERE id=? AND owner=?",
       )
       .get(id, owner);
-    if (!row) throw new EditorialError("notFound", 404);
-    if (digest(row.payload) !== row.digest) throw new EditorialError("unavailable", 503);
+    assertEditorialProposal(row);
     const application = this.db
-      .query<{ payload: string; digest: string; selection: string }, [string]>(
+      .query<EditorialReceiptRow, [string]>(
         "SELECT payload,digest,selection FROM editorial_applications WHERE proposalId=?",
       )
       .get(id);
-    if (application && digest(application.payload) !== application.digest) throw new EditorialError("unavailable", 503);
-    const proposal = JSON.parse(row.payload) as EditorialProposal,
-      receipt = application ? (JSON.parse(application.payload) as EditorialReceipt) : null;
-    if (
-      proposal?.id !== id ||
-      proposal.source?.documentId !== row.documentId ||
-      (proposal.source.projectId ?? null) !== row.sourceProjectId
-    )
-      throw new EditorialError("unavailable", 503);
-    if (
-      receipt &&
-      (receipt.proposalId !== id ||
-        receipt.digest !== row.digest ||
-        receipt.reviewer !== owner ||
-        stableJson(receipt.source) !== stableJson(proposal.source) ||
-        receipt.applied.documentId !== proposal.source.documentId ||
-        receipt.applied.projectId !== proposal.source.projectId ||
-        !Number.isSafeInteger(receipt.applied.version) ||
-        receipt.applied.version < proposal.source.version ||
-        (receipt.commit !== undefined && !/^[a-f0-9]{40}$/.test(receipt.commit)) ||
-        JSON.stringify(receipt.selected) !== application!.selection)
-    )
-      throw new EditorialError("unavailable", 503);
-    return { proposal, digest: row.digest, receipt, selection: application?.selection || null };
+    return readEditorialProposal(row, application, owner, id);
   }
   apply(receipt: EditorialReceipt, selection: string) {
     const payload = JSON.stringify(receipt);
     this.db
       .query("INSERT INTO editorial_applications(proposalId,selection,payload,digest) VALUES(?,?,?,?)")
-      .run(receipt.proposalId, selection, payload, digest(payload));
+      .run(receipt.proposalId, selection, payload, editorialPayloadDigest(payload));
   }
   list(owner: string, documentId: string, projectId?: string) {
     return this.db
@@ -111,42 +96,23 @@ export class EditorialRepository {
   intent(owner: string, id: string): EditorialApplicationIntent | null {
     const stored = this.get(owner, id),
       row = this.db
-        .query<{ payload: string; digest: string }, [string]>(
+        .query<EditorialStoredPayload, [string]>(
           "SELECT payload,digest FROM editorial_application_intents WHERE proposalId=?",
         )
         .get(id);
-    if (!row) return null;
-    if (digest(row.payload) !== row.digest) throw new EditorialError("unavailable", 503);
-    const intent = JSON.parse(row.payload) as EditorialApplicationIntent;
-    if (
-      intent.proposalId !== id ||
-      intent.digest !== stored.digest ||
-      intent.reviewer !== owner ||
-      stableJson(intent.source) !== stableJson(stored.proposal.source) ||
-      !Number.isSafeInteger(intent.appliedAt) ||
-      intent.appliedAt < 0 ||
-      !Array.isArray(intent.selected) ||
-      !intent.selected.length ||
-      intent.selected.length > 500 ||
-      new Set(intent.selected).size !== intent.selected.length ||
-      intent.selected.some((id) => typeof id !== "string" || !stored.proposal.edits.some((edit) => edit.id === id)) ||
-      JSON.stringify(intent.selected) !== JSON.stringify(intent.selected.toSorted())
-    )
-      throw new EditorialError("unavailable", 503);
-    return intent;
+    return readEditorialIntent(row, stored, owner, id);
   }
   reserve(intent: EditorialApplicationIntent): EditorialApplicationIntent {
     return this.transaction(() => {
       const previous = this.intent(intent.reviewer, intent.proposalId);
       if (previous) {
-        if (previous.digest !== intent.digest || JSON.stringify(previous.selected) !== JSON.stringify(intent.selected))
-          throw new EditorialError("alreadyApplied", 409);
+        assertEditorialIntentReplay(previous, intent);
         return previous;
       }
       const payload = JSON.stringify(intent);
       this.db
         .query("INSERT INTO editorial_application_intents(proposalId,payload,digest) VALUES(?,?,?)")
-        .run(intent.proposalId, payload, digest(payload));
+        .run(intent.proposalId, payload, editorialPayloadDigest(payload));
       return this.intent(intent.reviewer, intent.proposalId)!;
     });
   }

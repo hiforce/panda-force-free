@@ -2,6 +2,7 @@ import {
   mkdtempSync,
   appendFileSync,
   mkdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
   readFileSync,
@@ -35,6 +36,7 @@ export async function createAppFixture({
   usageRollout = false,
   nativeInputHistory = false,
   steerableCodex = false,
+  steeringEchoClientId = true,
   completedTurnNotifications = false,
   rejectEphemeralResumes = false,
   unnamedSessions = false,
@@ -58,11 +60,13 @@ export async function createAppFixture({
   // Keep the project inside the application's existing folder-browsing boundary.
   const artifacts = new URL("../../.artifacts/", import.meta.url).pathname;
   mkdirSync(artifacts, { recursive: true });
-  const dir = mkdtempSync(join(artifacts, "app-fixture-"));
+  const fixturePath = mkdtempSync(join(artifacts, "app-fixture-"));
+  // Runtime credential and workspace checks require the physical directory, even when artifacts are redirected.
+  const dir = realpathSync(fixturePath);
   if (process.env.PANDA_FORCE_TEST_RUN)
     appendFileSync(
       join(process.env.PANDA_FORCE_TEST_RUN, "fixtures.jsonl"),
-      JSON.stringify({ owner: process.pid, suite: process.env.PANDA_FORCE_TEST_SUITE, path: dir }) + "\n",
+      JSON.stringify({ owner: process.pid, suite: process.env.PANDA_FORCE_TEST_SUITE, path: fixturePath }) + "\n",
     );
   const alpha = join(dir, "alpha"),
     beta = join(dir, "beta");
@@ -143,6 +147,7 @@ export async function createAppFixture({
     ftruncateSync(fd, 9 * 1024 * 1024);
     closeSync(fd);
     initial[0].path = path;
+    initial[0].status = { type: "active" };
     initial[0].turns = [
       {
         id: "shared-approval-turn",
@@ -221,6 +226,7 @@ const threadStore=managedHome?join(process.env.CODEX_HOME,'fixture-threads.json'
 const threads=threadStore?(existsSync(threadStore)?JSON.parse(readFileSync(threadStore,'utf8')):[]):${JSON.stringify(initial)};
 const saveThreads=()=>{if(threadStore)writeFileSync(threadStore,JSON.stringify(threads.filter(thread=>!ephemeralThreads.has(thread.id))));};
 const ephemeralThreads=new Set();
+const loadedThreads=new Set(${JSON.stringify(sharedApprovals ? [initial[0].id] : [])});
 const queues=new Map();
 const steerableTurns=new Map();
 const applicationThreads=new Set(), applicationDialogs=new Set(), applicationCalls=new Map(), imageThreads=new Set(), chatThreads=new Set(),memoryThreads=new Set();
@@ -399,20 +405,27 @@ const handleLine=line=>{
     result={goal:null};send({method:'thread/goal/cleared',params:{threadId:p.threadId,turnId:null}});
   }
   else if(m.method==='thread/goal/set'&&goalDb){
+    const waitForResumeRelease=(response)=>{
+      if(p.status!=='active'||!existsSync(${JSON.stringify(join(dir, "goal-resume-wait"))}))return false;
+      unlinkSync(${JSON.stringify(join(dir, "goal-resume-wait"))});
+      const waiting=setInterval(()=>{if(existsSync(${JSON.stringify(join(dir, "goal-resume-release"))})){clearInterval(waiting);unlinkSync(${JSON.stringify(join(dir, "goal-resume-release"))});send(response)}},20);
+      return true;
+    };
     if(p.status==='active'&&existsSync(${JSON.stringify(join(dir, "goal-resume-fail"))})){
-      unlinkSync(${JSON.stringify(join(dir, "goal-resume-fail"))});send({id:m.id,error:{message:'Fixture resume failed'}});return;
+      unlinkSync(${JSON.stringify(join(dir, "goal-resume-fail"))});
+      const failed={id:m.id,error:{message:'Fixture resume failed'}};
+      if(!waitForResumeRelease(failed))send(failed);
+      return;
     }
     const old=goalResult(p.threadId);
     if(!old){send({id:m.id,error:{message:'No goal in fixture'}});return}
     goalDb.query('UPDATE thread_goals SET status=?,objective=?,updated_at_ms=? WHERE thread_id=?').run(p.status??old.status,p.objective??old.objective,Date.now(),p.threadId);
     result={goal:goalResult(p.threadId)};
     send({method:'thread/goal/updated',params:{threadId:p.threadId,turnId:null,goal:result.goal}});
-    if(p.status==='active'&&existsSync(${JSON.stringify(join(dir, "goal-resume-wait"))})){
-      unlinkSync(${JSON.stringify(join(dir, "goal-resume-wait"))});
-      const reply=result;const waiting=setInterval(()=>{if(existsSync(${JSON.stringify(join(dir, "goal-resume-release"))})){clearInterval(waiting);unlinkSync(${JSON.stringify(join(dir, "goal-resume-release"))});send({id:m.id,result:reply})}},20);return;
-    }
+    if(waitForResumeRelease({id:m.id,result}))return;
   }
   else if(m.method==='thread/list'){const offset=Number(p.cursor)||0,limit=p.limit||50;result={data:threads.slice(offset,offset+limit),nextCursor:offset+limit<threads.length?String(offset+limit):null}}
+  else if(m.method==='thread/loaded/list')result={data:[...loadedThreads],nextCursor:null};
   else if(m.method==='thread/start'){
     if(p.model==='fail'){send({id:m.id,error:{message:'Fixture creation failed'}});return}
     const imageRenderer=${Boolean(applicationImage)}&&p.permissions==='panda_image_renderer';
@@ -426,7 +439,7 @@ const handleLine=line=>{
     if(${applicationKnowledge}&&p.dynamicTools?.some(tool=>tool.name==='panda_knowledge_review_decision'))knowledgeThreads.set(thread.id,'review');
     if(${applicationMemory}&&p.dynamicTools?.some(tool=>tool.name==='panda_memory_context'))memoryThreads.add(thread.id);
     if(imageRenderer)imageThreads.add(thread.id);
-    threads.unshift(thread);saveThreads();send({method:'thread/started',params:{thread}});result={thread,...(imageRenderer?{activePermissionProfile:{id:p.permissions},approvalPolicy:'never',cwd:p.cwd}:{})};
+    threads.unshift(thread);loadedThreads.add(thread.id);saveThreads();send({method:'thread/started',params:{thread}});result={thread,...(imageRenderer?{activePermissionProfile:{id:p.permissions},approvalPolicy:'never',cwd:p.cwd}:{})};
   }else if(m.method==='thread/name/set'){
     const thread=threads.find(t=>t.id===p.threadId);
     if(thread){thread.name=p.name;send({method:'thread/name/updated',params:{threadId:p.threadId,threadName:p.name}})}
@@ -437,6 +450,7 @@ const handleLine=line=>{
     const thread=threads.find(t=>t.id===p.threadId);result={thread};
     if(m.method==='thread/resume'){
       if(!thread&&managedHome){send({id:m.id,error:{code:-32600,message:'no rollout found for thread id '+p.threadId}});return;}
+      if(thread)loadedThreads.add(thread.id);
       send({method:'thread/started',params:{thread}});
       if(${sharedApprovals})send({id:'shared-approval',method:'item/commandExecution/requestApproval',params:{threadId:thread.id,turnId:'shared-approval-turn',itemId:'shared-command',command:'printf approval-check',cwd:${JSON.stringify(alpha)},availableDecisions:['accept','decline','acceptForSession']}});
     }
@@ -550,7 +564,7 @@ const handleLine=line=>{
       send({id:m.id,error:{code:-32600,message:'No active turn to steer'}});return;
     }
     const {turn, publish}=active;
-    const item={id:'supplement-'+turn.id,type:'userMessage',content:p.input,clientId:p.clientUserMessageId};
+    const item={id:'supplement-'+turn.id,type:'userMessage',content:p.input,...(${steeringEchoClientId}?{clientId:p.clientUserMessageId}:{})};
     turn.items.push(item);
     publish('item/completed',item);
     send({id:m.id,result:{turnId:turn.id}});
@@ -568,6 +582,7 @@ const handleLine=line=>{
     queues.set(p.threadId,[queuedSubmission]);result={queuedSubmission};
   }else if(m.method==='thread/delete'){
     const index=threads.findIndex(thread=>thread.id===p.threadId);if(index>=0)threads.splice(index,1);
+    loadedThreads.delete(p.threadId);
   }else if(m.method==='thread/queue/list')result={data:queues.get(p.threadId)||[]};
   else if(m.method==='thread/turns/list')result={data:threads.find(thread=>thread.id===p.threadId)?.turns||[]};
   else if(m.method==='thread/items/list'){const records=(threads.find(thread=>thread.id===p.threadId)?.turns||[]).flatMap(turn=>turn.items.map(item=>({turnId:turn.id,item}))).reverse();const cursor=Number(p.cursor)||0;result={data:records.slice(cursor,cursor+1),nextCursor:cursor+1<records.length?String(cursor+1):null}}
@@ -699,6 +714,8 @@ else createInterface({input:process.stdin}).on('line',handleLine);
           PANDA_FORCE_PROJECTLESS: "false",
           HOST: "127.0.0.1",
           PORT: String(port),
+          // Mock engines exercise the protocol without using a host-installed Panda CLI.
+          PANDA_FORCE_CREATION_CALLBACK_MODE: "protocol",
           PANDA_FORCE_PASSWORD: "",
           PANDA_FORCE_ACCESS_TOKEN: freshAdministrator ? "" : "visibility-test",
           ...extraEnvironment({ base, dir }),

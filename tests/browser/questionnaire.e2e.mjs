@@ -14,6 +14,31 @@ try {
   await page.goto(fixture.base + "/task/old-alpha");
   await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
   await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.active?.id === "old-alpha");
+  await page.evaluate(() =>
+    globalThis.__pandaForceDebug.request({
+      id: "legacy-null-options",
+      method: "tool/requestUserInput",
+      params: {
+        threadId: "old-alpha",
+        questions: [{ id: "legacy", question: "What should be reviewed?", options: null }],
+      },
+    }),
+  );
+  const legacy = page.locator('.user-input-card[data-request-id="legacy-null-options"]');
+  await legacy.locator("textarea").fill("Read the test evidence");
+  await page.evaluate(() =>
+    globalThis.__pandaForceDebug.request({
+      id: "legacy-null-options",
+      method: "tool/requestUserInput",
+      params: { threadId: "old-alpha", questions: [{ question: "Malformed update" }] },
+    }),
+  );
+  assert.equal(await legacy.locator("textarea").inputValue(), "Read the test evidence");
+  await page.evaluate(() =>
+    globalThis.__pandaForceDebug.notify("serverRequest/resolved", { requestId: "legacy-null-options" }),
+  );
+  await legacy.waitFor({ state: "detached" });
+  checks.push("A legacy free-text question renders and an invalid update cannot replace the existing draft");
   const request = {
     id: "questionnaire-roundtrip",
     method: "item/tool/requestUserInput",
@@ -68,6 +93,13 @@ try {
     await inbox.locator("[data-question-id=notes] textarea").inputValue(),
     "Mobile approvals and project membership",
   );
+  const focusedAnswer = inbox.locator("[data-question-id=notes] textarea");
+  await focusedAnswer.focus();
+  const originalAnswer = await focusedAnswer.elementHandle();
+  await inbox.evaluate((node) => node.dispatchEvent(new Event("close")));
+  assert(await originalAnswer.evaluate((node) => node.isConnected && document.activeElement === node));
+  await originalAnswer.dispose();
+  checks.push("A delayed close event leaves the reopened inbox and its focused draft intact");
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     assert.equal(await inbox.evaluate((el) => el.scrollWidth > el.clientWidth), false);

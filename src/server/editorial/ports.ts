@@ -4,6 +4,7 @@ import type {
   EditorialProposal,
   EditorialReceipt,
   EditorialSourceRef,
+  EditorialSummary,
 } from "../../shared/editorial/contracts.js";
 
 export interface EditorialSource {
@@ -35,4 +36,34 @@ export interface EditorialCompletion {
 }
 export interface EditorialProcessor {
   prepare(source: EditorialSource): Pick<EditorialProposal, "producer" | "edits" | "truncated">;
+}
+
+export interface StoredEditorialProposal {
+  proposal: EditorialProposal;
+  digest: string;
+  receipt: EditorialReceipt | null;
+  selection: string | null;
+}
+
+export interface EditorialProposalRecords {
+  existing(owner: string, id: string, request: string): StoredEditorialProposal | null;
+  create(owner: string, request: string, proposal: EditorialProposal): StoredEditorialProposal;
+  historyPage(
+    owner: string,
+    documentId: string,
+    before: string | null,
+    projectId?: string,
+  ): {
+    reviews: Omit<EditorialSummary, "stale">[];
+    nextCursor: string | null;
+  };
+  get(owner: string, id: string): StoredEditorialProposal;
+  apply(receipt: EditorialReceipt, selection: string): void;
+  list(owner: string, documentId: string, projectId?: string): string[];
+  intent(owner: string, id: string): EditorialApplicationIntent | null;
+  reserve(intent: EditorialApplicationIntent): EditorialApplicationIntent;
+}
+
+export interface EditorialProposalStore extends EditorialProposalRecords {
+  transaction<T>(work: () => T): T;
 }

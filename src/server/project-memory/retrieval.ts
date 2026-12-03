@@ -1,12 +1,13 @@
+import type { MemoryCandidates } from "../conversation-history/memory.js";
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
 import { affectPriority, associationRanks, prefersPositiveRecall } from "./association.js";
 import type { ProjectMemoryEvidence, MemoryReader } from "./evidence.js";
 import { geographicMemoryRanks } from "./graph/locations.js";
 import { projectSemanticGraph } from "./graph/projection.js";
 import { graphMemoryRanks } from "./graph/traversal.js";
-import type { MaterialCandidates, ProjectMemoryMaterialSearch } from "./material-search.js";
+import type { ProjectMemoryMaterialSearch } from "./material-search.js";
 import { personalRecallMatches } from "./personal-recall.js";
 import {
   compatibleProjectMemory,
@@ -22,14 +23,6 @@ import { indexedMemoryVersion } from "./search-documents.js";
 import type { ProjectMemorySearch } from "./search-index.js";
 import type { ProjectTeamMemory } from "./team.js";
 
-type MemoryCandidates = {
-  projectId: string;
-  hits: ReadonlyMap<string, string>;
-  available: boolean;
-  salt?: string;
-  materials?: MaterialCandidates;
-  associations?: Awaited<ReturnType<ProjectMemorySearch["lookup"]>>;
-};
 const indexedEntry = (entry: Pick<MemoryEntry, "id" | "version">, snapshot?: Pick<MemoryCandidates, "salt" | "hits">) =>
   !!entry.version &&
   !!snapshot?.salt &&
@@ -40,7 +33,7 @@ export class ProjectMemoryRetrieval {
   private readonly reader: MemoryReader;
 
   constructor(
-    private readonly metadata: Pick<HarnessMetadata, "transaction" | "read" | "list">,
+    private readonly metadata: Pick<RecordStore, "transaction" | "read" | "list">,
     private readonly evidence: ProjectMemoryEvidence,
     private readonly team: Pick<ProjectTeamMemory, "catalog">,
     private readonly readableScope: (
@@ -122,7 +115,7 @@ export class ProjectMemoryRetrieval {
   }
 
   async recall(
-    tx: HarnessMetadataTransaction,
+    tx: RecordTransaction,
     conversation: MemoryConversation,
     text: string,
     existing: readonly MemoryRecall[],

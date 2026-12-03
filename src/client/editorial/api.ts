@@ -1,4 +1,4 @@
-import { request } from "../http-client.js";
+import { requestJson } from "../core/http-json.js";
 import type { EditorialDetail, EditorialReceipt, EditorialHistoryPage } from "../../shared/editorial/contracts.js";
 import type { EditorialJob, EditorialProcessingProfile } from "../../shared/editorial/jobs.js";
 
@@ -10,15 +10,8 @@ export class EditorialApiError extends Error {
     super("Editorial request failed");
   }
 }
-async function json<T>(path: string, method = "GET", input?: unknown): Promise<T> {
-  const response = await request(path, {
-    method,
-    ...(input ? { headers: { "content-type": "application/json" }, body: JSON.stringify(input) } : {}),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new EditorialApiError(response.status, payload);
-  return payload as T;
-}
+const json = <T>(path: string, method = "GET", body?: unknown) =>
+  requestJson<T>(path, { method, body, error: (status, payload) => new EditorialApiError(status, payload) });
 export function editorialApiFor(projectId?: string) {
   const query = (fields: Record<string, string>) =>
     new URLSearchParams({ ...fields, ...(projectId === undefined ? {} : { project: projectId }) });

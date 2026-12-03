@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { PublicationConnection } from "../../shared/connections/contracts.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 export function credentialForm(t: Translate, connection: PublicationConnection) {
   return `<form class="delivery-form delivery-credentials" id="publicationCredentialForm"><h4>${m("connections.credentials", undefined, t)}</h4>

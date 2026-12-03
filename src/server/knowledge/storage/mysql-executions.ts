@@ -9,7 +9,7 @@ import {
   type KnowledgeTaskRow,
   type KnowledgeTaskReads,
 } from "../tasks/contracts.js";
-import { type StoredTask } from "./mysql-records.js";
+import { type MySQLStoredTask } from "./mysql-records.js";
 import { generationBudgetFailure } from "./mysql-generation-budget.js";
 /** Owns executions metadata transitions on the application's one transactional connection. */
 export class MySQLKnowledgeTaskExecutions {
@@ -37,7 +37,7 @@ export class MySQLKnowledgeTaskExecutions {
             now,
           ],
         );
-        const found = await this.db.one<StoredTask>(
+        const found = await this.db.one<MySQLStoredTask>(
           `SELECT task.* FROM panda_force_knowledge_tasks task
         WHERE (task.state='queued' OR (task.state='running' AND task.leaseUntil<=?)) AND task.attempts<? AND task.failures<3
         AND NOT EXISTS (SELECT 1 FROM panda_force_knowledge_tasks other WHERE other.owner=task.owner AND other.state='running' AND other.leaseUntil>? AND other.id!=task.id)
@@ -159,7 +159,7 @@ export class MySQLKnowledgeTaskExecutions {
           );
           if (!changed.changes) throw new KnowledgeTaskError("conflict");
           await this.db.execute(
-            "UPDATE panda_force_knowledge_generation_origins SET manual=1 WHERE taskId=? AND owner=?",
+            "UPDATE panda_force_knowledge_generation_origins SET `manual`=1 WHERE taskId=? AND owner=?",
             [id, owner],
           );
           return await this.reads.get(owner, id);

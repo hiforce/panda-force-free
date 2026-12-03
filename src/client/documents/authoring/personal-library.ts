@@ -1,10 +1,11 @@
+import { isRecord } from "../../../shared/records.js";
 import type { MessageId, Translate } from "../../../shared/i18n/messages.js";
 import { creativeKindIcons, creativeKindMessages } from "../../../shared/creative/file-types.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { codexIcon } from "../../codex-icons.js";
-import { readerIcon } from "../../creative/reader-toolbar.js";
-import { localizeAttribute, localizeText, messageAttributes, messageHtml, setMessageHtml } from "../../i18n.js";
-import { storage } from "../../storage.js";
+import { codexIcon } from "../../core/codex-icons.js";
+import { readerIcon } from "../../ui/reader-toolbar.js";
+import { localizeAttribute, localizeText, messageAttributes, messageHtml, setMessageHtml } from "../../i18n/index.js";
+import { storage } from "../../core/storage.js";
 import type { DocumentTreeIndex } from "./tree-model.js";
 import { personalWorkCard } from "./personal-work-card.js";
 
@@ -66,6 +67,8 @@ export class PersonalCreationLibrary {
   trashFiles = false;
   private row: { selector: string; id: string } | undefined;
   private scroll = 0;
+  private routeKey = "";
+  private listKey = "";
   private readonly modeKey: string;
   private readonly modes: Partial<Record<PersonalCategory, "cards" | "list">>;
   constructor(
@@ -75,7 +78,68 @@ export class PersonalCreationLibrary {
   ) {
     this.modeKey = "panda-force-personal-works-view:" + identity;
     const saved = storage.getJson(this.modeKey, {});
-    this.modes = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    this.modes = isRecord(saved)
+      ? Object.fromEntries(
+          Object.entries(saved).filter(
+            (entry): entry is [string, "cards" | "list"] => entry[1] === "cards" || entry[1] === "list",
+          ),
+        )
+      : {};
+  }
+
+  selectCategory(category: PersonalCategory, trashFiles: boolean) {
+    const key = trashFiles ? category + ":files" : category;
+    this.category = category;
+    this.trashFiles = trashFiles;
+    if (this.listKey === key) return false;
+    this.listKey = key;
+    return true;
+  }
+
+  private location() {
+    const url = new URL(location.href);
+    if (url.pathname === "/documents" && url.searchParams.get("project") === "personal") return url;
+    if (url.pathname === "/create" && (url.searchParams.get("view") === "works" || url.searchParams.has("asset")))
+      return url;
+    return null;
+  }
+
+  private addressKey(url: URL) {
+    return JSON.stringify(["category", "document", "asset", "assetVersion"].map((key) => url.searchParams.get(key)));
+  }
+
+  readAddress() {
+    const url = this.location();
+    if (!url) return;
+    const key = this.addressKey(url);
+    if (key === this.routeKey) return;
+    this.routeKey = key;
+    const params = url.searchParams;
+    return {
+      asset: params.get("asset"),
+      version: params.get("assetVersion") || undefined,
+      category: personalCategory(params.get("category")),
+      edit: params.get("edit") === "1",
+    };
+  }
+
+  address(id = "", asset = "", version?: string, push = false) {
+    const url = this.location();
+    if (!url) return;
+    // Keep the works alias recognizable after closing an asset-only deep link.
+    if (url.pathname === "/create") url.searchParams.set("view", "works");
+    url.searchParams.set("category", this.category);
+    for (const [key, value] of [
+      ["document", id],
+      ["asset", asset],
+      ["assetVersion", version],
+      ["edit", ""],
+    ] as const) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    this.routeKey = this.addressKey(url);
+    history[push ? "pushState" : "replaceState"](history.state, "", url);
   }
 
   get view() {

@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { PORTABLE_TEMPLATE_JSON_BYTES } from "../../shared/templates/portable/bundle.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { PluginApiError } from "../plugins/api.js";
 import { inspectCompatibilityTemplate } from "./compatibility-import.js";
 import { inspectPortableTemplates } from "./portable-import.js";

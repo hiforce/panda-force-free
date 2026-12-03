@@ -1,29 +1,74 @@
-import type { ComposerMount } from "../../gadget/system/composer/host.js";
-import type { Translate } from "../../shared/i18n/messages.js";
-import type { DocumentRecord } from "../../shared/documents/contracts.js";
-import type { ProjectDocumentTree } from "../../shared/documents/navigation.js";
-import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, messageHtml, messageAttributes, localizeAttribute, getBrowserI18n } from "../i18n.js";
-import { copyPersonalDocument } from "./document-copy.js";
+import type { ComposerMount } from "../contracts/workbench.js";
+import type { MessageId, Translate } from "../../shared/i18n/messages.js";
+import { getBrowserI18n } from "../i18n/index.js";
+import { copyPersonalDocument } from "../documents/personal-copy.js";
 import { documentTreeApi } from "../documents/authoring/tree-api.js";
 import { DocumentModal } from "../documents/modal.js";
-import { codexIcon } from "../codex-icons.js";
-import type { CreativeAsset } from "../../shared/creative/assets.js";
-import { creativeAssetsApi } from "./assets-api.js";
+import { createLatestRequestGate } from "../core/request-generation.js";
+import { CreativeCatalog } from "./catalog.js";
 import { CreativeCovers } from "./covers.js";
-import { creativeCards, type CreativeCard, type CreativeFilter } from "./cards.js";
-import { LazyCreativeAssetsPanel } from "./assets-lazy.js";
+import type { CreativeFilter } from "./cards.js";
+import { CreativeAssetInteractions } from "./asset-interactions.js";
 import type { ProjectReadAhead } from "./read-ahead.js";
-import {
-  projectCreationBody,
-  projectCreationPath,
-  projectOverviewHeading,
-  updateProjectHeading,
-} from "./project-view.js";
+import { projectCreationPath } from "../../shared/project-creation-route.js";
+import { updateProjectHeading } from "../ui/project-overview.js";
 
-import { projectAssetKind, projectGallery, projectGalleryEmpty, projectGalleryLabel } from "./project-gallery.js";
-import type { ContentProject } from "./contracts.js";
-export type { ContentProject } from "./contracts.js";
+import { projectAssetKind } from "./project-gallery.js";
+import {
+  mountCreativeCatalogControls,
+  renderCreativeWorkspaceCards,
+  renderCreativeWorkspaceShell,
+} from "./workspace-view.js";
+import type { ContentProject } from "../contracts/content-project.js";
+export type { ContentProject } from "../contracts/content-project.js";
+
+function selectedCategory(): CreativeFilter {
+  const kind = new URL(location.href).searchParams.get("kind");
+  return (["image", "slides", "web", "video", "file", "trash"].find((item) => item === kind) ||
+    "all") as CreativeFilter;
+}
+
+type CreativeWorkspaceActions = {
+  expandComposer: () => void;
+  returnToCatalog: () => void;
+  openAsset: (action: "import" | "read" | "copy", id?: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  selectFilter: (filter: CreativeFilter) => void;
+  create: () => Promise<void>;
+  open: (id: string) => void;
+  copy: (id: string) => Promise<void>;
+  more: () => Promise<void>;
+  search: (value: string) => void;
+};
+
+function bindCreativeWorkspaceEvents(host: HTMLElement, actions: CreativeWorkspaceActions) {
+  host.onclick = (event) => {
+    const button = (event.target as Element).closest<HTMLElement>("button");
+    if (!button) return;
+    const menu = button.closest<HTMLDetailsElement>(".project-create-menu");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+    if (button.hasAttribute("data-project-compose")) actions.expandComposer();
+    if (button.hasAttribute("data-project-asset-close")) actions.returnToCatalog();
+    if (button.hasAttribute("data-creative-import") || button.hasAttribute("data-project-import"))
+      void actions.openAsset("import");
+    if (button.dataset.creativeAsset) void actions.openAsset("read", button.dataset.creativeAsset);
+    if (button.dataset.creativeCopyAsset) void actions.openAsset("copy", button.dataset.creativeCopyAsset);
+    if (button.hasAttribute("data-creative-retry")) void actions.refresh();
+    if (button.dataset.creativeFilter) actions.selectFilter(button.dataset.creativeFilter as CreativeFilter);
+    if (button.hasAttribute("data-creative-new")) void actions.create();
+    if (button.dataset.creativeOpen) actions.open(button.dataset.creativeOpen);
+    if (button.dataset.creativeCopy) void actions.copy(button.dataset.creativeCopy);
+    if (button.hasAttribute("data-creative-more")) void actions.more();
+  };
+  host.oninput = (event) => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.matches("[data-creative-search]")) actions.search(input.value);
+  };
+}
+
 /** Owns discovery and navigation only. Editors, creation jobs and file copies remain separate services. */
 export function createCreativeWorkspace(
   t: Translate,
@@ -35,386 +80,153 @@ export function createCreativeWorkspace(
   readAhead?: ProjectReadAhead,
 ) {
   let host: HTMLElement | null = null,
-    epoch = 0,
     query = "",
-    limit = 24,
-    locale = "",
-    followedAsset = "",
-    selectedAsset = "",
-    catalogScroll = 0;
+    locale = "";
   const covers = new CreativeCovers(t);
   let scope = "personal";
-  let tree: ProjectDocumentTree = { projectId: scope, version: 0, nodes: [] };
-  let assets: CreativeAsset[] = [],
-    cursor: string | null = null,
-    filter: CreativeFilter = "all",
-    docsLoaded = false,
-    docsReady = false,
-    assetsLoaded = false,
-    failed = false,
-    contribute = false,
-    originals = true,
-    capabilitiesLoaded = false,
-    paging = false,
-    request: AbortController | null = null;
+  let filter: CreativeFilter = "all";
+  const mounts = createLatestRequestGate();
+  const actions = createLatestRequestGate();
+  let actionAddress = "";
+  const activeAddress = () => location.pathname + location.search;
+  function updateActionAddress() {
+    const address = activeAddress();
+    if (actionAddress === address) return;
+    actionAddress = address;
+    actions.next();
+  }
+  const catalog = new CreativeCatalog((event) => {
+    if (event !== "loaded") cards();
+    const { capabilities, failed } = catalog.snapshot;
+    if (event === "loading") notice(t("documents.loading"));
+    if (event === "loaded")
+      notice(
+        failed
+          ? t("creative.assetLoadFailed")
+          : capabilities?.originals === false
+            ? t("creative.documentOnlyProject")
+            : "",
+        failed,
+      );
+    if (event === "pageFailed") notice(t("creative.assetRefreshNeeded"), true);
+  }, readAhead);
   let composerExpanded = false;
   let composer: ReturnType<ComposerMount> | null = null;
-  const modal = new DocumentModal(t, context === "personal" ? "creativeActionDialog" : "projectCreativeActionDialog"),
-    assetPanel = new LazyCreativeAssetsPanel(t, context + "CreativeAssetsDialog", identity),
-    assetReader = new LazyCreativeAssetsPanel(t, "projectAssetReaderActions", identity);
+  const modal = new DocumentModal(t, context === "personal" ? "creativeActionDialog" : "projectCreativeActionDialog");
   const open = (id: string, edit = false) =>
     navigate(
       scope === "personal"
         ? "/documents?" + new URLSearchParams({ project: scope, document: id, ...(edit ? { edit: "1" } : {}) })
         : projectCreationPath(scope, "document", id, edit),
     );
-  function selectedCategory(): CreativeFilter {
-    const kind = new URL(location.href).searchParams.get("kind");
-    return (["image", "slides", "web", "video", "file", "trash"].find((item) => item === kind) ||
-      "all") as CreativeFilter;
-  }
-  function notice(text: string, failed = false) {
+  let workspaceNotice = { text: "", failed: false };
+  let assetNotice: { message: MessageId; failed: boolean } | null = null;
+  function renderNotice() {
+    const { text, failed } =
+      assetNotice && !workspaceNotice.failed
+        ? { text: t(assetNotice.message), failed: assetNotice.failed }
+        : workspaceNotice;
     const el = host?.querySelector<HTMLElement>("[data-creative-status]");
     if (el) {
       el.textContent = text;
       el.dataset.error = String(failed);
     }
   }
-  function assetPath(id?: string) {
-    const url = new URL(projectCreationPath(scope, filter), location.origin);
-    if (id) url.searchParams.set("asset", id);
-    return url.pathname + url.search;
-  }
-  function followAsset() {
-    if (!host) return;
-    const params = new URL(location.href).searchParams,
-      id = params.get("asset"),
-      version = params.get("assetVersion") || undefined;
-    const gallery = host.querySelector<HTMLElement>("[data-project-gallery]");
-    if (!gallery) {
-      if (id) {
-        const key = JSON.stringify([scope, id, version]);
-        if (key === followedAsset) return;
-        followedAsset = key;
-        const project = scope;
-        void assetPanel
-          .follow(
-            project,
-            id,
-            async () => {
-              if (project === scope && host) await refresh();
-            },
-            version,
-          )
-          .catch(() => notice(t("documents.unavailable"), true));
-      } else if (followedAsset) {
-        followedAsset = "";
-        assetPanel.close();
-      }
-      return;
-    }
-    const reader = gallery.querySelector<HTMLElement>("[data-project-asset-reader]")!;
-    const scroller = gallery.closest<HTMLElement>(".workbench-view");
-    if (!id || filter === "trash") {
-      if (!selectedAsset) return;
-      const previous = selectedAsset;
-      selectedAsset = followedAsset = "";
-      assetReader.close();
-      gallery.removeAttribute("data-open");
-      reader.hidden = true;
-      reader.querySelector("[data-project-asset-content]")!.replaceChildren();
-      reader.querySelector("[data-project-asset-commands]")!.replaceChildren();
-      cards();
-      if (scroller) scroller.scrollTop = catalogScroll;
-      const source = gallery.querySelector<HTMLElement>('[data-creative-asset="' + CSS.escape(previous) + '"]');
-      (source || gallery.querySelector<HTMLElement>("[data-creative-search]"))?.focus({ preventScroll: true });
-      return;
-    }
-    const project = scope,
-      key = JSON.stringify([project, id, version]);
-    if (key === followedAsset) return;
-    if (!selectedAsset) catalogScroll = scroller?.scrollTop ?? 0;
-    selectedAsset = id;
-    followedAsset = key;
-    const existing = assets.find((asset) => asset.id === id);
-    const title = reader.querySelector<HTMLElement>("[data-project-asset-title]")!;
-    title.textContent = existing?.title || t("creative.assetOpening");
-    title.title = title.textContent;
-    reader.dataset.assetKind = existing?.kind || "";
-    gallery.dataset.open = "";
-    reader.hidden = false;
-    cards();
-    if (scroller) scroller.scrollTop = 0;
-    reader.querySelector<HTMLElement>("[data-project-asset-close]")?.focus({ preventScroll: true });
-    const surface = reader.querySelector<HTMLElement>("[data-project-asset-content]")!;
-    const commands = reader.querySelector<HTMLElement>("[data-project-asset-commands]")!;
-    void assetReader
-      .readInline(
-        { project, id, title: title.textContent },
-        surface,
-        title,
-        commands,
-        async () => {
-          if (host?.contains(reader) && followedAsset === key) {
-            navigate(assetPath());
-            await refresh();
-          }
-        },
-        version,
-      )
-      .then((asset) => {
-        if (asset && followedAsset === key) reader.dataset.assetKind = asset.kind;
-      });
+  function notice(text: string, failed = false) {
+    workspaceNotice = { text, failed };
+    renderNotice();
   }
   async function create() {
-    if (!docsReady || !contribute) return;
-    const sourceScope = scope,
-      target = host,
-      generation = epoch;
-    const response = await documentTreeApi.commit({
-      id: crypto.randomUUID(),
-      projectId: scope,
-      treeVersion: tree.version,
-      intent: {
-        kind: "create",
-        title: t("documents.untitled"),
-        locale: document.documentElement.lang || "en",
-        parentId: null,
-      },
-    });
-    if (generation !== epoch || host !== target || scope !== sourceScope) return;
-    open(response.operation.documentId, true);
+    const { documents, capabilities, tree } = catalog.snapshot;
+    if (documents !== "ready" || !capabilities?.contribute) return;
+    const generation = actions.current;
+    const address = activeAddress();
+    const isCurrent = () => actions.isCurrent(generation) && address === activeAddress();
+    try {
+      const response = await documentTreeApi.commit({
+        id: crypto.randomUUID(),
+        projectId: scope,
+        treeVersion: tree.version,
+        intent: {
+          kind: "create",
+          title: t("documents.untitled"),
+          locale: document.documentElement.lang || "en",
+          parentId: null,
+        },
+      });
+      if (isCurrent()) open(response.operation.documentId, true);
+    } catch {
+      if (isCurrent()) void refresh();
+    }
   }
   function cards() {
-    if (!host) return;
-    const list: CreativeCard[] = [
-      ...(filter === "all" || filter === "document"
-        ? tree.nodes.map((n) => ({ kind: "document" as const, value: n.document }))
-        : []),
-      ...assets
-        .filter(
-          (asset) =>
-            (filter === "trash" ? ["trashed", "purging"].includes(asset.state) : asset.state === "saved") &&
-            (filter === "all" || filter === "trash" || filter === asset.kind),
-        )
-        .map((value) => ({ kind: "asset" as const, value })),
-    ]
-      .filter(({ value }) => value.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-      .sort((a, b) => b.value.updatedAt - a.value.updatedAt);
-    const grid = host.querySelector<HTMLElement>("[data-creative-grid]")!;
-    const layout =
-      scope === "personal" || (!selectedAsset && (filter === "image" || filter === "slides")) ? "tiles" : "rows";
-    grid.dataset.galleryLayout = layout;
-    grid.dataset.galleryCategory = filter;
-    const status =
-      !docsLoaded || !assetsLoaded
-        ? "documents.loading"
-        : failed
-          ? "creative.assetLoadFailed"
-          : cursor
-            ? "creative.assetMoreAvailable"
-            : query
-              ? "creative.assetNoMatches"
-              : "";
-    setMessageHtml(
-      grid,
-      creativeCards(t, list.slice(0, limit), scope === "personal", layout, selectedAsset) ||
-        (scope !== "personal" && capabilitiesLoaded && !status
-          ? projectGalleryEmpty(t, filter, contribute && originals)
-          : `<p class="resource-empty">${e(t(status || (filter === "trash" ? "creative.assetTrashEmpty" : "creative.empty")))}</p>`),
-    );
-    covers.render(grid);
-    const more = host.querySelector<HTMLButtonElement>("[data-creative-more]")!;
-    more.hidden = list.length <= limit && !cursor;
-    more.disabled = paging;
-    host
-      .querySelector("[data-creative-grid]")!
-      .setAttribute("aria-busy", String(!docsLoaded || !assetsLoaded || paging));
-    host.querySelector<HTMLButtonElement>("[data-creative-new]")!.disabled = !contribute || !docsReady;
-    host.querySelector<HTMLButtonElement>("[data-creative-import]")!.disabled = !contribute || !originals;
-    host.querySelector<HTMLButtonElement>("[data-creative-import]")!.hidden =
-      filter === "trash" || !capabilitiesLoaded || !originals;
-    host.querySelector<HTMLButtonElement>("[data-creative-new]")!.hidden = filter === "trash";
-    host.querySelector<HTMLButtonElement>("[data-creative-retry]")!.hidden = !failed;
-    host.querySelector<HTMLElement>("[data-system-composer]")!.hidden =
-      filter === "trash" || (scope !== "personal" && (filter !== "all" || !composerExpanded));
-    const projectMenu = host.querySelector<HTMLElement>(".project-create-menu");
-    if (projectMenu) projectMenu.hidden = filter !== "all";
-    const upload = host.querySelector<HTMLButtonElement>(".project-gallery-upload");
-    if (upload) {
-      upload.hidden = !projectAssetKind(filter) || !originals;
-      upload.disabled = !capabilitiesLoaded || !contribute;
-    }
-    const trash = host.querySelector<HTMLAnchorElement>("[data-project-trash]");
-    if (trash) trash.hidden = filter !== "all" || !originals || Boolean(selectedAsset);
-    host.querySelector("[data-creative-library]")!.textContent = t(
-      filter === "trash"
-        ? "creative.assetFileTrash"
-        : scope === "personal"
-          ? "creative.assetLibrary"
-          : projectGalleryLabel(filter),
-    );
-    for (const control of host.querySelectorAll<HTMLElement>("[data-creative-filter]")) {
-      const selected = control.dataset.creativeFilter === filter;
-      const unavailable = ["slides", "web", "trash"].includes(control.dataset.creativeFilter ?? "") && !originals;
-      if (control instanceof HTMLAnchorElement) {
-        if (selected) control.setAttribute("aria-current", "page");
-        else control.removeAttribute("aria-current");
-        control.hidden = false;
-      } else {
-        control.setAttribute("aria-pressed", String(selected));
-        control.hidden =
-          unavailable ||
-          (["slides", "web", "trash"].includes(control.dataset.creativeFilter ?? "") && !capabilitiesLoaded);
-      }
-    }
+    if (host)
+      renderCreativeWorkspaceCards({
+        host,
+        t,
+        scope,
+        filter,
+        query,
+        selectedAsset: assetInteractions.selectedId,
+        composerExpanded,
+        catalog: catalog.snapshot,
+        covers,
+      });
   }
   getBrowserI18n().subscribe(() => {
     if (!host) return;
     locale = document.documentElement.lang;
     composer?.update();
     cards();
-    notice(failed ? t("creative.assetLoadFailed") : !docsLoaded || !assetsLoaded ? t("documents.loading") : "", failed);
+    const { failed, documents, assetsLoaded } = catalog.snapshot;
+    notice(
+      failed ? t("creative.assetLoadFailed") : documents === "loading" || !assetsLoaded ? t("documents.loading") : "",
+      failed,
+    );
   });
-  async function refresh() {
-    const generation = ++epoch,
-      project = scope,
-      state = filter === "trash" ? "trashed" : "saved";
-    request?.abort();
-    const assetKind = scope === "personal" ? undefined : projectAssetKind(filter);
-    const skipTree = filter === "trash" || Boolean(assetKind);
-    if (skipTree) readAhead?.cancel();
-    const prepared = skipTree ? null : readAhead?.take(project);
-    request = prepared?.controller ?? new AbortController();
-    const signal = request.signal;
-    docsLoaded = skipTree;
-    docsReady = false;
-    assetsLoaded = false;
-    failed = false;
-    contribute = false;
-    capabilitiesLoaded = false;
-    originals = true;
-    assets = [];
-    cursor = null;
-    paging = false;
-    cards();
-    notice(t("documents.loading"));
-    const live = () => generation === epoch && !!host && !signal.aborted;
-    await Promise.allSettled([
-      skipTree
-        ? Promise.resolve()
-        : (prepared?.tree ?? documentTreeApi.read(project, signal))
-            .then((value) => {
-              if (live()) {
-                tree = value;
-                docsLoaded = true;
-                docsReady = true;
-                cards();
-              }
-            })
-            .catch(() => {
-              if (live()) {
-                docsLoaded = true;
-                failed = true;
-                cards();
-              }
-            }),
-      (prepared?.assets ?? creativeAssetsApi.list(project, undefined, signal, state, assetKind))
-        .then((value) => {
-          if (live()) {
-            assets = value.assets;
-            cursor = value.nextCursor;
-            assetsLoaded = true;
-            cards();
-          }
-        })
-        .catch(() => {
-          if (live()) {
-            assetsLoaded = true;
-            failed = true;
-            cards();
-          }
-        }),
-      (prepared?.capabilities ?? creativeAssetsApi.capabilities(project, signal))
-        .then((value) => {
-          if (live()) {
-            contribute = value.contribute;
-            originals = value.originals !== false;
-            capabilitiesLoaded = true;
-            cards();
-          }
-        })
-        .catch(() => {
-          if (live()) {
-            failed = true;
-            cards();
-          }
-        }),
-    ]);
-    if (live())
-      notice(failed ? t("creative.assetLoadFailed") : !originals ? t("creative.documentOnlyProject") : "", failed);
+  const refresh = () =>
+    catalog.refresh({
+      project: scope,
+      state: filter === "trash" ? "trashed" : "saved",
+      kind: scope === "personal" ? undefined : projectAssetKind(filter),
+    });
+  const assetInteractions: CreativeAssetInteractions = new CreativeAssetInteractions(t, identity, context, {
+    context: () => ({ host, project: scope, filter }),
+    findAsset: (id) => catalog.snapshot.assets.find((asset) => asset.id === id),
+    navigate,
+    refresh,
+    render: cards,
+    notice: (message, failed = false) => {
+      assetNotice = message ? { message, failed } : null;
+      renderNotice();
+    },
+  });
+  async function copy(id: string) {
+    const document = catalog.snapshot.tree.nodes.find((node) => node.documentId === id)?.document;
+    if (!document) return;
+    const generation = mounts.current;
+    if ((await copyPersonalDocument(modal, t, document, projects())) && mounts.isCurrent(generation))
+      notice(t("creative.copyDone"));
   }
-  async function more() {
-    if (paging) return;
-    limit += 24;
-    if (!cursor) {
-      cards();
-      return;
-    }
-    const generation = epoch,
-      project = scope;
-    paging = true;
-    cards();
-    try {
-      const page = await creativeAssetsApi.list(
-        project,
-        cursor,
-        request?.signal,
-        filter === "trash" ? "trashed" : "saved",
-        scope === "personal" ? undefined : projectAssetKind(filter),
-      );
-      if (generation !== epoch || !host) return;
-      assets = [...new Map([...assets, ...page.assets].map((value) => [value.id, value])).values()];
-      cursor = page.nextCursor;
-    } catch {
-      if (generation === epoch) {
-        failed = true;
-        notice(t("creative.assetRefreshNeeded"), true);
-      }
-    } finally {
-      if (generation === epoch) {
-        paging = false;
-        cards();
-      }
-    }
+  function expandComposer() {
+    composerExpanded = true;
+    const pane = host?.querySelector<HTMLElement>("[data-system-composer]");
+    if (pane) pane.hidden = false;
+    composer?.update();
+    const prompt = pane?.querySelector<HTMLElement>("textarea");
+    if (prompt) prompt.focus();
+    else pane?.scrollIntoView({ block: "nearest" });
   }
-  async function assetAction(action: "import" | "read" | "copy", id?: string) {
-    const asset = assets.find((candidate) => candidate.id === id);
-    if (action === "read" && asset?.state === "saved" && scope !== "personal") {
-      navigate(assetPath(asset.id));
-      return;
+  function selectFilter(next: CreativeFilter) {
+    const previous = filter;
+    filter = next;
+    if (previous !== filter) {
+      actions.next();
+      assetInteractions.clearModalNotice();
     }
-    const project = scope,
-      surface = host;
-    notice(t("documents.loading"));
-    try {
-      await assetPanel.open(
-        action,
-        project,
-        asset,
-        async () => {
-          if (host === surface && project === scope) await refresh();
-        },
-        action === "import" && scope !== "personal" ? projectAssetKind(filter) : undefined,
-      );
-    } catch {
-      if (host === surface && project === scope) notice(t("documents.unavailable"), true);
-      return;
-    }
-    if (host === surface && project === scope) notice("");
-  }
-  async function copy(document: DocumentRecord) {
-    if (await copyPersonalDocument(modal, t, document, projects())) notice(t("creative.copyDone"));
+    catalog.resetLimit();
+    if ((previous === "trash") !== (filter === "trash")) void refresh();
+    else cards();
   }
   return {
     show(target: HTMLElement, project = "personal") {
@@ -424,6 +236,7 @@ export function createCreativeWorkspace(
         locale === document.documentElement.lang &&
         target.querySelector(".creative-workspace")
       ) {
+        updateActionAddress();
         if (project !== "personal") {
           const details = projects().find((item) => item.id === project);
           if (details) updateProjectHeading(target, details.name);
@@ -432,6 +245,7 @@ export function createCreativeWorkspace(
           }
           const next = selectedCategory();
           if (next !== filter) {
+            assetInteractions.clearModalNotice();
             filter = next;
             const picker = target.querySelector<HTMLSelectElement>("#projectCreationCategory");
             if (picker) {
@@ -439,154 +253,64 @@ export function createCreativeWorkspace(
                 option.hidden = option.value !== next;
               picker.value = next;
             }
-            limit = 24;
+            catalog.resetLimit();
             void refresh();
           }
         }
         composer?.update();
-        followAsset();
+        assetInteractions.follow();
         return;
       }
-      request?.abort();
+      const generation = mounts.next();
+      actions.next();
+      actionAddress = activeAddress();
+      catalog.reset(project);
       covers.close();
-      assetPanel.close();
-      assetReader.close();
-      selectedAsset = followedAsset = "";
-      catalogScroll = 0;
+      assetInteractions.reset();
       modal.close();
       composer?.dispose();
       composer = null;
-      epoch++;
       scope = project;
-      tree = { projectId: scope, version: 0, nodes: [] };
       locale = document.documentElement.lang;
       host = target;
       query = "";
-      limit = 24;
-      assets = [];
-      cursor = null;
+      workspaceNotice = { text: "", failed: false };
       filter = project === "personal" ? "all" : selectedCategory();
       composerExpanded = false;
-      docsLoaded = false;
-      assetsLoaded = false;
-      contribute = false;
-      paging = false;
-      const newButton = `<button type="button" class="wb-button" data-creative-new>${codexIcon("plus")}${messageHtml(scope === "personal" ? "creative.new" : "documents.newDocument", {}, t)}</button>`;
-      const heading =
-        scope === "personal"
-          ? `<header class="resource-heading"><div><h1 data-creative-heading>${messageHtml("creative.myWork", {}, t)}</h1><p>${messageHtml("creative.createHint", {}, t)}</p></div><div class="creative-heading-actions">${newButton}</div></header>`
-          : projectOverviewHeading(
-              t,
-              scope,
-              projects().find((p) => p.id === scope),
-            );
-      const projectActions = `<div class="project-creation-actions"><details class="project-create-menu"><summary class="wb-button primary">${codexIcon("plus")}${messageHtml("creative.new", {}, t)}</summary><div class="creative-heading-actions"><button type="button" class="wb-button" data-project-compose>${messageHtml("creation.trigger", {}, t)}</button>${newButton}</div></details><button type="button" class="wb-button primary project-gallery-upload" data-project-import hidden ${messageAttributes("aria-label", "creative.assetImport", {}, t)}>${codexIcon("fileInput")}<span>${messageHtml("creative.assetImport", {}, t)}</span></button></div>`;
-      const personalList = `<div class="creative-list-heading"><h2 data-creative-library>${messageHtml("creative.recent", {}, t)}</h2><label class="resource-search">${codexIcon("search")}<input type="search" data-creative-search ${messageAttributes("placeholder", "creative.search", {}, t)} ${messageAttributes("aria-label", "creative.search", {}, t)}></label></div><p role="status" data-creative-status></p><div class="creative-grid" data-creative-grid></div><button type="button" class="wb-button" data-creative-more hidden>${messageHtml("templates.loadMore", {}, t)}</button>`;
-      const content =
-        scope === "personal"
-          ? `<div data-system-composer></div>${personalList}`
-          : projectCreationBody(
-              t,
-              scope,
-              filter,
-              projectActions,
-              `<div data-system-composer hidden></div>${projectGallery(t, scope)}`,
-            );
-      setMessageHtml(
+      renderCreativeWorkspaceShell(
         host,
-        `<section class="creative-workspace ${scope === "personal" ? "" : "project-overview project-creation-gallery"}">${heading}${content}</section>`,
+        t,
+        scope,
+        filter,
+        project === "personal" ? undefined : projects().find((item) => item.id === project),
       );
       composer = mountComposer(
         host.querySelector<HTMLElement>("[data-system-composer]")!,
         scope,
         () => {
-          if (host === target && scope === project) void refresh();
+          if (mounts.isCurrent(generation)) void refresh();
         },
         { activity: context === "personal" },
       );
-      const importButton = document.createElement("button");
-      importButton.type = "button";
-      importButton.className = "wb-button";
-      importButton.dataset.creativeImport = "";
-      importButton.disabled = true;
-      setMessageHtml(importButton, `${codexIcon("fileInput")}${messageHtml("creative.assetImport", {}, t)}`);
-      host.querySelector(".creative-heading-actions")!.prepend(importButton);
-      const search = host.querySelector<HTMLInputElement>("[data-creative-search]")!;
-      localizeAttribute(search, "placeholder", "creative.assetSearchLoaded", {}, t);
-      localizeAttribute(search, "aria-label", "creative.assetSearchLoaded", {}, t);
-      const filters = document.createElement("nav"),
-        retry = document.createElement("button");
-      filters.className = "creative-filters";
-      filters.setAttribute("aria-label", t("creative.assetContentType"));
-      setMessageHtml(
-        filters,
-        (["all", "document", "image", "video", "slides", "web", "file", "trash"] as const)
-          .map(
-            (kind) =>
-              `<button type="button" class="wb-button" data-creative-filter="${kind}" aria-pressed="${kind === "all"}">${messageHtml(kind === "trash" ? "creative.assetFileTrash" : `creative.${kind}`, {}, t)}</button>`,
-          )
-          .join(""),
-      );
-      retry.type = "button";
-      retry.className = "wb-button";
-      retry.dataset.creativeRetry = "";
-      retry.hidden = true;
-      setMessageHtml(retry, messageHtml("creative.retry", {}, t));
-      if (scope === "personal") host.querySelector("[data-creative-grid]")!.before(filters);
-      host.querySelector("[data-creative-grid]")!.before(retry);
-      host.onclick = (event) => {
-        const b = (event.target as Element).closest<HTMLElement>("button");
-        if (!b) return;
-        const menu = b.closest<HTMLDetailsElement>(".project-create-menu");
-        if (menu) {
-          menu.open = false;
-          menu.querySelector("summary")?.focus();
-        }
-        if (b.hasAttribute("data-project-compose")) {
-          composerExpanded = true;
-          const pane = host?.querySelector<HTMLElement>("[data-system-composer]");
-          if (pane) pane.hidden = false;
-          composer?.update();
-          const prompt = pane?.querySelector<HTMLElement>("textarea");
-          if (prompt) prompt.focus();
-          else pane?.scrollIntoView({ block: "nearest" });
-        }
-        if (b.hasAttribute("data-project-asset-close")) navigate(assetPath());
-        if (b.hasAttribute("data-creative-import") || b.hasAttribute("data-project-import")) void assetAction("import");
-        if (b.dataset.creativeAsset) void assetAction("read", b.dataset.creativeAsset);
-        if (b.dataset.creativeCopyAsset) void assetAction("copy", b.dataset.creativeCopyAsset);
-        if (b.hasAttribute("data-creative-retry")) void refresh();
-        if (b.dataset.creativeFilter) {
-          const previous = filter;
-          filter = b.dataset.creativeFilter as CreativeFilter;
-          limit = 24;
-          if ((previous === "trash") !== (filter === "trash")) void refresh();
-          else cards();
-        }
-        if (b.hasAttribute("data-creative-new")) void create().catch(() => void refresh());
-        if (b.dataset.creativeOpen) open(b.dataset.creativeOpen);
-        if (b.dataset.creativeCopy) {
-          const doc = tree.nodes.find((n) => n.documentId === b.dataset.creativeCopy)?.document;
-          if (doc) void copy(doc);
-        }
-        if (b.hasAttribute("data-creative-more")) {
-          void more();
-        }
-      };
-      host.querySelector("[data-project-asset-reader]")?.addEventListener("keydown", (event) => {
-        if (event instanceof KeyboardEvent && event.key === "Escape" && !event.defaultPrevented) {
-          event.preventDefault();
-          navigate(assetPath());
-        }
-      });
-      host.oninput = (event) => {
-        if ((event.target as Element).matches("[data-creative-search]")) {
-          query = (event.target as HTMLInputElement).value;
+      mountCreativeCatalogControls(host, t, scope === "personal");
+      bindCreativeWorkspaceEvents(host, {
+        expandComposer,
+        returnToCatalog: () => assetInteractions.returnToCatalog(),
+        openAsset: (action, id) => assetInteractions.open(action, id),
+        refresh,
+        selectFilter,
+        create,
+        open,
+        copy,
+        more: () => catalog.more(),
+        search(value) {
+          query = value;
           cards();
-        }
-      };
+        },
+      });
+      assetInteractions.bindEscape(host);
       void refresh();
-      followAsset();
+      assetInteractions.follow();
     },
     hide() {
       if (host) {
@@ -594,18 +318,15 @@ export function createCreativeWorkspace(
         host.oninput = null;
         host.onchange = null;
       }
-      epoch++;
+      mounts.next();
+      actions.next();
+      catalog.close();
       covers.close();
-      request?.abort();
-      assetPanel.close();
-      assetReader.close();
-      selectedAsset = "";
-      paging = false;
+      assetInteractions.reset();
       host = null;
       composer?.dispose();
       composer = null;
       modal.close();
-      followedAsset = "";
     },
   };
 }

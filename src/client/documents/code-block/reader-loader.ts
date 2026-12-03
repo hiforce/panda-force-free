@@ -1,7 +1,7 @@
-import { isModuleNetworkError } from "../module-network-error.js";
-import { DocumentRuntimeLoader } from "../runtime-loader.js";
+import { isModuleNetworkError } from "../../core/module-network-error.js";
+import { LazyRuntime } from "../../core/lazy-runtime.js";
 import { prepareDocumentModule } from "../module-transfer.js";
-const reader = new DocumentRuntimeLoader({
+const reader = new LazyRuntime({
   isTransferFailure: isModuleNetworkError,
   prime: (entry) =>
     prepareDocumentModule(entry ? "/document-code-runtime.bundle.js?retry=1" : "/document-code-runtime.bundle.js"),

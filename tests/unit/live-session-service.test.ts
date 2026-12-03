@@ -10,6 +10,21 @@ const line = (type: string, payload: any, timestamp = "2026-08-11T06:26:25.000Z"
   JSON.stringify({ timestamp, type, payload }) + "\n";
 
 describe("Desktop-style live session reader", () => {
+  test("keeps unkeyed legacy questions in the historical supplement only", () => {
+    const state = parseRollout(
+      line("event_msg", { type: "task_started", turn_id: "missing-id" }) +
+        line("response_item", {
+          type: "function_call",
+          name: "request_user_input_async",
+          arguments: JSON.stringify({ questions: [{ title: "Incomplete record" }] }),
+        }),
+    );
+    expect(state.turn?.items).toEqual([]);
+    expect(state.questionTurns.get("missing-id")?.items).toEqual([
+      expect.objectContaining({ type: "dynamicToolCall", tool: "request_user_input_async" }),
+    ]);
+    expect(state.questionTurns.get("missing-id")?.items[0].id).toBeUndefined();
+  });
   test("reads a bounded tail of a multi-GB journal and continues incrementally", () => {
     const directory = mkdtempSync(join(tmpdir(), "codex-large-live-")),
       path = join(directory, "rollout.jsonl");

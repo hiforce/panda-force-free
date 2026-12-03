@@ -4,7 +4,7 @@ import {
   defaultSkillWorkspace,
   SkillWorkspaceError,
   type SkillWorkspaceSnapshot,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 import { storedWorkspace } from "./snapshot.js";
 import { mysqlInteger } from "../database/mysql-model.js";
 import type { SkillWorkspaceRepository } from "./ports.js";

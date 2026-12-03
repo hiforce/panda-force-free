@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat } from "node:fs/promises";
+import type { MySQLModel } from "./mysql-model.js";
 
 export type MigrationValue = string | number | null | Uint8Array;
 export interface MigrationTable {
@@ -15,6 +16,59 @@ export interface MigrationTable {
   optional?: boolean;
   project(row: Record<string, MigrationValue>): MigrationValue[];
 }
+type ReadColumn = (column: string, row: Readonly<Record<string, MigrationValue>>) => MigrationValue | undefined;
+
+interface ModelMigrationOptions {
+  rowSequenceFromRowId?: boolean;
+  readColumn?: ReadColumn;
+}
+
+/** Preserve the table definition and its ordering, which are part of the resumable migration hash. */
+export function mysqlModelMigrationTable(
+  model: MySQLModel,
+  { rowSequenceFromRowId = false, readColumn = (column, row) => row[column] }: ModelMigrationOptions = {},
+): MigrationTable {
+  const prefix = "panda_force_";
+  const primary = model.indexes.find((index) => index.name === "PRIMARY");
+  if (!model.name.startsWith(prefix) || !primary?.columns.length) throw new DataMigrationError("invalidMigrationTable");
+  const columns = model.columns.map((column) => column.name);
+  const numericColumns = model.columns.filter((column) => /int/.test(column.type)).map((column) => column.name);
+  const numeric = new Set(numericColumns);
+  return {
+    source: model.name.slice(prefix.length),
+    target: model.name,
+    columns,
+    sourceKeys: primary.columns,
+    targetKeys: primary.columns,
+    numericColumns,
+    project: (row) =>
+      columns.map((column) => {
+        const source = rowSequenceFromRowId && column === "rowSequence" ? "__cursor" : column;
+        const value = readColumn(source, row);
+        if (value === null || value === undefined) return null;
+        if (!numeric.has(column)) return value;
+        const integer = Number(value);
+        if (!Number.isSafeInteger(integer)) throw Error("migrationNumericOverflow");
+        return integer;
+      }),
+  };
+}
+
+/** Validate schema and relationships on the frozen bytes before opening a target migration. */
+export function validateFrozenSQLiteSchema(
+  path: string,
+  { version, versionError, referenceError }: { version: number; versionError: string; referenceError?: string },
+): void {
+  const source = new Database(path, { readonly: true, strict: true });
+  try {
+    if (source.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version !== version)
+      throw Error(versionError);
+    if (referenceError && source.query("PRAGMA foreign_key_check").get()) throw Error(referenceError);
+  } finally {
+    source.close();
+  }
+}
+
 export interface MigrationProgress {
   module: string;
   table: string;
@@ -30,6 +84,16 @@ export const largeContentMigrationLimits: MigrationLimits = {
   maxRecordBytes: 32 * 1024 * 1024,
   maxBatchBytes: 48 * 1024 * 1024,
 };
+type SQLiteMigration = Parameters<typeof migrateSQLiteModule>[0];
+
+/** Binds converter identity and schema to a runner that receives a frozen SQLite snapshot. */
+export function bindSQLiteSnapshotMigration(
+  definition: Pick<SQLiteMigration, "module" | "converterVersion" | "tables" | "limits">,
+) {
+  return (options: Pick<SQLiteMigration, "sql" | "snapshotPath" | "migrationId" | "progress">) =>
+    migrateSQLiteModule({ ...options, ...definition });
+}
+
 const migrationLimits = (limits: MigrationLimits = {}) => {
   const maxRecordBytes = limits.maxRecordBytes ?? 1024 * 1024,
     maxBatchBytes = limits.maxBatchBytes ?? 2 * 1024 * 1024;
@@ -63,6 +127,141 @@ const identifier = (value: string) => {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(value)) throw new DataMigrationError("invalidMigrationTable");
   return "`" + value + "`";
 };
+
+function readSourceBatch(
+  source: Database,
+  table: MigrationTable,
+  cursor: number,
+  module: string,
+  {
+    maxRecordBytes,
+    batchBudget,
+    maxAllowedPacket,
+  }: {
+    maxRecordBytes: number;
+    batchBudget: number;
+    maxAllowedPacket: number;
+  },
+) {
+  const batch: MigrationValue[][] = [];
+  let bytes = 0,
+    last = cursor;
+  // Iterate rather than materializing one hundred potentially large bodies.
+  const candidates = source.prepare<Record<string, MigrationValue>, [number]>(
+    `SELECT CAST(rowid AS TEXT) AS __cursor,* FROM ${identifier(table.source)} WHERE rowid>? ORDER BY rowid LIMIT 100`,
+  );
+  try {
+    for (const row of candidates.iterate(cursor)) {
+      const nextCursor = Number(row.__cursor);
+      if (!Number.isSafeInteger(nextCursor)) throw new DataMigrationError("migrationNumericOverflow");
+      if (nextCursor <= last) throw new DataMigrationError("migrationVerificationFailed");
+      const values = table.project({ ...row, __cursor: nextCursor });
+      if (
+        values.length !== table.columns.length ||
+        values.some(
+          (v) =>
+            v !== null &&
+            !(v instanceof Uint8Array) &&
+            typeof v !== "string" &&
+            (typeof v !== "number" || !Number.isSafeInteger(v)),
+        )
+      )
+        throw new DataMigrationError("invalidMigrationRecord");
+      const recordBytes = Buffer.byteLength(signature(values)),
+        size = recordBytes + values.length * 16 + 128;
+      if (recordBytes > maxRecordBytes)
+        throw new DataMigrationError("migrationRecordTooLarge", { module, table: table.target, recordBytes });
+      if (size > batchBudget)
+        throw new DataMigrationError("migrationPacketLimitTooSmall", {
+          module,
+          table: table.target,
+          requiredBytes: size + 65536,
+          maxAllowedPacket,
+        });
+      if (batch.length && bytes + size > batchBudget) break;
+      batch.push(values.map((value) => (value instanceof Uint8Array ? new Uint8Array(value) : value)));
+      bytes += size;
+      last = nextCursor;
+    }
+  } finally {
+    candidates.finalize();
+  }
+  return { batch, last };
+}
+
+async function verifyTargetRows(
+  sql: SQL,
+  table: MigrationTable,
+  module: string,
+  batchBudget: number,
+  sourceCount: number,
+) {
+  const targetDigest = createHash("sha256");
+  const keyColumns = table.targetKeys.map(identifier).join(",");
+  const columns = table.columns.map(identifier).join(",");
+  const tableName = identifier(table.target);
+  const sizeExpression = table.columns.map((column) => `COALESCE(OCTET_LENGTH(${identifier(column)}),0)`).join("+");
+  let targetCount = 0,
+    lastKey: (MigrationValue | bigint)[] = [];
+  // Every page must consume rows. Allow one final key probe to detect extras.
+  for (let page = 0; page <= sourceCount; page++) {
+    const keySql = lastKey.length ? `WHERE (${keyColumns}) > (${lastKey.map(() => "?").join(",")})` : "";
+    // Read only keys and lengths before loading payloads, so verification is
+    // bounded by bytes as well as row count for both text and binary bodies.
+    const candidates = await sql.unsafe(
+      `SELECT ${keyColumns},(${sizeExpression}+${table.columns.length * 32 + 128}) AS __migrationBytes FROM ${tableName} ${keySql} ORDER BY ${keyColumns} LIMIT 100`,
+      lastKey,
+    );
+    if (!candidates.length) return { targetCount, targetChecksum: targetDigest.digest("hex") };
+    if (targetCount + candidates.length > sourceCount)
+      throw new DataMigrationError("migrationVerificationFailed", {
+        module,
+        table: table.target,
+        sourceCount,
+        targetRowsAtLeast: targetCount + candidates.length,
+      });
+    let budget = 0,
+      count = 0;
+    for (const row of candidates) {
+      const bytes = Number(row.__migrationBytes);
+      if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > batchBudget)
+        throw new DataMigrationError("migrationRecordTooLarge", { module, table: table.target });
+      if (count && budget + bytes > batchBudget) break;
+      budget += bytes;
+      count++;
+    }
+    const upperKey = table.targetKeys.map((c) => candidates[count - 1][c]),
+      upperSql = `(${keyColumns}) <= (${upperKey.map(() => "?").join(",")})`,
+      rows = await sql.unsafe(
+        `SELECT ${columns} FROM ${tableName} ${keySql ? keySql + " AND " : "WHERE "}${upperSql} ORDER BY ${keyColumns} LIMIT ${count}`,
+        [...lastKey, ...upperKey],
+      );
+    if (rows.length !== count) throw new DataMigrationError("migrationVerificationFailed");
+    for (const row of rows) {
+      targetDigest.update(
+        signature(
+          table.columns.map((c) => {
+            const value = row[c];
+            if (value === null || !table.numericColumns?.includes(c)) return value;
+            const numeric = Number(value);
+            if (!Number.isSafeInteger(numeric)) throw new DataMigrationError("migrationNumericOverflow");
+            return numeric;
+          }),
+        ) + "\n",
+      );
+      targetCount++;
+    }
+    const nextKey = table.targetKeys.map((c) => rows[rows.length - 1][c]);
+    const advanced = nextKey.some((key, index) => {
+      const previous = lastKey[index];
+      if (key instanceof Uint8Array && previous instanceof Uint8Array) return Buffer.compare(key, previous) !== 0;
+      return key !== previous;
+    });
+    if (!advanced) throw new DataMigrationError("migrationVerificationFailed");
+    lastKey = nextKey;
+  }
+  throw new DataMigrationError("migrationVerificationFailed");
+}
 
 /** Copies a frozen module snapshot. The caller must fence application writers before capture and keep the target inactive until every module verifies. */
 export async function migrateSQLiteModule(options: {
@@ -152,47 +351,14 @@ export async function migrateSQLiteModule(options: {
       )[0];
       let cursor = Number(previous?.cursorValue ?? 0),
         copied = Number(previous?.rowsCopied ?? 0);
+      if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(copied) || copied < 0)
+        throw new DataMigrationError("migrationNumericOverflow");
       while (exists) {
-        const batch: MigrationValue[][] = [];
-        let bytes = 0,
-          last = cursor;
-        // Iterate rather than materializing one hundred potentially large bodies.
-        const candidates = source.prepare<Record<string, MigrationValue>, [number]>(
-          `SELECT rowid AS __cursor,* FROM ${identifier(table.source)} WHERE rowid>? ORDER BY rowid LIMIT 100`,
-        );
-        try {
-          for (const row of candidates.iterate(cursor)) {
-            const values = table.project(row);
-            if (
-              values.length !== table.columns.length ||
-              values.some(
-                (v) =>
-                  v !== null &&
-                  !(v instanceof Uint8Array) &&
-                  typeof v !== "string" &&
-                  (typeof v !== "number" || !Number.isSafeInteger(v)),
-              )
-            )
-              throw new DataMigrationError("invalidMigrationRecord");
-            const recordBytes = Buffer.byteLength(signature(values)),
-              size = recordBytes + values.length * 16 + 128;
-            if (recordBytes > limits.maxRecordBytes)
-              throw new DataMigrationError("migrationRecordTooLarge", { module, table: table.target, recordBytes });
-            if (size > batchBudget)
-              throw new DataMigrationError("migrationPacketLimitTooSmall", {
-                module,
-                table: table.target,
-                requiredBytes: size + 65536,
-                maxAllowedPacket,
-              });
-            if (batch.length && bytes + size > batchBudget) break;
-            batch.push(values.map((value) => (value instanceof Uint8Array ? new Uint8Array(value) : value)));
-            bytes += size;
-            last = Number(row.__cursor);
-          }
-        } finally {
-          candidates.finalize();
-        }
+        const { batch, last } = readSourceBatch(source, table, cursor, module, {
+          maxRecordBytes: limits.maxRecordBytes,
+          batchBudget,
+          maxAllowedPacket,
+        });
         if (!batch.length) break;
         await sql.begin(async (tx) => {
           const placeholders = batch.map((row) => "(" + row.map(() => "?").join(",") + ")").join(",");
@@ -217,58 +383,8 @@ export async function migrateSQLiteModule(options: {
           sourceDigest.update(signature(table.project(row)) + "\n");
           sourceCount++;
         }
-      const targetDigest = createHash("sha256");
-      let targetCount = 0,
-        lastKey: MigrationValue[] = [];
-      for (;;) {
-        const keySql = lastKey.length
-          ? `WHERE (${table.targetKeys.map(identifier).join(",")}) > (${lastKey.map(() => "?").join(",")})`
-          : "";
-        // Read only keys and lengths before loading payloads, so verification is
-        // bounded by bytes as well as row count for both text and binary bodies.
-        const sizeExpression = table.columns
-          .map((column) => `COALESCE(OCTET_LENGTH(${identifier(column)}),0)`)
-          .join("+");
-        const candidates = await sql.unsafe(
-          `SELECT ${table.targetKeys.map(identifier).join(",")},(${sizeExpression}+${table.columns.length * 32 + 128}) AS __migrationBytes FROM ${identifier(table.target)} ${keySql} ORDER BY ${table.targetKeys.map(identifier).join(",")} LIMIT 100`,
-          lastKey,
-        );
-        if (!candidates.length) break;
-        let budget = 0,
-          count = 0;
-        for (const row of candidates) {
-          const bytes = Number(row.__migrationBytes);
-          if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > batchBudget)
-            throw new DataMigrationError("migrationRecordTooLarge", { module, table: table.target });
-          if (count && budget + bytes > batchBudget) break;
-          budget += bytes;
-          count++;
-        }
-        const upperKey = table.targetKeys.map((c) => candidates[count - 1][c]),
-          upperSql = `(${table.targetKeys.map(identifier).join(",")}) <= (${upperKey.map(() => "?").join(",")})`,
-          rows = await sql.unsafe(
-            `SELECT ${table.columns.map(identifier).join(",")} FROM ${identifier(table.target)} ${keySql ? keySql + " AND " : "WHERE "}${upperSql} ORDER BY ${table.targetKeys.map(identifier).join(",")} LIMIT ${count}`,
-            [...lastKey, ...upperKey],
-          );
-        if (!rows.length) throw new DataMigrationError("migrationVerificationFailed");
-        for (const row of rows) {
-          targetDigest.update(
-            signature(
-              table.columns.map((c) => {
-                const value = row[c];
-                if (value === null || !table.numericColumns?.includes(c)) return value;
-                const numeric = Number(value);
-                if (!Number.isSafeInteger(numeric)) throw new DataMigrationError("migrationNumericOverflow");
-                return numeric;
-              }),
-            ) + "\n",
-          );
-          targetCount++;
-        }
-        lastKey = table.targetKeys.map((c) => rows[rows.length - 1][c]);
-      }
+      const { targetCount, targetChecksum } = await verifyTargetRows(sql, table, module, batchBudget, sourceCount);
       const checksum = sourceDigest.digest("hex");
-      const targetChecksum = targetDigest.digest("hex");
       if (sourceCount !== targetCount || checksum !== targetChecksum)
         throw new DataMigrationError("migrationVerificationFailed", {
           module,

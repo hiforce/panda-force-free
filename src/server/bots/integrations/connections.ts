@@ -3,9 +3,9 @@ import { isAbsolute, join } from "node:path";
 import type { BotConnectionKind, BotConnectionView } from "../../../shared/bots/integrations.js";
 import { BotError } from "../../../shared/bots/contracts.js";
 import { isRecord } from "../../../shared/records.js";
-import { CredentialCipher } from "../../connections/credentials/cipher.js";
-import { FileCredentialKey, initializeCredentialKey } from "../../connections/credentials/file-key.js";
-import type { SecretEnvelope } from "../../connections/credentials/ports.js";
+import { CredentialCipher } from "../../security/crypto/cipher.js";
+import { FileCredentialKey, initializeCredentialKey } from "../../security/crypto/file-key.js";
+import type { SecretEnvelope } from "../../security/crypto/contracts.js";
 import type { BotWorkspaceStorage, BotWorkspaceRecord } from "../workspace/storage.js";
 import { botWorkspaceSlot } from "./quota.js";
 

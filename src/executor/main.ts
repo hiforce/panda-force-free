@@ -6,7 +6,9 @@ import { ExecutionStore } from "./store.js";
 import { DockerBuildDriver } from "./docker/driver.js";
 import { ExecutionService } from "./service.js";
 import { executionHandler } from "./http.js";
+import { trustedBuildThemeCodec } from "../shared/build-theme-integration/trusted.js";
 import { RESOURCE_FRAME_MAX } from "../shared/builds/resource-frame.js";
+import { reportDiagnostic } from "../shared/diagnostics.js";
 import { createRotatingLog } from "../server/logging/rotating-file.js";
 
 const config = executorConfig(process.env);
@@ -31,10 +33,14 @@ const log = createRotatingLog({
 const report = (event: object) => {
   const line = JSON.stringify({ timestamp: new Date().toISOString(), ...event }) + "\n";
   process.stdout.write(line);
-  log.write(line);
+  try {
+    log.write(line);
+  } catch (error) {
+    reportDiagnostic("executor.logs.write", error);
+  }
 };
 const store = new ExecutionStore(config.stateRoot),
-  service = new ExecutionService(store, new DockerBuildDriver(config, store.owner), report);
+  service = new ExecutionService(store, new DockerBuildDriver(config, store.owner), report, trustedBuildThemeCodec);
 await service.recover();
 const retention = setInterval(() => {
   try {

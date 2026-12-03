@@ -8,6 +8,7 @@ import { DocumentError } from "../../documents/errors.js";
 import type { BuildSources } from "../source-port.js";
 import { SiteBuildError } from "../errors.js";
 import type { SiteThemeDescriptor } from "../../../shared/presentation/themes.js";
+import type { NormalizeTrustedBuildTheme } from "../../../shared/build-protocol/theme.js";
 import type { BuildThemeSnapshot } from "../../../shared/builds/theme.js";
 import type { DocumentSourceProfiles } from "../../documents/source-profile/service.js";
 import type { DocumentSpaceSnapshotPort } from "../../documents/space-snapshot.js";
@@ -25,6 +26,7 @@ export function documentBuildSources(options: {
   };
   snapshots: MetadataStore<DocumentSpaceSnapshotPort>;
   captureTheme?: (theme: SiteThemeDescriptor) => Promise<BuildThemeSnapshot>;
+  normalizeTrusted?: NormalizeTrustedBuildTheme;
   profiles?: Pick<DocumentSourceProfiles, "capture">;
 }): BuildSources {
   const { service, assets, snapshots, profiles, captureTheme = freezeBuildTheme } = options;
@@ -61,10 +63,17 @@ export function documentBuildSources(options: {
           ? null
           : await documentBuildTheme(space.theme, request.engine, service.themes, captureTheme),
         profile = await profiles?.capture(space.id, request.locale),
-        captured = await projectDocumentBuild(request, snapshot, theme, profile, {
-          metadata: (id) => assets.repository.get(id),
-          content: (id) => assets.content(id),
-        });
+        captured = await projectDocumentBuild(
+          request,
+          snapshot,
+          theme,
+          profile,
+          {
+            metadata: (id) => assets.repository.get(id),
+            content: (id) => assets.content(id),
+          },
+          options.normalizeTrusted,
+        );
       if ((await service.spaces.get(space.id)).version !== space.version)
         throw new SiteBuildError("spaceSettingsChanged", 409);
       return captured;

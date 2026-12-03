@@ -1,7 +1,7 @@
 import { escapeHtml as e } from "../../shared/html.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { EditorialDetail, RichTextEdit, EditorialSummary } from "../../shared/editorial/contracts.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 const rules: Record<RichTextEdit["rule"], MessageId> = {
   repeatedSpaces: "editorial.repeatedSpaces",

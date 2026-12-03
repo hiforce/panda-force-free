@@ -1,12 +1,13 @@
 import type { Route, RouteContext } from "../http/router.js";
 import { readJsonBody, RequestBodyError } from "../http/body.js";
 import { respondJson } from "../http/respond.js";
-import { matchesRequestOrigin } from "../auth/origin.js";
+import { requireWriteOrigin, withRoutePolicy } from "../http/route-policy.js";
 import { GadgetError, gadgetFailure } from "../../shared/gadget/contracts.js";
 import { isRecord } from "../../shared/records.js";
 import type { GadgetWorkspaceService } from "./service.js";
 export function gadgetRoutes(service: GadgetWorkspaceService, owner: (ctx: RouteContext) => string): Route[] {
-  return [
+  const checkWriteOrigin = requireWriteOrigin(() => new GadgetError("forbidden", 403));
+  const routes: Route[] = [
     {
       path: (p) => p === "/api/gadgets" || p.startsWith("/api/gadgets/"),
       method: ["GET", "POST", "PUT"],
@@ -21,15 +22,7 @@ export function gadgetRoutes(service: GadgetWorkspaceService, owner: (ctx: Route
         try {
           const actor = owner(context);
           if (!actor) throw new GadgetError("forbidden", 403);
-          if (
-            req.method !== "GET" &&
-            !matchesRequestOrigin({
-              hostHeader: req.headers.host,
-              origin: req.headers.origin,
-              fetchSite: req.headers["sec-fetch-site"],
-            })
-          )
-            throw new GadgetError("forbidden", 403);
+          await checkWriteOrigin(context);
           if (url.search) throw new GadgetError("invalidInput");
           if (url.pathname === "/api/gadgets/catalog" && req.method === "GET") {
             respondJson(res, 200, { apiVersion: 1, gadgets: service.registry.catalog() });
@@ -87,17 +80,21 @@ export function gadgetRoutes(service: GadgetWorkspaceService, owner: (ctx: Route
             return;
           }
           throw new GadgetError("missing", 404);
-        } catch (error) {
-          const failure = gadgetFailure(error);
-          if (failure?.status === 503) res.setHeader("Retry-After", "1");
-          const code = failure?.code ?? (error instanceof RequestBodyError ? "invalidInput" : "unavailable");
-          respondJson(res, failure?.status ?? (error instanceof RequestBodyError ? error.status : 503), {
-            error: { code, messageId: `gadget.${code}` },
-          });
         } finally {
           res.off("close", stopped);
         }
       },
     },
   ];
+  return withRoutePolicy(routes, {
+    guards: [],
+    onError: ({ res }, error) => {
+      const failure = gadgetFailure(error);
+      if (failure?.status === 503) res.setHeader("Retry-After", "1");
+      const code = failure?.code ?? (error instanceof RequestBodyError ? "invalidInput" : "unavailable");
+      respondJson(res, failure?.status ?? (error instanceof RequestBodyError ? error.status : 503), {
+        error: { code, messageId: `gadget.${code}` },
+      });
+    },
+  });
 }

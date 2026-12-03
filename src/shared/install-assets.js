@@ -1,3 +1,5 @@
+// @ts-check
+
 export const HOME_SCREEN_SIZES = [
   [375, 667, 2],
   [414, 736, 3],

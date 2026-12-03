@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
+import { syncDirectoryNoFollow as syncContentDirectory } from "../fs/durability.js";
 import type { OwnedProjectDirectory } from "./owned-directory.js";
 import { ProjectContentError } from "./errors.js";
 import { projectFilePath } from "./paths.js";
@@ -10,14 +11,7 @@ import { boundedFileReadLength, type ProjectFileReader } from "./file-reader.js"
 
 export const isMissingFile = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
-export async function syncContentDirectory(path: string): Promise<void> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
+export { syncContentDirectory };
 
 export async function ensureContentDirectory(path: string): Promise<void> {
   try {

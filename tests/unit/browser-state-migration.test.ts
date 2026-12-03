@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { migrateBrowserState } from "../../src/client/legacy-browser-state.js";
+import { migrateBrowserState } from "../../src/client/core/legacy-browser-state.js";
 test("draft and locale migration preserves explicit PandaForce values and unrelated application data", () => {
   const dom = new JSDOM("", { url: "https://workspace.example" });
   const s = dom.window.localStorage;

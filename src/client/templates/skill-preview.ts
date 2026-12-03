@@ -1,5 +1,5 @@
 import { marked } from "marked";
-import { presentationPreviewFrame } from "../presentation-preview.js";
+import { presentationPreviewFrame } from "../ui/presentation-preview.js";
 
 export function previewSkill(host: HTMLElement, content: string, title: string) {
   presentationPreviewFrame(

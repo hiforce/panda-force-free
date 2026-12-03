@@ -32,7 +32,7 @@ export function mysqlDocumentEditorialSources(
     authorize: async (id, projectId) => {
       unscoped(projectId);
       const assertCurrent = async () => {
-        await access(() => documents.record(id));
+        await editorialSession.readConnection((reader) => access(() => documents.record(id, { reader })));
       };
       await assertCurrent();
       return assertCurrent;
@@ -56,9 +56,8 @@ export function mysqlDocumentEditorialSources(
     applied: async () => null,
     apply: (intent, body, completion) =>
       access(() =>
-        documentSession.transactionConnection(async (sql) => {
-          await editorialSession.lockConnection(sql);
-          return editorialSession.withinConnection(sql, async () => {
+        documentSession.transactionConnection((sql) =>
+          editorialSession.withinWriteConnection(sql, async () => {
             const previous = await completion.receipt();
             if (previous) return previous;
             const current = await documents.detail(intent.source.documentId);
@@ -71,8 +70,8 @@ export function mysqlDocumentEditorialSources(
               body,
             });
             return completion.record({ ref: reference(saved.document) });
-          });
-        }),
+          }),
+        ),
       ),
   };
 }

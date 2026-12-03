@@ -1,11 +1,12 @@
-import type { Route, RouteContext } from "../../http/router.js";
+import type { RouteContext } from "../../http/router.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { buildId } from "../../../shared/builds/validation.js";
 import type { BuildInput } from "../../../shared/builds/contracts.js";
 import { SiteBuildPreview, sitePreviewHeaders } from "../preview.js";
 import { SiteBuildError } from "../errors.js";
-import type { SiteBuildArtifacts } from "../artifacts.js";
+import type { SiteBuildArtifactStore } from "../runtime/ports.js";
 
 type Maybe<T> = T | Promise<T>;
 export interface SiteSampleHttpPort<Run extends { id: string; site: BuildInput["site"] }> {
@@ -18,15 +19,12 @@ export interface SiteSampleHttpPort<Run extends { id: string; site: BuildInput["
   requireArtifact(actor: string, id: string): Maybe<Run>;
   remove(actor: string, id: string): Promise<void>;
 }
-type Guard = (work: (context: RouteContext, actor: string) => void | Promise<void>) => Route["handler"];
-
 /** Both sample protocols share private preview policy, bounded HTTP bodies and artifact access checks. */
 export function staticSiteSampleRoutes<Run extends { id: string; site: BuildInput["site"] }>(
   prefix: string,
   service: SiteSampleHttpPort<Run>,
-  artifacts: SiteBuildArtifacts,
-  protect: Guard,
-): Route[] {
+  artifacts: Pick<SiteBuildArtifactStore, "read" | "download">,
+): OwnedRoute[] {
   const preview = (actor: string) =>
     new SiteBuildPreview({ requireArtifact: async (id) => service.requireArtifact(actor, id) }, artifacts, {
       cacheDurationMs: 0,
@@ -46,23 +44,23 @@ export function staticSiteSampleRoutes<Run extends { id: string; site: BuildInpu
     {
       path: prefix + "/lookup",
       method: "POST",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         respondJson(context.res, 200, { build: await service.lookup(actor, await command(context, "source")) });
-      }),
+      },
     },
     {
       path: prefix,
       method: ["GET", "POST"],
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         if (context.url.search) throw new SiteBuildError("invalidInput");
         if (context.req.method === "GET") return respondJson(context.res, 200, { builds: await service.list(actor) });
         respondJson(context.res, 202, { build: await service.start(actor, await readJsonBody(context.req, 4096)) });
-      }),
+      },
     },
     {
       path: prefix + "/detail",
       method: ["GET", "DELETE"],
-      handler: protect(async ({ req, res, url }, actor) => {
+      handler: async ({ req, res, url }, actor) => {
         const key = id(url);
         if (req.method === "GET")
           return respondJson(res, 200, {
@@ -71,28 +69,26 @@ export function staticSiteSampleRoutes<Run extends { id: string; site: BuildInpu
           });
         await service.remove(actor, key);
         respondJson(res, 200, { ok: true });
-      }),
+      },
     },
     {
       path: prefix + "/cancel",
       method: "POST",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         const key = await command(context, "id");
         if (typeof key !== "string") throw new SiteBuildError("invalidInput");
         respondJson(context.res, 200, { build: await service.cancel(actor, buildId(key)) });
-      }),
+      },
     },
     {
       path: prefix + "/pages",
       method: "GET",
-      handler: protect(async ({ res, url }, actor) =>
-        respondJson(res, 200, { pages: await preview(actor).pages(id(url)) }),
-      ),
+      handler: async ({ res, url }, actor) => respondJson(res, 200, { pages: await preview(actor).pages(id(url)) }),
     },
     {
       path: prefix + "/download",
       method: "GET",
-      handler: protect(async ({ res, url }, actor) => {
+      handler: async ({ res, url }, actor) => {
         const key = id(url);
         await service.requireArtifact(actor, key);
         const bytes = await artifacts.download(key);
@@ -105,12 +101,12 @@ export function staticSiteSampleRoutes<Run extends { id: string; site: BuildInpu
           "x-content-type-options": "nosniff",
         });
         res.end(bytes);
-      }),
+      },
     },
     {
       path: (path) => path.startsWith(prefix + "/preview/"),
       method: "GET",
-      handler: protect(async ({ res, url }, actor) => {
+      handler: async ({ res, url }, actor) => {
         const suffix = url.pathname.slice((prefix + "/preview/").length),
           split = suffix.indexOf("/");
         if (split < 0 || url.search) throw new SiteBuildError("invalidInput");
@@ -123,7 +119,7 @@ export function staticSiteSampleRoutes<Run extends { id: string; site: BuildInpu
         const result = await preview(actor).file(buildId(suffix.slice(0, split)), path);
         res.writeHead(200, sitePreviewHeaders(result.type, result.bytes.length));
         res.end(result.bytes);
-      }),
+      },
     },
   ];
 }

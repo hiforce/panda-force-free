@@ -1,11 +1,14 @@
 import type { Database } from "bun:sqlite";
-import type { ReadQueries } from "../../src/shared/storage/read-queries.js";
+import { sqliteReadQueries } from "../../src/server/database/read-queries.js";
 import type { LegacyProjectDocuments } from "../../src/server/project-content/migration/legacy-documents.js";
 import { VariantRepository } from "../../src/server/publishing/variant-repository.js";
 
 export function migrationReadContract(database: Database, source: LegacyProjectDocuments) {
-  const nativeRead: ReadQueries = database;
-  const row = nativeRead.query<{ id: string }, [string]>("SELECT id FROM documents WHERE id=?").get("document");
+  const nativeRead = sqliteReadQueries(database);
+  const statement = nativeRead.query<{ id: string }, [string]>("SELECT id FROM documents WHERE id=?");
+  const row = statement.get("document");
+  // @ts-expect-error A positional binding retains its declared value type.
+  statement.get(1);
   const id: string | undefined = row?.id;
   void id;
   source.inspect((read) => {

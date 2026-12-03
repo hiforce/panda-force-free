@@ -1,4 +1,5 @@
-import { request } from "../http-client.js";
+import { createJsonRequester } from "../core/http-json.js";
+import { isRecord } from "../../shared/records.js";
 import {
   REMOTE_CONNECTIONS_PATH,
   REMOTE_HOST_KEY_PATH,
@@ -6,7 +7,6 @@ import {
   type RemoteHostKey,
   type RemoteConnection,
   type RemoteConnectionInput,
-  type RemoteErrorCode,
 } from "../../shared/workspace-tools/remote.js";
 import type { MessageId } from "../../shared/i18n/messages.js";
 import { isMessageId } from "../../shared/i18n/message-id.js";
@@ -20,41 +20,32 @@ export class RemoteApiError extends Error {
   }
 }
 
-async function call<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await request(path, {
-    method,
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null);
-    const message: MessageId =
-      typeof payload?.messageId === "string" &&
-      payload.messageId.startsWith("remoteTools.") &&
-      isMessageId(payload.messageId)
-        ? (payload.messageId as `remoteTools.${RemoteErrorCode}`)
-        : response.status === 401 || response.status === 403
-          ? "remoteTools.denied"
-          : "remoteTools.unavailable";
-    throw new RemoteApiError(response.status, message);
-  }
-  return response.json();
+const requestRemote = createJsonRequester({
+  method: "GET",
+  cache: "no-store",
+  timeoutMs: 20000,
+  error(status, payload) {
+    const id = isRecord(payload) ? payload.messageId : null;
+    return new RemoteApiError(status, isMessageId(id) && id.startsWith("remoteTools.") ? id : remoteFallback(status));
+  },
+  invalidResponse: (status) => new RemoteApiError(status, remoteFallback(status)),
+});
+
+function remoteFallback(status: number): MessageId {
+  return status === 401 || status === 403 ? "remoteTools.denied" : "remoteTools.unavailable";
 }
 
 export const remoteApi = {
-  list: (signal: AbortSignal) => call<{ items: RemoteConnection[] }>(REMOTE_CONNECTIONS_PATH, "GET", undefined, signal),
+  list: (signal: AbortSignal) => requestRemote<{ items: RemoteConnection[] }>(REMOTE_CONNECTIONS_PATH, { signal }),
   detail: (id: string, signal?: AbortSignal) =>
-    call<{ connection: RemoteConnection }>(
-      REMOTE_CONNECTIONS_PATH + "?" + new URLSearchParams({ id }),
-      "GET",
-      undefined,
+    requestRemote<{ connection: RemoteConnection }>(REMOTE_CONNECTIONS_PATH, {
+      query: new URLSearchParams({ id }),
       signal,
-    ),
+    }),
   hostKey: (target: RemoteHost, signal: AbortSignal) =>
-    call<RemoteHostKey>(REMOTE_HOST_KEY_PATH, "POST", target, signal),
+    requestRemote<RemoteHostKey>(REMOTE_HOST_KEY_PATH, { method: "POST", body: target, signal }),
   save: (profile: RemoteConnectionInput) =>
-    call<{ connection: RemoteConnection }>(REMOTE_CONNECTIONS_PATH, "POST", profile),
+    requestRemote<{ connection: RemoteConnection }>(REMOTE_CONNECTIONS_PATH, { method: "POST", body: profile }),
   remove: ({ id, version }: RemoteConnection) =>
-    call<{ removed: true }>(REMOTE_CONNECTIONS_PATH, "DELETE", { id, version }),
+    requestRemote<{ removed: true }>(REMOTE_CONNECTIONS_PATH, { method: "DELETE", body: { id, version } }),
 };

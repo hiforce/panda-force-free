@@ -75,22 +75,21 @@ export interface ProjectionPayloads {
   sessionOpened: string;
   newTask: undefined;
 }
+export type ProjectionArguments<K extends keyof ProjectionPayloads> = undefined extends ProjectionPayloads[K]
+  ? [payload?: ProjectionPayloads[K]]
+  : [payload: ProjectionPayloads[K]];
+
 export interface ProjectionUpdates {
-  request<K extends keyof ProjectionPayloads>(
-    target: K,
-    ...args: undefined extends ProjectionPayloads[K]
-      ? [payload?: ProjectionPayloads[K]]
-      : [payload: ProjectionPayloads[K]]
-  ): void;
-  attach(handlers: { [K in keyof ProjectionPayloads]: (payload: ProjectionPayloads[K]) => void }): void;
+  request<K extends keyof ProjectionPayloads>(target: K, ...args: ProjectionArguments<K>): void;
 }
+export type ProjectionHandlers = { [K in keyof ProjectionPayloads]: (payload: ProjectionPayloads[K]) => void };
 export interface ConversationRepository {
   remember(thread: DataView<SessionSummary> | null, options?: { persisted?: boolean }): void;
-  load(id: string): Promise<Conversation | null>;
+  load(id: string): Promise<DataView<Conversation> | null>;
   forget(id: string): void;
   prune(): Promise<void>;
   has(id?: string): boolean;
-  get(id: string): Conversation | null;
+  get(id: string): DataView<Conversation> | null;
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
   summaries(): Promise<SessionSummary[] | null>;
@@ -106,7 +105,7 @@ export interface SidebarRepository {
 export interface PersistentConversationRepository {
   close(): void;
   get(id: string): Promise<Conversation | null>;
-  put(thread: DataView<SessionSummary> | null): Promise<void>;
+  put(thread: DataView<SessionSummary> | null): Promise<boolean | null | undefined>;
   summaries(): Promise<SessionSummary[] | null>;
   saveSummaries(threads: readonly DataView<SessionSummary>[]): Promise<void>;
   prune(): Promise<string[]>;

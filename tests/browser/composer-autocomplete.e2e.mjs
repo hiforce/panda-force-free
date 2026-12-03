@@ -45,12 +45,15 @@ const plan = await page.evaluate(() => ({
 
 await page.locator("#prompt").fill("/model");
 await page.keyboard.press("Enter");
+const modelDialog = page.locator("#sessionSettingsDialog");
+await modelDialog.waitFor({ state: "visible" });
 const modelCommand = await page.evaluate(() => ({
   autocompleteHidden: document.querySelector("#composerAutocomplete").hidden,
-  modelOpen: !document.querySelector("#modelMenu").hidden,
-  modelTitle: document.querySelector("#modelMenu .model-menu-title")?.textContent?.trim(),
+  modelOpen: document.querySelector("#sessionSettingsDialog").open,
+  modelTitle: document.querySelector("#sessionSettingsDialogTitle")?.textContent?.trim(),
 }));
 await page.keyboard.press("Escape");
+await modelDialog.waitFor({ state: "hidden" });
 
 await page.locator("#prompt").fill("@");
 const mentionEmpty = await page.evaluate(() => ({
@@ -150,7 +153,7 @@ const ids = slash.items.map((item) => item.id);
   qualityAssert.equal(plan.approval, "Plan mode", "Condition: plan.approval!=='Plan mode'");
   qualityAssert.ok(modelCommand.autocompleteHidden, "Condition: !modelCommand.autocompleteHidden");
   qualityAssert.ok(modelCommand.modelOpen, "Condition: !modelCommand.modelOpen");
-  qualityAssert.equal(modelCommand.modelTitle, "Reasoning", "Condition: modelCommand.modelTitle!=='Reasoning'");
+  qualityAssert.equal(modelCommand.modelTitle, "Model & reasoning");
   qualityAssert.equal(mentionEmpty.type, "mention", "Condition: mentionEmpty.type!=='mention'");
   qualityAssert.equal(mentionEmpty.label, "Mention menu", "Condition: mentionEmpty.label!=='Mention menu'");
   qualityAssert.ok(

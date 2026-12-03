@@ -1,9 +1,7 @@
-import hongKong from "../i18n/locales/zh-HK/builtinSkills.json";
-import taiwan from "../i18n/locales/zh-TW/builtinSkills.json";
 import type { InstalledSkillPack } from "../skills/registry.js";
 import type { SkillDefinition } from "../skills/contracts.js";
 
-const regional: Record<string, Readonly<Record<string, string>>> = { "zh-HK": hongKong, "zh-TW": taiwan };
+type SkillDisplayCatalogs = Record<"zh-HK" | "zh-TW", Readonly<Record<string, string>>>;
 function trustedEssentials(pack: Pick<InstalledSkillPack, "id" | "version" | "origin">) {
   return (
     pack.id === "panda-force.essentials" &&
@@ -14,9 +12,13 @@ function trustedEssentials(pack: Pick<InstalledSkillPack, "id" | "version" | "or
 }
 
 /** Regional display metadata never changes installed bundles, digests or task instructions. */
-export function skillDisplayDefinition(pack: InstalledSkillPack, skill: SkillDefinition): SkillDefinition {
+export function skillDisplayDefinition(
+  pack: InstalledSkillPack,
+  skill: SkillDefinition,
+  regional: SkillDisplayCatalogs,
+): SkillDefinition {
   const prefix = skill.id.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
-  if (!trustedEssentials(pack) || !hongKong[(prefix + "Name") as keyof typeof hongKong]) return skill;
+  if (!trustedEssentials(pack) || !regional["zh-HK"][prefix + "Name"]) return skill;
   const labels = (original: Readonly<Record<string, string>>, key: string) => ({
     ...Object.fromEntries(Object.entries(regional).map(([locale, messages]) => [locale, messages[key]!])),
     ...original,
@@ -52,11 +54,11 @@ export function skillDisplayDefinition(pack: InstalledSkillPack, skill: SkillDef
   };
 }
 
-export function skillDisplayPackName(pack: InstalledSkillPack) {
+export function skillDisplayPackName(pack: InstalledSkillPack, regional: SkillDisplayCatalogs) {
   return trustedEssentials(pack)
     ? {
-        "zh-HK": hongKong.packageName,
-        "zh-TW": taiwan.packageName,
+        "zh-HK": regional["zh-HK"].packageName!,
+        "zh-TW": regional["zh-TW"].packageName!,
         ...pack.manifest.name,
       }
     : pack.manifest.name;

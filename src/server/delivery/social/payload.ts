@@ -1,3 +1,4 @@
+import type { PublicationImage } from "../../../shared/delivery/media.js";
 import type { ArticlePublishPayload, SocialPayload, SocialWorkflowKind } from "../../../shared/delivery/social.js";
 import type { WorkflowPlan } from "../../../shared/delivery/workflow.js";
 import { DeliveryError } from "../errors.js";
@@ -5,7 +6,8 @@ import { DeliveryError } from "../errors.js";
 export const socialKinds: readonly SocialWorkflowKind[] = ["x-post", "x-article-draft", "x-article-publish"];
 /** Payloads originate in the authorized source bridge, never from a submitted platform request body. */
 export function socialPayload(plan: WorkflowPlan): SocialPayload | ArticlePublishPayload {
-  if (!socialKinds.includes(plan.kind as SocialWorkflowKind)) throw new DeliveryError("invalidInput");
+  const kind = plan.kind as SocialWorkflowKind;
+  if (!socialKinds.includes(kind)) throw new DeliveryError("invalidInput");
   const value = plan.payload as unknown as SocialPayload | ArticlePublishPayload;
   if (
     !value ||
@@ -32,6 +34,11 @@ export function socialPayload(plan: WorkflowPlan): SocialPayload | ArticlePublis
     (value.source.projectId === undefined && value.source.commit !== undefined)
   )
     throw new DeliveryError("invalidSnapshot", 409);
+  requirePublicationContent(kind, value, publicationImages(value));
+  return value;
+}
+
+function publicationImages(value: SocialPayload | ArticlePublishPayload) {
   const media = value.media || [];
   if (
     !Array.isArray(media) ||
@@ -59,12 +66,16 @@ export function socialPayload(plan: WorkflowPlan): SocialPayload | ArticlePublis
     )
   )
     throw new DeliveryError("invalidInput");
-  if (plan.kind === "x-article-publish") {
+  return media;
+}
+
+function requirePublicationContent(kind: SocialWorkflowKind, value: SocialPayload | ArticlePublishPayload, media: PublicationImage[]) {
+  if (kind === "x-article-publish") {
     if (!("articleId" in value) || !/^[0-9]{1,19}$/.test(value.articleId) || typeof value.draftJobId !== "string")
       throw new DeliveryError("invalidInput");
   } else {
     if (!("content" in value) || !value.content) throw new DeliveryError("invalidInput");
-    if (plan.kind === "x-article-draft") {
+    if (kind === "x-article-draft") {
       if (value.content.format !== "x-article" || !value.content.draft?.content_state?.blocks?.length)
         throw new DeliveryError("invalidInput");
     } else if (
@@ -95,5 +106,4 @@ export function socialPayload(plan: WorkflowPlan): SocialPayload | ArticlePublis
         throw new DeliveryError("invalidInput");
     }
   }
-  return value;
 }

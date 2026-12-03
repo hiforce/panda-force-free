@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SettingsPageLifetime } from "../../src/client/settings-pages/lifetime.js";
+import { SettingsPageLifetime } from "../../src/client/ui/settings-page-lifetime.js";
 
 test("leaving a settings mount aborts reads and timers while a remount has an independent signal", async () => {
   const page = new SettingsPageLifetime(),

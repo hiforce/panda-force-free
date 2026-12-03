@@ -1,6 +1,7 @@
 import { memoryLanguageLabel } from "../../shared/project-memory/language.js";
-import type { HarnessHistory, HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import { MemoryConflicts } from "./conflict-worker.js";
 import type { MemoryReader, ProjectMemoryEvidence } from "./evidence.js";
 import type { ProjectMemoryIndexes } from "./indexes.js";
@@ -19,8 +20,8 @@ export class MemoryConflictJobs {
   private processing?: Promise<void>;
 
   constructor(
-    private readonly metadata: HarnessMetadata,
-    private readonly history: HarnessHistory,
+    private readonly metadata: RecordStore,
+    private readonly history: ConversationHistory,
     private readonly evidence: ProjectMemoryEvidence,
     private readonly sources: MemorySourceAccess,
     private readonly policies: MemoryPolicyStore,
@@ -144,7 +145,7 @@ export class MemoryConflictJobs {
   }
 
   async enqueue(
-    tx: HarnessMetadataTransaction,
+    tx: RecordTransaction,
     owner: string,
     projectId: string,
     groups: ReadonlyMap<string, MemoryEvidence[]>,

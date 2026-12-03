@@ -366,7 +366,9 @@ test("executor transport requires a service token and returns safe errors withou
         headers: { Authorization: `Bearer ${token}` },
       }),
     );
-    expect((await capabilities.json()).features).toContain("profile-theme-packages/v1");
+    const { features } = await capabilities.json();
+    expect(features).toContain("profile-theme-packages/v1");
+    expect(features).not.toContain("trusted-themes/v1");
     expect((await handler(new Request(url))).status).toBe(401);
     const response = await handler(
       new Request(url, {

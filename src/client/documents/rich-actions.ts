@@ -1,7 +1,7 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
-import { messageHtml, messageAttributes } from "../i18n.js";
+import { messageHtml, messageAttributes } from "../i18n/index.js";
 import { escapeHtml } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 /** All editor surfaces use the same action IDs and labels; providers must supply real commands before adding actions. */
 export const richActions = [

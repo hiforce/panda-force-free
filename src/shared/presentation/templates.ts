@@ -1,6 +1,6 @@
 import { validTemplateSnapshot, type TemplateSnapshot } from "./template-snapshot.js";
 import type { MessageId } from "../i18n/messages.js";
-import type { PublicationFormat } from "../publishing/content.js";
+import { PUBLICATION_FORMATS, type PublicationFormat } from "../publication-protocol/formats.js";
 import type { PresentationLabel } from "./labels.js";
 export type TemplateName = "editorial" | "technical" | "minimal";
 export const templates = Object.freeze({
@@ -36,7 +36,6 @@ export class TemplateSelectionError extends Error {
     super(code);
   }
 }
-const formats: PublicationFormat[] = ["html", "plain", "x-post", "x-thread", "x-article", "wechat", "toutiao"];
 const labels: Record<TemplateName, MessageId> = {
   editorial: "publishing.templateEditorial",
   technical: "publishing.templateTechnical",
@@ -57,7 +56,7 @@ export function validateChannelTemplate(input: ChannelTemplateDescriptor): Chann
     ) ||
     !Array.isArray(input.formats) ||
     !input.formats.length ||
-    input.formats.some((item) => !formats.includes(item))
+    input.formats.some((item) => !PUBLICATION_FORMATS.includes(item))
   )
     throw new TemplateSelectionError("invalidTemplate");
   return {
@@ -78,7 +77,7 @@ const builtinList = () =>
       id,
       version: templates[id].version,
       nameId: labels[id],
-      formats,
+      formats: [...PUBLICATION_FORMATS],
       style: { ...templates[id] },
     }),
   );

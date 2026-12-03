@@ -151,12 +151,53 @@ try {
       await page.locator("#fullAccessDialog[open]").waitFor();
       await page.locator('#fullAccessDialog [value="cancel"]').click();
       assert.equal(await page.evaluate(() => globalThis.__pandaForceDebug.state.permissionMode), "default");
+      if (!mobile) {
+        const held = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const isCatalog = (url) => url.pathname === "/api/model-catalog" && url.searchParams.has("runtimeId");
+        let failing = true;
+        const holdCatalog = async (route) => {
+          if (failing) return route.fulfill({ status: 503, json: { error: "Catalog temporarily unavailable" } });
+          held.resolve();
+          await release.promise;
+          await route.continue();
+        };
+        await page.route(isCatalog, holdCatalog);
+        try {
+          await page.locator("#composerSettingsButton").click();
+          await page.locator('[data-composer-setting="model"]').click();
+          const retry = page.locator("#sessionSettingsDialog [data-runtime-retry]");
+          await retry.waitFor();
+          failing = false;
+          await retry.click();
+          await held.promise;
+          await page.locator("[data-settings-back]").click();
+          await page.locator('[data-composer-setting="permissions"]').click();
+          const permission = page.locator('input[name="session-permission"][value="full-access"]');
+          await permission.check();
+          await permission.focus();
+          await permission.evaluate((node) => (node.dataset.openingProbe = "current"));
+          const received = page.waitForResponse((response) => isCatalog(new URL(response.url())));
+          release.resolve();
+          assert((await received).ok());
+          await page.evaluate(
+            () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          );
+          assert.equal(await permission.getAttribute("data-opening-probe"), "current");
+          assert(await permission.isChecked());
+          assert(await permission.evaluate((node) => document.activeElement === node));
+          await page.keyboard.press("Escape");
+        } finally {
+          release.resolve();
+          await page.unroute(isCatalog, holdCatalog);
+        }
+      }
       await page.locator("#harnessButton").click();
       await page.locator("#harnessMenu:visible").waitFor();
       await page.evaluate(() => globalThis.__pandaForceDebug.workbench.navigate("/create"));
       await page.locator('.creation-skill-discovery [data-skill-id="software-prd"]:enabled').waitFor();
-      assert.equal(await page.locator("#harnessButton").isVisible(), false);
-      assert.equal(await page.locator("#harnessMenu").isVisible(), false);
+      await page.locator("#harnessButton").waitFor({ state: "visible" });
+      await page.locator("#harnessMenu").waitFor({ state: "hidden" });
       await page.locator("#composerSettingsButton").click();
       assert.equal(await page.locator('[data-composer-setting="permissions"]').count(), 0);
       await page.locator('[data-composer-setting="model"]').click();

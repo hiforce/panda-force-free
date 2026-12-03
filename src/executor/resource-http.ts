@@ -1,3 +1,4 @@
+import type { NormalizeTrustedBuildTheme } from "../shared/build-protocol/theme.js";
 import { BuildError } from "../shared/builds/errors.js";
 import { RESOURCE_FRAME_MAX, RESOURCE_FRAME_TIMEOUT_MS, decodeResourceBuild } from "../shared/builds/resource-frame.js";
 
@@ -49,9 +50,10 @@ export async function readExecutionBody(request: Request, maximum: number, sizeC
     reader.releaseLock();
   }
 }
-export async function readResourceRequest(request: Request) {
+export async function readResourceRequest(request: Request, normalizeTrusted?: NormalizeTrustedBuildTheme) {
   const input = await decodeResourceBuild(
     await readExecutionBody(request, RESOURCE_FRAME_MAX, "resourceBuildTooLarge", RESOURCE_FRAME_TIMEOUT_MS),
+    normalizeTrusted,
   );
   if (request.signal.aborted) throw new BuildError("cancelled", 409);
   return input;

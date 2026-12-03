@@ -2,14 +2,9 @@ import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { DeliveryError } from "../errors.js";
 
-export interface PublicationLease {
-  id: string;
-  owner: string;
-  fence: number;
-  checkOnly: boolean;
-  cleanup: boolean;
-  resumed: boolean;
-}
+import type { PublicationLease } from "./lease-contract.js";
+
+export type { PublicationLease } from "./lease-contract.js";
 /** Lease acquisition and fencing contain no filesystem, network or content behavior. */
 export class PublicationLeases {
   constructor(

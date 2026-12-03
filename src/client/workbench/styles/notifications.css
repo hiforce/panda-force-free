@@ -21,7 +21,7 @@
   border-radius: var(--pf-radius);
   background: var(--pf-card);
   color: var(--pf-ink);
-  box-shadow: 0 8px 28px #0002;
+  box-shadow: 0 8px 28px var(--pf-floating-shadow-color);
   font-size: 13px;
   line-height: 1.6;
 }

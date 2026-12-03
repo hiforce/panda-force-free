@@ -1,4 +1,5 @@
-import { request } from "../http-client.js";
+import { isRecord } from "../../shared/records.js";
+import { requestJson } from "../core/http-json.js";
 import type { KnowledgeTask, KnowledgeTaskDetail, KnowledgeTaskPage } from "../../shared/knowledge/tasks.js";
 import type {
   KnowledgeAutomaticReview,
@@ -17,16 +18,15 @@ export async function knowledgeRequest<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await request("/api/knowledge" + path, {
+  return requestJson("/api/knowledge" + path, {
     method,
     cache: "no-store",
     credentials: "same-origin",
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    body,
+    error: (_, value) =>
+      new KnowledgeApiError(isRecord(value) && typeof value.code === "string" ? value.code : "unavailable"),
   });
-  const value = await response.json();
-  if (!response.ok) throw new KnowledgeApiError(typeof value?.code === "string" ? value.code : "unavailable");
-  return value as T;
 }
 export interface KnowledgeReviewDetail {
   policy: KnowledgeReviewPolicy;

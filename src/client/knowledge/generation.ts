@@ -1,276 +1,273 @@
-import { KnowledgeGenerationOriginalSources } from "./generation-originals.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type {
-  KnowledgeGenerationPolicy,
-  KnowledgeGenerationChange,
-  KnowledgeGenerationStatus,
-} from "../../shared/knowledge/generation.js";
+import type { KnowledgeGenerationPolicy, KnowledgeGenerationStatus } from "../../shared/knowledge/generation.js";
 import { defaultGenerationPolicy, generationChange } from "../../shared/knowledge/generation.js";
-import { setMessageHtml } from "../i18n.js";
+import { isRecord } from "../../shared/records.js";
+import { stableJson } from "../../shared/stable-json.js";
 import { knowledgeRequest, knowledgeApi, KnowledgeApiError } from "./api.js";
-import { knowledgeGenerationHtml, knowledgeRuleStatusHtml } from "./generation-view.js";
-import { KnowledgeGenerationSources } from "./generation-sources.js";
+import { KnowledgeGenerationForm } from "./generation-form.js";
+import { KnowledgeGenerationProgress } from "./generation-progress.js";
 
-/** Generation configuration is loaded on demand and never changes the independent review preference. */
+interface ScopePreview {
+  count: number;
+  commit: string;
+}
+
+function validPreview(value: unknown): value is ScopePreview {
+  return (
+    isRecord(value) &&
+    typeof value.count === "number" &&
+    Number.isSafeInteger(value.count) &&
+    value.count >= 0 &&
+    typeof value.commit === "string" &&
+    /^(?:[a-f0-9]{40}|empty)$/.test(value.commit)
+  );
+}
+
+function readPolicy(value: unknown): KnowledgeGenerationPolicy {
+  if (!isRecord(value)) throw new KnowledgeApiError("unavailable");
+  const { backfill: _backfill, ...policy } = generationChange({ ...value, backfill: false });
+  return policy;
+}
+
+/** Rule mutations own their draft and preview credential apart from background progress reads. */
 export class KnowledgeGenerationView {
   private policy = defaultGenerationPolicy();
-  private initialized = false;
-  private loaded = false;
+  private form?: KnowledgeGenerationForm;
   private busy = false;
+  private loaded = false;
   private uncertain = false;
   private available = false;
-  private change = 0;
-  private previewed = -1;
-  private previewCommit: string | undefined;
-  private preview: AbortController | null = null;
-  private sources: KnowledgeGenerationSources | null = null;
-  private originals: KnowledgeGenerationOriginalSources | null = null;
-  private statusRead: AbortController | null = null;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private active = false;
+  private policyRead?: AbortController;
+  private reloadOnOpen = false;
+  private previewRead?: AbortController;
+  private approval?: { commit: string; input: string };
+  private readonly progress: KnowledgeGenerationProgress;
+
   constructor(
-    private host: HTMLElement,
-    private project: string,
-    private t: Translate,
-    private signal: AbortSignal,
-    private changed: () => void,
+    private readonly host: HTMLElement,
+    private readonly project: string,
+    private readonly t: Translate,
+    private readonly signal: AbortSignal,
+    private readonly changed: () => void,
   ) {
-    signal.addEventListener("abort", () => clearTimeout(this.timer), { once: true });
+    this.progress = new KnowledgeGenerationProgress(project, signal, (status) => this.updateStatus(status));
   }
-  hide() {
-    this.active = false;
-    clearTimeout(this.timer);
-  }
-  private schedule() {
-    clearTimeout(this.timer);
-    if (!this.active || this.signal.aborted) return;
-    this.timer = setTimeout(
-      () => {
-        void this.refresh().finally(() => this.schedule());
+
+  async open() {
+    if (this.signal.aborted) return;
+    this.progress.open();
+    this.form ??= new KnowledgeGenerationForm(this.host, this.project, this.t, this.signal, {
+      changed: () => this.clearPreview(),
+      preview: () => void this.preview(),
+      reload: () => void this.load(),
+      refresh: () => {
+        if (!this.busy) void this.progress.refresh();
       },
-      document.visibilityState === "hidden" ? 30000 : 10000,
+      save: () => void this.save(),
+    });
+    if (!this.loaded || this.reloadOnOpen) await this.load();
+    else if (!this.busy) void this.progress.refresh();
+  }
+
+  hide() {
+    this.progress.hide();
+    if (this.previewRead) this.clearPreview();
+    const read = this.policyRead;
+    if (read) {
+      this.policyRead = undefined;
+      this.reloadOnOpen = true;
+      read.abort();
+      this.busy = false;
+      this.controls();
+    }
+  }
+
+  private get canApply() {
+    return Boolean(
+      this.form &&
+      this.loaded &&
+      !this.busy &&
+      !this.uncertain &&
+      (!this.form.enabled || (this.available && this.approval)),
     );
   }
-  private get<T extends HTMLElement = HTMLElement>(q: string) {
-    return this.host.querySelector<T>(q)!;
-  }
-  private field<T extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement>(name: string) {
-    return this.get<T>('[name="pf-knowledge-rule-' + name + '"]');
-  }
+
   private controls() {
-    this.get<HTMLFieldSetElement>("[data-rule-fields]").disabled = this.busy || !this.loaded;
-    this.get<HTMLButtonElement>("[data-rule-apply]").disabled =
-      this.busy ||
-      !this.loaded ||
-      this.uncertain ||
-      (this.field("enabled").checked && (!this.available || this.previewed !== this.change));
-    this.get<HTMLButtonElement>("[data-rule-reload]").disabled = this.busy;
-    this.field<HTMLTextAreaElement>("purpose").required = this.field("enabled").checked;
-  }
-  private notice(text: string) {
-    if (!this.signal.aborted) this.get("[data-rule-notice]").textContent = text;
-  }
-  private dirty = () => {
-    this.change++;
-    this.previewed = -1;
-    this.previewCommit = undefined;
-    this.preview?.abort();
-    this.get("[data-rule-preview-notice]").textContent = this.t("knowledge.rulesPreviewHint");
-    this.controls();
-  };
-  private input(): KnowledgeGenerationChange {
-    return generationChange({
-      ...this.policy,
-      enabled: this.field("enabled").checked,
-      purpose: this.field<HTMLTextAreaElement>("purpose").value,
-      selection: {
-        ...this.sources!.value(this.field("all").checked),
-        ...(this.originals!.value() ? { originals: this.originals!.value() } : {}),
-      },
-      dailyLimit: this.field("daily").valueAsNumber,
-      pendingLimit: this.field("pending").valueAsNumber,
-      backfill: this.field("backfill").checked,
+    this.form?.controls({
+      busy: this.busy,
+      loaded: this.loaded,
+      apply: this.canApply,
+      preview: !this.busy && this.loaded && !this.uncertain,
     });
   }
-  private fill(policy: KnowledgeGenerationPolicy) {
-    this.policy = policy;
-    this.field("enabled").checked = policy.enabled;
-    this.field<HTMLTextAreaElement>("purpose").value = policy.purpose;
-    this.field("all").checked = policy.selection.all;
-    this.field("daily").value = String(policy.dailyLimit);
-    this.field("pending").value = String(policy.pendingLimit);
-    this.field("backfill").checked = false;
-    this.sources!.fill(policy.selection);
-    this.originals!.fill(policy.selection.originals);
-    this.change++;
-    this.previewed = -1;
-    this.previewCommit = undefined;
-    this.uncertain = false;
-    this.get("[data-rule-preview-notice]").textContent = this.t("knowledge.rulesPreviewHint");
-  }
-  async open() {
-    this.active = true;
-    if (this.initialized) {
-      if (this.loaded) void this.refresh();
-      this.schedule();
-      return;
-    }
-    this.initialized = true;
-    setMessageHtml(this.host, knowledgeGenerationHtml(this.t));
-    this.sources = new KnowledgeGenerationSources(this.host, this.project, this.t, this.signal, this.dirty);
-    this.originals = new KnowledgeGenerationOriginalSources(this.host, this.project, this.t, this.signal, this.dirty);
-    const form = this.get<HTMLFormElement>("[data-rule-form]");
-    form.oninput = this.dirty;
-    this.get<HTMLButtonElement>("[data-rule-preview]").onclick = () => void this.scopePreview();
-    this.get<HTMLButtonElement>("[data-rule-reload]").onclick = () => void this.load();
-    this.get<HTMLButtonElement>("[data-rule-status-refresh]").onclick = () => void this.refresh();
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      void this.save();
-    };
-    await this.load();
-    this.schedule();
-  }
-  private async load() {
-    if (this.busy) return;
-    this.busy = true;
+
+  private clearPreview() {
+    const previous = this.previewRead;
+    this.previewRead = undefined;
+    this.approval = undefined;
+    previous?.abort();
+    this.form?.preview("knowledge.rulesPreviewHint");
     this.controls();
-    this.preview?.abort();
-    this.notice(this.t("knowledge.loading"));
+  }
+
+  private beginMutation() {
+    this.busy = true;
+    this.progress.cancelRead();
+    this.clearPreview();
+  }
+
+  private finishMutation() {
+    if (this.signal.aborted) return;
+    this.busy = false;
+    this.controls();
+    void this.progress.refresh();
+  }
+
+  private adopt(policy: KnowledgeGenerationPolicy) {
+    this.policy = policy;
+    this.uncertain = false;
+    this.loaded = true;
+    this.form?.fill(policy);
+  }
+
+  private input(form: KnowledgeGenerationForm) {
     try {
-      const [{ policy }, options] = await Promise.all([
-        knowledgeRequest<{ policy: KnowledgeGenerationPolicy }>(
+      return form.read(this.policy);
+    } catch {
+      form.notice("knowledge.invalidInput");
+      return null;
+    }
+  }
+
+  private async load() {
+    const form = this.form;
+    if (!form || this.busy || !this.progress.visible) return;
+    const read = new AbortController();
+    const signal = AbortSignal.any([this.signal, read.signal]);
+    this.policyRead = read;
+    this.reloadOnOpen = false;
+    this.beginMutation();
+    form.notice("knowledge.loading");
+    try {
+      const [result, options] = await Promise.all([
+        knowledgeRequest<{ policy: unknown }>(
           "/generation-policy?" + new URLSearchParams({ project: this.project }),
           "GET",
           undefined,
-          this.signal,
+          signal,
         ),
-        knowledgeApi.options(this.signal),
+        knowledgeApi.options(signal),
       ]);
-      if (this.signal.aborted) return;
+      if (this.policyRead !== read || signal.aborted) return;
+      const policy = readPolicy(result.policy);
+      if (this.loaded && policy.revision < this.policy.revision) {
+        this.requireReload();
+        return;
+      }
       this.available = options.available;
-      this.get("[data-rule-availability]").hidden = this.available;
-      this.fill(policy);
-      this.loaded = true;
-      this.notice("");
+      form.availability(this.available);
+      this.adopt(policy);
+      form.notice();
+      void form.reloadSources();
     } catch (error) {
-      if (!this.signal.aborted) this.report(error);
+      if (this.policyRead === read && !signal.aborted) this.report(error);
     } finally {
-      if (!this.signal.aborted) {
-        this.busy = false;
-        this.controls();
+      if (this.policyRead === read) {
+        this.policyRead = undefined;
+        read.abort();
+        this.finishMutation();
       }
     }
-    if (this.loaded && !this.signal.aborted)
-      await Promise.all([this.sources!.loaded ? this.sources!.load(0, true) : Promise.resolve(), this.refresh()]);
   }
+
   private report(error: unknown) {
-    this.notice(
-      this.t(
-        error instanceof KnowledgeApiError && error.code === "conflict"
-          ? "knowledge.rulesSaveUnknown"
-          : error instanceof KnowledgeApiError && error.code === "budget"
-            ? "knowledge.rulesBudget"
-            : "knowledge.unavailable",
-      ),
+    this.form?.notice(
+      this.uncertain || (error instanceof KnowledgeApiError && error.code === "conflict")
+        ? "knowledge.rulesSaveUnknown"
+        : error instanceof KnowledgeApiError && error.code === "budget"
+          ? "knowledge.rulesBudget"
+          : "knowledge.unavailable",
     );
   }
-  private async scopePreview() {
-    if (this.busy || !this.loaded || !this.get<HTMLFormElement>("[data-rule-form]").reportValidity()) return;
-    let input: KnowledgeGenerationChange;
+
+  private async preview() {
+    const form = this.form;
+    if (!form || this.busy || !this.loaded || this.uncertain || !this.progress.visible || !form.valid()) return;
+    const input = this.input(form);
+    if (!input) return;
+    this.clearPreview();
+    const read = new AbortController();
+    this.previewRead = read;
+    form.preview("knowledge.loading");
     try {
-      input = this.input();
-    } catch {
-      this.notice(this.t("knowledge.invalidInput"));
-      return;
-    }
-    this.preview?.abort();
-    const read = new AbortController(),
-      change = this.change;
-    this.preview = read;
-    this.get("[data-rule-preview-notice]").textContent = this.t("knowledge.loading");
-    try {
-      const result = await knowledgeRequest<{ count: number; commit: string }>(
+      const result = await knowledgeRequest<unknown>(
         "/generation-preview",
         "POST",
         { project: this.project, policy: input },
         AbortSignal.any([this.signal, read.signal]),
       );
-      if (this.signal.aborted || read.signal.aborted || change !== this.change) return;
-      this.previewed = change;
-      this.previewCommit = result.commit;
-      this.get("[data-rule-preview-notice]").textContent = this.t("knowledge.rulesPreviewResult", {
-        count: result.count,
-      });
-      this.notice("");
-      this.controls();
+      if (this.previewRead !== read || !this.progress.visible) return;
+      if (!validPreview(result)) throw new KnowledgeApiError("unavailable");
+      this.approval = { commit: result.commit, input: stableJson(input) };
+      form.preview("knowledge.rulesPreviewResult", result.count);
+      form.notice();
     } catch (error) {
-      if (!this.signal.aborted && !read.signal.aborted) this.report(error);
-    }
-  }
-  private async save() {
-    if (
-      this.busy ||
-      !this.loaded ||
-      this.uncertain ||
-      (this.field("enabled").checked && (!this.available || this.previewed !== this.change))
-    )
-      return;
-    let input: KnowledgeGenerationChange;
-    try {
-      input = this.input();
-    } catch {
-      this.notice(this.t("knowledge.invalidInput"));
-      return;
-    }
-    this.busy = true;
-    this.preview?.abort();
-    this.controls();
-    try {
-      const { policy } = await knowledgeRequest<{ policy: KnowledgeGenerationPolicy }>(
-        "/generation-policy",
-        "PUT",
-        { project: this.project, policy: input, ...(input.enabled ? { sourceCommit: this.previewCommit } : {}) },
-        this.signal,
-      );
-      if (this.signal.aborted) return;
-      this.fill(policy);
-      this.notice(this.t("knowledge.rulesSaved"));
-      this.changed();
-    } catch {
-      if (!this.signal.aborted) {
-        this.uncertain = true;
-        this.notice(this.t("knowledge.rulesSaveUnknown"));
-      }
+      if (this.previewRead !== read || !this.progress.visible) return;
+      form.preview("knowledge.rulesPreviewHint");
+      this.report(error);
     } finally {
-      if (!this.signal.aborted) {
-        this.busy = false;
+      if (this.previewRead === read && this.progress.visible) {
+        this.previewRead = undefined;
         this.controls();
       }
     }
-    if (!this.signal.aborted) await this.refresh();
   }
-  private async refresh() {
-    this.statusRead?.abort();
-    const read = new AbortController();
-    this.statusRead = read;
-    try {
-      const status = await knowledgeRequest<KnowledgeGenerationStatus>(
-        "/generation-status?" + new URLSearchParams({ project: this.project }),
-        "GET",
-        undefined,
-        AbortSignal.any([this.signal, read.signal]),
-      );
-      if (!this.signal.aborted && !read.signal.aborted) {
-        setMessageHtml(this.get("[data-rule-status]"), knowledgeRuleStatusHtml(status, this.t));
-        if (status.policyRevision !== this.policy.revision) {
-          this.uncertain = true;
-          this.notice(this.t("knowledge.rulesSaveUnknown"));
-          this.controls();
-        }
-      }
-    } catch (error) {
-      if (!this.signal.aborted && !read.signal.aborted) this.report(error);
+
+  private async save() {
+    const form = this.form;
+    if (!form || !this.canApply || !this.progress.visible) return;
+    const input = this.input(form);
+    if (!input) return;
+    const approval = this.approval;
+    const sourceCommit =
+      input.enabled && approval && approval.input === stableJson(input) ? approval.commit : undefined;
+    if (input.enabled && sourceCommit === undefined) {
+      this.clearPreview();
+      return;
     }
+    this.beginMutation();
+    try {
+      const result = await knowledgeRequest<{ policy: unknown }>(
+        "/generation-policy",
+        "PUT",
+        { project: this.project, policy: input, ...(sourceCommit !== undefined ? { sourceCommit } : {}) },
+        this.signal,
+      );
+      if (this.signal.aborted) return;
+      const policy = readPolicy(result.policy);
+      if (policy.revision !== input.revision + 1) {
+        this.requireReload();
+        return;
+      }
+      this.adopt(policy);
+      form.notice("knowledge.rulesSaved");
+      this.changed();
+    } catch {
+      if (!this.signal.aborted) this.requireReload();
+    } finally {
+      this.finishMutation();
+    }
+  }
+
+  private updateStatus(status: KnowledgeGenerationStatus | null) {
+    if (this.busy || (status && this.loaded && status.policyRevision < this.policy.revision)) return;
+    this.form?.status(status);
+    if (status && this.loaded && status.policyRevision > this.policy.revision) this.requireReload();
+  }
+
+  private requireReload() {
+    this.uncertain = true;
+    this.clearPreview();
+    this.form?.notice("knowledge.rulesSaveUnknown");
   }
 }

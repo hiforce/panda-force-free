@@ -35,6 +35,19 @@ export function readCreationTask(db: Database, owner: string, id: string): Creat
   creationTask(row);
   return row;
 }
+export function assertCreationCapacity(owned: number, total: number) {
+  if (owned >= 32 || total >= 256) throw new CreationError("unavailable");
+}
+
+export function sqliteCreationCapacity(db: Database, owner: string) {
+  const count = db
+    .query<{ own: number; total: number }, [string]>(
+      "SELECT COALESCE(SUM(owner=?),0) AS own,COUNT(*) AS total FROM creation_tasks WHERE state IN ('queued','running','committing')",
+    )
+    .get(owner)!;
+  assertCreationCapacity(count.own, count.total);
+}
+
 export const creationSignature = (value: unknown) => createHash("sha256").update(stableJson(value)).digest("hex");
 export function creationTask(row: CreationTaskRow): CreationTask {
   try {

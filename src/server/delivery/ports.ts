@@ -3,12 +3,12 @@ import type { PublicationConnection } from "../../shared/connections/contracts.j
 import type { PublicationReceipt, SitePublicationPlan } from "../../shared/delivery/contracts.js";
 
 /** Resolve file-backed ownership before a transaction; recheck mutable policy synchronously inside its fence. */
-export interface PublicationAccess {
-  assertCurrent(): void;
-  assertDestination(path: string): void;
+export interface PublicationAccess<R extends void | Promise<void> = void> {
+  assertCurrent(): R;
+  assertDestination(path: string): R;
 }
-export interface PublicationSources {
-  authorize(spaceId: string, projectId?: string): Promise<PublicationAccess> | PublicationAccess;
+export interface PublicationSources<R extends void | Promise<void> = void> {
+  authorize(spaceId: string, projectId?: string): Promise<PublicationAccess<R>> | PublicationAccess<R>;
   capture(
     buildId: string,
     ownerId?: string,

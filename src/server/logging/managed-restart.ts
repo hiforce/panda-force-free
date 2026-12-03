@@ -1,13 +1,7 @@
-import { runLoggedProcess } from "./supervisor.js";
+import { runLoggedProcess, type LoggedProcessOptions } from "./supervisor.js";
 
-interface ManagedProcessOptions {
-  command: string[];
-  cwd: string;
-  env?: NodeJS.ProcessEnv;
-  logging: { enabled: boolean; directory: string; maxFileBytes: number; maxFiles: number };
-}
 /** Only an explicitly requested database handoff restarts locally; failures remain visible to the deployment manager. */
-export async function runRestartableLoggedProcess(options: ManagedProcessOptions) {
+export async function runRestartableLoggedProcess(options: LoggedProcessOptions) {
   let stopped = 0;
   const interrupt = () => {
       stopped = 130;

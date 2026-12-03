@@ -21,6 +21,7 @@ export interface SessionWorkspaceView {
   title: string;
   cwd: string;
   project: { id: string; name: string; code: string } | null;
+  projectReadMessage?: "common.loadingProjects" | "errors.couldNotLoadProjects";
   memoryPrivate?: true;
   status: { state: string; label: string; detail: string; icon: string } | null;
   usage: SessionUsageView;
@@ -34,9 +35,12 @@ export interface SessionWorkspaceView {
   inspectorAvailable?: boolean;
 }
 
+export type SessionInspectorTab = "overview" | "tools";
+
 /** Domain commands use public identities; the shared UI never forwards private engine RPCs. */
 export interface CreationSessionDomain {
   readonly key: string;
+  readonly workspaceGeneration: number;
   readonly running: boolean;
   readonly sending: boolean;
   readonly canUpdate: boolean;
@@ -114,6 +118,7 @@ export interface SessionWorkspaceOptions {
 
 export interface SessionControlView {
   runtimeId?: string;
+  requestedSelection?: import("../../shared/engine/runtime-selection.js").RuntimeSelection;
   settingsHint?: MessageId;
   permissionHint?: MessageId;
   permissionOwner?: "native" | "harness" | "creation";
@@ -139,4 +144,12 @@ export interface SessionSettingsDialogOptions {
   applyPermission: (sessionId: string, mode: string) => void;
   reloadModels: () => Promise<boolean>;
   onError: (message: string) => void;
+}
+
+export type ActiveCreationSession = () => CreationSessionDomain | null;
+
+export interface SessionWorkspaceAccess {
+  activeCreation: ActiveCreationSession;
+  associateProject(id: string): Promise<void>;
+  openSearch(): void;
 }

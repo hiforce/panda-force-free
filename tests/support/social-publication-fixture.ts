@@ -1,8 +1,10 @@
+import { WorkflowRepository } from "../../src/server/delivery/storage/workflows.js";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { createTemporaryDirectory } from "./temporary-directory.js";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { createPublishingFeature } from "../../src/server/publishing/integration/feature.js";
+import { VariantRepository } from "../../src/server/publishing/variant-repository.js";
 import { documentPublicationSources } from "../../src/server/publishing/integration/document-source.js";
 import { socialSources } from "../../src/server/delivery/integration/social-sources.js";
 import { createSocialPublicationFeature } from "../../src/server/delivery/integration/social-feature.js";
@@ -30,7 +32,11 @@ export async function socialFixture(
     },
   });
   const bridge = documentPublicationSources(documents.service, documents.assets);
-  const publishing = createPublishingFeature(documents.persistence, bridge.sources, bridge.assets);
+  const publishing = createPublishingFeature(
+    new VariantRepository(documents.persistence),
+    bridge.sources,
+    bridge.assets,
+  );
   const space = await documents.service.createSpace({
     projectId: project,
     code: "guide",
@@ -73,7 +79,7 @@ export async function socialFixture(
   const createFeature = () =>
     createSocialPublicationFeature({
       now: options.now,
-      db: documents.persistence,
+      workflow: (kind, now) => new WorkflowRepository(documents.persistence, kind, now),
       sources: socialSources(documents.service, publishing.variants.repository, documents.assets),
       accounts,
       transport: {

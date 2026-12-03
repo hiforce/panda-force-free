@@ -15,8 +15,8 @@ try {
     try {
       await app.signIn(context);
       const api = async (path, data, method = data ? "post" : "get") => {
-        const r = await context.request[method](app.base + path, { data });
-        assert.ok(r.ok(), path + ": " + (await r.text()));
+        const r = await context.request[method](app.base + path, { data, headers: { ...app.headers, Origin: app.base } });
+        assert.ok(r.ok(), `${path}: ${r.status()} ${await r.text()}`);
         return r.json();
       };
       const snapshot = await api("/api/projects"),

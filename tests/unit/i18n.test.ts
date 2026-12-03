@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { createI18n, createI18nRuntime, resolveLocale } from "../../src/client/i18n.js";
+import { createI18n, createI18nRuntime, resolveLocale, setOpaqueText } from "../../src/client/i18n/index.js";
 import { serverMessages } from "../../src/shared/i18n/server-catalogs.js";
 const chineseMessages = serverMessages["zh-CN"];
 import { SUPPORTED_LOCALES, parseLanguageHeader, readLocaleCookie } from "../../src/shared/i18n/locale-policy.js";
@@ -147,7 +147,12 @@ describe("explicit bindings", () => {
     expect(dom.window.document.activeElement).toBe(input);
     expect(readLocaleCookie(dom.window.document.cookie)).toBe("zh-CN");
     await runtime.setPreference("en");
-    expect(dom.window.document.querySelector("button")!.textContent).toBe("Settings");
+    const button = dom.window.document.querySelector("button")!;
+    expect(button.textContent).toBe("Settings");
+    setOpaqueText(button, "Settings from the provider");
+    await runtime.setPreference("zh-CN");
+    expect(button.textContent).toBe("Settings from the provider");
+    expect(button.title).toBe("打开设置");
     runtime.bindings.disconnect();
     dom.window.close();
   });
@@ -234,7 +239,7 @@ test("owned errors carry stable IDs while CLI diagnostics remain opaque", async 
 });
 
 test("a reused title with user content is never restored to its old UI binding", async () => {
-  const { setOpaqueText } = await import("../../src/client/i18n.js");
+  const { setOpaqueText } = await import("../../src/client/i18n/index.js");
   const dom = new JSDOM(
     '<!doctype html><html><body><h1 data-pf-message="common.newSession">New session</h1></body></html>',
     { url: "https://fixture.example" },

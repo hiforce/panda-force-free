@@ -8,9 +8,9 @@ import {
   buildComposerInput,
   composerInputKey,
   composerTextFromInput,
-  filesFromClipboard,
-} from "../../src/client/composer-attachments.js";
-import { createComposerHistory } from "../../src/client/ui-core.js";
+} from "../../src/shared/engine/composer-input.js";
+import { filesFromClipboard } from "../../src/client/composer/attachments.js";
+import { createComposerHistory } from "../../src/client/composer/input-history.js";
 
 const png = readFileSync(new URL("../../public/assets/panda-icon.png", import.meta.url));
 const request = (bytes, headers = {}) =>

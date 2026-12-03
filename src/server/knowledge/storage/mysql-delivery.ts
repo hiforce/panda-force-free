@@ -2,9 +2,17 @@ import type { MySQLMetadataContext } from "./mysql-context.js";
 import type { AsyncMetadataStore } from "../metadata-ports.js";
 import type { KnowledgeReceipt } from "../../../shared/knowledge/tasks.js";
 import { KnowledgeTaskError, type KnowledgeTaskRow, type KnowledgeTaskReads } from "../tasks/contracts.js";
-import { decodeTask, type StoredTask } from "./mysql-records.js";
+import { decodeMySQLTask, type MySQLStoredTask } from "./mysql-records.js";
 import { MySQLKnowledgeCatalogStore } from "./mysql-catalog.js";
 import type { KnowledgeCatalogProjection } from "../catalog/contracts.js";
+import {
+  assertDeliveryCompletion,
+  deliveryCatalogAdmission,
+  knowledgeDeliveryStatements,
+} from "./delivery-persistence.js";
+
+const statements = knowledgeDeliveryStatements("mysql");
+
 /** Owns delivery metadata transitions on the application's one transactional connection. */
 export class MySQLKnowledgeTaskDelivery {
   constructor(
@@ -13,10 +21,7 @@ export class MySQLKnowledgeTaskDelivery {
   ) {}
   async denyDelivery(owner: string, id: string, digest: string, now: number) {
     return await this.db.atomic(async () => {
-      await this.db.execute(
-        "UPDATE panda_force_knowledge_tasks SET state='cancelled',generation=generation+1,failure=NULL,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-        [now, owner, id, digest],
-      );
+      await this.db.execute(statements.deny, [now, owner, id, digest]);
     });
   }
   async complete(
@@ -27,40 +32,25 @@ export class MySQLKnowledgeTaskDelivery {
     now: number,
     projection?: KnowledgeCatalogProjection,
   ) {
+    const encodedReceipt = JSON.stringify(receipt);
     return await this.db.atomic(async () => {
-      return await this.db.atomic(async () => {
-        const changed = await this.db.execute(
-          "UPDATE panda_force_knowledge_tasks SET state='completed',result=?,failure=NULL,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-          [JSON.stringify(receipt), now, owner, id, digest],
-        );
-        if (!changed.changes) {
-          const task = await this.reads.get(owner, id);
-          if (
-            task.state !== "completed" ||
-            task.outputDigest !== digest ||
-            JSON.stringify(task.result) !== JSON.stringify(receipt)
-          )
-            throw new KnowledgeTaskError("conflict");
-        }
-        const task = await this.reads.get(owner, id);
-        if (
-          projection &&
-          !(await new MySQLKnowledgeCatalogStore(this.db).save(
-            { owner, taskId: id, project: task.project, outputDigest: digest, inputDigest: task.inputDigest, receipt },
-            projection,
-          ))
-        )
-          throw new KnowledgeTaskError("conflict");
-        return task;
-      });
+      const { changes } = await this.db.execute(statements.complete, [encodedReceipt, now, owner, id, digest]);
+      const task = await this.reads.get(owner, id);
+      assertDeliveryCompletion(task, changes, digest, encodedReceipt);
+      if (
+        projection &&
+        !(await new MySQLKnowledgeCatalogStore(this.db).save(
+          deliveryCatalogAdmission(task, digest, receipt),
+          projection,
+        ))
+      )
+        throw new KnowledgeTaskError("conflict");
+      return task;
     });
   }
   async outputFailed(owner: string, id: string, digest: string, now: number) {
     return await this.db.atomic(async () => {
-      await this.db.execute(
-        "UPDATE panda_force_knowledge_tasks SET failure='unavailable',nextOutputAt=?+LEAST(60000,1000*(1 << LEAST(outputAttempts,6))),outputAttempts=outputAttempts+1,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-        [now, now, owner, id, digest],
-      );
+      await this.db.execute(statements.fail, [now, now, owner, id, digest]);
     });
   }
   async rejectDelivery(
@@ -71,29 +61,20 @@ export class MySQLKnowledgeTaskDelivery {
     now: number,
   ) {
     return await this.db.atomic(async () => {
-      await this.db.execute(
-        "UPDATE panda_force_knowledge_tasks SET state='stale',failure=?,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-        [reason, now, owner, id, digest],
-      );
+      await this.db.execute(statements.reject, [reason, now, owner, id, digest]);
     });
   }
   async retryOutput(owner: string, id: string, now: number) {
     return await this.db.atomic(async () => {
-      const changed = await this.db.execute(
-        "UPDATE panda_force_knowledge_tasks SET outputAttempts=0,nextOutputAt=0,failure=NULL,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND failure='unavailable'",
-        [now, owner, id],
-      );
+      const changed = await this.db.execute(statements.retry, [now, owner, id]);
       if (!changed.changes) throw new KnowledgeTaskError("conflict");
       return await this.reads.get(owner, id);
     });
   }
   async nextOutput(now = Date.now()): Promise<KnowledgeTaskRow | null> {
     return await this.db.atomic(async () => {
-      const found = await this.db.one<StoredTask>(
-        "SELECT * FROM panda_force_knowledge_tasks WHERE state='committing' AND outputAttempts<6 AND nextOutputAt<=? ORDER BY updatedAt LIMIT 1",
-        [now],
-      );
-      return found ? decodeTask(found) : null;
+      const found = await this.db.one<MySQLStoredTask>(statements.next, [now]);
+      return found ? decodeMySQLTask(found) : null;
     });
   }
 }

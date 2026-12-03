@@ -1,8 +1,8 @@
 import { SourceError, type SourceLimits, type SourceResource } from "../../../shared/packages/sources/contracts.js";
 import { ImmutableSourceTree } from "../../../shared/packages/sources/tree.js";
-import { zipDirectory } from "./headers.js";
-import { zipPayloads } from "./layout.js";
-import { decodeZipPayload } from "./payload.js";
+import { zipDirectory } from "../../security/zip/headers.js";
+import { zipPayloads } from "../../security/zip/layout.js";
+import { decodeZipPayload } from "../../security/zip/payload.js";
 
 /** Linked ZIP intake preserves raw targets and the original archive, without creating filesystem links. */
 export async function readLinkedZip(bytes: Uint8Array, limits: SourceLimits, signal?: AbortSignal) {

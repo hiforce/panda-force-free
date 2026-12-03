@@ -1,9 +1,16 @@
 import type { EngineEnvelope } from "../../shared/engine/contracts.js";
 import { HarnessError, type HarnessHistoryEvent } from "../../shared/harness/contracts.js";
 import { isRecord } from "../../shared/records.js";
-import type { HarnessHistory, HarnessMetadata } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
-import { digest, nativeMemoryKind, nativeMemoryKey, type MemoryConversation } from "./records.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
+import {
+  nativeMemoryIdentity,
+  nativeMemoryKind,
+  nativeMemoryKey,
+  nativeMemorySourceId,
+  type MemoryConversation,
+} from "./records.js";
 import { visibleNativeMemoryText } from "./rules.js";
 import type { ProjectMemory } from "./service.js";
 
@@ -15,11 +22,6 @@ type NativeSource = MemoryConversation & {
 };
 type Destination = { owner: string; projectId: string; id: string; cwd: string };
 
-function identity(...parts: string[]) {
-  const hash = digest(parts).slice(0, 32);
-  return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20)].join("-");
-}
-const sourceId = (id: string) => identity("native-memory", id);
 const nativeIdPattern = /^[a-zA-Z0-9-]{1,128}$/u;
 const itemIdPattern = /^[a-zA-Z0-9_.:-]{1,180}$/u;
 function item(value: unknown): Item | undefined {
@@ -47,8 +49,8 @@ export class NativeMemoryJournal {
   private closed = false;
 
   constructor(
-    private readonly metadata: HarnessMetadata,
-    private readonly history: HarnessHistory,
+    private readonly metadata: RecordStore,
+    private readonly history: ConversationHistory,
     private readonly memory: ProjectMemory,
     private readonly now: () => number = Date.now,
   ) {}
@@ -60,7 +62,7 @@ export class NativeMemoryJournal {
   }
 
   async view(destination: Destination) {
-    const id = sourceId(destination.id);
+    const id = nativeMemorySourceId(destination.id);
     const source = this.source(destination, decode<NativeSource>(await this.metadata.read(nativeMemoryKey(id))));
     const [policy, config, contributions] = await Promise.all([
       this.memory.policies.policy(destination.owner, destination.projectId),
@@ -77,7 +79,7 @@ export class NativeMemoryJournal {
   }
 
   async configure(destination: Destination, revision: number, enabled: boolean) {
-    const id = sourceId(destination.id),
+    const id = nativeMemorySourceId(destination.id),
       key = nativeMemoryKey(id);
     await this.metadata.transaction(async (tx) => {
       const previous = this.source(destination, decode<NativeSource>(await tx.get(key)));
@@ -97,7 +99,12 @@ export class NativeMemoryJournal {
         revision: 0,
         enabledAt: this.now(),
       };
-      await this.memory.writer.configureSource(tx, source, { revision, write: true, paused: !enabled, revoke: false });
+      await this.memory.sourceChanges.configureSource(tx, source, {
+        revision,
+        write: true,
+        paused: !enabled,
+        revoke: false,
+      });
       delete source.pending;
       if (enabled) source.enabledAt = this.now();
       await save(tx, key, nativeMemoryKind, source.owner, source);
@@ -142,7 +149,7 @@ export class NativeMemoryJournal {
     started: boolean,
     terminal: boolean | null,
   ) {
-    const id = sourceId(nativeId);
+    const id = nativeMemorySourceId(nativeId);
     const key = nativeMemoryKey(id);
     if (!(await this.metadata.read(key))) return;
     const queued = await this.metadata.transaction(async (tx) => {
@@ -152,7 +159,7 @@ export class NativeMemoryJournal {
         return false;
       const scope = await this.memory.sources.scope(source);
       if (!scope || scope.projectId !== source.projectId) return false;
-      const runId = identity("native-memory-turn", id, turnId);
+      const runId = nativeMemoryIdentity("native-memory-turn", id, turnId);
       const recordId = "run:" + runId;
       if (await tx.get(recordId)) return false;
       const pending = source.pending;
@@ -184,9 +191,9 @@ export class NativeMemoryJournal {
       const events: HarnessHistoryEvent[] = [];
       // One evidence anchor for each user item, including a steering message in the same completed turn.
       for (const [index, part] of user.entries()) {
-        const currentRun = index === 0 ? runId : identity(runId, part.id);
-        const messageId = identity(currentRun, part.id);
-        const assistantId = identity(currentRun, "assistant");
+        const currentRun = index === 0 ? runId : nativeMemoryIdentity(runId, part.id);
+        const messageId = nativeMemoryIdentity(currentRun, part.id);
+        const assistantId = nativeMemoryIdentity(currentRun, "assistant");
         const seq = ++source.lastSeq;
         events.push({
           type: "message",

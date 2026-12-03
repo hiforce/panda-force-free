@@ -17,7 +17,13 @@ import {
   creationText,
   creationUuid,
 } from "../validation.js";
-import { creationSignature, creationTask, readCreationTask, type CreationTaskRow } from "./records.js";
+import {
+  creationSignature,
+  creationTask,
+  readCreationTask,
+  type CreationTaskRow,
+  sqliteCreationCapacity,
+} from "./records.js";
 
 /** Short metadata transactions never contain model requests, filesystem work or Git operations. */
 export class CreationTaskRepository implements CreationOutputTasks {
@@ -51,12 +57,7 @@ export class CreationTaskRepository implements CreationOutputTasks {
         if (prior.signature !== signature) throw new CreationError("conflict");
         return creationTask(prior);
       }
-      const active = this.db
-        .query<{ own: number; total: number }, [string]>(
-          "SELECT COALESCE(SUM(owner=?),0) AS own,COUNT(*) AS total FROM creation_tasks WHERE state IN ('queued','running','committing')",
-        )
-        .get(spec.owner)!;
-      if (active.own >= 32 || active.total >= 256) throw new CreationError("unavailable");
+      sqliteCreationCapacity(this.db, spec.owner);
       if (this.db.query("SELECT 1 FROM creation_tasks WHERE operationId=?").get(spec.operationId))
         throw new CreationError("conflict");
       this.db

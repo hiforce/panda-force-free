@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright";
-import { createAppFixture } from "../support/app-fixture.mjs";
+import { createBrowserFixture } from "../support/browser-runtime.mjs";
 import { BotStore } from "../../src/server/bots/store.js";
 
-const app = await createAppFixture(),
+const app = await createBrowserFixture(),
   out = ".artifacts/bot-workspace-redesign/screens",
   records = [];
 await mkdir(out, { recursive: true });

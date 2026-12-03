@@ -7,7 +7,7 @@ import { mysqlDocumentsModule } from "../../src/server/database/modules/document
 import {
   createApplicationDatabaseRegistry,
   applicationDatabaseModules,
-} from "../../src/server/database/application-registry.js";
+} from "../../src/server/application/database/application-registry.js";
 const module = (id = "sample", deps: string[] = []): DatabaseModule => ({
   id,
   dependencies: deps,

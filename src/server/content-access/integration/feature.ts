@@ -1,10 +1,8 @@
-import type { Database } from "bun:sqlite";
 import type { RouteContext } from "../../http/router.js";
 import type { DocumentFileProjects } from "../../documents/files/projects.js";
 import { DocumentError } from "../../documents/errors.js";
 import { ContentScopeAccess } from "../access.js";
-import { ContentAccessStore } from "../storage/grants.js";
-import type { ContentAccessRepository } from "../storage/ports.js";
+import type { ContentAccessPersistence } from "../storage/ports.js";
 import {
   ContentAccessError,
   contentAccessOwner,
@@ -18,8 +16,7 @@ import { contentAccessRoutes } from "./routes.js";
 /** A single catalog owns grant transactions; project file leases serialize membership changes with content operations. */
 export function createContentAccess(
   options: {
-    db?: Database;
-    store?: ContentAccessRepository;
+    openPersistence(): ContentAccessPersistence;
     stateRoot: string;
     projects(): { id: string; name: string }[] | Promise<{ id: string; name: string }[]>;
     requireProject(project: string): unknown;
@@ -32,16 +29,15 @@ export function createContentAccess(
   },
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  let store: ContentAccessRepository | null = null,
-    sqliteStore: ContentAccessStore | null = null,
-    access: ContentScopeAccess | null = null;
+  let persistence: ContentAccessPersistence | null = null;
+  let access: ContentScopeAccess | null = null;
   try {
-    if (options.store) store = options.store;
-    else {
-      if (!options.db) throw new ContentAccessError("unavailable");
-      store = sqliteStore = new ContentAccessStore(options.db);
-    }
-    access = new ContentScopeAccess(contentAccessPolicy(options.stateRoot, env), store, options.localAdministrator);
+    persistence = options.openPersistence();
+    access = new ContentScopeAccess(
+      contentAccessPolicy(options.stateRoot, env),
+      persistence.store,
+      options.localAdministrator,
+    );
   } catch (error) {
     options.report(error);
   }
@@ -50,8 +46,8 @@ export function createContentAccess(
     if (!options.ownerAllowed(owner)) throw new ContentAccessError("notFound");
   };
   const available = () => {
-    if (!access || !store) throw new ContentAccessError("unavailable");
-    return { access, store };
+    if (!access || !persistence) throw new ContentAccessError("unavailable");
+    return { access, store: persistence.store };
   };
   const administrator = (actor: string) => {
     identity(actor);
@@ -176,18 +172,21 @@ export function createContentAccess(
       identity(owner);
       members.forEach(identity);
       contentAccessProject(project);
-      if (!sqliteStore || !options.db?.inTransaction || project === "personal")
-        throw new ContentAccessError("invalidInput");
+      const reservation = persistence?.catalogReservation;
+      if (!reservation?.active || project === "personal") throw new ContentAccessError("invalidInput");
       options.requireProject(project);
-      sqliteStore.reserveCreator(owner, project, Date.now(), members);
+      if (reservation.reserveCreator(owner, project, Date.now(), members) !== undefined)
+        throw new ContentAccessError("invalidInput");
     },
     async reserveCreatorAsync(owner: string, project: string, members: readonly string[] = []): Promise<void> {
       identity(owner);
       members.forEach(identity);
       contentAccessProject(project);
-      if (!options.store?.reserveCreator) throw new ContentAccessError("unavailable");
+      if (!persistence || persistence.catalogReservation) throw new ContentAccessError("unavailable");
+      const { store } = persistence;
+      if (!store.reserveCreator) throw new ContentAccessError("unavailable");
       await options.requireProject(project);
-      await options.store.reserveCreator(owner, project, Date.now(), members);
+      await store.reserveCreator(owner, project, Date.now(), members);
     },
     require: (owner: string, project: string, action: ContentAccessAction = "read") =>
       requireAccess(owner, project, action),

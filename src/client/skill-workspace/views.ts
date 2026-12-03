@@ -4,12 +4,12 @@ import {
   skillPinId,
   type SkillCategory,
   type SkillWorkspaceSnapshot,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { messageHtml as m, messageAttributes as a } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { messageHtml as m, messageAttributes as a } from "../i18n/index.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 import { localizedText } from "../../shared/presentation/localized.js";
 export const categoryName = (category: SkillCategory) => localizedText(category.name, document.documentElement.lang);
 export function navigation(t: Translate, snapshot: SkillWorkspaceSnapshot | null, selected: string, sheet = false) {

@@ -1,7 +1,7 @@
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
 import type { SearchDocument } from "../../shared/search/contracts.js";
-import { createAnalyzer } from "../search/analyzers/registry.js";
-import { ENGLISH_ANALYZER } from "../search/analyzers/english.js";
+import { createAnalyzer } from "../text-index/registry.js";
+import { ENGLISH_ANALYZER } from "../text-index/english.js";
 import { digest } from "./records.js";
 
 /** Index identifiers and minimized search terms. Content and provenance are rehydrated only from authorized SQL. */

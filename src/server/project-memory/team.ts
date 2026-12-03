@@ -1,10 +1,10 @@
 import { HarnessError } from "../../shared/harness/contracts.js";
 import type { MemoryEntry, MemoryTeamPreview, MemoryTeamPublication } from "../../shared/project-memory/contracts.js";
-import type { HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
 import { digest } from "./records.js";
 
-type Reader = Pick<HarnessMetadataTransaction, "get" | "list">;
+type Reader = Pick<RecordTransaction, "get" | "list">;
 export type TeamProof = { id: string; generation: number; merge?: string };
 export type TeamAssertion = { key: string; scope: string; value: string };
 type Grant = {
@@ -30,7 +30,7 @@ const maxGrants = 256;
 
 export class ProjectTeamMemory {
   constructor(
-    private readonly metadata: HarnessMetadata,
+    private readonly metadata: RecordStore,
     private readonly previewOrigin: (
       owner: string,
       project: string,
@@ -46,13 +46,7 @@ export class ProjectTeamMemory {
     ) => Promise<TeamAssertion | null>,
   ) {}
 
-  private async previewAt(
-    owner: string,
-    project: string,
-    entryId: string,
-    prior: HarnessRecord | null,
-    reader: Reader,
-  ) {
+  private async previewAt(owner: string, project: string, entryId: string, prior: StoredRecord | null, reader: Reader) {
     const origin = await this.previewOrigin(owner, project, entryId, reader);
     if (!origin) throw new HarnessError("notFound", 404);
     const token = digest([owner, project, entryId, prior?.revision ?? 0, origin]);

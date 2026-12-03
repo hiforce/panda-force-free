@@ -9,7 +9,8 @@ import { verifyPortableTemplateResources } from "../../src/shared/templates/port
 import { DEFAULT_TEMPLATE_RESOURCE_POLICY } from "../../src/shared/templates/portable/contracts.js";
 import { templatePathSet } from "../../src/shared/templates/portable/validation.js";
 import { PortableTemplateTypes } from "../../src/shared/templates/types/registry.js";
-import { applyDocumentLayout } from "../../src/shared/templates/types/document.js";
+import { applyDocumentLayout, documentLayoutTemplateAdapter } from "../../src/shared/templates/types/document.js";
+import { richDocumentTemplateData } from "../../src/shared/templates/types/document-rich.js";
 import { marked } from "marked";
 import { editPortableFixture, fixtureBytes, portableFixture } from "../support/portable-templates.js";
 
@@ -169,6 +170,33 @@ test("document templates substitute once, validate parameters and bound repeated
       introduction: "x".repeat(64000),
     }),
   ).toThrow("invalidParameters");
+});
+
+test("document formats reserve the same slot names and keep their placeholder errors", async () => {
+  const { manifest } = (await parsePortableTemplateBundle(fixtureBytes(await portableFixture()))).templates.find(
+    (item) => item.manifest.id === "example.article-outline",
+  )!;
+  const slot = { id: "content", kind: "plain-text", default: "" };
+  const markdown = (text: string) => ({ syntax: "markdown", content: text });
+  const rich = (text: string) => ({
+    body: {
+      schema: 1,
+      format: "richtext",
+      document: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+    },
+  });
+  for (const [adapter, data, unknown] of [
+    [documentLayoutTemplateAdapter, markdown, "invalidPayload"],
+    [richDocumentTemplateData, rich, "unknownPlaceholder"],
+  ] as const) {
+    const parse = (text: string, contentSlots = [slot]) =>
+      adapter.parse({ ...data(text), contentSlots, instructions: "" }, manifest);
+    expect(parse("{{title}} {{content}}")).toMatchObject({ contentSlots: [slot] });
+    expect(() => parse("{{title}}", [{ ...slot, id: "title" }])).toThrow("invalidManifest");
+    expect(() => parse("{{content}}", [slot, slot])).toThrow("invalidManifest");
+    expect(() => parse("{{absent}}")).toThrow(unknown);
+    expect(() => parse("{{content")).toThrow("invalidPayload");
+  }
 });
 
 test("large canonical base64 resources stay bounded without a regex stack overflow", async () => {

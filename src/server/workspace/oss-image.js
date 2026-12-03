@@ -1,4 +1,7 @@
-import { ATTACHMENT_MAX_BYTES, attachmentImageType } from "./attachments.js";
+// @ts-check
+
+import { rasterImageType } from "../security/raster-image.js";
+import { ATTACHMENT_MAX_BYTES } from "./attachments.js";
 /** Download one image with a byte limit and a finite stream lifetime. */
 /** @param {import("./attachment-types.js").OssObjectClient} objectClient @param {string} key */
 export async function readOssAttachmentBytes(objectClient, key) {
@@ -25,10 +28,14 @@ export async function readOssAttachmentBytes(objectClient, key) {
   }
 }
 
-/** The image-specific boundary retains byte validation before native inline transport. */
+/**
+ * The image-specific boundary retains byte validation before native inline transport.
+ * @param {import("./attachment-types.js").OssObjectClient} objectClient
+ * @param {string} key
+ */
 export async function readOssImage(objectClient, key) {
   const bytes = await readOssAttachmentBytes(objectClient, key);
-  const mime = attachmentImageType(bytes);
+  const mime = rasterImageType(bytes);
   if (!mime) throw new Error("OSS attachment is not a supported image");
   return `data:${mime};base64,${bytes.toString("base64")}`;
 }

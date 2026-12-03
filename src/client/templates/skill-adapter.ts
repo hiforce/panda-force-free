@@ -1,3 +1,4 @@
+import { regionalBuiltinSkillCatalogs } from "../../shared/i18n/builtin-skill-catalogs.js";
 import type { CreationSkillSelection } from "../../shared/creation/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { PluginApiError } from "../plugins/api.js";
@@ -27,6 +28,7 @@ export function skillManagerAdapter(
       const definition = skillDisplayDefinition(
         detail.package,
         detail.package.manifest.skills.find((item) => item.id === ref.exportId)!,
+        regionalBuiltinSkillCatalogs,
       );
       return {
         ...(apply &&

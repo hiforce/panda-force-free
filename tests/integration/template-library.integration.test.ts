@@ -1,24 +1,13 @@
 import { expect, test } from "bun:test";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { exampleTemplateDefinition } from "../support/template-definition.mjs";
 
 test("template maintenance authenticates, pins reviewed baselines, archives atomically and survives restart without channel access", async () => {
   const app = await createAppFixture(),
-    cookies = new Map<string, string>();
+    http = authenticatedHttp(app.base);
   const call = async (path: string, body?: unknown, method = body === undefined ? "GET" : "POST", origin?: string) => {
-    const response = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": "application/json",
-        ...(origin ? { origin } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
+    const response = await http.request(path, body, method, { origin: origin ?? app.base });
     return { status: response.status, body: await response.json() };
   };
   try {
@@ -27,7 +16,8 @@ test("template maintenance authenticates, pins reviewed baselines, archives atom
       200,
     );
     expect((await call("/api/template-library")).status).toBe(403);
-    await call("/api/auth/setup", { username: "fixture-owner" });
+    expect((await call("/api/auth/setup", { username: "fixture-owner" })).status).toBe(200);
+    await http.chooseSQLiteIfNeeded();
     const definition = exampleTemplateDefinition();
     expect([401, 403]).toContain(
       (await call("/api/template-library", definition, "POST", "https://another.example")).status,

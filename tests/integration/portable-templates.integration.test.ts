@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomUUID, createHash } from "node:crypto";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { portableFixture, fixtureBytes } from "../support/portable-templates.js";
 import type { PortableInstallResult, PortableTemplateReview } from "../../src/shared/templates/portable/registry.js";
 import type { TemplateCatalogPage } from "../../src/shared/templates/catalog.js";
@@ -8,26 +9,14 @@ import { parsePortableTemplateBundle } from "../../src/shared/templates/portable
 
 test("portable mixed templates use authenticated management routes, retain provenance and survive restart without granting execution", async () => {
   const app = await createAppFixture(),
-    cookies = new Map<string, string>();
+    client = authenticatedHttp(app.base);
   async function call<T = { code: string }>(
     path: string,
     body?: unknown,
     method = body === undefined ? "GET" : "POST",
     origin?: string,
   ) {
-    const response = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": "application/json",
-        ...(origin ? { origin } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
+    const response = await client.request(path, body, method, origin ? { origin } : {});
     return { status: response.status, body: (await response.json()) as T };
   }
   const content = new TextDecoder().decode(fixtureBytes(await portableFixture())),
@@ -38,8 +27,7 @@ test("portable mixed templates use authenticated management routes, retain prove
     };
   try {
     expect((await call("/api/templates/review", input)).status).toBe(401);
-    await call("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
-    await call("/api/auth/setup", { username: "fixture-owner" });
+    await client.signIn();
     const skillsBefore = (await call<unknown>("/api/skill-packs")).body;
     expect((await call("/api/templates/review", { ...input, origin: { kind: "builtin" } })).status).toBe(400);
     expect((await call("/api/templates/review", { ...input, name: "../private.json" })).status).toBe(400);

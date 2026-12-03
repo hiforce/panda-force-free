@@ -2,7 +2,12 @@ import type { Route } from "../../http/router.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import type { EditorialService } from "../service.js";
-import { editorialField as field, editorialOwner as owner, protectEditorial as protect } from "./protect.js";
+import {
+  editorialField as field,
+  editorialOwner as owner,
+  requireEditorialOrigin,
+  respondEditorialError,
+} from "./protect.js";
 
 export function editorialRoutes(
   service: Pick<EditorialService, "history" | "list" | "prepare" | "detail" | "accept">,
@@ -11,7 +16,8 @@ export function editorialRoutes(
     {
       path: "/api/document-editorial/history",
       method: "GET",
-      handler: protect(async (context) =>
+      onError: respondEditorialError,
+      handler: async (context) =>
         respondJson(
           context.res,
           200,
@@ -22,12 +28,13 @@ export function editorialRoutes(
             context.url.searchParams.get("project") ?? undefined,
           ),
         ),
-      ),
     },
     {
       path: "/api/document-editorial",
       method: ["GET", "POST"],
-      handler: protect(async (context) => {
+      guards: [requireEditorialOrigin],
+      onError: respondEditorialError,
+      handler: async (context) => {
         if (context.req.method === "GET")
           return respondJson(context.res, 200, {
             proposals: await service.list(
@@ -37,23 +44,24 @@ export function editorialRoutes(
             ),
           });
         respondJson(context.res, 201, await service.prepare(owner(context), await readJsonBody(context.req, 8192)));
-      }),
+      },
     },
     {
       path: "/api/document-editorial/detail",
       method: "GET",
-      handler: protect(async (context) =>
+      onError: respondEditorialError,
+      handler: async (context) =>
         respondJson(context.res, 200, await service.detail(owner(context), field(context.url.searchParams.get("id")))),
-      ),
     },
     {
       path: "/api/document-editorial/accept",
       method: "POST",
-      handler: protect(async (context) =>
+      guards: [requireEditorialOrigin],
+      onError: respondEditorialError,
+      handler: async (context) =>
         respondJson(context.res, 200, {
           receipt: await service.accept(owner(context), await readJsonBody(context.req, 65536)),
         }),
-      ),
     },
   ];
 }

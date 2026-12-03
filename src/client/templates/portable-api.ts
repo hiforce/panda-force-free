@@ -13,9 +13,12 @@ export interface PortableTemplateDetail {
 }
 export const portableTemplatesApi = {
   detail: (query: URLSearchParams) => templateJson<PortableTemplateDetail>("/api/templates/detail?" + query),
-  preview: (query: URLSearchParams) =>
+  preview: (query: URLSearchParams, signal?: AbortSignal) =>
     templateJson<{ manifest: PortableTemplateManifest; model: PortableTemplateModel }>(
       "/api/templates/preview?" + query,
+      "GET",
+      undefined,
+      signal,
     ),
   export: (query: URLSearchParams) => templateJson<unknown>("/api/templates/export?" + query),
   review: (content: string, name: string, selected?: string[]) =>

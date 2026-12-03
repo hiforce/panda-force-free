@@ -1,24 +1,26 @@
 import type { EditorialApplicationIntent, EditorialReceipt } from "../../shared/editorial/contracts.js";
 import { stableJson } from "../../shared/stable-json.js";
-import type { EditorialCompletion, EditorialSources } from "./ports.js";
-import type { EditorialRepository } from "./repository.js";
+import { isMetadataPending } from "../../shared/async-value.js";
+import type { StorageMode } from "../../shared/storage/session.js";
+import type { EditorialSource, StoredEditorialProposal } from "./ports.js";
+import type {
+  EditorialSourceCompletion,
+  EditorialSourceGuard,
+  EditorialWorkflowSources,
+  EditorialWorkflowStore,
+} from "./workflow-ports.js";
 import { EditorialError } from "./errors.js";
 import { editorialValue } from "./input.js";
 import { editorialBody } from "./patch.js";
 
-type StoredReview = ReturnType<EditorialRepository["get"]>;
 /** User confirmation is durable before native source work. Reconciliation only observes an existing native receipt. */
-export class EditorialApplications {
+export class EditorialApplications<M extends StorageMode> {
   constructor(
-    private repository: EditorialRepository,
-    private sources: EditorialSources,
+    private store: EditorialWorkflowStore<M>,
+    private sources: EditorialWorkflowSources<M>,
   ) {}
 
-  private body(
-    stored: StoredReview,
-    intent: EditorialApplicationIntent,
-    source: Awaited<ReturnType<EditorialSources["revision"]>>,
-  ) {
+  private body(stored: StoredEditorialProposal, intent: EditorialApplicationIntent, source: EditorialSource) {
     if (stableJson(source.ref) !== stableJson(intent.source)) throw new EditorialError("staleSource", 409);
     return editorialBody(
       source.body,
@@ -29,41 +31,49 @@ export class EditorialApplications {
       }),
     );
   }
-  private completion(intent: EditorialApplicationIntent, assertCurrent: () => void): EditorialCompletion {
-    const receipt = () => {
-      assertCurrent();
-      const stored = this.repository.get(intent.reviewer, intent.proposalId);
-      if (stored.digest !== intent.digest) throw new EditorialError("staleProposal", 409);
-      if (stored.receipt && stored.selection !== JSON.stringify(intent.selected))
-        throw new EditorialError("alreadyApplied", 409);
-      return stored.receipt;
-    };
+  private completion(
+    intent: EditorialApplicationIntent,
+    assertCurrent: EditorialSourceGuard,
+  ): EditorialSourceCompletion<M> {
+    const { records, metadata } = this.store;
+    const selection = JSON.stringify(intent.selected);
+    const receipt = () =>
+      metadata.run(() =>
+        metadata.step(assertCurrent(), () =>
+          metadata.step(records.get(intent.reviewer, intent.proposalId), (stored) => {
+            if (stored.digest !== intent.digest) throw new EditorialError("staleProposal", 409);
+            if (stored.receipt && stored.selection !== selection) throw new EditorialError("alreadyApplied", 409);
+            return stored.receipt;
+          }),
+        ),
+      );
     return {
       receipt,
       record: (applied) =>
-        this.repository.transaction(() => {
-          const previous = receipt();
-          if (previous) return previous;
-          if (
-            applied.ref.documentId !== intent.source.documentId ||
-            applied.ref.projectId !== intent.source.projectId ||
-            applied.ref.version < intent.source.version ||
-            (applied.commit !== undefined && !/^[a-f0-9]{40}$/.test(applied.commit))
-          )
-            throw new EditorialError("unavailable", 503);
-          const result: EditorialReceipt = {
-            ...intent,
-            applied: applied.ref,
-            ...(applied.commit ? { commit: applied.commit } : {}),
-          };
-          this.repository.apply(result, JSON.stringify(intent.selected));
-          return result;
-        }),
+        this.store.proposal(intent.proposalId).transaction(() =>
+          metadata.step(receipt(), (previous) => {
+            if (previous) return previous;
+            if (
+              applied.ref.documentId !== intent.source.documentId ||
+              applied.ref.projectId !== intent.source.projectId ||
+              applied.ref.version < intent.source.version ||
+              (applied.commit !== undefined && !/^[a-f0-9]{40}$/.test(applied.commit))
+            )
+              throw new EditorialError("unavailable", 503);
+            const result: EditorialReceipt = {
+              ...intent,
+              applied: applied.ref,
+              ...(applied.commit ? { commit: applied.commit } : {}),
+            };
+            return metadata.step(records.apply(result, selection), () => result);
+          }),
+        ),
     };
   }
-  async recover(owner: string, stored: StoredReview, assertCurrent: () => void) {
+  async recover(owner: string, stored: StoredEditorialProposal, assertCurrent: EditorialSourceGuard) {
     if (stored.receipt) return stored;
-    const intent = this.repository.intent(owner, stored.proposal.id);
+    const { records, metadata } = this.store;
+    const intent = await records.intent(owner, stored.proposal.id);
     if (!intent) return stored;
     const source = await this.sources.revision(
         intent.source.documentId,
@@ -71,11 +81,14 @@ export class EditorialApplications {
         intent.source.projectId,
       ),
       applied = await this.sources.applied(intent, this.body(stored, intent, source));
-    assertCurrent();
-    if (applied) this.completion(intent, assertCurrent).record(applied);
-    return this.repository.get(owner, stored.proposal.id);
+    return metadata.step(assertCurrent(), () =>
+      metadata.step(applied ? this.completion(intent, assertCurrent).record(applied) : undefined, () =>
+        records.get(owner, stored.proposal.id),
+      ),
+    );
   }
   async accept(owner: string, input: Record<string, unknown>) {
+    const { records, metadata } = this.store;
     owner = editorialValue(owner, 200);
     if (
       Object.keys(input).some((key) => !["id", "digest", "selected"].includes(key)) ||
@@ -89,16 +102,17 @@ export class EditorialApplications {
     const id = editorialValue(input.id),
       expected = editorialValue(input.digest),
       selected = (input.selected as string[]).toSorted(),
-      stored = this.repository.get(owner, id),
+      stored = await records.get(owner, id),
       sourceRef = stored.proposal.source;
     if (stored.digest !== expected) throw new EditorialError("staleProposal", 409);
     const assertCurrent = await this.sources.authorize(sourceRef.documentId, sourceRef.projectId);
-    assertCurrent();
+    const confirmed = metadata.step(assertCurrent(), () => undefined);
+    if (isMetadataPending(confirmed)) await confirmed;
     if (stored.receipt) {
       if (stored.selection !== JSON.stringify(selected)) throw new EditorialError("alreadyApplied", 409);
       return stored.receipt;
     }
-    let intent = this.repository.intent(owner, id);
+    let intent = await records.intent(owner, id);
     if (intent && JSON.stringify(intent.selected) !== JSON.stringify(selected))
       throw new EditorialError("alreadyApplied", 409);
     const source = await this.sources.revision(sourceRef.documentId, sourceRef.revisionId, sourceRef.projectId);
@@ -114,12 +128,14 @@ export class EditorialApplications {
     if (!intent) {
       if (stableJson(await this.sources.current(sourceRef.documentId, sourceRef.projectId)) !== stableJson(sourceRef))
         throw new EditorialError("staleSource", 409);
-      intent = this.repository.transaction(() => {
-        assertCurrent();
-        return this.repository.reserve(proposed);
-      });
+      const reserved = this.store
+        .proposal(id)
+        .transaction(() => metadata.step(assertCurrent(), () => records.reserve(proposed)));
+      intent = isMetadataPending(reserved) ? await reserved : reserved;
     }
-    assertCurrent();
-    return this.sources.apply(intent, body, this.completion(intent, assertCurrent));
+    const accepted = intent;
+    return metadata.step(assertCurrent(), () =>
+      this.sources.apply(accepted, body, this.completion(accepted, assertCurrent)),
+    );
   }
 }

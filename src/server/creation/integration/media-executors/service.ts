@@ -10,7 +10,7 @@ import type {
   CreationMediaPreset,
 } from "../../../../shared/creation/media-executors.js";
 import { isRecord } from "../../../../shared/records.js";
-import { CredentialCipher } from "../../../connections/credentials/cipher.js";
+import { CredentialCipher } from "../../../security/crypto/cipher.js";
 import type { SecretEnvelope } from "../../../connections/credentials/ports.js";
 import { connectionKey } from "../../../connections/integration/key-provider.js";
 import { FilePackageContent } from "../../../packages/content-store.js";

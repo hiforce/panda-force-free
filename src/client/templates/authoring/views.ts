@@ -1,7 +1,7 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import type { DocumentTemplateDefinition, TemplateDraftRecord } from "../../../shared/templates/authoring/contracts.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { codexIcon } from "../../codex-icons.js";
+import { codexIcon } from "../../core/codex-icons.js";
 import { metadataFields, templateField } from "./fields.js";
 
 export function templateEditorFrame(t: Translate, definition: DocumentTemplateDefinition) {

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { link, lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { syncDirectoryNoFollow as authoredSync } from "../../fs/durability.js";
 import { CreationError } from "../contracts.js";
 import type { CreationFileDirectory } from "./authored-files.js";
 import {
@@ -56,14 +57,7 @@ export async function authoredFile(path: string) {
 const sameNode = (a: AuthoredFileIdentity, b: AuthoredFileIdentity) => a.dev === b.dev && a.ino === b.ino;
 const sameText = (a: { digest: string; bytes: number } | null, b: CreationFileVersion) =>
   a?.digest === b.digest && a.bytes === b.bytes;
-export async function authoredSync(path: string) {
-  const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
-}
+export { authoredSync };
 export async function assertAuthoredCurrent(version: CreationFileVersion) {
   if (!sameText(await authoredFile(join(version.directory, version.filename)), version))
     throw new CreationError("conflict");

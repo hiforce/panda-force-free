@@ -5,6 +5,7 @@
   "stageConflict": "来源任务已变化，请刷新后继续。",
   "stageCapacity": "来源存储已满，请清理不用的来源任务后重试。",
   "stageBusy": "来源处理繁忙，请稍后重试。",
+  "autoRefreshPaused": "已暂停自动刷新。请选择「刷新」查看最新状态。",
   "stageUnavailable": "来源处理暂时不可用。",
   "invalidSourcePath": "来源包含不支持的文件路径。",
   "duplicateSourcePath": "来源包含相互冲突的文件路径。",

@@ -1,11 +1,11 @@
-import { randomUUID } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import type { DocumentDetail, SourceDocument, DocumentResourceBinding } from "../../../shared/documents/contracts.js";
+import type { DocumentDetail, SourceDocument } from "../../../shared/documents/contracts.js";
 import type { DocumentRepository } from "../document-repository.js";
 import type { DocumentAssetRepository } from "../asset-repository.js";
 import type { StagedImage } from "./images.js";
 import { insertRevisionResources } from "../revision-resources.js";
 import { DocumentError } from "../errors.js";
+import { matchesImportedRevision, planIngestedResources } from "./resource-plan.js";
 
 /** Commits source revisions and their staged resource ownership in one SQLite transaction. */
 export class DocumentIngestionRepository {
@@ -14,58 +14,20 @@ export class DocumentIngestionRepository {
     private documents: DocumentRepository,
     private assets: DocumentAssetRepository,
   ) {}
-  private bindings(document: string, images: StagedImage[]) {
-    const available = this.assets.list(document),
-      resources: DocumentResourceBinding[] = [];
-    let imported = 0;
-    for (const image of images) {
-      let asset = available.find((item) => item.digest === image.asset.digest && item.name === image.asset.name);
-      if (!asset) {
-        asset = this.assets.create({
-          ...image.asset,
-          id: randomUUID(),
-          documentId: document,
-          alt: "",
-          createdAt: Date.now(),
-        });
-        available.push(asset);
-        imported++;
-      }
-      resources.push({ source: image.source, sourcePath: image.sourcePath, assetId: asset.id, digest: asset.digest });
-    }
-    return { imported, resources: resources.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0)) };
-  }
   private apply(detail: DocumentDetail, images: StagedImage[], unpublishedRevision: boolean) {
-    const { document, revision } = detail,
-      { imported, resources } = this.bindings(document.id, images);
-    if (
-      (revision.resources || []).length === resources.length &&
-      resources.every((item) =>
-        revision.resources?.some(
-          (old) =>
-            old.source === item.source &&
-            old.sourcePath === item.sourcePath &&
-            old.assetId === item.assetId &&
-            old.digest === item.digest,
-        ),
-      )
-    )
-      return { detail, imported, changed: false };
-    if (unpublishedRevision) {
-      // This revision was created earlier in the same transaction and has never been exposed to a reader.
+    const { document, revision } = detail;
+    const plan = planIngestedResources(detail, images, this.assets.list(document.id), unpublishedRevision);
+    for (const asset of plan.assets) this.assets.create({ ...asset, createdAt: Date.now() });
+    const imported = plan.assets.length;
+    if (plan.action === "none") return { detail, imported, changed: false };
+    if (plan.action === "replace") {
+      // Only a revision created earlier in this same transaction can receive bindings in place.
       this.db.query("DELETE FROM document_revision_assets WHERE revisionId=?").run(revision.id);
-      insertRevisionResources(this.db, document.id, revision.id, resources);
+      insertRevisionResources(this.db, document.id, revision.id, plan.resources);
       return { detail: this.documents.get(document.id), imported, changed: true };
     }
-    const fresh = document.revision === document.importedRevision && document.importedHash === document.contentHash;
     return {
-      detail: this.documents.save(
-        document.id,
-        document.revision,
-        revision,
-        fresh ? document.importedHash! : undefined,
-        resources,
-      ),
+      detail: this.documents.save(document.id, document.revision, revision, plan.importedHash, plan.resources),
       imported,
       changed: true,
     };
@@ -96,7 +58,7 @@ export class DocumentIngestionRepository {
           if (!row) continue;
           const detail = this.documents.get(row.id),
             document = detail.document;
-          if (document.revision !== document.importedRevision || document.importedHash !== source.hash) continue;
+          if (!matchesImportedRevision(document, source.hash)) continue;
           const applied = this.apply(detail, staged.get(source.path) || [], !previous.has(document.revisionId));
           imported += applied.imported;
           if (applied.changed) updatedDocuments++;

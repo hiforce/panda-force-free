@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { inside } from "../path-utils.js";
-import { attachmentImageType } from "./attachments.js";
+import { inside } from "../security/path-utils.js";
+import { rasterImageType } from "../security/raster-image.js";
 import { LOCAL_IMAGE_MAX_BYTES, resolveLocalImage } from "./images.js";
 import { createImageThumbnailCache } from "./image-thumbnails.js";
 
@@ -80,7 +80,7 @@ export class EngineImages {
     )
       throw Error("Image too large");
     const bytes = Buffer.from(result.dataBase64, "base64");
-    if (!bytes.length || bytes.length > LOCAL_IMAGE_MAX_BYTES || !attachmentImageType(bytes.subarray(0, 16)))
+    if (!bytes.length || bytes.length > LOCAL_IMAGE_MAX_BYTES || !rasterImageType(bytes.subarray(0, 16)))
       throw Error("Unsupported image bytes");
     const temporary = target + "." + randomUUID();
     try {
@@ -122,7 +122,7 @@ export class EngineImages {
     } finally {
       if (this.pending.get(key) === pending) this.pending.delete(key);
     }
-    const type = attachmentImageType(bytes.subarray(0, 16));
+    const type = rasterImageType(bytes.subarray(0, 16));
     if (!type) throw Error("Unsupported image bytes");
     if (thumbnail) {
       const image = resolveLocalImage(join(this.root, key), { allowedRoots: [this.root] });

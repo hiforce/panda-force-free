@@ -200,3 +200,5 @@ export function memoryPackageUploads() {
     },
   };
 }
+
+export type MemoryPackageUploads = ReturnType<typeof memoryPackageUploads>;

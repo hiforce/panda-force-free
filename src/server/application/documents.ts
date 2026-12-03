@@ -1,10 +1,12 @@
-import type { OriginalStorageFeature } from "../object-storage/feature.js";
+import type { MySQLReader } from "../database/mysql-transaction-session.js";
 import { createMySQLDocumentFeature } from "../documents/mysql-feature.js";
+import { createSQLiteContentAccessPersistence } from "../content-access/storage/grants.js";
 import { createContentAccess } from "../content-access/integration/feature.js";
 import { scopedFileDocuments } from "../content-access/integration/files.js";
 import { mkdir } from "node:fs/promises";
 import { createDocumentFeature } from "../documents/feature.js";
-import { createFileDocumentApplication } from "../documents/files/application.js";
+import type { FileDocumentOptions } from "../documents/files/application.js";
+import { createFileContentServices, type CreativeOriginalStorage } from "./file-content.js";
 import { documentTemplateCreationRoutes } from "../templates/integration/document-creation-routes.js";
 import { documentProjectGuards } from "../documents/integration/project-guards.js";
 import { ProjectWorkspaceService } from "../projects/workspaces/service.js";
@@ -12,6 +14,19 @@ import type { ApplicationConfig, ApplicationOwnerResolver } from "./types.js";
 import type { ApplicationProjects } from "./projects.js";
 import type { createApplicationExtensions } from "./extensions.js";
 import { authorizedLegacyDocumentRoutes } from "../documents/integration/authorized-legacy-routes.js";
+function applicationDocumentGuards(projects: ApplicationProjects) {
+  return documentProjectGuards(
+    (id: string, borrowed?: MySQLReader) =>
+      projects.driver === "mysql"
+        ? projects.stores.documents.session.readConnection((reader) => projects.catalog.project(id, reader ?? borrowed))
+        : projects.catalog.project(id),
+    (id: string, borrowed?: MySQLReader) =>
+      projects.driver === "mysql"
+        ? projects.stores.documents.session.readConnection((reader) => projects.storage.files(id, reader ?? borrowed))
+        : projects.storage.files(id),
+  );
+}
+
 /** Compose project authorization and both document representations without starting content workers. */
 export async function createApplicationDocuments(
   config: ApplicationConfig,
@@ -21,17 +36,14 @@ export async function createApplicationDocuments(
   sharedEngine: boolean,
   localAdministrator: () => string | null,
   changed: (project: string, owner?: string) => void,
-  originalStorage?: OriginalStorageFeature,
+  originalStorage?: CreativeOriginalStorage,
 ) {
   const { pluginFeature, portableTemplateFeature } = plugins;
   const {
     requireProject: requireDocumentProject,
     requireFileProject: requireFileDocumentProject,
     requireLegacyProject: requireLegacyDocumentProject,
-  } = documentProjectGuards(
-    (id) => projects.catalog.project(id),
-    (id) => projects.storage.files(id),
-  );
+  } = applicationDocumentGuards(projects);
   const backend =
     projects.driver === "mysql"
       ? {
@@ -58,8 +70,8 @@ export async function createApplicationDocuments(
   await mkdir(config.documentContentRoot, { recursive: true, mode: 0o700 });
   await mkdir(config.documentAssetRoot, { recursive: true, mode: 0o700 });
 
-  const fileDocuments = createFileDocumentApplication({
-    originalStorage,
+  const createFileDocuments = (options: FileDocumentOptions) => createFileContentServices(options, originalStorage);
+  const fileDocuments = createFileDocuments({
     root: config.documentContentRoot,
     assetRoot: config.documentAssetRoot,
     allowedRoots: config.fileRoots,
@@ -70,8 +82,10 @@ export async function createApplicationDocuments(
   });
 
   const contentAccess = createContentAccess({
-    db: projects.driver === "sqlite" ? projects.catalog.db : undefined,
-    store: projects.driver === "mysql" ? projects.stores.access : undefined,
+    openPersistence: () =>
+      projects.driver === "sqlite"
+        ? createSQLiteContentAccessPersistence(projects.catalog.db)
+        : { store: projects.stores.access },
     stateRoot: config.stateRoot,
     projects: async () => (await projects.catalog.snapshot()).projects,
     requireProject: requireDocumentProject,
@@ -104,8 +118,8 @@ export async function createApplicationDocuments(
         );
   if (!config.allowExternalDirectories) await projectWorkspaces.initialize();
   const scopedDocuments = scopedFileDocuments(
+    createFileDocuments,
     {
-      originalStorage,
       root: config.documentContentRoot,
       assetRoot: config.documentAssetRoot,
       allowedRoots: config.fileRoots,

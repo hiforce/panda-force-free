@@ -21,20 +21,25 @@ try {
     let release;
     try {
       await fixture.signIn(context);
+      const project = fixture
+        .legacyProject({ code: "lazy-content-" + width, name: "Lazy content recovery " + width })
+        .projects.find((item) => item.code === "lazy-content-" + width);
+      const projectPath = "/project?" + new URLSearchParams({ id: project.id });
       const page = await context.newPage(),
         errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.setDefaultTimeout(15000);
       let requests = 0,
+        mode = "fail",
         blocked = false;
       const pending = new Promise((resolve) => (release = resolve));
       await context.route("**/content-workspace.bundle.js*", async (route) => {
         requests++;
-        if (requests === 1) {
+        if (mode === "fail") {
           await route.fulfill({ status: 503, contentType: "text/plain", body: "Isolated transfer failure" });
           return;
         }
-        if (!blocked) {
+        if (mode === "hold") {
           blocked = true;
           await pending;
         }
@@ -43,24 +48,32 @@ try {
       await page.goto(fixture.base + "/tasks");
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       assert.equal(requests, 0, "Session startup must not load optional content workspaces");
-      const navigate = async (name) => page.locator(`[data-wb="route"][data-route="${name}"]:visible`).first().click();
-      await navigate("create");
+      const navigate = (path) =>
+        page.evaluate((path) => {
+          history.pushState({}, "", path);
+          dispatchEvent(new PopStateEvent("popstate"));
+        }, path);
+      await page.goto(fixture.base + projectPath);
       await page.locator("[data-content-workspace-retry]").waitFor();
       assert.match(
         await page.locator("[data-content-workspace-status]").innerText(),
         locale === "en" ? /couldn’t load/ : /无法加载/,
       );
+      mode = "hold";
       await page.locator("[data-content-workspace-retry]").click();
       await waitFor(() => blocked);
-      await navigate("tasks");
+      await navigate("/tasks");
       await page.waitForURL("**/tasks");
+      mode = "ready";
       release();
       await waitFor(() => requests >= 3);
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-      assert.equal(await page.locator(".creative-workspace").count(), 0, "A late module replaced the new route");
-      await navigate("create");
-      await page.locator(".creative-workspace").waitFor();
-      const draft = page.locator("#gadgetDocumentPrompt");
+      assert.equal(await page.locator(".project-overview").count(), 0, "A late module replaced the new route");
+      await navigate(projectPath);
+      await page.locator(".project-gallery-empty").waitFor();
+      await page.locator("[data-creative-heading]").filter({ hasText: project.name }).waitFor();
+      await navigate("/create");
+      const draft = page.locator("#prompt");
       await draft.fill("Preserve my active draft across an unrelated route refresh.");
       await page.evaluate(() => dispatchEvent(new PopStateEvent("popstate")));
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));

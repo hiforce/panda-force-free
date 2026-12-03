@@ -5,7 +5,8 @@ import { readSharedRecoveryState } from "../bridge/shared-input.js";
 import { GoalStore, goalNotification } from "../conversation/goal-store.js";
 import { createThreadHub } from "../conversation/thread-hub.js";
 import { readComposerHistory, readComposerHistoryPage } from "../conversation/composer-history.js";
-import type { InstalledEngine, ReviewRecorder } from "./runtime-contract.js";
+import type { ReviewRecorder } from "../conversation/thread-hub.js";
+import type { InstalledEngine } from "./runtime-contract.js";
 import type { CodexConnection } from "./codex-transport.js";
 import { createCodexDriver } from "./codex.js";
 import { createEngineRegistry } from "./registry.js";
@@ -63,7 +64,7 @@ export function createInstalledEngine({
     console.warn("[PandaForce] Additional continuation is disabled for shared engines; use the native retry policy");
   const recovery = createAutoContinueRecovery(
     recoveryRequest,
-    (error: Error) => console.error("[PandaForce] engine/recovery", error.message),
+    (error) => console.error("[PandaForce] engine/recovery", error instanceof Error ? error.message : undefined),
     { enabled: autoContinueAfterOverload && connection.mode === "isolated" },
   );
   driver.subscribe((event) => {
@@ -85,8 +86,8 @@ export function createInstalledEngine({
       },
     }),
     recovery,
-    recoverQueue: createQueueRecovery(recoveryRequest, (error: Error) =>
-      console.error("[PandaForce] engine/queue-recovery", error.message),
+    recoverQueue: createQueueRecovery(recoveryRequest, (error) =>
+      console.error("[PandaForce] engine/queue-recovery", error instanceof Error ? error.message : undefined),
     ),
   };
 }

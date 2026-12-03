@@ -1,6 +1,6 @@
-import type { BuildEngine } from "../builds/engines.js";
+import type { BuildEngine } from "../build-protocol/engines.js";
 import type { ChannelTemplateStyle } from "../presentation/template-snapshot.js";
-import type { PublicationFormat } from "../publishing/content.js";
+import type { PublicationFormat } from "../publication-protocol/formats.js";
 import type { SiteThemeProfile } from "../presentation/theme-profile.js";
 
 export type PackagePermission = "content:site-themes" | "content:templates" | "build:theme-code";

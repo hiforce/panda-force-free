@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const settings = JSON.parse(readFileSync(process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, "utf8"));
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
-let session, taskTools, pending;
+let session, taskTools, pending, writePermission;
 const eventFor = (turnId) => (type, payload) =>
   send({ method: "session/event", params: { sessionId: session.sessionId, turnId, type, payload } });
 const complete = ({ event, inputId }, response, resultType = "success") =>
@@ -16,7 +16,7 @@ const complete = ({ event, inputId }, response, resultType = "success") =>
     usage: { source: "provider", inputTokens: 10, outputTokens: 5, totalTokens: 15 },
   });
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params } = JSON.parse(line);
+  const { id, method, params, result } = JSON.parse(line);
   if (method === "runtime/capabilities") {
     send({ id, result: { sessionWorkspaceRouting: true } });
   } else if (method === "v4/commands/query" && settings.steering && params.clock) {
@@ -64,6 +64,22 @@ for await (const line of createInterface({ input: process.stdin })) {
     const turnId = crypto.randomUUID();
     const event = (type, payload, nativeTurn = turnId) =>
       send({ method: "session/event", params: { sessionId, turnId: nativeTurn, type, payload } });
+    if (settings.writePermissionProbe) {
+      writePermission = { id, event, inputId, sessionId };
+      event("turn.started", { inputId });
+      send({
+        id: "fixture-write-permission",
+        method: "interaction/requestPermission",
+        params: {
+          sessionId,
+          toolName: "Write",
+          input: { file_path: "report.png" },
+          options: [{ kind: "allow_once", response: { decision: "allow" } }],
+        },
+      });
+      if (params.content.includes("Fail before acknowledgment")) event("turn.failed", { inputId });
+      continue;
+    }
     send({ id, result: { accepted: true, sessionId } });
     event("turn.started", { inputId });
     if (settings.steering && params.content.includes("zcode.hold")) {
@@ -193,6 +209,12 @@ for await (const line of createInterface({ input: process.stdin })) {
         });
       complete(final, "ZCode applied: " + payload.text.split("\n")[0]);
     }, 150);
+  } else if (id === "fixture-write-permission" && writePermission) {
+    const { id: promptId, sessionId, inputId, event } = writePermission;
+    writePermission = undefined;
+    writeFileSync(join(session.workspace.workspacePath, "permission-result.txt"), result.decision);
+    send({ id: promptId, result: { accepted: true, sessionId } });
+    complete({ event, inputId }, "Finished");
   } else if (method === "session/stop" && pending) {
     throw Error("V4 foreground work must be stopped through V4");
   } else send({ id, error: { code: -32601, message: "Unexpected fixture request" } });

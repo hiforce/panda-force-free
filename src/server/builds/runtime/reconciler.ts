@@ -1,8 +1,16 @@
+import type { BuildExecution } from "../../../shared/builds/contracts.js";
 import { terminalBuildRun, type BuildRun } from "../../../shared/builds/run.js";
 import type { SiteExecutor } from "../executor-port.js";
 import { SiteBuildError } from "../errors.js";
 import { artifactStorageBudget } from "./budget.js";
 import type { BuildRunStoreMetadata, BuildRunArtifacts, BuildRunRetention, BuildRunDispatcher } from "./ports.js";
+
+function reconciledPhase(current: BuildRun["phase"], remote: BuildExecution): BuildRun["phase"] {
+  if (remote.phase === "completed") return "collecting";
+  if (remote.phase === "failed") return remote.error === "cancelled" ? "cancelled" : "failed";
+  return current === "cancelling" ? "cancelling" : remote.phase;
+}
+
 /** Polling resumes persisted intent. Only an explicit new ID may execute a failed build again. */
 export class BuildRunReconciler {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -81,22 +89,14 @@ export class BuildRunReconciler {
         throw new SiteBuildError("executorProtocol", 409);
       this.retries.delete(job.id);
       const current = await this.jobs.get(job.id);
-      const phase =
-        remote.phase === "completed"
-          ? "collecting"
-          : remote.phase === "failed"
-            ? remote.error === "cancelled"
-              ? "cancelled"
-              : "failed"
-            : current.phase === "cancelling"
-              ? "cancelling"
-              : remote.phase;
-      await this.jobs.update(job.id, {
+      const phase = reconciledPhase(current.phase, remote);
+      const progress = await this.jobs.update(job.id, {
         phase,
         connection: "ready",
         error: remote.error || null,
         image: remote.image || null,
       });
+      if (progress.phase !== phase) return;
       try {
         const logs = await this.executor.logs(job.id);
         if (this.closed) return;

@@ -1,4 +1,7 @@
+import { WorkflowRepository } from "../../src/server/delivery/storage/workflows.js";
+import { PublicationRepository } from "../../src/server/delivery/repository.js";
 import { expect, test } from "bun:test";
+import { createApplicationSQLiteConnections } from "../../src/server/application/publication-connections.js";
 import { createSitePublicationFeature } from "../../src/server/delivery/integration/feature.js";
 import { RemoteFileError } from "../../src/shared/connections/remote-files.js";
 import { sftpPublicationFixture } from "../support/sftp-publication-fixture.js";
@@ -93,11 +96,8 @@ test("uncertain activation recovery connects with the current explicit pin witho
       if (operation === "atomicRename") switched = true;
     });
     feature = createSitePublicationFeature({
-      db: f.db,
-      stateRoot: f.root + "/state",
-      env: {},
-      sourceRoots: () => [],
-      requireProject: () => {},
+      workflow: (kind, now) => new WorkflowRepository(f.db, kind, now),
+      openSiteStore: () => new PublicationRepository(f.db),
       owner: () => f.owner,
       sources: {
         authorize: () => ({ assertCurrent() {}, assertDestination() {} }),
@@ -120,12 +120,19 @@ test("uncertain activation recovery connects with the current explicit pin witho
           throw new Error("Unexpected social article adaptation");
         },
       },
-      remoteSites: {
-        connect: async (connection, credential) => {
-          usedPins.push(connection.hostKey);
-          return f.sites.connect(connection, credential);
+      connectionFeature: createApplicationSQLiteConnections({
+        db: f.db,
+        stateRoot: f.root + "/state",
+        env: {},
+        sourceRoots: () => [],
+        requireProject: () => {},
+        remoteSites: {
+          connect: async (connection, credential) => {
+            usedPins.push(connection.hostKey);
+            return f.sites.connect(connection, credential);
+          },
         },
-      },
+      }),
     });
     await Bun.sleep(0);
     await feature.service.recover(f.owner, prepared.plan.id, prepared.plan.fingerprint);

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { siteSampleRequest } from "../../src/shared/plugins/site-samples.js";
 import { definitionSiteSample, siteSampleKey } from "../../src/server/plugins/integration/site-sample-input.js";
@@ -72,6 +72,18 @@ test("durable sample requests are idempotent, owner-scoped and discoverable afte
       expect(saved.get(job.id)).toEqual(job);
       expect(saved.input(job.id).documents[0]!.content).toContain("Good writing makes complex ideas");
       expect(saved.active()).toHaveLength(1);
+      reopened.query("UPDATE site_sample_runs SET input=? WHERE id=?").run('{"invalid":', job.id);
+      expect(() => saved.input(job.id)).toThrow("sampleArtifactUnavailable");
+      const completed = saved.update(job.id, { phase: "completed", artifactAvailable: true });
+      expect(saved.update(job.id, { phase: "cancelling" })).toEqual(completed);
+      expect(saved.update(job.id, { connection: "retrying", error: "executorUnavailable" })).toEqual(completed);
+      expect(reopened.query("SELECT terminal,input FROM site_sample_runs WHERE id=?").get(job.id)).toEqual({
+        terminal: 1,
+        input: null,
+      });
+      expect(saved.active()).toEqual([]);
+      expect(saved.artifacts()).toEqual([completed]);
+      expect(() => saved.input(job.id)).toThrow("sampleArtifactUnavailable");
     } finally {
       reopened.close();
     }
@@ -212,13 +224,36 @@ test("cancellation and corrupt captured input reach terminal receipts without di
     const monitor = f.monitor();
     await monitor.tick();
     expect(f.jobs.get(cancelled.id).phase).toBe("cancelled");
-    const damaged = await f.samples.start({ id: randomUUID(), source: catalog }, "owner");
-    f.db.query("UPDATE site_sample_runs SET input=? WHERE id=?").run("{}", damaged.id);
-    await monitor.tick();
-    expect(f.jobs.get(damaged.id)).toMatchObject({ phase: "failed", error: "snapshotUnavailable" });
+    for (const payload of ["{}", '{"invalid":']) {
+      const damaged = await f.samples.start({ id: randomUUID(), source: catalog }, "owner");
+      f.db.query("UPDATE site_sample_runs SET input=? WHERE id=?").run(payload, damaged.id);
+      await monitor.tick();
+      expect(f.jobs.get(damaged.id)).toMatchObject({ phase: "failed", error: "snapshotUnavailable" });
+    }
     expect(f.executor.starts).toBe(0);
     await f.samples.remove(cancelled.id, "owner");
     expect(() => f.samples.detail(cancelled.id, "owner")).toThrow("sampleNotFound");
+  } finally {
+    await f.dispose();
+  }
+});
+test("a stale executor completion does not collect output after a sample has become terminal", async () => {
+  const f = await siteSampleFixture();
+  try {
+    const job = await f.samples.start({ id: randomUUID(), source: catalog }, "owner");
+    const monitor = f.monitor();
+    await monitor.tick();
+    f.executor.complete(job.id);
+    const status = f.executor.status.bind(f.executor);
+    const result = spyOn(f.executor, "result");
+    f.executor.status = async (id) => {
+      const remote = await status(id);
+      f.jobs.update(id, { phase: "cancelled" });
+      return remote;
+    };
+    await monitor.tick();
+    expect(result).not.toHaveBeenCalled();
+    expect(f.jobs.get(job.id)).toMatchObject({ phase: "cancelled", artifactAvailable: false });
   } finally {
     await f.dispose();
   }

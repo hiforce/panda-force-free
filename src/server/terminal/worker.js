@@ -1,3 +1,5 @@
+// @ts-check
+
 import pty from "node-pty";
 import { normalizeTerminalResize } from "./protocol.js";
 import { terminalEnvironment } from "./protocol.js";

@@ -1,4 +1,4 @@
-import type { ReadQueries } from "../../../shared/storage/read-queries.js";
+import type { ReadQueries } from "../../database/read-queries.js";
 import { createHash } from "node:crypto";
 import type { DocumentRecord } from "../../../shared/documents/contracts.js";
 import { stableJson } from "../../../shared/stable-json.js";

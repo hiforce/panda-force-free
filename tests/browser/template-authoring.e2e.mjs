@@ -6,7 +6,7 @@ import { createAppFixture } from "../support/app-fixture.mjs";
 import { parsePortableTemplateBundle } from "../../src/shared/templates/portable/bundle.js";
 
 const app = await createAppFixture(),
-  out = ".artifacts/template-authoring-browser";
+  out = process.env.PANDA_TEMPLATE_AUTHORING_PROOF || ".artifacts/template-authoring-browser";
 await mkdir(out, { recursive: true });
 try {
   for (const [engine, width, locale, theme] of [
@@ -261,7 +261,35 @@ try {
       await caret();
       await surface.press("Enter");
       await page.keyboard.insertText("Text typed after the acknowledgement was lost.");
-      saved = await save();
+      const reloadForm = page.locator("#templateAuthoringForm");
+      let detailReads = 0;
+      const countReloadReads = (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/template-drafts/detail" && url.searchParams.get("id") === draftId) detailReads++;
+      };
+      page.on("request", countReloadReads);
+      const lostReceipt = await holdResponse((url) => url.pathname === "/api/template-drafts");
+      try {
+        await panel(true);
+        await editor.locator('[data-authoring-action="reload"]').click();
+        await reloadForm.locator('button[type="submit"]').click();
+        await lostReceipt.accepted;
+        await reloadForm.locator("[data-doc-close]").click();
+        const retried = page.waitForResponse(
+          (response) => response.url() === app.base + "/api/template-drafts" && response.request().method() === "PUT",
+        );
+        lostReceipt.release();
+        const reply = await retried;
+        saved = (await reply.json()).current;
+        await editor.locator('[data-authoring-action="save"]:enabled').waitFor();
+        assert.equal(await editor.getAttribute("aria-busy"), "false");
+        assert.match((await editor.locator("[data-authoring-generation]").textContent()) ?? "", /3/);
+        assert.equal(detailReads, 0, "A cancelled reload must stop after settling its submitted save");
+      } finally {
+        page.off("request", countReloadReads);
+        lostReceipt.release();
+      }
+      await panel(false);
       assert.equal(saved.draft.revision, 3);
       assert.deepEqual(saves.at(-1), saves.at(-2));
       assert.ok(await surface.textContent().then((text) => text.includes("Text typed after")));
@@ -277,14 +305,17 @@ try {
       await editor.waitFor({ state: "hidden" });
       await page.reload();
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
-      await center.locator("[data-template-menu] summary").click();
-      await center.locator('[data-template-action="article-drafts"]').click();
-      await page
-        .locator("#templateDraftLibrary article")
-        .filter({ hasText: id })
-        .locator('[data-draft-action="open"]')
-        .click();
-      await surface.waitFor();
+      const reopenDraft = async () => {
+        await center.locator("[data-template-menu] summary").click();
+        await center.locator('[data-template-action="article-drafts"]').click();
+        await page
+          .locator("#templateDraftLibrary article")
+          .filter({ hasText: id })
+          .locator('[data-draft-action="open"]')
+          .click();
+        await surface.waitFor();
+      };
+      await reopenDraft();
       assert.match(await surface.textContent(), /Recovered after closing/);
       saved = await save();
       assert.equal(saved.draft.id, draftId);
@@ -332,8 +363,72 @@ try {
         });
         await page.setViewportSize({ width, height: 960 });
       }
-      await editor.locator('[data-authoring-action="publish"]').click();
       const release = page.locator("#templateAuthoringForm");
+      const nextPaint = () =>
+        page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      async function holdResponse(match) {
+        const accepted = Promise.withResolvers();
+        const releaseHold = Promise.withResolvers();
+        await page.route(
+          match,
+          async (route) => {
+            const response = await route.fetch();
+            assert.equal(response.status(), 200);
+            accepted.resolve();
+            await releaseHold.promise;
+            await route.fulfill({ response });
+          },
+          { times: 1 },
+        );
+        return { accepted: accepted.promise, release: releaseHold.resolve };
+      }
+
+      // Cancelling a submitted reload leaves later input recoverable even if its detail response arrives after close.
+      const detailRoute = (url) =>
+        url.pathname === "/api/template-drafts/detail" && url.searchParams.get("id") === draftId;
+      const noLongerWanted = await holdResponse(detailRoute);
+      const laterTitle = "Text edited after cancelling reload";
+      try {
+        await panel(true);
+        await editor.locator('[data-authoring-action="reload"]').click();
+        await release.locator('button[type="submit"]').click();
+        await noLongerWanted.accepted;
+        await release.locator("[data-doc-close]").click();
+        await editor.locator('[data-field="name-en"]').fill(laterTitle);
+        await editor.locator('[data-authoring-action="close"]').click();
+        await editor.waitFor({ state: "hidden" });
+        const detailResponse = page.waitForResponse((response) => detailRoute(new URL(response.url())));
+        noLongerWanted.release();
+        await detailResponse;
+        await nextPaint();
+      } finally {
+        noLongerWanted.release();
+      }
+      await reopenDraft();
+      await panel(true);
+      assert.equal(await editor.locator('[data-field="name-en"]').inputValue(), laterTitle);
+      saved = await save();
+      assert.equal(saved.draft.revision, 6);
+      await panel(false);
+
+      // An older review may return after a fresh editor has opened on the same saved draft.
+      const reviewRoute = (url) => url.pathname === "/api/template-drafts/review";
+      const oldReview = await holdResponse(reviewRoute);
+      try {
+        await editor.locator('[data-authoring-action="publish"]').click();
+        await oldReview.accepted;
+        await editor.locator('[data-authoring-action="close"]').click();
+        await editor.waitFor({ state: "hidden" });
+        await reopenDraft();
+        const reviewResponse = page.waitForResponse((response) => reviewRoute(new URL(response.url())));
+        oldReview.release();
+        await reviewResponse;
+        await nextPaint();
+        assert.equal(await release.isVisible(), false, "A review from a closed editor must not open an approval form");
+      } finally {
+        oldReview.release();
+      }
+      await editor.locator('[data-authoring-action="publish"]').click();
       await release.locator("[data-template-release-approve]").check();
       const publication = page.waitForResponse((response) => response.url().endsWith("/api/template-drafts/publish"));
       await release.locator('button[type="submit"]').click();
@@ -373,7 +468,7 @@ try {
       assert.deepEqual(external, []);
       assert.deepEqual(projectImages, []);
       console.log(
-        `${engine.name()} ${width}: rich template editing, structure, owned images, exact save retries, reload recovery, reviewed native release, opaque preview, export and version fork passed`,
+        `${engine.name()} ${width}: rich template editing, structure, owned images, exact save retries, reload cancellation, stale review suppression, reviewed native release, opaque preview, export and version fork passed`,
       );
     } catch (error) {
       if (!page.isClosed()) {

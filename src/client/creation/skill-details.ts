@@ -1,18 +1,19 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
 import { coverFailed } from "../templates/covers.js";
 import { creationSkillDeliveryNotice } from "./skill-delivery.js";
 import { creationSkillCover, creationSkillKey, skillText, type CreationSkillEntry } from "./skill-views.js";
 
 /** Read-only details preserve the creation dialog, search, selected versions and scroll position. */
 export function openCreationSkillDetails(t: Translate, entry: CreationSkillEntry, trigger: HTMLElement) {
-  const dialog = document.createElement("dialog"),
-    titleId = "creation-skill-details-" + crypto.randomUUID(),
+  const modal = new ModalDialog("workbench-dialog creation-skill-detail");
+  const dialog = modal.element;
+  const titleId = "creation-skill-details-" + crypto.randomUUID(),
     parent = trigger.closest<HTMLDialogElement>("dialog"),
     container = parent || trigger.closest<HTMLElement>("[data-creative-selected], .creation-skill-discovery");
-  dialog.className = "workbench-dialog creation-skill-detail";
   dialog.setAttribute("aria-labelledby", titleId);
   const summary = skillText(entry.definition.description).trim();
   const readme = entry.definition.readme ? skillText(entry.definition.readme).trim() : "";
@@ -31,26 +32,23 @@ export function openCreationSkillDetails(t: Translate, entry: CreationSkillEntry
     if (disposed) return;
     disposed = true;
     dialog.removeEventListener("error", coverFailed, true);
-    dialog.close();
+    modal.close();
     dialog.remove();
     if (restore && container?.isConnected && (!parent || parent.open)) {
-      const target = trigger.isConnected
-        ? trigger
-        : container.querySelector<HTMLElement>(
+      modal.restoreFocus({
+        fallback: () =>
+          container.querySelector<HTMLElement>(
             `[data-skill-action="details"][data-skill-key="${CSS.escape(creationSkillKey(entry.reference))}"]`,
-          );
-      (
-        target ||
-        container.querySelector<HTMLElement>("[data-discovery-search], [data-skill-browser-open], [data-skill-search]")
-      )?.focus({
-        preventScroll: true,
+          ) ??
+          container.querySelector<HTMLElement>(
+            "[data-discovery-search], [data-skill-browser-open], [data-skill-search]",
+          ),
       });
     }
   };
   dialog.querySelector<HTMLButtonElement>("[data-skill-detail-close]")!.onclick = () => close();
   dialog.addEventListener("close", () => close());
   dialog.addEventListener("error", coverFailed, true);
-  document.body.append(dialog);
-  dialog.showModal();
+  modal.show({ returnFocus: trigger });
   return () => close(false);
 }

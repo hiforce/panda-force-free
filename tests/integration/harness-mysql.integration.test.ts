@@ -18,11 +18,156 @@ import { mysqlDataMigrationModule } from "../../src/server/database/modules/migr
 import { MySQLHarnessMetadata } from "../../src/server/harness/storage/mysql.js";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { migrateHarnessSnapshot } from "../../src/server/harness/storage/migrate.js";
-import { HarnessRegistry } from "../../src/server/harness/registry.js";
+import { HarnessRegistry, type HarnessProfile } from "../../src/server/harness/registry.js";
+import type { HarnessMetadata } from "../../src/server/harness/ports.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { save } from "../../src/server/harness/records.js";
 import { ProjectMemory } from "../../src/server/project-memory/service.js";
 import type { ModelReviewPort } from "../../src/server/project-memory/model-review.js";
+const receiptProfile: HarnessProfile = {
+  id: "receipt-fixture",
+  name: "Receipt fixture",
+  kind: "codex",
+  deployment: "local",
+  factory: {
+    create() {
+      throw Error("A registry write cannot launch an engine");
+    },
+  },
+};
+const receiptInput = {
+  name: "Recovered runtime",
+  profileId: receiptProfile.id,
+  enabled: true,
+  defaultModel: null,
+  defaultEffort: null,
+  access: "administrators" as const,
+};
+const receiptAdministrator = { owner: "receipt-admin", administrator: true };
+
+for (const backend of ["SQLite", "MySQL"] as const) {
+  test.skipIf(backend === "MySQL" && !process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+    `runtime creation receipt survives rollback, concurrent retries and reopen on ${backend}`,
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "panda-runtime-receipts-"));
+      const path = join(root, "harness.sqlite");
+      const mysql = backend === "MySQL" ? await isolatedMySQLDatabase("receipts", { max: 2 }) : undefined;
+      const open = () => (mysql ? new MySQLHarnessMetadata(mysql.sql) : new SQLiteHarnessMetadata(path));
+      let metadata = open();
+      try {
+        if (mysql)
+          await new DatabaseRegistry().register(mysqlHarnessModule).upgrade(new MySQLSchemaConnection(mysql.sql));
+        const registry = new HarnessRegistry(metadata, [receiptProfile]);
+        await registry.initialize();
+        const operationId = randomUUID();
+        const refusing: HarnessMetadata = {
+          read: metadata.read.bind(metadata),
+          list: metadata.list.bind(metadata),
+          close() {},
+          transaction: (work) =>
+            metadata.transaction((tx) =>
+              work({
+                ...tx,
+                put: (record, expected) => {
+                  if (record.kind === "runtime-creation") throw Error("receipt write refused");
+                  return tx.put(record, expected);
+                },
+              }),
+            ),
+        };
+        await expect(
+          new HarnessRegistry(refusing, [receiptProfile]).create(receiptAdministrator, receiptInput, operationId),
+        ).rejects.toThrow("receipt write refused");
+        expect((await registry.catalog(receiptAdministrator)).revision).toBe(1);
+        expect(await metadata.list("runtime-creation")).toEqual([]);
+        const [first, retry] = await Promise.all([
+          registry.create(receiptAdministrator, receiptInput, operationId),
+          new HarnessRegistry(metadata, [receiptProfile]).create(
+            receiptAdministrator,
+            { ...receiptInput, name: "  Recovered runtime  ", botEnabled: true, makeDefault: false },
+            operationId.toUpperCase(),
+          ),
+        ]);
+        expect(retry.receipt).toEqual(first.receipt);
+        expect(retry.catalog.revision).toBe(2);
+        expect(retry.catalog.runtimes).toHaveLength(2);
+        expect(await metadata.list("runtime-creation")).toHaveLength(1);
+        await expect(
+          registry.create(receiptAdministrator, { ...receiptInput, name: "Different runtime" }, operationId),
+        ).rejects.toMatchObject({ code: "creationRequestConflict" });
+        await expect(
+          registry.create({ ...receiptAdministrator, administrator: false }, receiptInput, operationId),
+        ).rejects.toMatchObject({ code: "forbidden" });
+
+        await metadata.close();
+        metadata = open();
+        const reopened = new HarnessRegistry(metadata, [receiptProfile]);
+        const original = first.receipt;
+        await reopened.remove(receiptAdministrator, original.runtimeId, original.revision);
+        const replay = await reopened.create(receiptAdministrator, receiptInput, operationId);
+        expect(replay.receipt).toEqual(original);
+        expect(replay.catalog.revision).toBe(3);
+        expect(replay.catalog.runtimes.map(({ id }) => id)).toEqual([receiptProfile.id]);
+        const secondOwner = { owner: "second-admin", administrator: true };
+        expect((await reopened.create(secondOwner, receiptInput, operationId)).receipt.runtimeId).not.toBe(
+          original.runtimeId,
+        );
+        expect(await metadata.list("runtime-creation", receiptAdministrator.owner)).toHaveLength(1);
+      } finally {
+        await metadata.close();
+        await mysql?.close();
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
+}
+
+test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+  "runtime creation receipt survives SQLite to MySQL migration",
+  async () => {
+    const mysql = await isolatedMySQLDatabase("receipts");
+    const root = await mkdtemp(join(tmpdir(), "panda-runtime-receipts-migration-"));
+    const path = join(root, "source.sqlite");
+    try {
+      const schema = new DatabaseRegistry().register(mysqlDataMigrationModule).register(mysqlHarnessModule);
+      await schema.upgrade(new MySQLSchemaConnection(mysql.sql));
+      const source = new SQLiteHarnessMetadata(path);
+      const operationId = randomUUID();
+      const created = await (async () => {
+        try {
+          const registry = new HarnessRegistry(source, [receiptProfile]);
+          await registry.initialize();
+          return await registry.create(receiptAdministrator, receiptInput, operationId);
+        } finally {
+          await source.close();
+        }
+      })();
+      const snapshot = join(root, "snapshot.sqlite");
+      const db = new Database(path, { readonly: true });
+      try {
+        db.query("VACUUM INTO ?").run(snapshot);
+      } finally {
+        db.close();
+      }
+      await chmod(snapshot, 0o400);
+      await migrateHarnessSnapshot({ sql: mysql.sql, snapshotPath: snapshot, migrationId: "runtime-receipt-import" });
+      const target = new MySQLHarnessMetadata(mysql.sql);
+      const recovered = await new HarnessRegistry(target, [receiptProfile]).create(
+        receiptAdministrator,
+        receiptInput,
+        operationId,
+      );
+      expect(recovered.receipt).toEqual(created.receipt);
+      expect(recovered.catalog.revision).toBe(created.catalog.revision);
+      expect(recovered.catalog.runtimes).toHaveLength(2);
+      expect(await target.list("runtime-creation", receiptAdministrator.owner)).toHaveLength(1);
+    } finally {
+      await mysql.close();
+      await rm(root, { force: true, recursive: true });
+    }
+  },
+);
+
 test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
   "Harness metadata migrates without transcript copies, fences concurrent revisions and keeps defaults after reopen",
   async () => {
@@ -192,7 +337,7 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       });
       await b.transaction(async (tx) => {
         await save(tx, "conversation:" + sourceId, "conversation", "one", { ...conversation, archivedAt: Date.now() });
-        await memory.writer.retract(tx, conversation);
+        await memory.sourceChanges.retract(tx, conversation);
       });
       expect(await memory.catalog("one", "atlas")).toEqual([]);
       expect(await memory.terrain("one", "atlas", terrain.topic!, terrain.plate!)).toMatchObject({
@@ -267,9 +412,14 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       expect(modelCalls).toBe(1);
       expect((await worker.organization.contributions(modelConversation)).pending).toBe(0);
       await b.transaction((tx) =>
-        worker.writer.configureSource(tx, modelConversation, { revision: 0, write: null, recall: null, revoke: true }),
+        worker.sourceChanges.configureSource(tx, modelConversation, {
+          revision: 0,
+          write: null,
+          recall: null,
+          revoke: true,
+        }),
       );
-      expect(await modelWorker(b).modelReviews("one", "atlas")).toEqual([]);
+      expect(await modelWorker(b).organization.modelReviews("one", "atlas")).toEqual([]);
       await worker.organization.processPending();
       expect(await a.list("project-memory-model-review")).toEqual([]);
       const profiles = [

@@ -16,7 +16,7 @@ export class MySQLSourceProfileRepository {
     return row ? siteSourceProfile(JSON.parse(row.profile)) : null;
   }
   async put(spaceId: string, profile: SiteSourceProfile, version: number) {
-    return await this.db.transaction(async () => {
+    return await this.db.spaceTransaction(spaceId, async () => {
       if ((await this.spaces.get(spaceId)).version !== version) throw new DocumentError("spaceConflict", 409);
       await this.db.run(
         "INSERT INTO panda_force_document_site_profiles VALUES (?,?) ON DUPLICATE KEY UPDATE profile=VALUES(profile)",

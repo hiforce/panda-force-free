@@ -1,6 +1,6 @@
 import type { BotTaskSummary, BotQueueSnapshot, BotBulkDeleteResult } from "../../shared/bots/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botDialog, dialogPending } from "./dialog.js";
 import { botUi, type BotContext } from "./ui.js";
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 const out = ".artifacts/mysql-integration/database-ui";
 await mkdir(out, { recursive: true });
 const id = "d9e301d5-153e-40f2-8a44-fc875d2ffbc7",
@@ -142,6 +142,12 @@ try {
       publicStatus = "failed";
       await page.locator("[data-database-recover]").click();
       await page.locator("[data-database-retry]").waitFor();
+      const localized = JSON.parse(await readFile(`src/shared/i18n/locales/${locale}/database.json`, "utf8"));
+      for (const code of ["botDatabaseTargetMismatch", "migrationTargetChanged"]) {
+        operation = { ...operation, error: { code } };
+        await page.locator("[data-database-recover]").click();
+        await page.getByText(localized[code], { exact: true }).waitFor();
+      }
       await page.screenshot({ path: `${out}/maintenance-failed-${locale}-${width}.png` });
       await page.locator("[data-database-retry]").click();
       await page.waitForFunction(() => !document.querySelector("[data-database-retry]"));

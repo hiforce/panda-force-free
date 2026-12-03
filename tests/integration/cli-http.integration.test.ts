@@ -18,6 +18,7 @@ import { servePandaMcp } from "../../src/cli/mcp.js";
 import { createKnowledgeFeature } from "../../src/server/knowledge/integration/feature.js";
 import { FileDocumentKnowledgeContent } from "../../src/server/knowledge/integration/document-content.js";
 import { projectFileApiFixture } from "../support/project-file-api-fixture.js";
+import { serveRoutes } from "../support/routing-fixture.js";
 import { Database } from "bun:sqlite";
 
 test("registered clients share real file/knowledge commands; missing keys, scope escape and revocation return no content", async () => {
@@ -350,3 +351,74 @@ test("registered clients share real file/knowledge commands; missing keys, scope
     await rm(root, { recursive: true, force: true });
   }
 }, 20000);
+
+test("binary CLI uploads keep project scope and recheck revocation before emitting a receipt", async () => {
+  const db = openCliCredentialStore(":memory:");
+  const credentials = new CliCredentials(db.store);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const bytes = Buffer.from([8, 2, 1, 23]);
+  const metadata = { title: "Test image" };
+  const encoded = Buffer.from(JSON.stringify(metadata));
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(encoded.length);
+  const body = Buffer.concat([size, encoded, bytes]);
+  let uploads = 0;
+  try {
+    await serveRoutes(
+      [
+        cliApiRoute(credentials, {
+          async execute() {
+            throw new Error("Binary upload does not use command dispatch");
+          },
+          async upload(owner, project, kind, received, content) {
+            expect([owner, project, kind, received]).toEqual(["owner", "project-1", "asset", metadata]);
+            expect(Buffer.from(content)).toEqual(bytes);
+            uploads++;
+            started.resolve();
+            await finish.promise;
+            return { receipt: "fixture-receipt" };
+          },
+        }),
+      ],
+      async (base) => {
+        const issued = await credentials.issue(
+          "owner",
+          base,
+          { name: "Upload", kind: "cli", projects: ["project-1"], capabilities: ["assets:write"], expiresInDays: 1 },
+          async () => {},
+        );
+        const send = (project: string) =>
+          fetch(base + "/api/cli/v1/upload", {
+            method: "POST",
+            headers: {
+              authorization: "Bearer " + issued.apiKey,
+              "x-panda-client-id": issued.registration.clientId,
+              "x-panda-cli-protocol": "1",
+              "x-panda-upload-kind": "asset",
+              "x-panda-project": project,
+              "content-type": "application/octet-stream",
+            },
+            body,
+          });
+        const refused = await send("project-2");
+        expect(refused.status).toBe(403);
+        await refused.text();
+        expect(uploads).toBe(0);
+        const pending = send("project-1");
+        try {
+          await started.promise;
+          await credentials.revoke("owner", issued.registration.clientId);
+        } finally {
+          finish.resolve();
+        }
+        const response = await pending;
+        expect(response.status).toBe(401);
+        expect(await response.text()).not.toContain("fixture-receipt");
+        expect(uploads).toBe(1);
+      },
+    );
+  } finally {
+    db.close();
+  }
+});

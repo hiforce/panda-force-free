@@ -6,7 +6,7 @@ import {
   type BotAvatar,
   type BotConfig,
 } from "../../shared/bots/contracts.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botAvatarHtml } from "./avatar.js";
 import { botUi, type BotContext } from "./ui.js";
 

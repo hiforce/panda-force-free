@@ -3,13 +3,13 @@ import {
   configuredCategoryFilter,
   skillCategoryPredicate,
   type SkillWorkspaceSnapshot,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 import { templateLineageKey } from "../../shared/templates/catalog.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { localizedText } from "../../shared/presentation/localized.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { SkillWorkspaceClient } from "../skill-workspace/client.js";
 import { creationSkillReference, type CreationSkillEntry } from "./skill-views.js";
 

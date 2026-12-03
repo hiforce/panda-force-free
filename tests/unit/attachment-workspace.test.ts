@@ -3,8 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureAttachmentWorkspace } from "../../src/server/workspace/attachment-workspace.js";
-import { attachmentWorkspaceContext, stripAttachmentWorkspaceContext } from "../../src/shared/attachment-workspace.js";
-import { buildComposerInput, composerInputKey, composerTextFromInput } from "../../src/client/composer-attachments.js";
+import {
+  attachmentWorkspaceContext,
+  needsAttachmentWorkspace,
+  stripAttachmentWorkspaceContext,
+} from "../../src/shared/attachment-workspace.js";
+import { buildComposerInput, composerInputKey, composerTextFromInput } from "../../src/shared/engine/composer-input.js";
 import { readComposerHistory } from "../../src/server/conversation/composer-history.js";
 
 test("attachment directories preserve a stable identity and separate session processing and outputs", () => {
@@ -115,6 +119,31 @@ test("reserved paths cannot overwrite existing files or an unrecognized workspac
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("discussion of download links does not request a workspace", () => {
+  for (const text of [
+    "How does a download link work?",
+    "Explain what a download link is.",
+    "Send an explanation of how a download link works.",
+    "给我讲讲下载链接是什么。",
+    "下载链接是什么？",
+    "下載連結是怎麼運作的？",
+    "下載鏈接係點運作㗎？",
+    "Continue the refactor.",
+  ])
+    expect(needsAttachmentWorkspace({ text }), text).toBe(false);
+  for (const text of [
+    "Send me a download link for the last result.",
+    "Where is the download link for the last result?",
+    "把上一轮结果的下载链接发给我。",
+    "頭先嘅下載連結喺邊？",
+    "請提供下載連結。",
+    "剛才的下載連結在哪裡？",
+  ])
+    expect(needsAttachmentWorkspace({ text }), text).toBe(true);
+  expect(needsAttachmentWorkspace({ text: "Continue the refactor.", runtimeChanged: true })).toBe(true);
+  expect(needsAttachmentWorkspace({ text: "How does a download link work?", hasAttachments: true })).toBe(true);
 });
 
 test("native workspace context keeps visible prompts, attachment identity and composer history unchanged", async () => {

@@ -1,9 +1,12 @@
-import { storage, STORAGE_KEYS } from "../storage.js";
-import { codexIcon } from "../codex-icons.js";
-import { setMessageHtml } from "../i18n.js";
+// @ts-check
+
+import { storage, STORAGE_KEYS } from "../core/storage.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { setMessageHtml } from "../i18n/index.js";
 // Owns sidebar layout, mobile visibility and help/search affordances.
 /** @param {import("./ports.js").FeatureOptions<"viewUpdates" | "$" | "t", "notices" | "settings", "sidebarLayout">} options */
 export function assembleSidebarLayout({ viewUpdates, $, noticesPort, t, settingsPort }) {
+  /** @type {boolean | null} */
   let sidebarLayoutMobile = null;
   /** @type {"menu" | "sessions"} */
   let sidebarTab = "menu";
@@ -39,6 +42,7 @@ export function assembleSidebarLayout({ viewUpdates, $, noticesPort, t, settings
       ? $("#sidebar").classList.contains("mobile-open")
       : !document.body.classList.contains("sidebar-hidden");
   }
+  /** @param {boolean} open */
   function setSidebarOpen(open, { temporary = false } = {}) {
     const sidebar = $("#sidebar"),
       mobile = mobileSidebarEnabled(),
@@ -76,6 +80,7 @@ export function assembleSidebarLayout({ viewUpdates, $, noticesPort, t, settings
       { temporary: true },
     );
   }
+  /** @param {boolean} open */
   function setSidebarSearchOpen(open) {
     const panel = $("#sidebarSearchPanel"),
       input = $("#threadSearch");
@@ -120,7 +125,7 @@ export function assembleSidebarLayout({ viewUpdates, $, noticesPort, t, settings
     $("#productModeButton").onclick = () => noticesPort.toast(t("common.currentEngineCodex"));
     $("#sidebarSearchButton").onclick = (event) => {
       event.stopPropagation();
-      setSidebarSearchOpen($("#sidebarSearchPanel").hidden);
+      setSidebarSearchOpen(Boolean($("#sidebarSearchPanel").hidden));
     };
     $("#sidebarSearchClose").onclick = () => setSidebarSearchOpen(false);
     $("#sidebarSettings").onclick = () => settingsPort.openSettings("general-settings");

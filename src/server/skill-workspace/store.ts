@@ -6,7 +6,7 @@ import {
   defaultSkillWorkspace,
   SkillWorkspaceError,
   type SkillWorkspaceSnapshot,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 
 /** User navigation is private presentation state, independent of package and execution authority. */
 export class SkillWorkspaceStore {

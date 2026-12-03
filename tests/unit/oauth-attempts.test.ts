@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OAuthAttempts, oauthStateHash, type OAuthAttempt } from "../../src/server/connections/oauth/attempts.js";
 import { createPkce } from "../../src/server/connections/oauth/pkce.js";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 
 const target = () => ({
   ownerId: "fixture-owner",
@@ -69,6 +69,29 @@ test("OAuth state is owner-bound, hashed and single use across two processes and
   }
 });
 
+test("mismatched stored attempt identity cannot redirect a read, claim or acceptance", async () => {
+  const db = new Database(":memory:");
+  try {
+    const store = new OAuthAttempts(db);
+    const intended = store.reserve(target());
+    const other = store.reserve({ ...target(), ownerId: "other-owner" });
+    const pkce = createPkce();
+    const verifier = await cipher().seal(binding(intended), { verifier: pkce.verifier });
+    store.prepare(intended.ownerId, intended.id, pkce.state, verifier, () => {});
+    db.query("UPDATE publication_oauth_attempts SET record=? WHERE id=?").run(JSON.stringify(other), intended.id);
+    expect(() => store.status(intended.ownerId, intended.id)).toThrow("authorizationExpired");
+    expect(() => store.claim(intended.ownerId, pkce.state, () => {})).toThrow("authorizationExpired");
+    expect(() =>
+      store.complete(intended.ownerId, intended.id, () => {
+        throw Error("unauthorized acceptance");
+      }),
+    ).toThrow("authorizationExpired");
+    expect(store.status(other.ownerId, other.id).phase).toBe("preparing");
+  } finally {
+    db.close();
+  }
+});
+
 test("encrypted tokens can resume read-only identity verification and account acceptance commits atomically", async () => {
   const db = new Database(":memory:"),
     store = new OAuthAttempts(db),
@@ -84,6 +107,13 @@ test("encrypted tokens can resume read-only identity verification and account ac
         throw Error("configurationChanged");
       }),
     ).toThrow("configurationChanged");
+    expect(store.status(attempt.ownerId, attempt.id).phase).toBe("prepared");
+    expect(() =>
+      store.claim(attempt.ownerId, pkce.state, async (value) => {
+        db.query("INSERT INTO fixture_accounts VALUES(?,2)").run(value.connectionId);
+      }),
+    ).toThrow("An asynchronous OAuth operation cannot run inside a SQLite transaction");
+    expect(db.query("SELECT * FROM fixture_accounts").all()).toHaveLength(0);
     expect(store.status(attempt.ownerId, attempt.id).phase).toBe("prepared");
     store.claim(attempt.ownerId, pkce.state, () => {});
     const tokens = await crypto.seal(binding(attempt), { accessToken: "fixture-token" });

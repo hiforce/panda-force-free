@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isRecord } from "../../shared/records.js";
+import type { DatabaseTargetSummary } from "../../shared/database/contracts.js";
 
 export type ApplicationDatabaseConfig =
   | { schema: 1; driver: "sqlite" }
@@ -126,4 +127,29 @@ export function databaseConfigurationSummary(config: ApplicationDatabaseConfig) 
         database: config.mysql.database,
         tls: config.mysql.tls.mode,
       };
+}
+
+/** Migration approval binds the transport policy as well as the database address. */
+export function sameDatabaseMigrationTarget(
+  left: DatabaseTargetSummary | undefined,
+  right: DatabaseTargetSummary | undefined,
+): boolean {
+  if (left?.driver === "sqlite") return right?.driver === "sqlite";
+  if (left?.driver !== "mysql" || right?.driver !== "mysql") return false;
+  return (
+    typeof left.hostname === "string" &&
+    left.hostname.length > 0 &&
+    typeof right.hostname === "string" &&
+    left.hostname.toLowerCase() === right.hostname.toLowerCase() &&
+    typeof left.database === "string" &&
+    left.database.length > 0 &&
+    left.database === right.database &&
+    typeof left.port === "number" &&
+    Number.isInteger(left.port) &&
+    left.port > 0 &&
+    left.port <= 65535 &&
+    left.port === right.port &&
+    (left.tls === "verify" || left.tls === "disabled") &&
+    left.tls === right.tls
+  );
 }

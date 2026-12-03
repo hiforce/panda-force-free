@@ -5,11 +5,51 @@ import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { CliProfiles } from "../../src/cli/profiles.js";
 import { runPandaCli } from "../../src/cli/application.js";
+import { servePandaMcp } from "../../src/cli/mcp.js";
 import { cliArguments } from "../../src/cli/arguments.js";
 import { cliQueryMarkdown } from "../../src/cli/query-output.js";
 import { cliOutput } from "../../src/cli/output.js";
 import { pandaCliManual } from "../../src/shared/cli/manual.js";
 import { KNOWLEDGE_AGENT_REFERENCE } from "../../src/cli/agent-guide.js";
+
+test("MCP protocol replies remain available when a session supplies no usable tool grant", async () => {
+  let text = "";
+  await servePandaMcp(
+    {
+      request: async () => ({ schema: 1, requestId: "fixture", data: null }),
+      execute: async () => {
+        throw new Error("Missing grants must prevent tool execution");
+      },
+    },
+    Readable.from(
+      [
+        { id: 1, method: "ping" },
+        { id: 2, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+        { method: "notifications/initialized" },
+        { id: 3, method: "tools/list" },
+        {
+          id: 4,
+          method: "tools/call",
+          params: { name: "panda_documents_read", arguments: { project: "fixture-project", id: "fixture-document" } },
+        },
+      ].map((request) => JSON.stringify({ jsonrpc: "2.0", ...request }) + "\n"),
+    ),
+    new Writable({
+      write(value, _encoding, done) {
+        text += value;
+        done();
+      },
+    }),
+  );
+  const [ping, init, list, call] = text
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(ping).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+  expect(init).toMatchObject({ id: 2, result: { protocolVersion: "2024-11-05" } });
+  expect(list).toMatchObject({ id: 3, error: { code: -32602 } });
+  expect(call).toMatchObject({ id: 4, result: { isError: true } });
+});
 
 test("standard help remains offline, global flags accept either position and draft schemas are explicit", async () => {
   const root = await mkdtemp(join(tmpdir(), "panda-cli-interface-"));

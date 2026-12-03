@@ -27,6 +27,7 @@ const app = await createAppFixture({
     mkdirSync(account, { recursive: true });
     writeFileSync(join(account, "auth.json"), JSON.stringify({ fixture: { access_token: "fixture-only" } }));
     return {
+      PANDA_FORCE_CREATION_CALLBACK_MODE: "protocol",
       PANDA_FORCE_HARNESS_PROFILES: JSON.stringify([
         {
           id: "grok-local",
@@ -38,6 +39,97 @@ const app = await createAppFixture({
     };
   },
 });
+async function verifySavedCreationSelection(browser, width, locale, task, api) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale });
+  const held = Promise.withResolvers();
+  const requested = Promise.withResolvers();
+  const prefix = "/api/personal/document-creations";
+  const path = (id) => "/creation/" + id + "?creationScope=personal";
+  const isMessage = (url) => new URL(url).pathname === prefix + "/message";
+  let messages = 0;
+  try {
+    await app.signIn(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    await page.route(
+      (url) => url.pathname === prefix + "/detail" && url.searchParams.get("id") === task.id,
+      async (route) => {
+        requested.resolve();
+        await held.promise;
+        await route.continue();
+      },
+    );
+    page.on("request", (request) => {
+      if (isMessage(request.url())) messages++;
+    });
+    await page.goto(app.base + path(task.id));
+    await requested.promise;
+    const prompt = "Continue the saved blue panda round in the same model.";
+    await page.locator("#prompt").fill(prompt);
+    const received = page.waitForResponse((response) => isMessage(response.url()));
+    await page.locator("#sendButton").click();
+    await page.locator('.creation-session-notice[data-phase="sending"]').waitFor({ state: "attached" });
+    assert.equal(messages, 0, "a cold saved creation must wait for its current task");
+    held.resolve();
+    const response = await received;
+    assert.equal(response.status(), 202, await response.text());
+    const nextTask = (await response.json()).task;
+    assert.equal(response.request().postDataJSON().taskId, task.id);
+    assert.deepEqual([nextTask.runtimeId, nextTask.model, nextTask.effort], [task.runtimeId, task.model, task.effort]);
+    await page.waitForURL("**" + path(nextTask.id));
+    const saved = await waitFor(async () => {
+      const current = (await api(prefix + "/detail?id=" + nextTask.id)).task;
+      assert(!current.failure, "Saved follow-up failed: " + current.failure);
+      return current.state === "succeeded" && current;
+    }, 30000);
+    assert.equal(saved.artifact.kind, "document");
+    const open = page.locator("[data-creation-open]:visible");
+    await open.click();
+    await page.waitForURL(
+      (url) =>
+        url.pathname === "/documents" &&
+        url.searchParams.get("document") === saved.artifact.documentId &&
+        url.searchParams.get("project") === saved.artifact.projectId,
+    );
+    await page.goto(app.base + path(nextTask.id));
+    await page.locator('#sendButton[data-submit-mode="send"]').waitFor();
+    await openComposerSettings(page, "model");
+    const dialog = page.locator("#sessionSettingsDialog[open]");
+    const runtime = dialog.locator('[name="session-runtime-runtime"]');
+    const model = dialog.locator('[name="session-runtime-model"]');
+    const effort = dialog.locator('[name="session-runtime-effort"]');
+    await runtime.selectOption("codex");
+    await model.locator('option[value="gpt-fixture"]').waitFor({ state: "attached" });
+    await model.selectOption("");
+    await chooseReasoning(effort, "");
+    await dialog.locator('button[type="submit"]').click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.reload();
+    await page.locator("#conversation").getByText(prompt, { exact: true }).waitFor();
+    await openComposerSettings(page, "model");
+    await model.locator('option[value="gpt-fixture"]').waitFor({ state: "attached" });
+    assert.equal(await runtime.inputValue(), "codex");
+    assert.equal(await model.inputValue(), "", "the saved automatic model must survive old task details");
+    assert.equal(await effort.inputValue(), "", "the saved automatic effort must survive old task details");
+    await page.screenshot({ path: join(out, `saved-automatic-${locale}-${width}.png`) });
+    await dialog.locator("button[data-settings-dismiss]").first().click();
+    await page.locator("#prompt").fill("Add an outline using the selected runtime's automatic model.");
+    const submitted = page.waitForResponse((value) => isMessage(value.url()));
+    await page.locator("#sendButton").click();
+    const automatic = await submitted;
+    assert.equal(automatic.status(), 202, await automatic.text());
+    const input = automatic.request().postDataJSON();
+    assert.equal(input.runtimeId, "codex");
+    assert.equal(input.model, undefined);
+    assert.equal(input.effort, undefined);
+    assert.equal((await automatic.json()).task.model, "gpt-fixture");
+    assert.equal(messages, 2);
+  } finally {
+    held.resolve();
+    await context.close();
+  }
+}
+
 const records = [];
 try {
   for (const locale of (process.env.PANDA_RUNTIME_MODELS_LOCALES || "en,zh-CN,zh-HK,zh-TW").split(","))
@@ -194,6 +286,7 @@ try {
         const completed = (await api(taskPath)).task;
         assert.equal(completed.state, "succeeded", JSON.stringify(completed));
         await page.screenshot({ path: join(out, "creation-result-" + suffix + ".png"), fullPage: true });
+        await verifySavedCreationSelection(browser, width, locale, completed, api);
         // A project creation form shares runtime/model/effort selection and its saved draft.
         const projects = await api("/api/projects");
         const project = await api(

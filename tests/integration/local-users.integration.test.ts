@@ -15,6 +15,29 @@ async function waitMessage(mail: Awaited<ReturnType<typeof smtpFixture>>, count:
   throw Error("Expected local SMTP delivery");
 }
 
+test("a local service without user authentication cannot obtain a Harness or Memory owner", async () => {
+  const f = await localAuthFixture({ authMode: "none" });
+  try {
+    expect(await (await fetch(f.base + "/api/auth/status")).json()).toMatchObject({
+      setupRequired: false,
+      authenticated: true,
+    });
+    expect((await fetch(f.base + "/api/config")).status).toBe(200);
+    for (const path of [
+      "/api/model-catalog",
+      "/api/harness-runtimes",
+      "/api/personal/harness/memory-preferences",
+      "/api/projects/fixture/memory",
+    ]) {
+      const response = await fetch(f.base + path);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "forbidden", messageId: "harness.errorForbidden" });
+    }
+  } finally {
+    await f.dispose();
+  }
+}, 30000);
+
 test("local email invitation, role boundaries, optional root binding and password recovery survive restart", async () => {
   const mail = await smtpFixture(),
     f = await localAuthFixture();
@@ -25,8 +48,31 @@ test("local email invitation, role boundaries, optional root binding and passwor
     expect(created.status).toBe(200);
     let root = cookie(created);
     expect((await fetch(f.base + "/api/system/database/maintenance")).status).toBe(401);
+    expect((await fetch(f.base + "/api/model-catalog")).status).toBe(401);
+    const installationCatalog = await fetch(f.base + "/api/model-catalog", { headers: { cookie: root } });
+    expect(installationCatalog.status).toBe(200);
+    expect(await installationCatalog.json()).toMatchObject({ canManage: true, creationScope: expect.any(String) });
+    const recoveryPath = f.base + "/api/local-users/reset/inspect";
+    const method = await fetch(recoveryPath);
+    expect(method.status).toBe(405);
+    expect(method.headers.get("allow")).toBe("POST");
+    expect(await method.json()).toMatchObject({ messageId: "errors.methodNotAllowed", messageArgs: {} });
+    const body = "{";
+    const invalid = (path: string, origin: string) =>
+      fetch(path, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body,
+      });
+    expect((await invalid(recoveryPath + "?unexpected=1", f.base)).status).toBe(403);
+    expect((await invalid(recoveryPath, "https://example.invalid")).status).toBe(403);
+    expect((await invalid(recoveryPath, f.base)).status).toBe(503);
     const initial = await fetch(f.base + "/api/local-users/self", { headers: { cookie: root } });
     expect(await initial.json()).toMatchObject({ username: "rocky", email: null, smtpConfigured: false });
+    expect((await f.post("/api/local-users/password", { padding: "x".repeat(8192) }, { cookie: root })).status).toBe(
+      409,
+    );
+    expect((await f.post("/api/local-users/email", { padding: "x".repeat(4096) }, { cookie: root })).status).toBe(503);
     expect(
       (
         await f.post(
@@ -73,7 +119,16 @@ test("local email invitation, role boundaries, optional root binding and passwor
     let member = cookie(memberLogin);
     const runtimeCatalog = await fetch(f.base + "/api/model-catalog", { headers: { cookie: member } });
     expect(runtimeCatalog.status).toBe(200);
-    expect(await runtimeCatalog.json()).toMatchObject({ canManage: false, profiles: [], runtimes: [{ id: "codex" }] });
+    const memberCatalog = await runtimeCatalog.json();
+    expect(memberCatalog).toMatchObject({ canManage: false, profiles: [], runtimes: [{ id: "codex" }] });
+    expect(memberCatalog.creationScope).toBeUndefined();
+    const creationRuntime = await fetch(f.base + "/api/model-catalog?scope=creation&runtimeId=codex", {
+      headers: { cookie: member },
+    });
+    expect(creationRuntime.status).toBe(200);
+    expect(await creationRuntime.json()).toMatchObject({
+      runtime: { id: "codex", creationCapabilities: { catalogVersion: expect.any(Number), nativeImage: false } },
+    });
     const nativeCatalog = await fetch(f.base + "/api/harness-runtimes", { headers: { cookie: member } }).then(
       (response) => response.json(),
     );

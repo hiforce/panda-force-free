@@ -1,8 +1,8 @@
-import { isModuleNetworkError } from "../documents/module-network-error.js";
+import { isModuleNetworkError } from "../core/module-network-error.js";
 import type { TemplateCommandRuntime } from "./command-port.js";
-import { DocumentRuntimeLoader } from "../documents/runtime-loader.js";
+import { LazyRuntime } from "../core/lazy-runtime.js";
 import { prepareDocumentModule } from "../documents/module-transfer.js";
-const runtime = new DocumentRuntimeLoader<TemplateCommandRuntime>({
+const runtime = new LazyRuntime<TemplateCommandRuntime>({
   isTransferFailure: isModuleNetworkError,
   prime: (entry) =>
     prepareDocumentModule(entry ? "/template-settings.bundle.js?retry=1" : "/template-settings.bundle.js"),

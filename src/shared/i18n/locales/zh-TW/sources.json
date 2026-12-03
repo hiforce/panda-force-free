@@ -5,6 +5,7 @@
   "stageConflict": "來源任務已變化，請重新整理後繼續。",
   "stageCapacity": "來源儲存已滿，請清理不用的來源任務後重試。",
   "stageBusy": "來源處理繁忙，請稍後重試。",
+  "autoRefreshPaused": "已暫停自動重新整理。請選取「重新整理」查看最新狀態。",
   "stageUnavailable": "來源處理暫時不可用。",
   "invalidSourcePath": "來源包含不支援的檔案路徑。",
   "duplicateSourcePath": "來源包含相互衝突的檔案路徑。",

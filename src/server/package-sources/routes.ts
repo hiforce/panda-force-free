@@ -1,12 +1,13 @@
 import type { Route, RouteContext } from "../http/router.js";
+import type { OwnedRoute } from "../http/route-policy.js";
 import { readJsonBody } from "../http/body.js";
 import { respondJson } from "../http/respond.js";
-import { sourceUploadRequest } from "../http/source-upload-body.js";
+import { sourceUploadRequest } from "./http-body.js";
 import { stageId, stagePurpose, stageRevision } from "../../shared/packages/stages/input.js";
 import { SourceStageError } from "../../shared/packages/stages/contracts.js";
 import type { SourceLimits } from "../../shared/packages/sources/contracts.js";
 import type { PackageSourceIngestionPort } from "../packages/ingestion/ports.js";
-import { sourceRouteProtection } from "./protect.js";
+import { withSourceRoutePolicy } from "./protect.js";
 
 function fields(value: Record<string, unknown>, names: string[]) {
   if (Object.keys(value).some((name) => !names.includes(name))) throw new SourceStageError("stageInvalidInput");
@@ -24,20 +25,19 @@ export function packageSourceRoutes(
   owner: (context: RouteContext) => string,
   limits: SourceLimits,
 ): Route[] {
-  const protect = sourceRouteProtection(owner);
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/package-sources/policy",
       method: "GET",
-      handler: protect((context) => {
+      handler: (context) => {
         query(context, []);
         respondJson(context.res, 200, { limits });
-      }),
+      },
     },
     {
       path: "/api/package-sources",
       method: ["GET", "POST"],
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         if (context.req.method === "GET") {
           const params = query(context, ["purpose"]);
           return respondJson(context.res, 200, await service.list(actor, stagePurpose(params.get("purpose"))));
@@ -49,12 +49,12 @@ export function packageSourceRoutes(
           202,
           await service.submit(actor, stagePurpose(body.purpose), stageId(body.operationId), body.request),
         );
-      }),
+      },
     },
-    ...["task", "inspect"].map((action): Route => ({
+    ...["task", "inspect"].map((action): OwnedRoute => ({
       path: `/api/package-sources/${action}`,
       method: "GET",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         const params = query(context, ["purpose", "id"]),
           purpose = stagePurpose(params.get("purpose")),
           id = stageId(params.get("id"));
@@ -63,12 +63,12 @@ export function packageSourceRoutes(
           200,
           action === "task" ? await service.read(actor, purpose, id) : await service.inspect(actor, purpose, id),
         );
-      }),
+      },
     })),
     {
       path: "/api/package-sources/upload",
       method: "POST",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         const params = query(context, ["purpose", "id", "revision"]),
           purpose = stagePurpose(params.get("purpose")),
           id = stageId(params.get("id")),
@@ -84,12 +84,12 @@ export function packageSourceRoutes(
           context.req.resume();
         });
         respondJson(context.res, 200, await service.upload(actor, purpose, id, expected, body));
-      }),
+      },
     },
-    ...["cancel", "remove"].map((action): Route => ({
+    ...["cancel", "remove"].map((action): OwnedRoute => ({
       path: `/api/package-sources/${action}`,
       method: "POST",
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         query(context, []);
         const body = fields(await readJsonBody(context.req, 4096), ["purpose", "id", "revision"]),
           purpose = stagePurpose(body.purpose),
@@ -102,7 +102,8 @@ export function packageSourceRoutes(
             ? await service.cancel(actor, purpose, id, revision)
             : await service.remove(actor, purpose, id, revision),
         );
-      }),
+      },
     })),
   ];
+  return withSourceRoutePolicy(routes, owner);
 }

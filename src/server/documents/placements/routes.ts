@@ -5,10 +5,10 @@ import { auditPrincipal } from "../../auth/audit-principal.js";
 import { documentRouteProtection as protect } from "../protection.js";
 import { DocumentError } from "../errors.js";
 import { text } from "../validation.js";
-import type { DocumentPlacements } from "./service.js";
+import type { PlacementCommands } from "./ports.js";
 
 /** HTTP expresses configuration intent only; it cannot start a build or publish a document. */
-export function documentPlacementRoutes(service: DocumentPlacements): Route[] {
+export function documentPlacementRoutes(service: PlacementCommands): Route[] {
   return [
     {
       path: "/api/document-placements",
@@ -20,11 +20,13 @@ export function documentPlacementRoutes(service: DocumentPlacements): Route[] {
             spaceId = url.searchParams.get("space");
           if (Boolean(documentId) === Boolean(spaceId)) throw new DocumentError("invalidInput");
           return respondJson(res, 200, {
-            placements: documentId ? service.listForDocument(documentId) : service.listForSpace(text(spaceId, 128)),
+            placements: documentId
+              ? await service.listForDocument(documentId)
+              : await service.listForSpace(text(spaceId, 128)),
           });
         }
         const actor = auditPrincipal(context.idaasSession?.identity);
-        respondJson(res, 201, { placement: service.create(await readJsonBody(req, 64 * 1024), actor) });
+        respondJson(res, 201, { placement: await service.create(await readJsonBody(req, 64 * 1024), actor) });
       }),
     },
     {
@@ -33,19 +35,22 @@ export function documentPlacementRoutes(service: DocumentPlacements): Route[] {
       handler: protect(async (context) => {
         const { req, res, url } = context,
           id = text(url.searchParams.get("id"), 128);
-        if (req.method === "GET") return respondJson(res, 200, { placement: service.get(id) });
+        if (req.method === "GET") return respondJson(res, 200, { placement: await service.get(id) });
         const actor = auditPrincipal(context.idaasSession?.identity),
           input = await readJsonBody(req, 64 * 1024);
         respondJson(res, 200, {
-          placement: req.method === "PUT" ? service.update(id, input, actor) : service.remove(id, input.version, actor),
+          placement:
+            req.method === "PUT"
+              ? await service.update(id, input, actor)
+              : await service.remove(id, input.version, actor),
         });
       }),
     },
     {
       path: "/api/document-placements/history",
       method: "GET",
-      handler: protect(({ res, url }) =>
-        respondJson(res, 200, { events: service.history(text(url.searchParams.get("id"), 128)) }),
+      handler: protect(async ({ res, url }) =>
+        respondJson(res, 200, { events: await service.history(text(url.searchParams.get("id"), 128)) }),
       ),
     },
   ];

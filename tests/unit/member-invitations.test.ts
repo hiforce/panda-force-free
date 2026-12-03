@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { SQLiteLocalUsers } from "../../src/server/auth/users/sqlite.js";
 import { MemberInvitations, type InvitationMail } from "../../src/server/auth/users/invitations.js";
 import { LocalAccounts } from "../../src/server/auth/users/service.js";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 import { LocalAccountMail } from "../../src/server/auth/users/mail.js";
 import { LocalPasswordRecovery } from "../../src/server/auth/users/reset.js";
 import { createStoredAdministrator } from "../../src/server/auth/administrator-store.js";

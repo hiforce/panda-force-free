@@ -2,6 +2,13 @@ import { expect, test } from "bun:test";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
+
+async function initializeDatabase(base: string) {
+  const client = authenticatedHttp(base);
+  await client.signIn();
+  await client.chooseSQLiteIfNeeded();
+}
 
 test("project HTTP creation persists code directories and native sessions use server-bound cwd without waiting for catalog events", async () => {
   const f = await createAppFixture();
@@ -14,6 +21,7 @@ test("project HTTP creation persists code directories and native sessions use se
     return { status: response.status, data: await response.json() };
   };
   try {
+    await initializeDatabase(f.base);
     let snapshot = (await call("/api/projects")).data;
     const creation = {
       name: "Managed root",
@@ -87,6 +95,7 @@ test("restricted installations hide external histories and file directories thro
     return { status: response.status, data: await response.json() };
   };
   try {
+    await initializeDatabase(f.base);
     const config = (await call("/api/config")).data;
     expect(config.allowExternalDirectories).toBe(false);
     expect(config.browseRoots).toEqual([join(f.dir, "panda-state", "projects")]);

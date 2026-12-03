@@ -98,3 +98,18 @@ test("suggestions and dispatch share one unique catalog with exact slash matchin
   }
   expect(parseSlashCommand("/unknown", "native")).toBeNull();
 });
+
+test("Goal slash commands distinguish actions, objectives and ordinary conversation input", async () => {
+  const { assembleCommands } = await import("../../src/client/application/commands.js");
+  const { parseGoalCommand } = assembleCommands({} as Parameters<typeof assembleCommands>[0]);
+  expect(parseGoalCommand(" /GoAl PaUsE ")).toEqual({ command: "pause", objective: "" });
+  expect(parseGoalCommand("/goal resume")).toEqual({ command: "resume", objective: "" });
+  expect(parseGoalCommand("/goal clear")).toEqual({ command: "clear", objective: "" });
+  expect(parseGoalCommand("/goal")).toEqual({ command: "set", objective: "" });
+  expect(parseGoalCommand("/goal Keep the original text\nand its case")).toEqual({
+    command: "set",
+    objective: "Keep the original text\nand its case",
+  });
+  expect(parseGoalCommand("/goals")).toBeNull();
+  expect(parseGoalCommand("Explain /goal")).toBeNull();
+});

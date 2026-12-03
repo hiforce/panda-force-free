@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml } from "../../shared/html.js";
-import { createAnchoredMenu } from "../anchored-menu.js";
+import { createAnchoredMenu } from "../ui/anchored-menu.js";
 import { botUi } from "./ui.js";
 
 /** Conversation chrome stays on one row; secondary actions share the existing anchored menu lifecycle. */

@@ -5,7 +5,7 @@ import { KnowledgeError } from "../../../shared/knowledge/contracts.js";
 import { SearchError } from "../../../shared/search/contracts.js";
 import { CliError } from "../../../shared/cli/contracts.js";
 import { ContentAccessError } from "../../content-access/contracts.js";
-import { ProjectError } from "../../projects/catalog.js";
+import { ProjectError } from "../../projects/catalog-values.js";
 import { BotError } from "../../../shared/bots/contracts.js";
 import { CreationError } from "../../creation/contracts.js";
 import { TemplateCatalogError } from "../../templates/errors.js";

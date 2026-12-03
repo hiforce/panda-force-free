@@ -182,8 +182,8 @@ export class CreationMessages {
   settle(lease: CreationLease, id: string, state: "delivered" | "uncertain") {
     return this.store.settle(lease, id, state, Date.now());
   }
-  seen(lease: CreationLease, ids: readonly string[]) {
-    return this.store.seen(lease, ids, Date.now());
+  seen(lease: CreationLease, ids: readonly string[], now = Date.now()) {
+    return this.store.seen(lease, ids, now);
   }
   async read(record: CreationMessageRecord) {
     const value = await this.files.read(record.payloadDigest);

@@ -1,7 +1,7 @@
 import { createTemplatePreviewFeature } from "../template-previews/feature.js";
 import { HttpTemplatePreviewRenderer } from "../template-previews/http-renderer.js";
 import { templatePreviewSamples } from "../template-previews/sample-adapter.js";
-import { createPluginFeature } from "../plugins/integration/feature.js";
+import { createApplicationNativePluginFeature, createApplicationSQLitePluginFeature } from "./plugin-runtime.js";
 import { createSkillFeature } from "../skills/integration/feature.js";
 import { createTemplateCatalogFeature } from "../templates/integration/feature.js";
 import { createSkillWorkspaceFeature } from "../skill-workspace/feature.js";
@@ -24,13 +24,16 @@ export async function createApplicationExtensions(
     owner: resolveOwner,
     executorUrl: settings.buildExecutorUrl,
     tokenFile: settings.buildExecutorTokenFile,
-  } satisfies Parameters<typeof createPluginFeature>[0];
+  };
   const pluginSelection = runtimeStores
     ? {
         driver: "mysql" as const,
-        feature: createPluginFeature({ ...pluginOptions, persistence: runtimeStores.extensions.plugins }),
+        feature: createApplicationNativePluginFeature({
+          ...pluginOptions,
+          persistence: runtimeStores.extensions.plugins,
+        }),
       }
-    : { driver: "sqlite" as const, feature: createPluginFeature(pluginOptions) };
+    : { driver: "sqlite" as const, feature: createApplicationSQLitePluginFeature(pluginOptions) };
   const pluginFeature = pluginSelection.feature;
   const skillFeature = await createSkillFeature({
     registry: runtimeStores?.skills,

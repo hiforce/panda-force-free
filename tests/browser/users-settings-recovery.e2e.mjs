@@ -27,6 +27,11 @@ try {
       const page = await context.newPage(),
         errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
+      if (recovery === "retry") {
+        const now = new Date();
+        await page.clock.install({ time: now });
+        await page.clock.pauseAt(new Date(now.getTime() + 1000));
+      }
       let failures = 1,
         mailRequests = 0,
         writes = 0,
@@ -38,6 +43,8 @@ try {
         if (path === "/api/local-users/mail") mailRequests++;
         if (path === failedPath && failures > 0) {
           failures--;
+          if (locale === "zh-HK")
+            return route.fulfill({ status: 503, contentType: "text/html", body: "<p>Gateway unavailable</p>" });
           return route.fulfill({
             status: 503,
             contentType: "application/json",
@@ -59,7 +66,10 @@ try {
       ).json();
       assert.equal(await page.locator("[data-users-notice]").textContent(), copy.unavailable);
       await page.screenshot({ path: artifact(`users-load-error-${locale}-${width}.png`) });
-      if (recovery === "retry") await retry.click();
+      if (recovery === "retry") {
+        await retry.click();
+        await page.clock.resume();
+      }
       await page.locator("[data-users-mail]").waitFor({ timeout: 14000 });
       assert.equal(new URL(page.url()).pathname, "/settings/users");
       assert.equal(await page.evaluate(() => document.documentElement.lang), locale);
@@ -151,6 +161,73 @@ try {
       recoveredWithoutReload: true,
       reads: count,
     });
+    let mailWrites = 0;
+    const pending = Promise.withResolvers();
+    const smtp = {
+      revision: 6,
+      configured: false,
+      host: "smtp.fixture.invalid",
+      from: "sender@fixture.invalid",
+      security: "starttls",
+      port: 587,
+      publicUrl: f.base,
+    };
+    const mailFixture = async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: smtp });
+      mailWrites += 1;
+      const number = mailWrites;
+      const body = route.request().postDataJSON();
+      assert.equal(body.revision, 6);
+      if (number === 1) await pending.promise;
+      return route.fulfill({ json: { ...smtp, host: body.host, revision: 7 } }).catch((error) => {
+        if (number !== 1) throw error;
+      });
+    };
+    await page.route(f.base + "/api/local-users/mail", mailFixture);
+    const mail = page.locator("[data-users-mail]");
+    const host = mail.locator('[name="host"]');
+    const password = mail.locator('[name="password"]');
+    const submit = mail.locator('button[type="submit"]');
+    const nextMailWrite = () =>
+      page.waitForRequest(
+        (request) => request.url() === f.base + "/api/local-users/mail" && request.method() === "PUT",
+      );
+    const switchPage = async (name) => {
+      const back = page
+        .locator("#settingsMobileBack:visible, .settings-page:not([hidden]) .settings-mobile-back:visible")
+        .first();
+      if (await back.isVisible()) await back.click();
+      const button = page.locator(`[data-settings-page="${name}"]`);
+      if (!(await button.isVisible())) await button.locator("xpath=ancestor::details/summary").click();
+      await button.click();
+    };
+    try {
+      await page.reload();
+      await mail.waitFor();
+      await host.fill("previous.fixture.invalid");
+      await password.fill("Old-test-secret");
+      const firstWrite = nextMailWrite();
+      await submit.click();
+      await firstWrite;
+      await switchPage("general-settings");
+      await mail.waitFor({ state: "hidden" });
+      await switchPage("users");
+      await mail.waitFor();
+      await host.fill("current.fixture.invalid");
+      await password.fill("Current-test-secret");
+      pending.resolve();
+      const currentWrite = nextMailWrite();
+      await submit.click();
+      const receipt = await currentWrite;
+      assert.equal(receipt.postDataJSON().host, "current.fixture.invalid");
+      assert.equal(receipt.postDataJSON().password, "Current-test-secret");
+      await page.waitForFunction(() => document.querySelector('[data-users-mail] [name="password"]')?.value === "");
+      assert.equal(mailWrites, 2);
+      results.push({ releasedOldMailWrite: true, currentDraftSubmitted: true, revision: 6 });
+    } finally {
+      pending.resolve();
+      await page.unroute(f.base + "/api/local-users/mail", mailFixture);
+    }
     await context.close();
   } finally {
     await browser.close();

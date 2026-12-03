@@ -41,11 +41,11 @@ try {
           data instanceof Uint8Array
             ? await context.request.post(app.base + path, {
                 data: Buffer.from(data),
-                headers: { "content-type": "application/octet-stream" },
+                headers: { "content-type": "application/octet-stream", Origin: app.base },
               })
             : data === undefined
               ? await context.request.get(app.base + path)
-              : await context.request.post(app.base + path, { data });
+              : await context.request.post(app.base + path, { data, headers: { Origin: app.base } });
         assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       }

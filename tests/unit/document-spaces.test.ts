@@ -1,6 +1,10 @@
 import { test, expect } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createRouter } from "../../src/server/http/router.js";
+import { authorizedLegacyDocumentRoutes } from "../../src/server/documents/integration/authorized-legacy-routes.js";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { createTemporaryDirectory } from "../support/temporary-directory.js";
@@ -24,6 +28,72 @@ const managed = {
   sourceMode: "managed",
   locale: "en",
 };
+test("authorized document HTTP routes preserve method, origin, project and bounded body precedence", async () => {
+  const { root, options } = fixture();
+  const feature = createDocumentFeature(options);
+  const checks: string[] = [];
+  const dispatch = createRouter(
+    authorizedLegacyDocumentRoutes(feature.routes, feature, async ({ req }, project) => {
+      checks.push(project);
+      if (req.headers["x-test-actor"] !== "owner") throw new DocumentError("notFound", 404);
+    }),
+  );
+  const server = createServer((req, res) => void dispatch({ req, res, url: new URL(req.url ?? "/", "http://local") }));
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    function call(path: string, method: string, body?: string, actor = "owner", origin = base) {
+      return fetch(base + path, {
+        method,
+        body,
+        headers: { origin, "x-test-actor": actor, "content-type": "application/json" },
+      });
+    }
+    const created = await call("/api/document-spaces", "POST", JSON.stringify(managed));
+    expect(created.status).toBe(201);
+    const { space } = await created.json();
+    const document = await call(
+      "/api/documents",
+      "POST",
+      JSON.stringify({ spaceId: space.id, path: "guide.md", title: "Guide", content: "# Guide" }),
+    );
+    expect(document.status).toBe(201);
+    const id = (await document.json()).document.id;
+    const detail = "/api/documents/detail?id=" + id;
+    checks.length = 0;
+    const method = await call(detail, "DELETE", "{");
+    expect(method.status).toBe(405);
+    expect(method.headers.get("allow")).toBe("GET, PUT");
+    expect((await call(detail, "PUT", "{", "owner", "https://untrusted.example")).status).toBe(403);
+    expect(checks).toEqual([]);
+    const hidden = await call(detail, "PUT", "{", "viewer");
+    expect(hidden.status).toBe(404);
+    expect((await hidden.json()).code).toBe("notFound");
+    const malformed = await call(detail, "PUT", "{");
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ messageId: "documents.invalidInput" });
+    const paddedImport = JSON.stringify({ id, revision: 1, padding: "a".repeat(4096) });
+    expect((await call("/api/documents/import-assets", "POST", paddedImport, "viewer")).status).toBe(404);
+    const oversized = await call("/api/documents/import-assets", "POST", paddedImport);
+    expect(oversized.status).toBe(413);
+    expect(await oversized.json()).toMatchObject({ messageId: "documents.invalidInput" });
+    const revised = await call(
+      detail,
+      "PUT",
+      JSON.stringify({ revision: 1, title: "Updated", content: "# Updated", locale: "en" }),
+    );
+    expect(revised.status).toBe(200);
+    expect((await revised.json()).document.revision).toBe(2);
+    const current = await call(detail, "GET");
+    expect(current.status).toBe(200);
+    expect((await current.json()).revision.content).toBe("# Updated");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    feature.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 test("document revisions survive restart and stale writers cannot replace current drafts", async () => {
   const { root, options } = fixture();
   let feature = createDocumentFeature(options);

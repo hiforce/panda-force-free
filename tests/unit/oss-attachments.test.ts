@@ -10,7 +10,7 @@ import {
   buildComposerInput,
   composerInputKey,
   composerTextFromInput,
-} from "../../src/client/composer-attachments.js";
+} from "../../src/shared/engine/composer-input.js";
 import { attachmentDisplayUrl, configureAttachmentUrls } from "../../src/shared/attachment-urls.js";
 
 const env = {

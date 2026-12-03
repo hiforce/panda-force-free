@@ -10,8 +10,9 @@ import {
   imageRenderIntent,
 } from "../../src/server/creation/integration/rendering/image-journal.js";
 import { imageDigest } from "../../src/server/creation/integration/rendering/image-result.js";
-import { RENDER_IMAGE_TOOL } from "../../src/server/creation/integration/image-tools.js";
+import { IMPORT_ARTIFACT_TOOL, RENDER_IMAGE_TOOL } from "../../src/server/creation/integration/image-tools.js";
 import { nativeCreationGenerators } from "../../src/server/creation/integration/rendering/generators.js";
+import { CreationGeneratedOriginals } from "../../src/server/creation/integration/rendering/generated-originals.js";
 
 // The model and provider are deterministic; HTTP, render journals, admission, Git originals and receipts are real.
 test("automatic image creation fences website and document output, resumes a failed round and saves an owned original", async () => {
@@ -234,6 +235,75 @@ test("automatic image creation fences website and document output, resumes a fai
     await f.close();
   }
 }, 30000);
+
+test("native import saves the scoped original bytes once and rejects the wrong kind before reading", async () => {
+  const name = "native-proof.html";
+  const bytes = Buffer.from(
+    '<!doctype html><html lang="en"><title>Native output</title><p>Verified output.</p></html>',
+  );
+  const nativeReads: string[] = [];
+  const f = await creationAppFixture({
+    content(files, root) {
+      return {
+        documents: creationFileDocuments(files.application()),
+        image: {
+          journal: new ImageRenderJournal(join(root, "image-journal")),
+          available: async () => false,
+          assets: async () => files.application().creations,
+          generators: nativeCreationGenerators(),
+          generated: new CreationGeneratedOriginals(join(root, "generated-originals")),
+          renderer: {
+            async render() {
+              throw Error("A native web original must bypass the image renderer");
+            },
+          },
+        },
+      };
+    },
+  });
+  try {
+    f.onRun(async (input, callbacks, scope) => {
+      expect(input.tools.some(({ name }) => name === IMPORT_ARTIFACT_TOOL)).toBe(true);
+      callbacks.nativeFiles?.(async (filename) => {
+        nativeReads.push(filename);
+        return bytes;
+      });
+      const call = (tool: string, args: unknown) =>
+        callbacks.call({ ...scope, callId: randomUUID(), name: tool, arguments: args });
+      await call("panda_creation_context", {});
+      expect(
+        (await call(IMPORT_ARTIFACT_TOOL, { kind: "slides", filename: name, title: "Native result" })).success,
+      ).toBe(false);
+      expect(nativeReads).toEqual([]);
+      const receipt = await call(IMPORT_ARTIFACT_TOOL, { kind: "web", filename: name, title: "Native result" });
+      expect(receipt.success).toBe(true);
+      expect(
+        await call(IMPORT_ARTIFACT_TOOL, { kind: "web", filename: "ignored.html", title: "Ignored replay" }),
+      ).toEqual(receipt);
+    });
+    const id = randomUUID();
+    const response = await f.files.call("/api/document-creations", "POST", {
+      id,
+      projectId: "project-1",
+      treeVersion: 0,
+      parentId: null,
+      locale: "en",
+      prompt: "Save the native HTML file",
+      profileId: "codex",
+      outputType: "web",
+      selections: [],
+    });
+    expect(response.status).toBe(202);
+    const task = await f.until(id, (task) => task.state === "succeeded" || !!task.failure);
+    if (task.artifact?.kind !== "web") throw Error("Expected an owned native web original");
+    expect(nativeReads).toEqual([name]);
+    const original = await f.files.application().creations.original("project-1", task.artifact.assetId);
+    expect(original.asset.source.name).toBe(name);
+    expect(original.bytes).toEqual(bytes);
+  } finally {
+    await f.close();
+  }
+}, 15000);
 
 test("cancelling an image task fences a late provider callback before any primary asset is saved", async () => {
   let started!: () => void, finish!: () => void, observed!: () => void;

@@ -2,13 +2,18 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Database } from "bun:sqlite";
+import historicalInputs from "../fixtures/build-themes/v1.json";
+import { ExecutionStore } from "../../src/executor/store.js";
+import { ExecutionService } from "../../src/executor/service.js";
+import { executionHandler } from "../../src/executor/http.js";
+import { WorkerInputCollector } from "../../src/shared/builds/worker-input.js";
 import { exampleThemePackage } from "../support/theme-package.mjs";
-import { createPluginFeature } from "../../src/server/plugins/integration/feature.js";
+import { createApplicationSQLitePluginFeature } from "../../src/server/application/plugin-runtime.js";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { documentBuildSources } from "../../src/server/builds/integration/document-sources.js";
-import { freezeTrustedBuildTheme } from "../../src/shared/builds/trusted-theme.js";
+import { freezeTrustedBuildTheme, trustedBuildThemeCodec } from "../../src/shared/build-theme-integration/trusted.js";
 import { verifyBuildTheme, buildThemeMetadata } from "../../src/shared/builds/theme.js";
 import { buildInput } from "../../src/shared/builds/validation.js";
 import { presentationText } from "../../src/shared/presentation/labels.js";
@@ -44,7 +49,7 @@ const install = async (service: PluginRegistryService, version = "1.0.0") => {
 
 test("installed catalogs retain exact approved versions and freeze executable themes without exposing files in records", async () => {
   const root = await mkdtemp(join(tmpdir(), "panda-installed-catalog-"));
-  const plugins = createPluginFeature({ stateRoot: root, owner: () => "fixture-owner" });
+  const plugins = createApplicationSQLitePluginFeature({ stateRoot: root, owner: () => "fixture-owner" });
   const docs = createDocumentFeature({
     stateRoot: root,
     themes: plugins.themes,
@@ -72,12 +77,13 @@ test("installed catalogs retain exact approved versions and freeze executable th
         assets: docs.assets,
         snapshots: docs.snapshots,
         captureTheme: plugins.captureTheme,
+        normalizeTrusted: trustedBuildThemeCodec.normalize,
       }),
       request = { id: randomUUID(), spaceId: space.id, engine: "hexo" as const, ...input.site },
       capture = await sources.capture(request),
       jobs = new SiteBuildRepository(docs.persistence);
     expect(capture.input.theme?.schema).toBe(2);
-    expect(await verifyBuildTheme(capture.input.theme, "hexo")).toEqual(capture.input.theme!);
+    expect(await verifyBuildTheme(capture.input.theme, "hexo", trustedBuildThemeCodec)).toEqual(capture.input.theme!);
     const job = jobs.create(request, capture.input, capture.sources);
     expect(JSON.stringify(job)).not.toContain("base64");
     expect(JSON.stringify(job)).not.toContain("<main>");
@@ -101,27 +107,36 @@ test("installed catalogs retain exact approved versions and freeze executable th
 
 test("executable snapshots reject content replacement, arbitrary image settings and unverified theme IO", async () => {
   const theme = await freezeTrustedBuildTheme(exampleThemePackage(), "journal");
-  expect(buildInput({ ...input, theme }).theme).toEqual(theme);
+  expect(buildInput({ ...input, theme }, trustedBuildThemeCodec.normalize).theme).toEqual(theme);
   expect(buildThemeMetadata(theme)).not.toHaveProperty("bundle");
   const changed = structuredClone(theme);
   changed.bundle.files[0]!.data = Buffer.from("changed").toString("base64");
-  await expect(verifyBuildTheme(changed, "hexo")).rejects.toThrow("themeDigestMismatch");
-  expect(() => buildInput({ ...input, theme: { ...theme, image: "unapproved:latest" } })).toThrow("invalidTheme");
+  await expect(verifyBuildTheme(changed, "hexo", trustedBuildThemeCodec)).rejects.toThrow("themeDigestMismatch");
+  expect(() =>
+    buildInput({ ...input, theme: { ...theme, image: "unapproved:latest" } }, trustedBuildThemeCodec.normalize),
+  ).toThrow("invalidTheme");
   const root = await mkdtemp(join(tmpdir(), "panda-trusted-scaffold-"));
   try {
-    await scaffold({ ...input, theme }, join(root, "hexo"));
+    await scaffold({ ...input, theme }, join(root, "hexo"), undefined, trustedBuildThemeCodec);
     expect(await readFile(join(root, "hexo/_config.yml"), "utf8")).toContain('theme: "panda-installed"');
     expect(await readFile(join(root, "hexo/themes/panda-installed/scripts/helpers.js"), "utf8")).toContain(
       "studioMarker",
     );
     await expect(readFile(join(root, "hexo/scripts/panda-semantic-tags.js"))).rejects.toThrow();
     const reference = await freezeTrustedBuildTheme(exampleThemePackage(), "reference");
-    await scaffold({ ...input, engine: "docusaurus", preset: "handbook", theme: reference }, join(root, "docs"));
+    await scaffold(
+      { ...input, engine: "docusaurus", preset: "handbook", theme: reference },
+      join(root, "docs"),
+      undefined,
+      trustedBuildThemeCodec,
+    );
     expect(await readFile(join(root, "docs/docusaurus.config.js"), "utf8")).toContain(
       '"themes":["./panda-theme/index.js"]',
     );
     expect(await readFile(join(root, "docs/panda-theme/theme/Root/index.js"), "utf8")).toContain("data-trusted-theme");
-    await expect(scaffold({ ...input, theme: changed }, join(root, "invalid"))).rejects.toThrow("themeDigestMismatch");
+    await expect(
+      scaffold({ ...input, theme: changed }, join(root, "invalid"), undefined, trustedBuildThemeCodec),
+    ).rejects.toThrow("themeDigestMismatch");
     await expect(readFile(join(root, "invalid/package.json"))).rejects.toThrow();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -264,6 +279,69 @@ test("cancellation or shutdown during a read-only remote probe never dispatches 
     }
   } finally {
     db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("historical theme inputs retain their original bytes and replay the same executor job after reopening", async () => {
+  const root = await mkdtemp(join(tmpdir(), "build-theme-wire-"));
+  const oldStore = new ExecutionStore(root);
+  const reopened = new ExecutionStore(root);
+  const service = new ExecutionService(
+    reopened,
+    {
+      async run() {
+        throw new Error("A replay must not start another worker");
+      },
+      async cleanup() {},
+    },
+    () => {},
+    trustedBuildThemeCodec,
+  );
+  const token = "historical-build-fixture";
+  const request = executionHandler(service, token);
+  const features = await request(
+    new Request("http://executor.example.test/v1/capabilities", {
+      headers: { authorization: "Bearer " + token },
+    }),
+  );
+  expect((await features.json()).features).toContain("trusted-themes/v1");
+  const replay = (id: string, value: BuildInput) =>
+    request(
+      new Request("http://executor.example.test/v1/builds/" + id, {
+        method: "PUT",
+        body: JSON.stringify(value),
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      }),
+    );
+  try {
+    for (const { wire, sha256, themeSha256 } of Object.values(historicalInputs)) {
+      const oldInput: BuildInput = JSON.parse(wire);
+      const id = randomUUID();
+      expect(oldStore.create(id, oldInput).inputHash).toBe(sha256);
+      expect(JSON.stringify(reopened.input(id))).toBe(wire);
+      oldStore.update(id, { phase: "failed", error: "executorRestarted" });
+
+      const received = buildInput(oldInput, trustedBuildThemeCodec.normalize);
+      expect(JSON.stringify(received)).toBe(wire);
+      expect(createHash("sha256").update(JSON.stringify(received)).digest("hex")).toBe(sha256);
+      expect((await verifyBuildTheme(received.theme, "hexo", trustedBuildThemeCodec)).sha256).toBe(themeSha256);
+      const collector = new WorkerInputCollector(trustedBuildThemeCodec.normalize);
+      expect(collector.push(new TextEncoder().encode(wire + "\n"))).toBe(true);
+      expect(JSON.stringify(await collector.result())).toBe(wire);
+
+      const response = await replay(id, oldInput);
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({ id, inputHash: sha256, phase: "failed" });
+      const changed = await replay(id, {
+        ...oldInput,
+        documents: oldInput.documents.map((doc) => ({ ...doc, content: "A different source revision" })),
+      });
+      expect(changed.status).toBe(409);
+      expect(await changed.json()).toEqual({ error: "idempotencyConflict" });
+    }
+  } finally {
+    service.close();
     await rm(root, { recursive: true, force: true });
   }
 });

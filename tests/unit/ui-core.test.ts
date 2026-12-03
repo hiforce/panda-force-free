@@ -1,17 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import {
-  DEFAULT_TURN_PAGE_SIZE,
-  applyComposerSuggestion,
-  createLatestRequestGate,
-  createComposerHistory,
-  createTurnWindow,
-  filterAppModels,
-  formatActivityAge,
-  threadLastActivityAt,
-  getComposerAutocomplete,
-  resolveComposerPlaceholder,
-  selectModelState,
-} from "../../src/client/ui-core.js";
+import { createLatestRequestGate } from "../../src/client/core/request-generation.js";
+import { filterAppModels, selectModelState } from "../../src/client/runtime-models/catalog.js";
+import { DEFAULT_TURN_PAGE_SIZE, createTurnWindow } from "../../src/client/conversation-history/turn-window.js";
+import { applyComposerSuggestion, getComposerAutocomplete } from "../../src/client/composer/suggestion-tokens.js";
+import { createComposerHistory } from "../../src/client/composer/input-history.js";
+import { resolveComposerPlaceholder } from "../../src/client/composer/placeholder.js";
+import { formatActivityAge } from "../../src/client/conversation-presentation/activity-age.js";
+import { threadLastActivityAt } from "../../src/client/conversation-history/policy.js";
 
 describe("conversation turn window", () => {
   test("uses a small default page for fast first paint", () => {

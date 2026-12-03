@@ -7,7 +7,8 @@ import type {
   CreativeWebBundleInspection,
 } from "../../shared/creative/assets.js";
 import { documentJson, DocumentApiError } from "../documents/api.js";
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
+import { readJsonResponse } from "../core/http-json.js";
 
 export const creativeAssetsApi = {
   list: (project: string, cursor?: string, signal?: AbortSignal, state = "saved", kind?: CreativeAsset["kind"]) =>
@@ -59,9 +60,10 @@ export const creativeAssetsApi = {
       headers: { "content-type": "application/octet-stream" },
       signal,
     });
-    const value = await response.json();
-    if (!response.ok) throw new DocumentApiError(response.status, value);
-    return value as CreativeWebBundleInspection;
+    return readJsonResponse<CreativeWebBundleInspection>(
+      response,
+      (status, payload) => new DocumentApiError(status, payload),
+    );
   },
   async import(
     project: string,
@@ -91,9 +93,10 @@ export const creativeAssetsApi = {
           }),
         { method: "POST", body: file, headers: { "content-type": "application/octet-stream" }, signal },
       );
-    const value = await response.json();
-    if (!response.ok) throw new DocumentApiError(response.status, value);
-    return value as { asset: CreativeAsset; commit: string };
+    return readJsonResponse<{ asset: CreativeAsset; commit: string }>(
+      response,
+      (status, payload) => new DocumentApiError(status, payload),
+    );
   },
   copy: (asset: CreativeAsset, targetProject: string, targetId: string, operationId: string, signal?: AbortSignal) =>
     documentJson<{ asset: CreativeAsset }>(

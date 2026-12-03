@@ -37,10 +37,12 @@ export class DocumentTreeSession {
   private epoch = 0;
   private reads = 0;
   private reader: AbortController | null = null;
+  private rereadConfirmed = false;
   constructor(
     private api: DocumentTreePort,
     private recovery: TreeRecovery,
     private changed: () => void,
+    private reportRefreshError: (error: unknown) => void = () => {},
   ) {}
   open(projectId: string) {
     this.reader?.abort();
@@ -48,6 +50,7 @@ export class DocumentTreeSession {
     this.reads++;
     this.busy = false;
     this.loading = false;
+    this.rereadConfirmed = false;
     this.snapshot = { projectId, version: 0, nodes: [] };
     this.pending = this.recovery.read(projectId);
     this.changed();
@@ -58,6 +61,7 @@ export class DocumentTreeSession {
     this.reads++;
     this.busy = false;
     this.loading = false;
+    this.rereadConfirmed = false;
     this.snapshot = { projectId: "", version: 0, nodes: [] };
     this.pending = null;
   }
@@ -91,7 +95,18 @@ export class DocumentTreeSession {
       if (epoch === this.epoch && read === this.reads) {
         this.loading = false;
         this.changed();
+        void this.refreshAfterReceipt();
       }
+    }
+  }
+  private async refreshAfterReceipt() {
+    if (!this.rereadConfirmed || this.loading || this.busy) return;
+    this.rereadConfirmed = false;
+    const epoch = this.epoch;
+    try {
+      await this.refresh();
+    } catch (error) {
+      if (epoch === this.epoch) this.reportRefreshError(error);
     }
   }
   update(record: DocumentRecord) {
@@ -141,21 +156,30 @@ export class DocumentTreeSession {
       )
         throw Error("Invalid operation receipt");
       if (this.recovery.read(command.projectId)?.id === command.id) this.recovery.write(command.projectId, null);
-      if (epoch !== this.epoch) return null;
+      if (epoch !== this.epoch) {
+        if (this.snapshot.projectId === command.projectId && this.pending?.id === command.id) {
+          this.pending = null;
+          this.rereadConfirmed = true;
+          this.changed();
+          void this.refreshAfterReceipt();
+        }
+        return null;
+      }
       this.pending = null;
       this.adopt(result.tree);
       return result;
     } catch (error) {
+      if (epoch !== this.epoch || (this.rereadConfirmed && !this.pending)) return null;
       if (this.api.definitive(error)) {
         if (this.recovery.read(command.projectId)?.id === command.id) this.recovery.write(command.projectId, null);
-        if (epoch === this.epoch) this.pending = null;
+        this.pending = null;
       }
-      if (epoch === this.epoch) throw error;
-      return null;
+      throw error;
     } finally {
       if (epoch === this.epoch) {
         this.busy = false;
         this.changed();
+        void this.refreshAfterReceipt();
       }
     }
   }

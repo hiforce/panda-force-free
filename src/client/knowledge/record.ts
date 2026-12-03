@@ -1,29 +1,39 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { KnowledgeReadDetail } from "../../shared/knowledge/catalog.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import {
+  localizeAttribute,
+  messageAttributes,
+  messageHtml,
+  setMessageHtml,
+  setOpaqueAttribute,
+  setOpaqueText,
+} from "../i18n/index.js";
 import { KnowledgeApiError, knowledgeRequest } from "./api.js";
 import { knowledgeDraftHtml } from "./draft-view.js";
+import { requireElement } from "../core/dom.js";
+import { AsyncViewState } from "../core/async-view-state.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
+import { renderPanelStatus } from "../ui/panel-status.js";
+import { savedSourceUrl } from "../../shared/content-sources/links.js";
 
 /** Reading approved content has no task, model or editor lifetime. Closing always fences late replies. */
 export class KnowledgeRecordView {
-  private readonly dialog = document.createElement("dialog");
-  private lifetime: AbortController | null = null;
-  private previous: Element | null = null;
+  private readonly modal = new ModalDialog("workbench-dialog knowledge-panel knowledge-record");
+  private readonly dialog = this.modal.element;
+  private readonly reads = new AsyncViewState();
   constructor(
     private readonly t: Translate,
     private readonly dismissed: () => void,
   ) {
-    this.dialog.className = "workbench-dialog knowledge-panel knowledge-record";
-    document.body.append(this.dialog);
-    this.dialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
+    this.modal.interceptCancel(() => {
       this.close();
       this.dismissed();
     });
     this.dialog.addEventListener("click", (event) => {
-      const target = event.target as Element;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
       if (target.closest("[data-knowledge-close]")) {
         this.close();
         this.dismissed();
@@ -32,39 +42,34 @@ export class KnowledgeRecordView {
   }
   close() {
     const wasOpen = this.dialog.open;
-    this.lifetime?.abort();
-    this.lifetime = null;
-    this.dialog.close();
+    this.reads.cancel();
+    this.modal.close();
     this.dialog.replaceChildren();
-    if (wasOpen && this.previous instanceof HTMLElement && this.previous.isConnected)
-      this.previous.focus({ preventScroll: true });
+    if (wasOpen) this.modal.restoreFocus();
   }
   async open(project: string, id: string) {
     this.close();
-    this.previous = document.activeElement;
-    const lifetime = new AbortController(),
-      { signal } = lifetime,
-      t = this.t;
-    this.lifetime = lifetime;
-    this.dialog.setAttribute("aria-label", t("knowledge.recordTitle"));
+    const t = this.t;
+    localizeAttribute(this.dialog, "aria-label", "knowledge.recordTitle", undefined, t);
     setMessageHtml(
       this.dialog,
-      `<header class="knowledge-heading"><div><h2 data-knowledge-record-title data-i18n-ignore>${e(t("knowledge.recordTitle"))}</h2><p>${e(t("knowledge.recordHint"))}</p></div><button type="button" class="wb-button" data-knowledge-close aria-label="${e(t("knowledge.close"))}">${codexIcon("x")}</button></header><div class="knowledge-scroll" data-knowledge-record-body><p role="status">${e(t("knowledge.loading"))}</p></div>`,
+      `<header class="knowledge-heading"><div><h2 data-knowledge-record-title data-i18n-ignore>${messageHtml("knowledge.recordTitle", undefined, t)}</h2><p>${messageHtml("knowledge.recordHint", undefined, t)}</p></div><button type="button" class="wb-button" data-knowledge-close ${messageAttributes("aria-label", "knowledge.close", undefined, t)}>${codexIcon("x")}</button></header><div class="knowledge-scroll" data-knowledge-record-body></div>`,
     );
-    this.dialog.showModal();
-    const body = this.dialog.querySelector<HTMLElement>("[data-knowledge-record-body]")!;
+    const body = requireElement("[data-knowledge-record-body]", this.dialog);
+    this.modal.show();
     const read = async () => {
-      setMessageHtml(body, `<p role="status">${e(t("knowledge.loading"))}</p>`);
+      const request = this.reads.start();
+      renderPanelStatus(body, "knowledge.loading", t);
       try {
         const { record, receipt } = await knowledgeRequest<KnowledgeReadDetail>(
           "/records/detail?" + new URLSearchParams({ project, id }),
           "GET",
           undefined,
-          signal,
+          request.signal,
         );
-        if (signal.aborted) return;
-        this.dialog.querySelector<HTMLElement>("[data-knowledge-record-title]")!.textContent = record.draft.title;
-        this.dialog.setAttribute("aria-label", record.draft.title);
+        if (!request.isCurrent() || !this.dialog.open) return;
+        setOpaqueText(requireElement("[data-knowledge-record-title]", this.dialog), record.draft.title);
+        setOpaqueAttribute(this.dialog, "aria-label", record.draft.title);
         const sources = record.sources
           .map((source) => {
             const title = e(source.title),
@@ -77,16 +82,19 @@ export class KnowledgeRecordView {
           `<article class="knowledge-record-content">${knowledgeDraftHtml(record.draft, t, { title: false, sources: record.sources, compactEvidence: true })}<section class="knowledge-record-sources"><h3>${e(t("knowledge.sources"))}</h3><ul>${sources}</ul></section><details class="knowledge-record-history"><summary>${e(t("knowledge.recordProvenance"))}</summary><p>${e(new Date(record.approvedAt).toLocaleString())}</p><p><code>${e(receipt.version)}</code></p><p>Git · <code>${e(receipt.commit)}</code></p>${record.sources.map((source) => `<p data-i18n-ignore><b>${e(source.title)}</b><br><code>${e(source.version)}</code></p>`).join("")}</details></article>`,
         );
       } catch (error) {
-        if (signal.aborted) return;
+        if (!request.isCurrent() || !this.dialog.open) return;
         const changed = error instanceof KnowledgeApiError && ["sourceChanged", "conflict"].includes(error.code);
-        setMessageHtml(
-          body,
-          `<p role="status">${e(t(changed ? "knowledge.recordChanged" : "knowledge.recordUnavailable"))}</p><button type="button" class="wb-button" data-knowledge-record-retry>${e(t("knowledge.retry"))}</button>`,
-        );
-        body.querySelector<HTMLButtonElement>("[data-knowledge-record-retry]")!.onclick = () => void read();
+        const retry = renderPanelStatus(body, changed ? "knowledge.recordChanged" : "knowledge.recordUnavailable", t, {
+          action: {
+            label: "knowledge.retry",
+            run: () => {
+              if (request.isCurrent() && this.dialog.open) void read();
+            },
+          },
+        });
+        if (retry) retry.dataset.knowledgeRecordRetry = "";
       }
     };
     await read();
   }
 }
-import { savedSourceUrl } from "../../shared/content-sources/links.js";

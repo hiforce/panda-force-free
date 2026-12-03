@@ -52,15 +52,22 @@ try {
         },
       });
     }
-    const data =
-      path === "/api/auth/status"
-        ? { authenticated: true }
-        : path === "/api/config"
-          ? { home: "/tmp", defaultCwd: "/tmp" }
-          : path === "/api/account"
-            ? { type: "chatgpt", displayName: "Test Account", initials: "T", planType: "plus" }
-            : {};
-    return route.fulfill({ json: data });
+    const responses = {
+      "/api/auth/status": { authenticated: true, authMode: "local", passwordRequired: false },
+      "/api/config": { home: "/tmp", defaultCwd: "/tmp" },
+      "/api/projects": { revision: 0, projects: [], assignments: [] },
+      "/api/projects/visibility": { revision: 0, hiddenProjects: {} },
+      "/api/harness-runtimes": { revision: 0, defaultRuntimeId: "codex", runtimes: [], profiles: [], canManage: false },
+      "/api/bots/navigation": { bots: [] },
+      "/api/account": {
+        type: "chatgpt",
+        displayName: "Test Account",
+        avatarUrl: null,
+        initials: "T",
+        planType: "plus",
+      },
+    };
+    return route.fulfill({ json: responses[path] ?? {} });
   });
   let socket,
     failure = false,
@@ -121,6 +128,8 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.port}/settings/usage`);
   await page.waitForFunction(() => document.querySelector("#usageWindows")?.textContent.includes("25% 已用"));
+  await page.waitForFunction(() => document.querySelector("#workspacePreparation")?.hidden);
+  await page.waitForFunction(() => document.querySelector("#settingsAccountName")?.textContent === "Test Account");
   assert.equal(await page.locator("#usageWindows progress").count(), 2);
   assert.equal(await page.locator('[data-settings-page="usage"]').count(), 0);
   assert.ok(await page.locator("#summaryPanel #usageWindows").isVisible());

@@ -4,7 +4,7 @@ import { chromium, webkit } from "playwright";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
 const out = ".artifacts/mysql-integration/database-ui";
 await mkdir(out, { recursive: true });
-const app = await createAppFixture(),
+const app = await createAppFixture({ startupTimeoutMs: 60000 }),
   results = [];
 try {
   for (const [engine, width, locale, theme] of [
@@ -17,6 +17,10 @@ try {
       context = await browser.newContext({ viewport: { width, height: 1000 }, locale });
     let initial = true,
       ready = false,
+      administrator = true,
+      heldOverview,
+      heldOperation,
+      overviewUnavailable = false,
       operation = null,
       operationToken = "",
       migrations = 0,
@@ -33,7 +37,7 @@ try {
       target = { driver: "mysql", hostname: "db.example.internal", port: 3306, database: "panda_app" };
     const overview = () => ({
       schema: 1,
-      administrator: true,
+      administrator,
       initialChoiceRequired: initial,
       current: operation?.status === "complete" ? target : current,
       bot: {
@@ -71,7 +75,20 @@ try {
           body = request.method() === "POST" ? request.postDataJSON() : null;
         const json = (value, status = 200) =>
           route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
-        if (path === "") return json(overview());
+        if (path === "") {
+          if (overviewUnavailable) return json({ error: { code: "databaseUnavailable" } }, 503);
+          const snapshot = overview();
+          if (!heldOverview) return json(snapshot);
+          const held = heldOverview;
+          heldOverview = undefined;
+          held.requested.resolve();
+          await held.reply.promise;
+          return route.fulfill({
+            status: 200,
+            headers: { "content-type": "application/json", "x-fixture-held-overview": "yes" },
+            body: JSON.stringify(snapshot),
+          });
+        }
         if (path === "/selection") {
           assert.deepEqual(body, { driver: "sqlite" });
           selectionCalls++;
@@ -142,6 +159,13 @@ try {
           assert.equal(request.headers()["x-panda-database-operation"], operationToken);
           assert.equal(new URL(request.url()).search, "");
           statusReads++;
+          if (heldOperation) {
+            const held = heldOperation;
+            heldOperation = undefined;
+            held.requested.resolve();
+            await held.reply.promise;
+            return json({ ...operation, stage: "verify" });
+          }
           if (!allowRecovery) return json({ error: { code: "operationNotFound" } }, 404);
           return json(operation);
         }
@@ -243,6 +267,47 @@ try {
       assert.equal(migrations, 1);
       assert.equal(await panel.locator("[data-database-cancel]").count(), 1);
       await page.screenshot({ path: `${out}/copy-${locale}-${width}.png` });
+      if (locale === "en") {
+        assert.equal(await field("password").count(), 1);
+        const held = { requested: Promise.withResolvers(), reply: Promise.withResolvers() };
+        administrator = false;
+        heldOverview = held;
+        try {
+          await panel.locator("[data-database-refresh]").click();
+          await held.requested.promise;
+          const previousStatusReads = statusReads;
+          await panel.locator("[data-database-recover]").click();
+          await waitFor(() => statusReads > previousStatusReads);
+          held.reply.resolve();
+          await field("password").waitFor({ state: "detached" });
+          assert.equal(await panel.locator("[data-database-cancel]").count(), 1);
+          administrator = true;
+          await panel.locator("[data-database-refresh]").click();
+          await field("password").waitFor({ state: "attached" });
+        } finally {
+          held.reply.resolve();
+        }
+        const heldStatus = { requested: Promise.withResolvers(), reply: Promise.withResolvers() };
+        heldOperation = heldStatus;
+        try {
+          await panel.locator("[data-database-recover]").click();
+          await heldStatus.requested.promise;
+          const previousStatusReads = statusReads;
+          overviewUnavailable = true;
+          const failedOverview = page.waitForResponse(
+            (response) => response.url().endsWith("/api/system/database") && response.status() === 503,
+          );
+          await panel.locator("[data-database-refresh]").click();
+          await failedOverview;
+          overviewUnavailable = false;
+          heldStatus.reply.resolve();
+          await panel.locator("[data-database-operation-title]").getByText("Verifying copied data").waitFor();
+          await waitFor(() => statusReads > previousStatusReads);
+        } finally {
+          overviewUnavailable = false;
+          heldStatus.reply.resolve();
+        }
+      }
       operation = {
         ...operation,
         status: "waiting-restart",
@@ -292,6 +357,32 @@ try {
         await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("panda-database-operation:"))),
         false,
       );
+      if (locale === "en") {
+        await field("password").waitFor();
+        await field("password").fill("synthetic-stale-password");
+        const held = { requested: Promise.withResolvers(), reply: Promise.withResolvers() };
+        heldOverview = held;
+        try {
+          await panel.locator("[data-database-refresh]").click();
+          await held.requested.promise;
+          administrator = false;
+          await panel.locator("[data-database-refresh]").click();
+          await field("password").waitFor({ state: "detached" });
+          const response = page.waitForResponse((response) => response.headers()["x-fixture-held-overview"] === "yes");
+          held.reply.resolve();
+          await (await response).finished();
+          await page.evaluate(
+            () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          );
+          assert.equal(await field("password").count(), 0);
+          administrator = true;
+          await panel.locator("[data-database-refresh]").click();
+          await field("password").waitFor();
+          assert.equal(await field("password").inputValue(), "");
+        } finally {
+          held.reply.resolve();
+        }
+      }
       if (width === 390) {
         await page.setViewportSize({ width: 767, height: 1000 });
         const heights = await panel

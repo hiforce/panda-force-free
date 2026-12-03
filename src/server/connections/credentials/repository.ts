@@ -7,17 +7,16 @@ import type {
   SecretEnvelope,
   CredentialStore,
 } from "./ports.js";
-import { CredentialError } from "./errors.js";
+import { CredentialError } from "../../security/crypto/errors.js";
 
-interface Row extends CredentialBinding {
-  revision: number;
-  updatedAt: number;
-  envelope: string;
-  leaseOwner: string | null;
-  leaseFence: number;
-  leaseUntil: number;
-  refreshDispatched: number;
-}
+import {
+  assertCredentialReplacement,
+  assertCredentialRevision,
+  assertRefreshAvailable,
+  credentialForBinding,
+  credentialValue,
+  type CredentialRow,
+} from "./records.js";
 
 /** Owns ciphertext persistence, compare-and-swap updates and refresh fencing; never decrypts values. */
 export class CredentialRepository implements CredentialStore {
@@ -48,29 +47,14 @@ export class CredentialRepository implements CredentialStore {
   count() {
     return this.db.query<{ total: number }, []>("SELECT count(*) AS total FROM publication_credentials").get()!.total;
   }
-  private find(binding: CredentialBinding): Row | null {
+  private find(binding: CredentialBinding): CredentialRow | null {
     const row = this.db
-      .query<Row, [string]>("SELECT * FROM publication_credentials WHERE connectionId=?")
+      .query<CredentialRow, [string]>("SELECT * FROM publication_credentials WHERE connectionId=?")
       .get(binding.connectionId);
-    if (row && (row.connectorId !== binding.connectorId || row.ownerId !== binding.ownerId))
-      throw new CredentialError("credentialMissing");
-    return row;
+    return credentialForBinding(row, binding);
   }
   get(binding: CredentialBinding): { metadata: CredentialMetadata; envelope: SecretEnvelope } {
-    const row = this.find(binding);
-    if (!row) throw new CredentialError("credentialMissing");
-    try {
-      return {
-        metadata: {
-          revision: row.revision,
-          updatedAt: row.updatedAt,
-          refreshState: row.refreshDispatched ? (row.leaseUntil > this.now() ? "pending" : "uncertain") : "ready",
-        },
-        envelope: JSON.parse(row.envelope),
-      };
-    } catch {
-      throw new CredentialError("unreadableCredential");
-    }
+    return credentialValue(this.find(binding), () => this.now());
   }
   put(
     binding: CredentialBinding,
@@ -83,12 +67,7 @@ export class CredentialRepository implements CredentialStore {
       .transaction(() => {
         const row = this.find(binding),
           now = this.now();
-        if ((row?.revision || 0) !== expected) throw new CredentialError("credentialConflict");
-        if (
-          lease &&
-          (!row || row.leaseOwner !== lease.owner || row.leaseFence !== lease.fence || row.leaseUntil <= now)
-        )
-          throw new CredentialError("credentialConflict");
+        assertCredentialReplacement(row, expected, lease, now);
         const revision = expected + 1;
         if (row)
           this.db
@@ -112,10 +91,7 @@ export class CredentialRepository implements CredentialStore {
       .transaction(() => {
         const row = this.find(binding),
           now = this.now();
-        if (!row) throw new CredentialError("credentialMissing");
-        if (row.revision !== revision) throw new CredentialError("credentialConflict");
-        if (row.leaseUntil > now) throw new CredentialError("refreshBusy");
-        if (row.refreshDispatched) throw new CredentialError("refreshFailed");
+        assertRefreshAvailable(row, revision, now);
         const lease = { owner: randomUUID(), fence: row.leaseFence + 1, expiresAt: now + ttlMs };
         this.db
           .query("UPDATE publication_credentials SET leaseOwner=?,leaseFence=?,leaseUntil=? WHERE connectionId=?")
@@ -144,8 +120,7 @@ export class CredentialRepository implements CredentialStore {
     this.db
       .transaction(() => {
         const row = this.find(binding);
-        if (!row) throw new CredentialError("credentialMissing");
-        if (row.revision !== revision) throw new CredentialError("credentialConflict");
+        assertCredentialRevision(row, revision);
         this.db.query("DELETE FROM publication_credentials WHERE connectionId=?").run(binding.connectionId);
       })
       .immediate();

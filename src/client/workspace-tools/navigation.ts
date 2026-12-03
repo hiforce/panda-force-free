@@ -1,9 +1,9 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { localizeAttribute, localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
-import { STORAGE_KEYS, storage } from "../storage.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { localizeAttribute, localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { STORAGE_KEYS, storage } from "../core/storage.js";
 import { createRemoteWorkspace } from "./remote-workspace.js";
 import { createStorageWorkspace } from "./storage-workspace.js";
 import { createWorkspaceToolRegistry, type WorkspaceTool } from "./registry.js";
@@ -11,6 +11,7 @@ import { createWorkspaceToolRegistry, type WorkspaceTool } from "./registry.js";
 type ToolLink = { id: string; name: string; href: string };
 
 function webAddress(value: string) {
+  // eslint-disable-next-line no-control-regex -- Reject control bytes before normalizing the URL.
   if (!/^https?:\/\//i.test(value) || /[\u0000-\u0020\u007f\\]/.test(value) || value.length > 2048) return null;
   try {
     const url = new URL(value);
@@ -25,8 +26,16 @@ export function createWorkspaceToolNavigation(
   identity: string,
   principal: () => { restricted: boolean },
   navigate: (path: string) => void,
+  executor: WorkspaceTool["create"],
 ) {
   const registry = createWorkspaceToolRegistry([
+    {
+      id: "executors",
+      label: "creation.mediaSettings",
+      icon: "plug",
+      available: () => true,
+      create: executor,
+    },
     {
       id: "remote",
       label: "remoteTools.title",
@@ -71,7 +80,6 @@ export function createWorkspaceToolNavigation(
   function render(id = selected) {
     selected = id;
     const menu =
-      `<a class="workspace-tool-executors" href="/settings/media-executors">${codexIcon("plug")}<span>${msg("creation.mediaSettings")}</span></a>` +
       registry
         .all()
         .map(

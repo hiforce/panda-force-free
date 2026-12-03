@@ -194,6 +194,75 @@ test("completion arriving before the start acknowledgement is retained until its
   expect(f.turns()).toBe(1);
 });
 
+test("early notifications publish only owned visible output after turn binding", async () => {
+  const f = fixture();
+  const messages: string[] = [];
+  let bound = false;
+  f.callbacks.started = () => {
+    bound = true;
+  };
+  f.callbacks.event = (event) => {
+    expect(bound).toBe(true);
+    if (event.kind === "message") messages.push(event.text);
+  };
+  f.onTurn(async () => {
+    const delta = (turnId: string, text: string) =>
+      f.notification("item/agentMessage/delta", { threadId: "owned-session", turnId, itemId: "draft", delta: text });
+    delta("foreign-run", "Hidden");
+    delta("owned-run", "First");
+    delta("owned-run", " second");
+    f.complete();
+    return { turn: { id: "owned-run" } };
+  });
+  expect((await f.run()).status).toBe("completed");
+  expect(messages).toEqual(["First", "First second"]);
+});
+
+test("aborting from the visible callback suppresses the subsequent legacy message callback", async () => {
+  const f = fixture();
+  const opened = Promise.withResolvers<void>();
+  const messages: string[] = [];
+  f.callbacks.control = () => {
+    opened.resolve();
+  };
+  f.callbacks.event = (event) => {
+    if (event.kind === "message" && event.complete) f.controller.abort();
+  };
+  f.callbacks.message = (text) => {
+    messages.push(text);
+  };
+  const failed = f.run().catch((error: unknown) => error);
+  await opened.promise;
+  f.message({ type: "agentMessage", text: "Visible before interruption" });
+  expect(await failed).toMatchObject({ message: "Application engine interrupted" });
+  expect(messages).toEqual([]);
+  expect(f.requests.filter(({ method }) => method === "turn/interrupt")).toEqual([
+    { method: "turn/interrupt", params: { threadId: "owned-session", turnId: "owned-run" } },
+  ]);
+});
+
+test("a malformed terminal status cannot settle the bound turn", async () => {
+  const f = fixture();
+  const opened = Promise.withResolvers<void>();
+  let completed = false;
+  f.callbacks.control = () => {
+    opened.resolve();
+  };
+  const running = f.run().then((result) => {
+    completed = true;
+    return result;
+  });
+  await opened.promise;
+  f.notification("turn/completed", {
+    threadId: "owned-session",
+    turn: { id: "owned-run", status: ["completed"] },
+  });
+  await Bun.sleep(1);
+  expect(completed).toBe(false);
+  f.complete();
+  expect((await running).status).toBe("completed");
+});
+
 test("creation keeps its own tools directly callable and rejects a foreign namespace", async () => {
   const f = fixture({ purpose: "creation" });
   let called = 0;

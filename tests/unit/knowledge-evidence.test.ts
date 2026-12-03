@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { validateKnowledgeEvidence } from "../../src/server/knowledge/evidence.js";
+import { knowledgeTextChunk } from "../../src/server/knowledge/tasks/context.js";
 import { knowledgeDraft } from "../../src/shared/knowledge/validation.js";
 import type { KnowledgeDraftInput, KnowledgeEvidenceSource } from "../../src/shared/knowledge/contracts.js";
 
@@ -34,6 +35,33 @@ test("knowledge references resolve exact saved text and Unicode offsets within t
   expect(() => validateKnowledgeEvidence(input(), [{ ...asset, version: "saved-2" }])).toThrow("sourceChanged");
   expect(() => validateKnowledgeEvidence(input(), [])).toThrow("invalidEvidence");
 });
+test("knowledge evidence pages fit escaped text and preserve complete Unicode characters", () => {
+  const text = "x".repeat(7999) + "🚀tail";
+  const first = knowledgeTextChunk({ ...asset, text }, 0);
+  expect(first.next).toBe(7999);
+  expect(knowledgeTextChunk({ ...asset, text }, first.next!).text).toBe("🚀tail");
+  const escaped = { ...asset, text: "\u0001".repeat(8000) + "🚀" };
+  const chunk = knowledgeTextChunk(escaped, 0);
+  expect(JSON.stringify(chunk).length).toBeLessThanOrEqual(30000);
+  expect(chunk.next).toBeGreaterThan(0);
+  expect(chunk.text + knowledgeTextChunk(escaped, chunk.next!).text).toBe(escaped.text);
+  expect(knowledgeTextChunk(escaped, escaped.text.length).next).toBeNull();
+});
+
+test("oversize section metadata cannot leave a knowledge evidence page at the same offset", () => {
+  const source = {
+    ...asset,
+    text: "A🚀B",
+    sections: Array.from({ length: 32 }, (_, index) => ({
+      id: `${index}-${"\u0001".repeat(157)}`,
+      start: 0,
+      end: 4,
+    })),
+  };
+  expect(() => knowledgeTextChunk(source, 0)).toThrow("contextLimit");
+  expect(() => knowledgeTextChunk(source, 1)).toThrow("contextLimit");
+});
+
 test("ambiguous, fabricated and out-of-section references cannot be admitted", () => {
   const draft = input(),
     evidence = draft.claims[0]!.evidence[0]!;

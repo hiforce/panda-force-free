@@ -24,7 +24,7 @@ try {
     page.on("pageerror", (e) => errors.push(e.message));
     const api = async (path, data, method = "get") => {
       if (path === "/api/projects" && data !== undefined && data.id === undefined) return app.legacyProject(data);
-      const response = await context.request[method](app.base + path, { data });
+      const response = await context.request[method](app.base + path, { headers: { Origin: app.base }, data });
       assert.ok(response.ok(), await response.text());
       return response.json();
     };

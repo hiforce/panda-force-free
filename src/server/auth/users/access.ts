@@ -6,6 +6,13 @@ export function sharedWorkspaceAllowed(req: IncomingMessage) {
   return localRequestIdentity(req)?.role !== "member";
 }
 
+/** Scope is assigned only after the request passes the shared workspace authentication gate. */
+export function browserReceiptScope(req: IncomingMessage, idaasSessionId?: string) {
+  if (idaasSessionId) return "idaas:" + idaasSessionId;
+  const identity = localRequestIdentity(req);
+  return identity ? "local:" + identity.id : "legacy-workspace";
+}
+
 /** Personal/business APIs retain their own owner and project checks; host and installation APIs default to denied. */
 export function memberApiAllowed(path: string, method: string) {
   if (!path.startsWith("/api/")) return true;

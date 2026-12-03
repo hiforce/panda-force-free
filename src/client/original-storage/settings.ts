@@ -1,4 +1,4 @@
-import { SettingsPageLifetime } from "../settings-pages/lifetime.js";
+import { SettingsPageLifetime } from "../ui/settings-page-lifetime.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type {
   OriginalStorageSettings,
@@ -6,11 +6,11 @@ import type {
   OriginalStorageOperation,
 } from "../../shared/storage/contracts.js";
 import { originalStorageErrorMessages } from "../../shared/storage/messages.js";
-import { getBrowserI18n, setMessageHtml } from "../i18n.js";
+import { getBrowserI18n } from "../i18n/index.js";
 import { originalStorageRequest, OriginalStorageRequestError } from "./api.js";
-import { emptyOriginalStorageForm, originalStorageHtml, readOriginalStorageForm } from "./view.js";
-import { storageConnectionsApi } from "../workspace-tools/storage-api.js";
-import type { RegisteredStorageConnection } from "../../shared/workspace-tools/storage.js";
+import { createOriginalStorageView, emptyOriginalStorageForm } from "./view.js";
+import { listStorageConnections } from "../storage-connections/request.js";
+import type { RegisteredStorageConnection } from "../../shared/storage/connection-catalog.js";
 
 const recoveryKey = "pf-original-storage-save";
 function recovery() {
@@ -26,17 +26,32 @@ function recovery() {
 /** An uncertain write can be checked by its operation ID after the settings page closes. */
 export function createOriginalStorageSettings(t: Translate) {
   const page = new SettingsPageLifetime();
-  let host: HTMLElement | null = null,
+  let view: ReturnType<typeof createOriginalStorageView> | null = null,
     settings: OriginalStorageSettings | null = null,
     connections: RegisteredStorageConnection[] | null = null,
     form = emptyOriginalStorageForm(),
     pending = recovery(),
     previous: OriginalStorageMutation | null = null,
     notice: MessageId | null = null,
+    refreshNotice: MessageId | null = null,
     busy = false,
     formRevision = 0,
     feedbackAtSubmit = false;
-  const get = <T extends HTMLElement>(selector: string) => host?.querySelector<T>(selector) ?? null;
+  const viewState = () => ({
+    form,
+    connections,
+    pending: Boolean(pending),
+    canRetry: Boolean(previous),
+    busy,
+    hasSettings: Boolean(settings),
+    feedbackAtSubmit,
+    notice,
+    refreshNotice,
+  });
+  const readDraft = () => (form = view?.read(form) ?? form);
+  const paintNotice = () => view?.paintNotice(viewState());
+  const controls = () => view?.controls(viewState());
+  const revealFeedback = () => view?.revealFeedback(viewState());
   function remember() {
     try {
       if (pending) sessionStorage.setItem(recoveryKey, JSON.stringify(pending));
@@ -45,49 +60,10 @@ export function createOriginalStorageSettings(t: Translate) {
       /* Receipt recovery remains available during this page lifetime. */
     }
   }
-  function paintNotice() {
-    const target = get("[data-storage-notice]");
-    if (target) target.textContent = notice ? t(notice) : "";
-    const inline = get("[data-storage-inline-notice]");
-    if (inline) inline.textContent = feedbackAtSubmit && !pending && notice ? t(notice) : "";
-    if (target) target.classList.toggle("sr-only", feedbackAtSubmit && !pending);
-  }
-  function revealFeedback() {
-    if (!host || !notice) return;
-    const active = document.activeElement;
-    if (active !== document.body && active && !host.contains(active)) return;
-    const target =
-      (!pending && feedbackAtSubmit ? get("[data-storage-inline-notice]") : null) ?? get("[data-storage-notice]");
-    target?.scrollIntoView({ block: "nearest" });
-    if (active === document.body)
-      get<HTMLButtonElement>(pending ? '[data-storage-action="check"]' : "[data-storage-save]")?.focus({
-        preventScroll: true,
-      });
-  }
-  function controls() {
-    if (!host) return;
-    for (const fieldset of host.querySelectorAll<HTMLFieldSetElement>("[data-storage-fields]"))
-      fieldset.disabled = busy || !!pending || !settings || !connections;
-    for (const button of host.querySelectorAll<HTMLButtonElement>("[data-storage-action]")) button.disabled = busy;
-    host.setAttribute("aria-busy", String(busy));
-    const save = get<HTMLButtonElement>("[data-storage-save]");
-    if (save) save.textContent = t(busy && previous ? "storage.saving" : "storage.savePlacement");
-  }
   function render(capture = true) {
-    if (!host) return;
-    if (capture) form = readOriginalStorageForm(host, form);
-    const active = document.activeElement;
-    const key =
-      active instanceof HTMLElement && host.contains(active)
-        ? (active.dataset.storageField ?? active.dataset.storageAction ?? active.dataset.storageKind)
-        : undefined;
-    setMessageHtml(host, originalStorageHtml(t, connections, form, !!pending, !!previous));
-    paintNotice();
-    controls();
-    if (key)
-      get<HTMLElement>(
-        `[data-storage-field="${key}"],[data-storage-action="${key}"],[data-storage-kind="${key}"]`,
-      )?.focus({ preventScroll: true });
+    if (!view) return;
+    if (capture) readDraft();
+    view.render(viewState());
   }
   function adopt(value: OriginalStorageSettings) {
     settings = value;
@@ -97,20 +73,23 @@ export function createOriginalStorageSettings(t: Translate) {
   async function load() {
     const [value, catalog] = await Promise.all([
       originalStorageRequest<OriginalStorageSettings>("", undefined, page.signal),
-      storageConnectionsApi.list(page.signal),
+      listStorageConnections(page.signal),
     ]);
     return { value, connections: catalog.connections };
   }
-  function showError(error: unknown) {
-    notice =
+  function showError(error: unknown, afterConfirmedReceipt = false) {
+    const message =
       originalStorageErrorMessages[error instanceof OriginalStorageRequestError ? error.code : "storageUnavailable"];
+    if (afterConfirmedReceipt) refreshNotice = message;
+    else notice = message;
     paintNotice();
   }
   async function refresh(adoptForm = true, clearPending = false) {
-    if (!host || busy) return;
+    if (!view || busy) return;
     const current = page.epoch;
     busy = true;
     feedbackAtSubmit = false;
+    refreshNotice = null;
     notice = "storage.loading";
     paintNotice();
     controls();
@@ -138,9 +117,10 @@ export function createOriginalStorageSettings(t: Translate) {
     }
   }
   async function submit(repeat = false) {
-    if (!host || busy || !settings || !connections || (pending && !repeat)) return;
-    form = readOriginalStorageForm(host, form);
+    if (!view || busy || !settings || !connections || (pending && !repeat)) return;
+    readDraft();
     notice = null;
+    refreshNotice = null;
     feedbackAtSubmit = true;
     let input: OriginalStorageMutation;
     if (repeat) {
@@ -201,8 +181,10 @@ export function createOriginalStorageSettings(t: Translate) {
     }
   }
   async function checkSave() {
-    if (!host || busy || !pending) return;
+    if (!view || busy || !pending) return;
     const current = page.epoch;
+    refreshNotice = null;
+    let confirmedNotSaved = false;
     busy = true;
     controls();
     try {
@@ -224,14 +206,16 @@ export function createOriginalStorageSettings(t: Translate) {
         pending = null;
         previous = null;
         remember();
+        confirmedNotSaved = true;
         notice = "storage.notSaved";
+        render(false);
         const latest = await originalStorageRequest<OriginalStorageSettings>("", undefined, page.signal);
         if (current !== page.epoch) return;
         settings = latest;
       } else notice = "storage.pendingSave";
       render(false);
     } catch (error) {
-      if (current === page.epoch) showError(error);
+      if (current === page.epoch) showError(error, confirmedNotSaved);
     } finally {
       if (current === page.epoch) {
         busy = false;
@@ -243,63 +227,45 @@ export function createOriginalStorageSettings(t: Translate) {
   function hide() {
     page.invalidate();
 
-    if (host) {
-      form = readOriginalStorageForm(host, form);
-      host.replaceChildren();
+    if (view) {
+      readDraft();
+      view.host.replaceChildren();
     }
     connections = null;
     previous = null;
     notice = null;
+    refreshNotice = null;
     feedbackAtSubmit = false;
-    host = null;
+    view = null;
     busy = false;
   }
   function show(element: HTMLElement) {
-    if (host === element) return;
+    if (view?.host === element) return;
     hide();
-    host = element;
+    view = createOriginalStorageView(element, t);
     page.renew();
     pending = recovery();
     render(false);
-    element.addEventListener(
-      "input",
+    view.listen(
+      page.signal,
+      readDraft,
       () => {
-        form = readOriginalStorageForm(element, form);
-      },
-      { signal: page.signal },
-    );
-    element.addEventListener(
-      "change",
-      (event) => {
-        const target = event.target as HTMLElement;
-        form = readOriginalStorageForm(element, form);
-        if (target.dataset.storageField === "profileId") {
-          const kinds = get("[data-storage-s3]");
-          if (kinds) kinds.hidden = !form.profileId;
-        }
-      },
-      { signal: page.signal },
-    );
-    element.addEventListener(
-      "submit",
-      (event) => {
-        const form = event.target as HTMLFormElement;
-        if (!form.dataset.storageForm) return;
-        event.preventDefault();
         void submit();
       },
-      { signal: page.signal },
-    );
-    element.addEventListener(
-      "click",
-      (event) => {
-        const action = (event.target as Element).closest<HTMLElement>("[data-storage-action]")?.dataset.storageAction;
-        if (action === "reload") void refresh();
-        else if (action === "current") void refresh(true, true);
-        else if (action === "check") void checkSave();
-        else if (action === "retry") void submit(true);
+      {
+        reload: () => {
+          void refresh();
+        },
+        current: () => {
+          void refresh(true, true);
+        },
+        check: () => {
+          void checkSave();
+        },
+        retry: () => {
+          void submit(true);
+        },
       },
-      { signal: page.signal },
     );
     void refresh(!settings);
   }

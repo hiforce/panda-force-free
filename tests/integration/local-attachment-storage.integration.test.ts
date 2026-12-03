@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { localAuthFixture } from "../support/local-auth-fixture.mjs";
-import { buildComposerInput } from "../../src/client/composer-attachments.js";
+import { buildComposerInput } from "../../src/shared/engine/composer-input.js";
 
 test("local uploads use the configured persistent root and native input keeps the original filename", async () => {
   const uploads = mkdtempSync(join(tmpdir(), "panda-uploads-"));
@@ -33,7 +33,7 @@ test("local uploads use the configured persistent root and native input keeps th
     const name = "我的原图 01.png";
     const upload = await fetch(fixture.base + "/api/attachments?name=" + encodeURIComponent(name), {
       method: "POST",
-      headers: { cookie, "content-type": "application/octet-stream" },
+      headers: { cookie, origin: fixture.base, "content-type": "application/octet-stream" },
       body: png,
     });
     expect(upload.status).toBe(201);

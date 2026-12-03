@@ -5,9 +5,11 @@ import { KnowledgeTaskError } from "./contracts.js";
 export function knowledgeTextChunk(source: KnowledgeEvidenceSource, start: number) {
   if (!Number.isSafeInteger(start) || start < 0 || start > source.text.length)
     throw new KnowledgeTaskError("invalidInput");
+  const first = source.text.codePointAt(start);
+  const minimumEnd = start + (first === undefined ? 0 : first > 0xffff ? 2 : 1);
   let end = Math.min(source.text.length, start + 8000);
-  for (;;) {
-    if (end < source.text.length && end > start && /[\uD800-\uDBFF]/.test(source.text[end - 1]!)) end--;
+  while (end >= minimumEnd) {
+    if ((source.text.codePointAt(end - 1) ?? 0) > 0xffff) end--;
     const chunk = {
       id: source.id,
       version: source.version,
@@ -18,6 +20,8 @@ export function knowledgeTextChunk(source: KnowledgeEvidenceSource, start: numbe
       sections: source.sections.filter((section) => section.start < end && section.end > start).slice(0, 32),
     };
     if (JSON.stringify(chunk).length <= 30000) return chunk;
-    end = start + Math.max(1, Math.floor((end - start) / 2));
+    if (end === minimumEnd) break;
+    end = Math.max(minimumEnd, start + Math.floor((end - start) / 2));
   }
+  throw new KnowledgeTaskError("contextLimit");
 }

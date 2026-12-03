@@ -9,7 +9,8 @@ import { documentOperationUuid } from "../documents/files/commands.js";
 import { richImageId, type RichTextNode } from "../../shared/documents/rich-body.js";
 import { richDocumentFromMarkdown } from "../documents/rich-codec.js";
 import type { createFileDocumentApplication } from "../documents/files/application.js";
-import type { PersonalContent } from "./personal.js";
+
+type FileDocuments = ReturnType<typeof createFileDocumentApplication>;
 
 function targetOperation(id: string, project: string) {
   const hash = createHash("sha256")
@@ -19,8 +20,11 @@ function targetOperation(id: string, project: string) {
 }
 /** Copies pinned source content and owned image bytes; target receipts make retries independent per project. */
 export function personalCopyRoute(options: {
-  personal: PersonalContent;
-  projects: ReturnType<typeof createFileDocumentApplication>;
+  readPersonalDocuments(owner: string): Promise<{
+    queries: Pick<FileDocuments["queries"], "source">;
+    assets: Pick<FileDocuments["assets"], "content">;
+  }>;
+  projects: { navigation: Pick<FileDocuments["navigation"], "appendFromSource"> };
   owner(context: RouteContext): string;
 }): Route {
   return {
@@ -37,7 +41,7 @@ export function personalCopyRoute(options: {
       const targets = input.projects.map(documentIdentity);
       if (new Set(targets).size !== targets.length || targets.includes("personal"))
         throw new DocumentError("invalidInput");
-      const { documents } = await options.personal.forOwner(actor);
+      const documents = await options.readPersonalDocuments(actor);
       const source = await documents.queries.source("personal", documentId, revisionId);
       const body = source.revision.body ?? richDocumentFromMarkdown(source.revision.content);
       const images = new Set<string>();

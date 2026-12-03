@@ -1,4 +1,4 @@
-import { request } from "../http-client.js";
+import { createJsonRequester, requestJson } from "../core/http-json.js";
 import type { SourceStagePurpose, SourceStageView } from "../../shared/packages/stages/contracts.js";
 import type { SourceLimits } from "../../shared/packages/sources/contracts.js";
 import type { SourceSnapshotDescriptor } from "../../shared/packages/sources/snapshot.js";
@@ -12,45 +12,47 @@ export class SourceApiError extends Error {
     super("Source request failed");
   }
 }
-async function call<T>(path: string, options?: RequestInit): Promise<T> {
-  return sourceResponse<T>(await request("/api/package-sources" + path, options));
-}
-async function sourceResponse<T>(response: Response): Promise<T> {
-  const value: unknown = await response.json();
-  if (!response.ok) throw new SourceApiError(response.status, value);
-  return value as T;
-}
-export async function inspectTemplateSource(id: string) {
-  return sourceResponse<TemplateSourceInspection>(
-    await request("/api/templates/source-discovery?" + new URLSearchParams({ id })),
-  );
-}
-function json<T>(path: string, body: unknown) {
-  return call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const sourceError = (status: number, payload: unknown) => new SourceApiError(status, payload);
+const requestSource = createJsonRequester({ base: "/api/package-sources", error: sourceError });
+
+export function inspectTemplateSource(id: string, signal?: AbortSignal) {
+  return requestJson<TemplateSourceInspection>("/api/templates/source-discovery", {
+    query: new URLSearchParams({ id }),
+    signal,
+    timeoutMs: 15_000,
+    error: sourceError,
+  });
 }
 export function sourceImportApi(purpose: SourceStagePurpose) {
   const identity = (id: string) => new URLSearchParams({ purpose, id });
   return {
-    policy: (signal?: AbortSignal) => call<{ limits: SourceLimits }>("/policy", { signal }),
-    list: (signal?: AbortSignal) => call<SourceStageView[]>("?" + new URLSearchParams({ purpose }), { signal }),
+    policy: (signal?: AbortSignal) => requestSource<{ limits: SourceLimits }>("/policy", { signal, timeoutMs: 15_000 }),
+    list: (signal?: AbortSignal) =>
+      requestSource<SourceStageView[]>("?" + new URLSearchParams({ purpose }), { signal }),
     submit: (operationId: string, input: unknown) =>
-      json<SourceStageView>("", { purpose, operationId, request: input }),
-    task: (id: string) => call<SourceStageView>("/task?" + identity(id)),
-    inspect: (id: string) => call<SourceSnapshotDescriptor>("/inspect?" + identity(id)),
+      requestSource<SourceStageView>("", { method: "POST", body: { purpose, operationId, request: input } }),
+    task: (id: string) => requestSource<SourceStageView>("/task?" + identity(id), { timeoutMs: 15_000 }),
+    inspect: (id: string) => requestSource<SourceSnapshotDescriptor>("/inspect?" + identity(id)),
     upload: (task: SourceStageView, file: File) =>
-      call<SourceStageView>(
+      requestSource<SourceStageView>(
         "/upload?" +
           new URLSearchParams({
             purpose,
             id: task.id,
             revision: String(task.revision),
           }),
-        { method: "POST", headers: { "content-type": "application/zip" }, body: file },
+        { method: "POST", headers: { "content-type": "application/zip" }, rawBody: file },
       ),
     cancel: (task: SourceStageView) =>
-      json<SourceStageView>("/cancel", { purpose, id: task.id, revision: task.revision }),
+      requestSource<SourceStageView>("/cancel", {
+        method: "POST",
+        body: { purpose, id: task.id, revision: task.revision },
+      }),
     remove: (task: SourceStageView) =>
-      json<SourceStageView>("/remove", { purpose, id: task.id, revision: task.revision }),
+      requestSource<SourceStageView>("/remove", {
+        method: "POST",
+        body: { purpose, id: task.id, revision: task.revision },
+      }),
   };
 }
 export async function sourceFileDigest(file: File): Promise<string> {

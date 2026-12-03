@@ -11,10 +11,12 @@ export async function reviewTemplateVersion(
   t: Translate,
   modal: DocumentModal,
   draft: TemplateDraftRecord,
+  canReview: () => boolean,
   changed: () => void,
 ) {
-  const review = await api.review(draft),
-    operationId = crypto.randomUUID(),
+  const review = await api.review(draft);
+  if (!canReview()) return null;
+  const operationId = crypto.randomUUID(),
     manifest = draft.manifest;
   return modal.form(
     t("templates.publishVersion"),
@@ -31,5 +33,6 @@ export async function reviewTemplateVersion(
         throw error;
       }
     },
+    { canSubmit: canReview },
   );
 }

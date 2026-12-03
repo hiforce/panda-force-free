@@ -1,5 +1,5 @@
-import { request } from "../http-client.js";
-import { localizeText, setOpaqueText } from "../i18n.js";
+import { request } from "../core/http-client.js";
+import { localizeText, setOpaqueText } from "../i18n/index.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 
 const coverCard = ".creative-card, [data-creative-cover-card]";

@@ -2,8 +2,8 @@ import { isProjectMemoryScope } from "../../shared/project-memory/contracts.js";
 import { escapeHtml as escape } from "../../shared/html.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { MemoryLegacySessionView, MemoryManualConvention } from "../../shared/project-memory/contracts.js";
-import type { harnessApi } from "../harness/api.js";
-import { messageHtml, setMessageHtml } from "../i18n.js";
+import type { runtimeRequest } from "../runtime-access/request.js";
+import { messageHtml, setMessageHtml } from "../i18n/index.js";
 
 export function renderLegacyRecords(host: HTMLElement, entries: MemoryManualConvention[], t: Translate) {
   setMessageHtml(
@@ -34,7 +34,7 @@ export function mountLegacyMemoryForm({
   status: HTMLElement;
   url: string;
   signal: AbortSignal;
-  request: ReturnType<typeof harnessApi>;
+  request: ReturnType<typeof runtimeRequest>;
   t: Translate;
   changed?: () => void;
 }) {

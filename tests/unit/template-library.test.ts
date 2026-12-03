@@ -97,6 +97,22 @@ test("registry installation and immutable library archive publish atomically, re
     expect(draft.validation!.passed).toBe(true);
     const review = await f.registry.review(draft.definition.package),
       approval = { digest: review.digest, expectedRevision: review.revision, permissions: review.permissions };
+    const prepared = await f.registry.prepareInstall(draft.definition.package, approval, "owner");
+    const before = f.store.snapshot();
+    const registry = f.registry.snapshot();
+    const audit = f.db.query("SELECT * FROM template_library_audit ORDER BY rowid").all();
+    const registryAudit = f.registry.audit();
+    expect(() =>
+      f.store.publish(draft.id, draft.revision, draft.digest, "owner", 4, () => ({
+        ...prepared.commit(),
+        digest: "0".repeat(64),
+      })),
+    ).toThrow("reviewChanged");
+    expect(f.registry.snapshot()).toEqual(registry);
+    expect(f.registry.audit()).toEqual(registryAudit);
+    expect(f.store.snapshot()).toEqual(before);
+    expect(f.store.get(draft.id)).toEqual(draft);
+    expect(f.db.query("SELECT * FROM template_library_audit ORDER BY rowid").all()).toEqual(audit);
     f.db.exec(
       "CREATE TRIGGER fail_archive BEFORE INSERT ON template_releases BEGIN SELECT RAISE(ABORT,'simulated archive write failure'); END",
     );

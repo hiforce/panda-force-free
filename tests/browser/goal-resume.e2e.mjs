@@ -49,7 +49,20 @@ try {
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(fixture.base + "/task/old-alpha");
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
-      await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.goals.get("old-alpha")?.status === "paused");
+      await page
+        .waitForFunction(() => globalThis.__pandaForceDebug?.state.goals.get("old-alpha")?.status === "paused", null, {
+          timeout: 8000,
+        })
+        .catch(async (error) => {
+          const details = await page.evaluate(() => ({
+            pathname: location.pathname,
+            debugReady: !!globalThis.__pandaForceDebug,
+            startupError: document.querySelector("#persistentErrors")?.textContent,
+            active: globalThis.__pandaForceDebug?.state.active?.id,
+            goal: globalThis.__pandaForceDebug?.state.goals.get("old-alpha"),
+          }));
+          throw new Error(JSON.stringify({ width, stage: "initial goal", details, errors }), { cause: error });
+        });
       if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
       await page.locator("#sessionGoalPlan").waitFor({ state: "visible" });
       await page.locator("#sessionGoalPlan > summary").click();
@@ -67,7 +80,45 @@ try {
           throw error;
         });
       assert.equal(await page.locator("#goalStatus").getAttribute("data-state"), "paused");
-      await page.locator(".goal-status-toggle").click();
+      for (const language of ["en", "zh-CN", "zh-HK", "zh-TW"]) {
+        await page.evaluate((language) => globalThis.__pandaForceI18n.setPreference(language), language);
+        await page.locator("#goalStatus .goal-status-copy").click();
+        const labels = await page.locator(".goal-status-menu [role=menuitem]").allTextContents();
+        assert.deepEqual(
+          labels,
+          await page.evaluate(() =>
+            ["common.resumeGoal", "common.clearGoal"].map((key) => globalThis.__pandaForceI18n.t(key)),
+          ),
+        );
+        await page.locator("#goalStatus .goal-status-copy").click();
+      }
+      await page.evaluate((locale) => globalThis.__pandaForceI18n.setPreference(locale), locale);
+      const details = page.locator(".goal-status-toggle");
+      const initialTrigger = await details.elementHandle();
+      await details.focus();
+      await details.click();
+      await page.locator("#goalDialog").waitFor({ state: "visible" });
+      await page.waitForFunction(() => document.activeElement?.id === "goalDialogObjective", null, { timeout: 5000 });
+      await page
+        .locator("#goalDialog")
+        .screenshot({ path: `${directory}/${width}-dialog.png`, animations: "disabled" });
+      await page.evaluate(
+        (locale) => globalThis.__pandaForceI18n.setPreference(locale === "en" ? "zh-CN" : "en"),
+        locale,
+      );
+      await page.waitForFunction((trigger) => !trigger?.isConnected, initialTrigger);
+      await page.evaluate((locale) => globalThis.__pandaForceI18n.setPreference(locale), locale);
+      await page.keyboard.press("Escape");
+      await page.locator("#goalDialog").waitFor({ state: "hidden" });
+      await page
+        .waitForFunction(() => document.activeElement?.classList.contains("goal-status-toggle"), null, {
+          timeout: 5000,
+        })
+        .catch(async (error) => {
+          const focus = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 100));
+          throw new Error(`Goal dialog at ${width}px did not restore focus: ${focus}`, { cause: error });
+        });
+      await details.click();
       assert.equal(await page.locator("#goalDialogObjective").inputValue(), objective);
       assert.equal(
         await page
@@ -81,9 +132,26 @@ try {
         document.querySelector("#prompt").value = "Keep my unsent message";
       });
       await writeFile(`${fixture.dir}/goal-resume-fail`, "Fail the next disposable native resume");
-      const start = fixture.calls().length;
+      await writeFile(`${fixture.dir}/goal-resume-wait`, "Hold the disposable failure until the toolbar is redrawn");
+      const start = fixture.calls().length,
+        originalResume = await page.locator("#goalStatus .goal-status-resume").elementHandle();
       await page.locator("#resumeGoalDialog").click();
+      await waitFor(() => !existsSync(`${fixture.dir}/goal-resume-wait`));
+      await page.evaluate(() =>
+        globalThis.__pandaForceDebug.notify("thread/goal/updated", {
+          threadId: "old-alpha",
+          goal: { status: "paused", progress: { completed: 1, total: 4 } },
+        }),
+      );
+      await page
+        .waitForFunction((node) => !node.isConnected, originalResume, { timeout: 5000 })
+        .catch((error) => {
+          throw new Error(`Goal status at ${width}px did not redraw while resume was pending`, { cause: error });
+        });
+      assert.equal(await page.locator("#goalStatus .goal-status-resume").isDisabled(), true);
+      await writeFile(`${fixture.dir}/goal-resume-release`, "Release the withheld failure");
       await page.locator("#goalDialogError").waitFor({ state: "visible" });
+      assert.equal(await page.locator("#goalStatus .goal-status-resume").isEnabled(), true);
       assert.equal(await page.locator("#goalStatus").getAttribute("data-state"), "paused");
       assert.equal(await page.locator("#resumeGoalDialog").isEnabled(), true);
       await page.locator("#resumeGoalDialog").click();
@@ -107,6 +175,7 @@ try {
       assert.equal(await page.locator("#sessionGoalPlan").evaluate((node) => node.open), true);
 
       await page.locator("#cancelGoalDialog").click();
+      await page.locator("#goalDialog").waitFor({ state: "hidden" });
       await page.locator("#sessionGoalPlan > summary").click();
       await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("zh-HK"));
       await page.evaluate((locale) => globalThis.__pandaForceI18n.setPreference(locale), locale);

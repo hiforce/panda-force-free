@@ -114,7 +114,9 @@ test("connection ownership, idempotence, version changes and target path protect
     await expect(
       f.connections.create(f.owner, { ...f.input, id: randomUUID(), directory: "symlink/site" }),
     ).rejects.toThrow("invalidPath");
-    const testResult = await f.connections.test(f.owner, created.id, created.version);
+    const probe = f.connections.test(f.owner, created.id, created.version);
+    expect(readdirSync(join(f.targetsRoot, "fixture"))).toContain(".panda-site.json");
+    const testResult = await probe;
     expect(testResult.capabilities).toEqual(["site.publish"]);
     expect(readdirSync(join(f.targetsRoot, "fixture"))).toEqual([".panda-site.json"]);
     const updated = f.connections.update(f.owner, created.id, {

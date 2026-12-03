@@ -1,7 +1,7 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { SocialAccount, SocialAccountInput } from "../../shared/connections/accounts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, messageHtml as m, errorText } from "../i18n.js";
+import { setMessageHtml, messageHtml as m, errorText } from "../i18n/index.js";
 
 import { accountsApi, AccountApiError } from "./api.js";
 import { accountFrame, accountForm } from "./views.js";

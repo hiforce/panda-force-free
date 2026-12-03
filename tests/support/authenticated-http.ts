@@ -11,6 +11,7 @@ export function authenticatedHttp(base: string) {
       method,
       headers: {
         cookie: [...cookies.values()].join("; "),
+        origin: base,
         "content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
         ...headers,
       },
@@ -31,8 +32,21 @@ export function authenticatedHttp(base: string) {
     request,
     json,
     async signIn() {
-      await json("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
-      await json("/api/auth/setup", { username: "fixture-owner" });
+      const login = await json<{ migrationRequired: boolean }>("/api/auth/login", {
+        username: "fixture-owner",
+        password: "visibility-test",
+      });
+      if (login.migrationRequired) await json("/api/auth/setup", { username: "fixture-owner" });
+    },
+    async chooseSQLiteIfNeeded() {
+      const overview = await json<{ initialChoiceRequired: boolean }>("/api/system/database");
+      if (overview.initialChoiceRequired) {
+        const response = await request("/api/system/database/selection", { driver: "sqlite" }, "POST", {
+          origin: base,
+        });
+        if (!response.ok) throw Error(`Fixture database selection failed: ${response.status}`);
+        await response.body?.cancel();
+      }
     },
   };
 }

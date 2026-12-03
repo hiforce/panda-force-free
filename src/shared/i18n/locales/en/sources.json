@@ -5,6 +5,7 @@
   "stageConflict": "The source task changed. Refresh it before continuing.",
   "stageCapacity": "Source storage is full. Remove unused source tasks before retrying.",
   "stageBusy": "Source processing is busy. Please retry shortly.",
+  "autoRefreshPaused": "Automatic refresh paused. Select Refresh to check the latest status.",
   "stageUnavailable": "Source processing is temporarily unavailable.",
   "invalidSourcePath": "The source contains an unsupported file path.",
   "duplicateSourcePath": "The source contains conflicting file paths.",

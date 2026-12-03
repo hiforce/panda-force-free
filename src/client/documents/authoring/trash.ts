@@ -1,7 +1,7 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import type { DocumentTreeTrashItem, DocumentTreeMutation } from "../../../shared/documents/navigation.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { setMessageHtml, messageHtml } from "../../i18n.js";
+import { setMessageHtml, messageHtml } from "../../i18n/index.js";
 import { documentTreeTrash } from "./tree-api.js";
 import type { DocumentTreeSession } from "./tree-session.js";
 
@@ -60,6 +60,8 @@ export class DocumentTreeTrash {
         ? [...new Map([...this.items, ...page.documents].map((item) => [item.document.id, item])).values()]
         : page.documents;
       this.cursor = page.nextCursor;
+    } catch (error) {
+      if (epoch === this.epoch) throw error;
     } finally {
       if (epoch === this.epoch) {
         this.busy = false;
@@ -75,6 +77,8 @@ export class DocumentTreeTrash {
     try {
       const result = await this.session.mutate({ kind: "restore", documentId });
       if (epoch === this.epoch && result) await this.restored(result);
+    } catch (error) {
+      if (epoch === this.epoch) throw error;
     } finally {
       if (epoch === this.epoch) {
         this.busy = false;

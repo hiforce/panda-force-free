@@ -1,7 +1,9 @@
+// @ts-check
+
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import { resolveLocalFile } from "./files.js";
-import { attachmentImageType } from "./attachments.js";
+import { rasterImageType } from "../security/raster-image.js";
 
 export const LOCAL_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -15,6 +17,10 @@ const IMAGE_TYPES = new Map([
   [".webp", "image/webp"],
 ]);
 
+/**
+ * @param {unknown} input
+ * @param {{cwd?: string; home?: string; allowedRoots?: string[]; maxBytes?: number}} [options]
+ */
 export function resolveLocalImage(
   input,
   {
@@ -35,7 +41,7 @@ export function resolveLocalImage(
   try {
     const header = Buffer.alloc(12);
     const count = readSync(fd, header, 0, header.length, 0);
-    contentType = attachmentImageType(header.subarray(0, count)) || IMAGE_TYPES.get(extname(path).toLowerCase());
+    contentType = rasterImageType(header.subarray(0, count)) || IMAGE_TYPES.get(extname(path).toLowerCase());
   } finally {
     closeSync(fd);
   }

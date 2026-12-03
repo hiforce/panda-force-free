@@ -3,7 +3,7 @@ import type { Translate } from "../../../shared/i18n/messages.js";
 import type { TemplateNativeReference } from "../../../shared/templates/catalog.js";
 import type { TemplateDraftRecord } from "../../../shared/templates/authoring/contracts.js";
 import { emptyDocumentTemplate } from "../../../shared/templates/authoring/defaults.js";
-import { setMessageHtml, errorText } from "../../i18n.js";
+import { setMessageHtml, errorText } from "../../i18n/index.js";
 
 import { PluginApiError } from "../../plugins/api.js";
 import { DocumentApiError } from "../../documents/api.js";

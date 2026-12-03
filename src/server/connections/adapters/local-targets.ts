@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { mapMetadata } from "../../../shared/async-value.js";
 import type { LocalConnectionInput, PublicationRoot } from "../../../shared/connections/contracts.js";
 import { ConnectionError } from "../errors.js";
-import type { LocalTargetPolicy } from "../target-port.js";
+import type { LocalPublicationTargets } from "../target-port.js";
 
 const within = (path: string, root: string) => path === root || path.startsWith(root + sep);
 const overlap = (a: string, b: string) => within(a, b) || within(b, a);
@@ -29,7 +29,7 @@ function present(path: string) {
 }
 
 /** Only administrator-registered roots may receive generated sites. Child symlinks are never followed. */
-export class LocalTargets implements LocalTargetPolicy {
+export class LocalTargets implements LocalPublicationTargets {
   private registered: PublicationRoot[];
   constructor(
     roots: PublicationRoot[],

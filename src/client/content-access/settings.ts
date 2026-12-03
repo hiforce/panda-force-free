@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { ContentAccessView, ContentGrantSnapshot } from "../../shared/content-access.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { contentAccessRequest } from "./api.js";
 
 export function contentAccessSettingsHtml(view: ContentAccessView, t: Translate) {

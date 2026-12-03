@@ -2,11 +2,11 @@ import { deleteAssistant } from "./delete-assistant.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { BotConfig, BotQueueSnapshot } from "../../shared/bots/contracts.js";
 import type { BotWorkspaceOverview } from "../../shared/bots/workspace.js";
-import type { SettingsPageMount } from "../settings-pages/contracts.js";
+import type { SettingsPageMount } from "../contracts/settings-page.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { request } from "../http-client.js";
-import { busyStatus } from "../busy-indicator.js";
-import { setMessageHtml } from "../i18n.js";
+import { botRequest } from "./api.js";
+import { busyStatus } from "../ui/busy-indicator.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botAvatarHtml } from "./avatar.js";
 import { openBotEditor } from "./editor.js";
 import { botUi, type BotContext } from "./ui.js";
@@ -25,6 +25,38 @@ function botIconRoute(t: Translate, id: MessageId, route: string, name: string, 
   const { h, icon, attributes } = botUi(t);
   return `<a class="wb-button bot-icon-button${selected ? " primary" : ""}" href="${e(route)}" data-wb="route" data-route="${e(route)}" ${attributes("title", id)} ${attributes("aria-label", id)}${selected ? ' aria-current="page"' : ""}>${icon(name)}<span class="sr-only">${h(id)}</span></a>`;
 }
+
+const operationErrors: Record<string, MessageId> = {
+  botBusy: "cli.botAssistantBusy",
+  chatBusy: "bots.chatBusy",
+  chatContextUnavailable: "bots.chatContextUnavailable",
+  runtimeSelectionUnavailable: "bots.runtimeSelectionUnavailable",
+  staleConversation: "bots.staleConversation",
+  idempotencyConflict: "bots.idempotencyConflict",
+  invalidInput: "bots.invalidInput",
+  conflict: "bots.conflict",
+  notFound: "cli.botNotFound",
+  invalidAvatar: "cli.botAvatarInvalid",
+  avatarBusy: "cli.botAvatarBusy",
+  integrationBusy: "bots.integrationBusy",
+  staleIntegration: "bots.integrationStale",
+  staleConnection: "bots.integrationStale",
+  invalidIntegration: "bots.integrationInvalid",
+  invalidConnection: "bots.integrationInvalid",
+  invalidSchedule: "bots.integrationInvalid",
+  invalidMailPolicy: "bots.integrationInvalid",
+  invalidDelivery: "bots.integrationInvalid",
+  autoReplyConfirmationRequired: "bots.autoConsent",
+  connectionUnavailable: "bots.connectionUnavailable",
+  connectionNotFound: "bots.connectionUnavailable",
+  connectionRefreshPending: "bots.connectionUnavailable",
+  connectionKeyUnavailable: "bots.connectionUnavailable",
+  alreadyReplied: "bots.alreadyReplied",
+  integrationUnavailable: "bots.integrationError",
+  disableConnectionFirst: "bots.disableConnection",
+  connectionInUse: "bots.connectionUnavailable",
+  callbackHostDenied: "cli.botCallbackHostDenied",
+};
 
 /** Home cards, private human chat and task operations have independent lifecycles. */
 export function createBotWorkspace(t: Translate) {
@@ -47,19 +79,9 @@ export function createBotWorkspace(t: Translate) {
   let tasks: ReturnType<typeof createBotTaskList> | undefined, chat: ReturnType<typeof createBotHumanChat> | undefined;
   const context: BotContext = {
     t,
-    async api<T>(path = "", method = "GET", body?: unknown): Promise<T> {
-      const signal = controller.signal,
-        response = await request("/api/bots" + path, {
-          method,
-          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-          ...(body === undefined
-            ? {}
-            : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-        }),
-        value = await response.json();
-      signal.throwIfAborted();
-      if (!response.ok) throw new Error(value.error?.code ?? "unavailable");
-      return value;
+    api<T>(path = "", method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+      const current = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+      return botRequest<T>(path, method, current, body);
     },
     notice(message) {
       const target =
@@ -77,38 +99,7 @@ export function createBotWorkspace(t: Translate) {
       } catch (error) {
         if (current !== epoch || controller.signal.aborted) return;
         const code = error instanceof Error ? error.message : "";
-        const errors: Record<string, MessageId> = {
-          botBusy: "cli.botAssistantBusy",
-          chatBusy: "bots.chatBusy",
-          chatContextUnavailable: "bots.chatContextUnavailable",
-          runtimeSelectionUnavailable: "bots.runtimeSelectionUnavailable",
-          staleConversation: "bots.staleConversation",
-          idempotencyConflict: "bots.idempotencyConflict",
-          invalidInput: "bots.invalidInput",
-          conflict: "bots.conflict",
-          notFound: "cli.botNotFound",
-          invalidAvatar: "cli.botAvatarInvalid",
-          avatarBusy: "cli.botAvatarBusy",
-          integrationBusy: "bots.integrationBusy",
-          staleIntegration: "bots.integrationStale",
-          staleConnection: "bots.integrationStale",
-          invalidIntegration: "bots.integrationInvalid",
-          invalidConnection: "bots.integrationInvalid",
-          invalidSchedule: "bots.integrationInvalid",
-          invalidMailPolicy: "bots.integrationInvalid",
-          invalidDelivery: "bots.integrationInvalid",
-          autoReplyConfirmationRequired: "bots.autoConsent",
-          connectionUnavailable: "bots.connectionUnavailable",
-          connectionNotFound: "bots.connectionUnavailable",
-          connectionRefreshPending: "bots.connectionUnavailable",
-          connectionKeyUnavailable: "bots.connectionUnavailable",
-          alreadyReplied: "bots.alreadyReplied",
-          integrationUnavailable: "bots.integrationError",
-          disableConnectionFirst: "bots.disableConnection",
-          connectionInUse: "bots.connectionUnavailable",
-          callbackHostDenied: "cli.botCallbackHostDenied",
-        };
-        context.notice(t(errors[code] ?? "cli.botError"));
+        context.notice(t(operationErrors[code] ?? "cli.botError"));
       }
     },
     reload() {

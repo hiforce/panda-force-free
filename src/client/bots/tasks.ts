@@ -1,9 +1,10 @@
-import { codexIcon } from "../codex-icons.js";
+import { AsyncViewState } from "../core/async-view-state.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { botTaskState, botTaskDecision } from "../../shared/bots/task-state.js";
 import type { BotQueueSnapshot } from "../../shared/bots/contracts.js";
 import type { MessageId } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botUi, botDate, taskStateIds, type BotContext } from "./ui.js";
 import { botAvatarHtml } from "./avatar.js";
 import { openBotTask, deleteBotRecord } from "./task-detail.js";
@@ -16,6 +17,49 @@ const groups: [string, MessageId][] = [
   ["progress", "cli.botPendingExecution"],
   ["completed", "cli.botCompleted"],
 ];
+function bindTaskDetails(list: HTMLElement, target: HTMLElement | null, context: BotContext, detail: AsyncViewState) {
+  if (!target) return;
+  for (const button of list.querySelectorAll<HTMLButtonElement>("[data-detail]")) {
+    button.onclick = async () => {
+      const request = detail.start();
+      button.disabled = true;
+      try {
+        await openBotTask(target, context, button.dataset.detail!, button, request.signal);
+      } catch (error) {
+        if (request.isCurrent())
+          await context.execute(async () => {
+            throw error;
+          });
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+}
+
+function renderQueueCounts(host: HTMLElement, value: BotQueueSnapshot) {
+  const counts =
+    value.counts ??
+    Object.fromEntries(
+      ["created", "running", "finished", "suspended", "canceled", "error"].map((state) => [
+        state,
+        value.tasks.filter((task) => botTaskState(task) === state).length,
+      ]),
+    );
+  for (const item of host.querySelectorAll<HTMLElement>("[data-bot-count]")) {
+    const key = item.dataset.botCount!,
+      keys =
+        key === "attention"
+          ? ["suspended", "error"]
+          : key === "progress"
+            ? ["created", "running"]
+            : key === "completed"
+              ? ["finished"]
+              : Object.keys(counts);
+    item.textContent = String(keys.reduce((n, k) => n + (counts[k] ?? 0), 0));
+  }
+}
+
 export function createBotTaskList(context: BotContext, scope?: { botId: string }) {
   let host: HTMLElement | null = null,
     snapshot: BotQueueSnapshot,
@@ -59,6 +103,7 @@ export function createBotTaskList(context: BotContext, scope?: { botId: string }
       q: query,
     }).toString();
   }
+  const detail = new AsyncViewState();
   const recovery = createBotTaskRecovery(context, queryString);
   const deletion = createBotTaskDeletion(context, queryString, rows);
   function rows() {
@@ -103,18 +148,7 @@ export function createBotTaskList(context: BotContext, scope?: { botId: string }
     recovery.bind(host, snapshot);
     if (deletion.active) host.querySelector<HTMLElement>("[data-bot-recovery]")!.hidden = true;
     deletion.bind(host, snapshot);
-    list.querySelectorAll<HTMLButtonElement>("[data-detail]").forEach(
-      (b) =>
-        (b.onclick = () =>
-          void context.execute(async () => {
-            b.disabled = true;
-            try {
-              if (host) await openBotTask(host.parentElement!, context, b.dataset.detail!, b);
-            } finally {
-              b.disabled = false;
-            }
-          })),
-    );
+    bindTaskDetails(list, host.parentElement, context, detail);
     list.querySelectorAll<HTMLButtonElement>("[data-delete-record]").forEach(
       (b) =>
         (b.onclick = () => {
@@ -145,6 +179,7 @@ export function createBotTaskList(context: BotContext, scope?: { botId: string }
     render(element: HTMLElement, value: BotQueueSnapshot) {
       snapshot = value;
       if (host !== element || !element.querySelector("[data-bot-task-rows]")) {
+        detail.cancel();
         host = element;
         fingerprint = "";
         setMessageHtml(
@@ -208,26 +243,7 @@ export function createBotTaskList(context: BotContext, scope?: { botId: string }
       const next = JSON.stringify(value);
       if (next === fingerprint) return;
       fingerprint = next;
-      const counts =
-        value.counts ??
-        Object.fromEntries(
-          ["created", "running", "finished", "suspended", "canceled", "error"].map((state) => [
-            state,
-            value.tasks.filter((task) => botTaskState(task) === state).length,
-          ]),
-        );
-      for (const item of host.querySelectorAll<HTMLElement>("[data-bot-count]")) {
-        const key = item.dataset.botCount!,
-          keys =
-            key === "attention"
-              ? ["suspended", "error"]
-              : key === "progress"
-                ? ["created", "running"]
-                : key === "completed"
-                  ? ["finished"]
-                  : Object.keys(counts);
-        item.textContent = String(keys.reduce((n, k) => n + (counts[k] ?? 0), 0));
-      }
+      renderQueueCounts(host, value);
       const select = host.querySelector<HTMLSelectElement>("[data-bot-select]")!;
       setMessageHtml(
         select,
@@ -238,6 +254,7 @@ export function createBotTaskList(context: BotContext, scope?: { botId: string }
       rows();
     },
     hide() {
+      detail.cancel();
       if (searchTimer) clearTimeout(searchTimer);
       requestVersion++;
       host = null;

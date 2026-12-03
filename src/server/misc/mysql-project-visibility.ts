@@ -1,10 +1,9 @@
 import type { SQL } from "bun";
 import { createHash } from "node:crypto";
-import { normalizeProjectVisibilityKey } from "../../shared/project-visibility.js";
+import { normalizeProjectVisibilityKey, projectVisibilityState } from "../../shared/project-visibility.js";
 import type { ProjectVisibilityRepository } from "../contracts/runtime.js";
-import { projectVisibilityState } from "./visibility-records.js";
 import { mysqlInteger } from "../database/mysql-model.js";
-import { ProjectError } from "../projects/catalog.js";
+import { ProjectError } from "../projects/catalog-values.js";
 import { consistentMySQLRead } from "../database/consistent-read.js";
 export const visibilityPathHash = (path: string) => createHash("sha256").update(path).digest("hex");
 /** Preferences never cache authority or engine history. A global row serializes hide/restore revisions across replicas. */

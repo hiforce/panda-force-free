@@ -1,8 +1,8 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import { builtinSkillCategories, skillPinId, type SkillPinInput } from "../../shared/skill-workspace.js";
+import { builtinSkillCategories, skillPinId, skillPinInput } from "../../shared/skill-workspace/model.js";
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import type { createLazyTemplateManager } from "../templates/lazy-settings.js";
-import { getBrowserI18n, setMessageHtml } from "../i18n.js";
+import { getBrowserI18n, setMessageHtml } from "../i18n/index.js";
 import { SkillWorkspaceClient } from "../skill-workspace/client.js";
 import { createSkillWorkspaceDialogs } from "../skill-workspace/dialogs.js";
 import { assignmentFor } from "../skill-workspace/dialog-views.js";
@@ -38,7 +38,7 @@ export function createSkillsWorkspace(
   async function togglePin(item: ManagedTemplate) {
     if (!client.snapshot) return;
     const id = skillPinId({ kind: "skill", key: item.key }),
-      pins: SkillPinInput[] = client.snapshot.pins.filter((pin) => skillPinId(pin) !== id);
+      pins = client.snapshot.pins.filter((pin) => skillPinId(pin) !== id).map(skillPinInput);
     if (pins.length === client.snapshot.pins.length) pins.push({ kind: "skill", key: item.key });
     await client.change({ type: "pins", pins });
   }

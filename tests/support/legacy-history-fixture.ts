@@ -1,3 +1,5 @@
+import { EditorialRepository } from "../../src/server/editorial/repository.js";
+import { EditorialJobRepository } from "../../src/server/editorial/jobs/repository.js";
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -39,7 +41,10 @@ export async function legacyHistoryFixture() {
           },
         },
       }),
-      editorial = createEditorialFeature(db, documentEditorialSources(f.documents.service, db)),
+      editorial = createEditorialFeature(
+        { proposals: new EditorialRepository(db), jobs: new EditorialJobRepository(db) },
+        documentEditorialSources(f.documents.service, db),
+      ),
       proposal = await editorial.service.prepare("owner", {
         id: randomUUID(),
         documentId: source.document.id,

@@ -10,7 +10,7 @@ import { sourceYaml } from "../../src/server/documents/source-profile/yaml.js";
 import { sourceImagePolicy } from "../../src/server/documents/source-profile/image-policy.js";
 import { documentBuildSources } from "../../src/server/builds/integration/document-sources.js";
 import { documentThemePackager } from "../../src/server/plugins/integration/source-theme.js";
-import { freezeTrustedBuildTheme } from "../../src/shared/builds/trusted-theme.js";
+import { freezeTrustedBuildTheme, trustedBuildThemeCodec } from "../../src/shared/build-theme-integration/trusted.js";
 import { verifyBuildProject, buildProject } from "../../src/shared/builds/project.js";
 import { buildInput } from "../../src/shared/builds/validation.js";
 import { requiresSiteProjectProtocol } from "../../src/shared/builds/capabilities.js";
@@ -18,7 +18,7 @@ import { exampleThemePackage } from "../support/theme-package.mjs";
 import { publicDocumentMetadata } from "../../src/shared/sites/metadata.js";
 import { metadataFieldNames } from "../../src/shared/sites/profile.js";
 import { hexoDocument } from "../../src/document-worker/engines/hexo-document.js";
-import { verifyThemeDependencies } from "../../src/document-worker/dependencies.js";
+import { verifyThemeDependencies } from "../../src/document-worker/themes/dependencies.js";
 
 const image = (background: string, webp = false) => {
   const source = sharp({ create: { width: 24, height: 16, channels: 3, background } });
@@ -80,6 +80,7 @@ async function fixture() {
       assets: feature.assets,
       snapshots: feature.snapshots,
       captureTheme: async () => theme,
+      normalizeTrusted: trustedBuildThemeCodec.normalize,
       profiles: feature.profiles,
     }).capture({
       id: randomUUID(),

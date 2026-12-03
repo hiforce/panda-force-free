@@ -1,5 +1,5 @@
 import type { RouteContext } from "../../http/router.js";
-import type { OAuthAttemptPhase } from "../oauth/attempts.js";
+import type { OAuthAttemptPhase } from "../oauth/attempt-policy.js";
 import { serverTranslator } from "../../i18n/messages.js";
 import { requestLocale } from "../../i18n/request-locale.js";
 import { escapeHtml as e } from "../../../shared/html.js";

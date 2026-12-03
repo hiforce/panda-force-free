@@ -48,6 +48,12 @@ try {
       const response = await route.fetch();
       held.set(key, () => route.fulfill({ response }));
     });
+  // The workbench can recover the session list from either source.
+  await page.route("**/api/personal/harness/conversations*", (route) =>
+    failSessions && route.request().method() === "GET"
+      ? route.fulfill({ status: 503, json: { error: "Managed session list unavailable" } })
+      : route.continue(),
+  );
   await page.route("**/api/rpc", async (route) => {
     const method = route.request().postDataJSON().method,
       key = { "thread/list": "sessions", "model/list": "models", "permissionProfile/list": "permissions" }[method];
@@ -129,8 +135,11 @@ try {
   await page.waitForFunction(() => document.querySelector("#workspacePreparation")?.dataset.status === "error");
   assert.equal(await page.locator("#workspacePreparationReload").isVisible(), true);
   assert.ok(await page.locator("#workspacePreparationProgress").evaluate((p) => p.value < p.max));
+  const databaseSetup = page.locator("[data-database-setup]");
+  assert.equal(await databaseSetup.isVisible(), false);
   await page.locator("#workspacePreparationContinue").click();
   assert.equal(await page.locator("#workspacePreparation").isVisible(), false);
+  await databaseSetup.waitFor({ state: "visible" });
   failSessions = false;
   await page.route("**/app.bundle.js*", (route) => route.abort("failed"));
   await page.reload({ waitUntil: "domcontentloaded" });

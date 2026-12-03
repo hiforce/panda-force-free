@@ -1,4 +1,4 @@
-import { CreationError } from "../contracts.js";
+import { CreationError, type CreationContextReceipt } from "../contracts.js";
 import { creationRecord, creationText } from "../validation.js";
 import type { ApplicationToolDefinition, ApplicationToolResult } from "../../../shared/engine/application-tools.js";
 import { stableJson } from "../../../shared/stable-json.js";
@@ -33,7 +33,7 @@ const tool: ApplicationToolDefinition = {
 
 export function creationDialogue(enabled: boolean) {
   let delivery = !enabled;
-  let reply: string | undefined;
+  let reply: { text: string; context: CreationContextReceipt } | undefined;
   let asking = false;
   const delivering = () => delivery && !asking;
   return {
@@ -56,7 +56,11 @@ export function creationDialogue(enabled: boolean) {
         }),
       };
     },
-    async call(input: unknown, ask: (question: string) => Promise<unknown>): Promise<ApplicationToolResult> {
+    async call(
+      input: unknown,
+      ask: (question: string) => Promise<unknown>,
+      readContext: () => CreationContextReceipt,
+    ): Promise<ApplicationToolResult> {
       const { action, text } = creationRecord(input, ["action", "text"]);
       if (reply || asking) throw new CreationError("conflict");
       if (action === "deliver" && (text === undefined || text === "")) {
@@ -64,7 +68,7 @@ export function creationDialogue(enabled: boolean) {
         return { success: true, text: "Deliverable authorized for this turn. Read current context before writing." };
       }
       if (action === "reply") {
-        reply = creationText(text, 6000);
+        reply = { text: creationText(text, 6000), context: readContext() };
         delivery = false;
         return { success: true, text: "Reply recorded. End this turn." };
       }

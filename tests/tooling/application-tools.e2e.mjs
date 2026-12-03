@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, stat, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createCodexBridge } from "../../src/server/bridge/codex-process.js";
+import { createCodexBridge } from "../../src/server/engines/codex-process.js";
 import { createCodexApplicationEngine } from "../../src/server/engines/application-tools/codex.js";
 import { documentCreationTools } from "../../src/server/creation/document-tools.js";
 import { CreationOutputs } from "../../src/server/creation/outputs.js";

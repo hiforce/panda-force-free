@@ -1,7 +1,8 @@
 import { JSDOM } from "jsdom";
 import { describe, expect, test } from "bun:test";
-import { pandaInterfaceMark } from "../../src/client/panda-brand.js";
-import { codexIcon, codexIconNodes, hydrateCodexIcons } from "../../src/client/codex-icons.js";
+import { pandaInterfaceMark } from "../../src/client/startup/panda-brand.js";
+import { codexIcon, codexIconNodes } from "../../src/client/core/codex-icons.js";
+import { hydrateCodexIcons } from "../../src/client/ui/hydrate-codex-icons.js";
 
 describe("Codex icon assets", () => {
   test("uses the exact Lucide 0.456 paths extracted from Codex.app", () => {

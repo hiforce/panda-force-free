@@ -1,8 +1,5 @@
-import type { OriginalStorageFeature } from "../../object-storage/feature.js";
 import type { MetadataStore } from "../../../shared/async-value.js";
 import { builtinSiteThemes, type SiteThemeCatalog } from "../../../shared/presentation/themes.js";
-import { FileOriginalQueries } from "../../content-sources/reader.js";
-import { FileCreativeAssets } from "../../creative/assets/service.js";
 import type { RouteContext } from "../../http/router.js";
 import { projectDocumentAssetRoutes } from "../asset-routes.js";
 import { projectDocumentEditorRoutes } from "../editor-routes.js";
@@ -27,10 +24,8 @@ import { FileDocumentOwnershipRemoval } from "../ownership/file-source-removal.j
 import { FileDocumentOwnershipTarget } from "../ownership/file-target.js";
 import { fileOwnershipLocation } from "../ownership/location.js";
 
-/** Activation belongs to the application cutover, after all publishing consumers use the same file-backed source. */
-export function createFileDocumentApplication(options: {
+export interface FileDocumentOptions {
   root: string;
-  originalStorage?: Pick<OriginalStorageFeature, "objects" | "purges">;
   assetRoot: string;
   allowedRoots?: string[];
   themes?: MetadataStore<SiteThemeCatalog>;
@@ -38,7 +33,10 @@ export function createFileDocumentApplication(options: {
   principal: (context: RouteContext) => string;
   changed?: (projectId: string) => void;
   authorizeUnderLease?: (projectId: string) => void | Promise<void>;
-}) {
+}
+
+/** Activation belongs to the application cutover, after all publishing consumers use the same file-backed source. */
+export function createFileDocumentApplication(options: FileDocumentOptions) {
   const projects = new DocumentFileProjects(
       options.root,
       options.requireProject,
@@ -64,17 +62,10 @@ export function createFileDocumentApplication(options: {
     },
     projectContent: projects,
     queries,
-    originals: new FileOriginalQueries(projects, options.assetRoot, undefined, options.originalStorage?.objects),
     editor,
     changes,
     navigation,
     assets,
-    creations: new FileCreativeAssets(
-      projects,
-      options.assetRoot,
-      options.originalStorage?.objects,
-      options.originalStorage?.purges,
-    ),
     spaces,
     placements,
     snapshots,

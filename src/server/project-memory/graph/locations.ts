@@ -71,7 +71,7 @@ export function geographicMemoryRanks(
         matched.set(entry.id, 0.82);
         break;
       }
-      // Allow an abbreviated road name before a question about the place.
+      // Allow an abbreviated road name before a question about a nearby shop.
       const stem = /^(\p{Script=Han}{2,8})(?:大道|公路|路|街|巷)$/u.exec(name)?.[1];
       if (stem && visibleRoadQuestion(query, stem)) matched.set(entry.id, 0.72);
     }

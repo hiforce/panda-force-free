@@ -1,3 +1,4 @@
+import { regionalBuiltinSkillCatalogs } from "../../src/shared/i18n/builtin-skill-catalogs.js";
 import { expect, test } from "bun:test";
 import { createI18nRuntime } from "../../src/shared/i18n/runtime.js";
 import { serverMessages } from "../../src/shared/i18n/server-catalogs.js";
@@ -14,7 +15,7 @@ import { SkillWorkspaceStore } from "../../src/server/skill-workspace/store.js";
 import { SkillWorkspaceService } from "../../src/server/skill-workspace/service.js";
 import { TemplateCatalog } from "../../src/server/templates/catalog.js";
 import { skillTemplateSource } from "../../src/server/templates/integration/skill-source.js";
-import { defaultSkillWorkspace } from "../../src/shared/skill-workspace.js";
+import { defaultSkillWorkspace } from "../../src/shared/skill-workspace/model.js";
 
 test("regional preferences preserve script, explicit choice, formatting locale and request negotiation", async () => {
   expect(REQUIRED_LOCALE_CODES).toEqual(["en", "zh-CN", "zh-HK", "zh-TW"]);
@@ -106,18 +107,18 @@ test("trusted builtin regional display text preserves immutable bundles and cust
     grants: [],
   };
   const original = verified.manifest.skills.find((value) => value.id === "software-prd")!,
-    display = skillDisplayDefinition(pack, original);
+    display = skillDisplayDefinition(pack, original, regionalBuiltinSkillCatalogs);
   expect(display.name["zh-HK"]).toBe("軟件需求 PRD");
   expect(display.name["zh-TW"]).toBe("軟體需求 PRD");
   expect(display.parameters[0]!.label["zh-TW"]).toBe("目標讀者");
   expect(display.instructions).toBe(original.instructions);
   expect(display.capabilities).toBe(original.capabilities);
   expect(display.readme?.["zh-TW"]).toContain("可編輯文件");
-  expect(skillDisplayPackName(pack)["zh-HK"]).toBe("日常創作技能");
+  expect(skillDisplayPackName(pack, regionalBuiltinSkillCatalogs)["zh-HK"]).toBe("日常創作技能");
   expect(JSON.stringify(verified.manifest)).toBe(before);
   const customer = { ...pack, origin: { kind: "upload", name: "customer.json", sha256: verified.digest } as const };
-  expect(skillDisplayDefinition(customer, original)).toBe(original);
-  expect(skillDisplayDefinition({ ...pack, version: "2.0.0" }, original)).toBe(original);
+  expect(skillDisplayDefinition(customer, original, regionalBuiltinSkillCatalogs)).toBe(original);
+  expect(skillDisplayDefinition({ ...pack, version: "2.0.0" }, original, regionalBuiltinSkillCatalogs)).toBe(original);
   const store = new SkillWorkspaceStore(":memory:");
   let publicationReads = 0;
   const catalog = new TemplateCatalog([

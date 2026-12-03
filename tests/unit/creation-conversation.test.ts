@@ -1,6 +1,14 @@
+import { CreationHistoryControl } from "../../src/client/creation/history-control.js";
 import { test, expect } from "bun:test";
 import { CreationConversationHistory } from "../../src/client/creation/activity-conversation.js";
 import { aggregateCreationActivity } from "../../src/client/creation/activity-model.js";
+import { storage, STORAGE_KEYS } from "../../src/client/core/storage.js";
+import {
+  readCreationSessionSnapshot,
+  removeCreationActivitySnapshot,
+  removeCreationSessionSnapshot,
+  storeCreationSessionSnapshot,
+} from "../../src/client/creation/session-snapshots.js";
 import type { CreationTaskDetail, CreationConversationPage } from "../../src/shared/creation/contracts.js";
 const round = (index: number): CreationTaskDetail => ({
   id: "round-" + index,
@@ -89,4 +97,93 @@ test("activity coalesces legacy continuations across asset changes while scopes 
       { scope: "personal", task: latest },
     ])[0]!.task.id,
   ).toBe(active.id);
+});
+
+test("creation snapshots retain prior storage keys without keeping secret answers or crossing owner and scope", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key),
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+  try {
+    const route = { id: "round-54", scope: "personal", key: "creation:personal:round-54" } as const;
+    const task = round(54);
+    const answers = { context: { answers: ["public context"] }, token: { answers: ["private value"] } };
+    task.clarifications.push({
+      questions: [
+        { id: "context", header: "Context", question: "Context?" },
+        { id: "token", header: "Access", question: "Token?", isSecret: true },
+      ],
+      answers,
+    });
+    const conversation = new CreationConversationHistory().snapshot();
+    storeCreationSessionSnapshot("owner", route, task, [task], conversation);
+    const key = STORAGE_KEYS.creationSnapshotFor("owner", "conversation:" + route.key);
+    const serialized = values.get(key)!;
+    expect(serialized).not.toContain("private value");
+    expect(task.clarifications[0]!.answers).toEqual(answers);
+    const result = readCreationSessionSnapshot("owner", route);
+    expect(result?.kind).toBe("conversation");
+    expect(result?.task.clarifications[0]?.answers).toEqual({ context: answers.context });
+    expect(result?.rounds[0]?.clarifications[0]?.answers).toEqual({ context: answers.context });
+    expect(readCreationSessionSnapshot("another-owner", route)).toBeUndefined();
+
+    const expired = JSON.parse(serialized);
+    expired.at = Date.now() - 300001;
+    values.set(key, JSON.stringify(expired));
+    expect(readCreationSessionSnapshot("owner", route)).toBeUndefined();
+    removeCreationSessionSnapshot("owner", route);
+    expect(values.has(key)).toBe(false);
+
+    const listKey = STORAGE_KEYS.creationSnapshotFor("owner", "list");
+    storage.setSessionJson(listKey, { at: Date.now(), tasks: [{ task, scope: "application" }] });
+    expect(readCreationSessionSnapshot("owner", route)).toBeUndefined();
+    storage.setSessionJson(listKey, {
+      at: Date.now(),
+      tasks: [null, { task: { id: 1 }, scope: "personal" }, { task, scope: "personal" }],
+    });
+    expect(readCreationSessionSnapshot("owner", route)).toMatchObject({
+      kind: "activity",
+      task: { id: task.id, progress: [], clarifications: [] },
+    });
+    removeCreationActivitySnapshot("owner");
+    expect(readCreationSessionSnapshot("owner", route)).toBeUndefined();
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});
+
+test("history clearing resumes a valid legacy receipt and ignores malformed browser snapshots", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  let value: unknown;
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: { getItem: () => JSON.stringify(value) },
+  });
+  try {
+    const control = () =>
+      new CreationHistoryControl(
+        "test",
+        () => {},
+        () => {},
+        () => 10,
+      );
+    value = { requests: [null] };
+    expect(control().resuming).toBe(false);
+    const id = "00000000-0000-4000-8000-000000000001";
+    value = { requests: [{ id, scope: "personal", before: 12, done: true }] };
+    expect(control().resuming).toBe(true);
+    expect(control().notice).toBe("creation.clearHistoryUncertain");
+    value = { requests: [{ id, scope: "personal", before: "12" }] };
+    expect(control().resuming).toBe(false);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
 });

@@ -4,7 +4,7 @@ import {
 } from "../creation/integration/file-document-revisions.js";
 import { CreationError } from "../creation/contracts.js";
 import { recoverKnowledgeOutput } from "../knowledge/integration/output-recovery.js";
-import { PersonalContent } from "../creative/personal.js";
+import { PersonalContent } from "./personal-content.js";
 import { creationDocumentImages, projectCreationDocuments } from "../creation/integration/document-port.js";
 import { createNativeCreationFeature } from "../creation/integration/bootstrap.js";
 import { createNativeKnowledgeFeature } from "../knowledge/integration/bootstrap.js";

@@ -3,8 +3,8 @@ import { createServer } from "node:http";
 import { randomUUID, createHash } from "node:crypto";
 import { sourceStageFixture } from "../support/source-staging.js";
 import { sourceIngestionFixture } from "../support/source-provider.js";
-import { sourceUploadRequest } from "../../src/server/http/source-upload-body.js";
-import { verifyRequestBody } from "../../src/server/request-bytes.js";
+import { sourceUploadRequest } from "../../src/server/package-sources/http-body.js";
+import { verifyRequestBody } from "../../src/server/security/request-bytes.js";
 
 test("actual HTTP uploads stream after reservation and authenticated forwarding verifies the complete body before accepting an original", async () => {
   const f = await sourceStageFixture(),

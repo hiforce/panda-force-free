@@ -1,3 +1,5 @@
+// @ts-check
+
 // Owns this element type; identity, transactions and lifecycle belong to the caller.
 /** @param {Pick<import("./types.js").ConversationRendererServices, "activityPort" | "mutations" | "reviewPort" | "viewUpdates" | "sideTasksPort">} services */
 export function createActivityMessageRenderer({ activityPort, mutations, reviewPort, viewUpdates, sideTasksPort }) {

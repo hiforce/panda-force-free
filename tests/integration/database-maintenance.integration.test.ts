@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { randomUUID, createHash } from "node:crypto";
-import { DatabaseManagementState, type StoredDatabaseOperation } from "../../src/server/database/management/state.js";
-import { startDatabaseMaintenance } from "../../src/server/database/maintenance.js";
+import {
+  DatabaseManagementState,
+  type StoredDatabaseOperation,
+} from "../../src/server/application/database/management/state.js";
+import { startDatabaseMaintenance } from "../../src/server/application/database/maintenance.js";
 
 test("the real maintenance shell gates business readiness and wires host capability recovery", async () => {
   const root = await mkdtemp(join(tmpdir(), "pf-maintenance-http-")),

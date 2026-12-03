@@ -1,7 +1,7 @@
-import { BUILD_ENGINES } from "../builds/engines.js";
+import { BUILD_ENGINES } from "../build-protocol/engines.js";
 import { validTemplateSnapshot } from "../presentation/template-snapshot.js";
 import { validateSiteThemeProfile } from "../presentation/theme-profile.js";
-import type { PublicationFormat } from "../publishing/content.js";
+import { PUBLICATION_FORMATS } from "../publication-protocol/formats.js";
 import {
   PACKAGE_LIMITS,
   PluginPackageError,
@@ -17,7 +17,6 @@ import { pluginExportPermissions, pluginExports } from "./exports.js";
 
 const labelFields = ["name", "description", "labels"];
 const supportedPermissions: PackagePermission[] = ["content:site-themes", "content:templates", "build:theme-code"];
-const formats: PublicationFormat[] = ["html", "plain", "x-post", "x-thread", "x-article", "wechat", "toutiao"];
 function label(input: Record<string, unknown>): PackageLabel {
   const result: PackageLabel = {
     name: packageText(input.name, 120),
@@ -109,8 +108,8 @@ function template(value: unknown, id: string, version: string): PackageChannelTe
   if (
     !Array.isArray(input.formats) ||
     !input.formats.length ||
-    input.formats.length > formats.length ||
-    input.formats.some((item) => !formats.includes(item)) ||
+    input.formats.length > PUBLICATION_FORMATS.length ||
+    input.formats.some((item) => !PUBLICATION_FORMATS.includes(item)) ||
     new Set(input.formats).size !== input.formats.length
   )
     throw new PluginPackageError("invalidPackage");

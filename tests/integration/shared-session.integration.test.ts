@@ -141,12 +141,21 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
     expect(health.appServerMode).toBe("shared");
     expect((await fetch(`${base}/api/rpc`, { method: "POST", body: "{}" })).status).toBe(401);
     const browserEvents: any[] = [];
-    browser = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
-    browser.on("message", (raw) => browserEvents.push(JSON.parse(String(raw))));
-    await new Promise<void>((resolve, reject) => {
-      browser!.once("open", resolve);
-      browser!.once("error", reject);
-    });
+    const connectBrowser = async () => {
+      browser = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
+      browser.on("message", (raw) => browserEvents.push(JSON.parse(String(raw))));
+      await new Promise<void>((resolve, reject) => {
+        browser!.once("open", resolve);
+        browser!.once("error", reject);
+      });
+    };
+    await connectBrowser();
+    const browserReceived = (text: string) =>
+      browserEvents.some(
+        (e) =>
+          e.payload?.method === "item/started" &&
+          e.payload.params?.item?.content?.some((part: { text?: string }) => part.text === text),
+      );
     const rpc = async (method: string, params: any) => {
       const result = await fetch(`${base}/api/rpc`, {
         method: "POST",
@@ -156,11 +165,17 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
       if (result.type === "rpc/error") throw new Error(result.error);
       return result.result;
     };
-    // Opening history must subscribe even when canAcceptDirectInput lets the
-    // browser send without an explicit resume.
+    // Opening active history subscribes before the browser submits any input,
+    // including native versions that omit canAcceptDirectInput.
     const opened = await rpc("host/thread/history", { threadId: thread.id });
     expect(opened.thread.id).toBe(thread.id);
-    expect(opened.thread.canAcceptDirectInput).toBe(true);
+    expect(opened.thread.status?.type === "active" || opened.thread.canAcceptDirectInput === true).toBe(true);
+    await nativeRpc("turn/steer", {
+      threadId: thread.id,
+      expectedTurnId: turn.id,
+      input: [{ type: "text", text: "SSH adds guidance after history opens" }],
+    });
+    await waitFor(() => browserReceived("SSH adds guidance after history opens"));
     const steer = await rpc("turn/steer", {
       threadId: thread.id,
       pandaPrepareInput: true,
@@ -173,18 +188,6 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
         (e) =>
           e.method === "item/started" &&
           e.params?.item?.content?.some((c: any) => c.text === "PandaForce adds guidance"),
-      ),
-    );
-    await nativeRpc("turn/steer", {
-      threadId: thread.id,
-      expectedTurnId: turn.id,
-      input: [{ type: "text", text: "SSH adds guidance too" }],
-    });
-    await waitFor(() =>
-      browserEvents.some(
-        (e) =>
-          e.payload?.method === "item/started" &&
-          e.payload.params?.item?.content?.some((c: any) => c.text === "SSH adds guidance too"),
       ),
     );
     browser.close();
@@ -200,8 +203,8 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
       input: [{ type: "text", text: "SSH continues after PandaForce closes" }],
     });
     await startPandaForce();
-    // A fresh PandaForce connection can send to SSH's loaded thread without a resume
-    // or event subscription. Large journals must use this same fast path.
+    await connectBrowser();
+    // The restarted connection rejoins the loaded thread without returning its journal.
     const prepared = await rpc("thread/resume", { threadId: thread.id, excludeTurns: true, pandaPrepareInput: true });
     expect(prepared.thread.id).toBe(thread.id);
     expect(prepared.pandaAlreadyLoaded).toBe(true);
@@ -214,6 +217,12 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
     expect(legacyPrepared.pandaAlreadyLoaded).toBe(true);
     const unflaggedPrepared = await rpc("thread/resume", { threadId: thread.id, excludeTurns: true });
     expect(unflaggedPrepared.pandaAlreadyLoaded).toBe(true);
+    await nativeRpc("turn/steer", {
+      threadId: thread.id,
+      expectedTurnId: turn.id,
+      input: [{ type: "text", text: "SSH adds guidance after the browser rejoins" }],
+    });
+    await waitFor(() => browserReceived("SSH adds guidance after the browser rejoins"));
     const fastSteer = await rpc("turn/steer", {
       threadId: thread.id,
       expectedTurnId: turn.id,
@@ -245,6 +254,7 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
     await nativeRpc("thread/queue/delete", { threadId: thread.id, queuedSubmissionId: queued.queuedSubmission.id });
     await rpc("turn/interrupt", { threadId: thread.id, turnId: next.turn.id });
   } finally {
+    provider.closeAllConnections();
     browser?.terminate();
     native?.terminate();
     for (const request of pending.values()) request.reject(new Error("Test finished"));
@@ -252,9 +262,11 @@ test("PandaForce and an SSH-style client share active input, events, and daemon 
     for (const child of [panda, daemon])
       if (child) {
         child.kill("SIGTERM");
-        await child.exited;
+        if (!(await Promise.race([child.exited.then(() => true), Bun.sleep(3500).then(() => false)]))) {
+          child.kill("SIGKILL");
+          await child.exited;
+        }
       }
-    provider.closeAllConnections();
     await new Promise<void>((resolve) => provider.close(() => resolve()));
     rmSync(home, { recursive: true, force: true });
   }

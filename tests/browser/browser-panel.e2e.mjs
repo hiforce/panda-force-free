@@ -80,6 +80,17 @@ for (const viewport of [
       frameSandbox: document.querySelector("#browserFrame").getAttribute("sandbox"),
     };
   });
+  const failedNavigation = await page.evaluate((url) => {
+    document.querySelector("#browserUrl").value = url;
+    document.querySelector("#browserAddressForm").requestSubmit();
+    document.querySelector("#browserFrame").dispatchEvent(new Event("error"));
+    return {
+      timeoutCleared: globalThis.__pandaForceDebug.browserState.loadTimer === null,
+      tone: document.querySelector("#browserStatus").dataset.tone,
+      busy: document.querySelector("#browserFrameShell").getAttribute("aria-busy"),
+    };
+  }, first);
+  qualityAssert.deepEqual(failedNavigation, { timeoutCleared: true, tone: "error", busy: "false" });
   results.push({ ...result, emptyExternalHidden, errors });
   await page.close();
 }

@@ -1,5 +1,5 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 export interface WorkspaceTool {
   id: string;

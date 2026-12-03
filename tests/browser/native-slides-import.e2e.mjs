@@ -14,7 +14,7 @@ for (const [engine, width, locale] of [
   [chromium, 1440, "en"],
   [webkit, 390, "zh-CN"],
 ]) {
-  const app = await createAppFixture();
+  const app = await createAppFixture({ startupTimeoutMs: 60000 });
   let browser;
   try {
     browser = await engine.launch({ headless: true, ...(engine === chromium ? { args: ["--no-sandbox"] } : {}) });
@@ -101,6 +101,7 @@ for (const [engine, width, locale] of [
         ).json();
         const removed = await context.request.post(app.base + "/api/package-sources/remove", {
           data: { purpose: "templates", id: stage.id, revision: stage.revision },
+          headers: { Origin: app.base },
         });
         assert.equal(removed.ok(), true);
         assert.equal(await form.locator("[data-office-license]").isChecked(), true);

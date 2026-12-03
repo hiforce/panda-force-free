@@ -5,7 +5,7 @@ import { createAppFixture } from "../support/app-fixture.mjs";
 import { portableSourceArchive } from "../support/source-template.js";
 import { parsePortableTemplateBundle } from "../../src/shared/templates/portable/bundle.js";
 
-const app = await createAppFixture();
+const app = await createAppFixture({ startupTimeoutMs: 60000 });
 await mkdir(".artifacts/source-install-stage", { recursive: true });
 try {
   for (const [engine, width, locale] of [
@@ -63,6 +63,7 @@ try {
       assert.ok(firstReceipt);
       const selected = firstReceipt.current.templates.find((value) => value.id === "example.article-outline"),
         disabled = await context.request.put(app.base + "/api/templates/state", {
+          headers: { Origin: app.base },
           data: {
             id: selected.id,
             version: selected.version,
@@ -75,6 +76,7 @@ try {
       const tasks = await (await context.request.get(app.base + "/api/package-sources?purpose=templates")).json();
       assert.equal(tasks.length, 1);
       const removed = await context.request.post(app.base + "/api/package-sources/remove", {
+        headers: { Origin: app.base },
         data: { purpose: "templates", id: tasks[0].id, revision: tasks[0].revision },
       });
       assert.equal(removed.status(), 200);

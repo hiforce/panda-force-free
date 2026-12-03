@@ -1,7 +1,38 @@
 import type { CreationRequest, CreationTaskView } from "../../shared/creation/contracts.js";
 import { creationApi, CreationApiError } from "./api.js";
-import type { CreationDraft } from "./drafts.js";
-import { CreationDrafts, restoreCreationDraft } from "./drafts.js";
+import type { CreationDraft } from "../creation-drafts/store.js";
+import { CreationDrafts, restoreCreationDraft } from "../creation-drafts/store.js";
+
+export function creationPanelDraft(
+  saved: CreationDraft | null,
+  projectId: string,
+  profileId: string | null,
+  parentId: string | null,
+): CreationDraft {
+  if (saved && (!saved.pending || saved.pending.projectId === projectId)) return saved;
+  return { prompt: "", profileId: profileId ?? "", parentId, selections: [], skillsVersion: 2, pending: null };
+}
+
+export function creationPanelRequest(
+  { prompt, profileId, runtimeId, model, effort, parentId, selections }: CreationDraft,
+  destination: Pick<CreationRequest, "projectId" | "treeVersion" | "locale" | "outputType">,
+): CreationRequest {
+  return {
+    prompt,
+    profileId,
+    runtimeId,
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    parentId,
+    selections,
+    outputType: destination.outputType,
+    dialogue: true,
+    id: crypto.randomUUID(),
+    projectId: destination.projectId,
+    treeVersion: destination.treeVersion,
+    locale: destination.locale,
+  };
+}
 
 /** An ambiguous POST retains its exact request. Late acknowledgements cannot replace a newer browser draft. */
 export class CreationSubmission {

@@ -1,4 +1,4 @@
-import { storage, STORAGE_KEYS } from "../../storage.js";
+import { storage, STORAGE_KEYS } from "../../core/storage.js";
 import { isRecord } from "../../../shared/records.js";
 import type { FrozenTreeCommand, TreeIntent } from "./tree-api.js";
 import type { TreeRecovery } from "./tree-session.js";

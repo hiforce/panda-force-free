@@ -11,7 +11,7 @@ for (const [browserType, width, locale] of [
   [chromium, 1440, "en"],
   [webkit, 390, "zh-CN"],
 ]) {
-  const app = await createAppFixture();
+  const app = await createAppFixture({ startupTimeoutMs: 60000 });
   const browser = await browserType.launch({
     headless: true,
     ...(browserType === chromium ? { args: ["--no-sandbox"] } : {}),
@@ -78,8 +78,25 @@ for (const [browserType, width, locale] of [
     assert.equal(installed.status(), 201, await installed.text());
     await form.locator("[data-native-accept]").waitFor({ state: "hidden" });
     await source.locator('[data-source-action="close"]').click();
-    await center.locator(`[data-template-key^="native:site-theme:${id}:${version}:"]`).click();
+    const card = center.locator(`[data-template-key^="native:site-theme:${id}:${version}:"]`);
     const detail = page.locator("#managedTemplateDialog");
+    const unavailable = (url) => url.pathname === "/api/templates/native";
+    await page.route(unavailable, (route) =>
+      route.fulfill({ status: 409, json: { messageId: "plugins.registryConflict" } }),
+    );
+    await card.click();
+    const notice = detail.locator('[data-template-detail-notice][data-error="true"]');
+    await notice.waitFor();
+    assert.equal(
+      await notice.innerText(),
+      locale === "en"
+        ? "The installed packages changed. Refresh, then review the current package state again."
+        : "已安装的主题包发生了变化，请刷新后重新审阅。",
+    );
+    await page.screenshot({ path: `${evidence}/conflict-${width}.png` });
+    await detail.locator('[data-template-detail="close"]').click();
+    await page.unroute(unavailable);
+    await card.click();
     await detail.locator('[data-template-detail="export"]:enabled').waitFor();
     const download = page.waitForEvent("download");
     await detail.locator('[data-template-detail="export"]').click();

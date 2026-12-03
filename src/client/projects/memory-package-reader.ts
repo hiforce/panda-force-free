@@ -7,11 +7,11 @@ import type {
 import { memoryMaterialPreview, memoryMaterialPreviewTextBytes } from "../../shared/project-memory/materials.js";
 import { creativeFileExtension } from "../../shared/creative/file-types.js";
 import { escapeHtml } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { bindPagedPreview, slidePreviewView } from "../creative/slides-preview.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { bindPagedPreview, slidePreviewView } from "../ui/paged-preview.js";
 import { documentPreview } from "../documents/preview.js";
-import { request } from "../http-client.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
+import { request } from "../core/http-client.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 
 export function memoryMaterialUrls(path: string, packageId: string, materialId: string, file: MemoryMaterialFile) {
   const query = new URLSearchParams({ package: packageId, id: materialId, digest: file.digest, name: file.name });

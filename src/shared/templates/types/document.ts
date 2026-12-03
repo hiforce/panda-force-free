@@ -1,14 +1,7 @@
 import type { PortableTemplateTypeAdapter, DocumentLayoutTemplate } from "./contracts.js";
 import { PortableTemplateError, templateAssert } from "../portable/errors.js";
-import {
-  templateField,
-  templateList,
-  templateObject,
-  templateText,
-  templateChoice,
-  templateUnique,
-} from "../portable/validation.js";
-import { documentTemplateValues } from "./document-values.js";
+import { templateObject, templateText } from "../portable/validation.js";
+import { documentTemplateFields, documentTemplateValues, validateDocumentPlaceholders } from "./document-values.js";
 import type { PortableTemplateManifest } from "../portable/contracts.js";
 
 export const documentLayoutTemplateAdapter: PortableTemplateTypeAdapter = Object.freeze<PortableTemplateTypeAdapter>({
@@ -18,24 +11,9 @@ export const documentLayoutTemplateAdapter: PortableTemplateTypeAdapter = Object
   parse(value, manifest): DocumentLayoutTemplate {
     const input = templateObject(value, ["syntax", "contentSlots", "content", "instructions"]);
     templateAssert(input.syntax === "markdown");
-    const contentSlots = templateList(
-      input.contentSlots,
-      (value) => {
-        const slot = templateObject(value, ["id", "kind", "default"]);
-        return {
-          id: templateField(slot.id),
-          kind: templateChoice(slot.kind, ["rich-text", "plain-text"]),
-          default: templateText(slot.default, 64000, true),
-        };
-      },
-      64,
-    );
-    templateUnique(contentSlots, (item) => item.id);
-    templateAssert(contentSlots.every((slot) => !manifest.parameters.some((parameter) => parameter.id === slot.id)));
-    const content = templateText(input.content, 256000, true),
-      allowed = new Set([...contentSlots.map((slot) => slot.id), ...manifest.parameters.map((item) => item.id)]);
-    for (const match of content.matchAll(/\{\{([^{}]*)\}\}/g)) templateAssert(allowed.has(match[1]!), "invalidPayload");
-    templateAssert(!content.replace(/\{\{[^{}]*\}\}/g, "").includes("{{"), "invalidPayload");
+    const { contentSlots, allowed } = documentTemplateFields(input.contentSlots, manifest);
+    const content = templateText(input.content, 256000, true);
+    validateDocumentPlaceholders(content, allowed, "invalidPayload");
     return {
       kind: "document",
       syntax: "markdown",

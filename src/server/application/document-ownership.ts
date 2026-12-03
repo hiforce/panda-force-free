@@ -5,7 +5,7 @@ import { creationDocumentArchive } from "../creation/integration/document-archiv
 import { ownershipCreationDocuments } from "../creation/integration/ownership-documents.js";
 import { creationFileDocuments } from "../creation/integration/file-document-revisions.js";
 import type { CreationDocumentPort } from "../creation/integration/document-port.js";
-import type { PersonalContent } from "../creative/personal.js";
+import type { PersonalContent } from "./personal-content.js";
 import type { ApplicationDocuments } from "./documents.js";
 import type { ApplicationProjects } from "./projects.js";
 

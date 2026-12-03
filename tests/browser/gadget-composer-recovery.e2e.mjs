@@ -4,7 +4,19 @@ import { chromium } from "playwright";
 import { createAppFixture } from "../support/app-fixture.mjs";
 const out = ".artifacts/gadget-composer-repair";
 await mkdir(out, { recursive: true });
-const app = await createAppFixture();
+const app = await createAppFixture({
+  applicationCreation: true,
+  models: [
+    {
+      id: "gpt-fixture",
+      model: "gpt-fixture",
+      isDefault: true,
+      displayName: "Fixture model",
+      defaultReasoningEffort: "medium",
+      supportedReasoningEfforts: [{ reasoningEffort: "medium" }],
+    },
+  ],
+});
 const projects = app.legacyProject({ name: "Product research", code: "product-research" }).projects;
 const project = projects[0];
 const browser = await chromium.launch();
@@ -14,6 +26,19 @@ try {
   await context.request.post(app.base + "/api/system/database/selection", {
     data: { driver: "sqlite" },
     headers: { Origin: app.base },
+  });
+  await context.addInitScript(() => {
+    const read = Storage.prototype.getItem,
+      save = Storage.prototype.setItem;
+    const unavailable = (key) => key === "panda-force-creation-tab" || key.startsWith("panda-force-creation:");
+    Storage.prototype.getItem = function (key) {
+      if (unavailable(key)) throw new DOMException("Draft storage unavailable", "SecurityError");
+      return read.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (unavailable(key)) throw new DOMException("Draft storage unavailable", "SecurityError");
+      return save.call(this, key, value);
+    };
   });
   const page = await context.newPage(),
     errors = [];
@@ -25,7 +50,9 @@ try {
   });
   let warmed = 0,
     reads = 0,
-    submissions = 0;
+    canContribute = false;
+  const submissions = [];
+  let pauseCapability;
   await page.route("**/gadget-document.bundle.js*", async (route) => {
     warmed++;
     await transfer;
@@ -33,21 +60,27 @@ try {
   });
   await page.route("**/api/creative-assets/capabilities?*", async (route) => {
     reads++;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    await route.fulfill({ status: 200, json: { contribute: false } });
+    if (pauseCapability) await pauseCapability;
+    else await new Promise((resolve) => setTimeout(resolve, 150));
+    await route.fulfill({ status: 200, json: { contribute: canContribute } });
   });
-  page.on("request", (request) => {
-    if (request.method() === "POST" && /\/document-creations$/.test(new URL(request.url()).pathname)) submissions++;
+  await page.route("**/document-creations", (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    submissions.push(route.request().postDataJSON());
+    return submissions.length === 1 ? route.abort("failed") : route.continue();
   });
   await page.goto(app.base);
   await page.locator("[data-gw=customize]:enabled").waitFor();
   await page.locator('[data-gadget-type-id="system.composer"] [role="status"]').waitFor();
+  const coldDraft = "Keep the draft while optional tools download";
+  await page.locator("#gadgetDocumentPrompt").fill(coldDraft);
   await page.locator('[data-wb="route"][data-route="tasks"]:visible').first().click();
   release();
   assert.equal(await page.locator(".gadget-document-form").count(), 0);
   await page.locator('[data-wb="route"][data-route="workspace"]:visible').first().click();
   await page.locator("[data-gd-skills]:enabled").waitFor();
   assert(warmed >= 1);
+  assert.equal(await page.locator("#gadgetDocumentPrompt").inputValue(), coldDraft);
   assert.equal(reads, 0);
   await page.locator("#gadgetDocumentPrompt").fill("Preserve my brief when changing the destination");
   await page.locator("[data-gd-project]").click();
@@ -69,13 +102,29 @@ try {
   });
   await page.waitForFunction(() => document.querySelector("[data-gd-start]")?.getAttribute("aria-busy") === "false");
   assert.equal(reads, 1, "Repeated submits share one permission check");
-  assert.equal(submissions, 0);
+  assert.equal(submissions.length, 0);
   assert.equal(await page.locator("[data-gd-retry]").isVisible(), false);
   assert.equal(
     await page.locator("[data-gd-notice]").innerText(),
     "You cannot create documents here. Choose another destination.",
   );
   assert(await page.locator("[data-gd-skills]").isEnabled());
+  let resumeCapability;
+  pauseCapability = new Promise((resolve) => {
+    resumeCapability = resolve;
+  });
+  const permissionRequest = page.waitForRequest("**/api/creative-assets/capabilities?*");
+  await page.locator("[data-gd-start]").click();
+  await permissionRequest;
+  await page.locator(".creation-dialog[open]").waitFor();
+  await page.keyboard.press("Escape");
+  resumeCapability();
+  pauseCapability = undefined;
+  await page.locator(".creation-dialog[open]").waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.querySelector("[data-gd-start]")?.getAttribute("aria-busy") === "false");
+  assert.equal(submissions.length, 0);
+  assert.equal(await page.locator("[data-gd-status]").isVisible(), false);
+
   await page.locator("[data-gd-skills]").click();
   await page.locator(".creation-skill-browser[open]").waitFor();
   await page.keyboard.press("Escape");
@@ -95,6 +144,26 @@ try {
   await page.screenshot({ path: out + "/project-menu-mobile.png" });
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.locator("#gadgetDocumentPrompt").fill("Preserve my brief when changing the destination");
+  await page.locator("[data-gd-skills]").click();
+  await skillPicker.locator("[data-skill-id=software-prd]").click();
+  await skillPicker.locator("footer [data-skill-browser-close]").click();
+  await page.locator("[data-selected-skill=software-prd]").waitFor();
+  // The dialog loads in another bundle. It must see the selected skill and retry the exact pending request.
+  canContribute = true;
+  await page.locator("[data-gd-start]").click();
+  const dialog = page.locator(".creation-dialog[open]");
+  await dialog.locator('[data-creation-notice][data-error="true"]').waitFor();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].prompt, "Preserve my brief when changing the destination");
+  assert.equal(submissions[0].selections[0].id, "software-prd");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("[data-gd-skills]").isDisabled(), true);
+  await page.locator("[data-gd-start]").click();
+  await dialog.locator("[data-creation-state]").first().waitFor();
+  assert.equal(submissions.length, 2);
+  assert.deepEqual(submissions[0], submissions[1]);
+  await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
   await writeFile(
     out + "/recovery-results.json",
@@ -104,9 +173,12 @@ try {
         project: !!project,
         permissionDeniedBlocksSubmission: true,
         reads,
-        submissions,
+        submissions: submissions.length,
         staleModuleCannotMountAfterNavigation: true,
         destinationKeepsBrief: true,
+        draftHandoffWithoutBrowserStorage: true,
+        retryRetainsPendingRequest: true,
+        cancelledPermissionReadDoesNotSubmit: true,
         keyboard: true,
         mobile: true,
       },

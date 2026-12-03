@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { isIP } from "node:net";
-import { CredentialCipher } from "../../connections/credentials/cipher.js";
-import { FileCredentialKey, initializeCredentialKey } from "../../connections/credentials/file-key.js";
+import { CredentialCipher } from "../../security/crypto/cipher.js";
+import { FileCredentialKey, initializeCredentialKey } from "../../security/crypto/file-key.js";
 import { serverTranslator } from "../../i18n/messages.js";
 import { escapeHtml } from "../../../shared/html.js";
 import { AccountError, type LocalUserRepository } from "./contracts.js";

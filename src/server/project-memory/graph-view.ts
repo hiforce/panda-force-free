@@ -1,5 +1,5 @@
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
-import type { HarnessMetadata } from "../harness/ports.js";
+import type { RecordStore } from "../storage-records/contracts.js";
 import { projectSemanticGraph } from "./graph/projection.js";
 import type { ProjectMemoryEvidence } from "./evidence.js";
 import { projectMemories } from "./projection.js";
@@ -12,7 +12,7 @@ export type MemoryGraphViewOptions = NonNullable<Parameters<typeof readMemoryTer
 /** Projects authorized memory evidence into the browsable graph. */
 export class ProjectMemoryGraphView {
   constructor(
-    private readonly metadata: Pick<HarnessMetadata, "transaction">,
+    private readonly metadata: Pick<RecordStore, "transaction">,
     private readonly evidence: ProjectMemoryEvidence,
   ) {}
 

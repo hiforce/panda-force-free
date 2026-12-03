@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { createSampleExecutorHttp } from "../support/site-sample-http.js";
 import { siteSampleDefinition } from "../support/site-sample-fixture.js";
 import type { TemplateDraft } from "../../src/shared/plugins/library.js";
@@ -18,26 +19,14 @@ test("website samples authenticate, recover through executor transport and feed 
       return { PANDA_FORCE_BUILD_EXECUTOR_URL: executor.url, PANDA_FORCE_BUILD_EXECUTOR_TOKEN_FILE: path };
     },
   });
-  const cookies = new Map<string, string>();
+  const http = authenticatedHttp(app.base);
   async function call<T = Record<string, unknown>>(
     path: string,
     body?: unknown,
     method = body === undefined ? "GET" : "POST",
     origin?: string,
   ) {
-    const response = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": "application/json",
-        ...(origin ? { origin } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
+    const response = await http.request(path, body, method, { origin: origin ?? app.base });
     return { status: response.status, body: (await response.json()) as T };
   }
   async function completed(id: string) {
@@ -50,7 +39,8 @@ test("website samples authenticate, recover through executor transport and feed 
     expect((await call("/api/site-samples")).status).toBe(401);
     await call("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
     expect((await call("/api/site-samples")).status).toBe(403);
-    await call("/api/auth/setup", { username: "fixture-owner" });
+    expect((await call("/api/auth/setup", { username: "fixture-owner" })).status).toBe(200);
+    await http.chooseSQLiteIfNeeded();
     const source = { kind: "catalog", engine: "hexo", reference: "panda.reader@1.0.0" },
       id = randomUUID();
     expect((await call("/api/site-samples", { id, source }, "POST", "https://another.example")).status).toBe(401);
@@ -69,9 +59,7 @@ test("website samples authenticate, recover through executor transport and feed 
     expect(done.theme.id).toBe("panda.reader");
     expect(JSON.stringify(done)).not.toContain(executor.token);
     expect(JSON.stringify(done)).not.toContain(app.dir);
-    const artifact = await fetch(app.base + `/api/site-samples/preview/${id}/index.html`, {
-      headers: { cookie: [...cookies.values()].join("; ") },
-    });
+    const artifact = await http.request(`/api/site-samples/preview/${id}/index.html`);
     expect(artifact.status).toBe(200);
     expect(artifact.headers.get("content-security-policy")).toContain("sandbox");
     const html = await artifact.text();

@@ -1,22 +1,16 @@
-import {
-  notificationHref,
-  notificationKey,
-  type NotificationCategory,
-  type NotificationItem,
-} from "../../shared/notifications/contracts.js";
+import { notificationHref, type NotificationItem } from "../../shared/notifications/contracts.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { busyIndicator } from "../busy-indicator.js";
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { localizeAttribute, localizeText, setMessageHtml, setOpaqueText } from "../i18n.js";
+import { busyIndicator } from "../ui/busy-indicator.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { localizeAttribute, localizeText, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 
-export type NotificationMode = "preview" | "history" | "detail";
-export interface NotificationViewState {
-  mode: NotificationMode;
-  entries: NotificationItem[];
-  detail?: NotificationItem;
+import { NotificationContentView, type NotificationContentState } from "./content-view.js";
+
+export type { NotificationMode } from "./content-view.js";
+
+export interface NotificationViewState extends NotificationContentState {
   intentLabel?: MessageId;
-  direct(entry: NotificationItem): boolean;
   unread: number;
   page: number;
   hasNext: boolean;
@@ -24,14 +18,6 @@ export interface NotificationViewState {
   error?: MessageId;
 }
 type Icon = Parameters<typeof codexIcon>[0];
-const kinds = {
-  notice: ["notifications.notice", "bell"],
-  document: ["creative.document", "file"],
-  image: ["creative.image", "image"],
-  slides: ["creative.slides", "monitor"],
-  video: ["creative.video", "play"],
-  web: ["creative.website", "globe"],
-} satisfies Record<NotificationCategory, [MessageId, Icon]>;
 
 function button(icon?: Icon) {
   const element = document.createElement("button");
@@ -43,7 +29,6 @@ function button(icon?: Icon) {
 export class NotificationCenterView {
   readonly trigger = button("bell");
   readonly dialog = document.createElement("dialog");
-  readonly list = document.createElement("ol");
   private readonly badge = document.createElement("span");
   private readonly heading = document.createElement("h2");
   private readonly close = button("x");
@@ -59,16 +44,13 @@ export class NotificationCenterView {
   private readonly footer = document.createElement("footer");
   private readonly pagination = document.createElement("div");
   private readonly page = document.createElement("span");
-  private readonly detail = document.createElement("section");
-  private readonly detailTitle = document.createElement("h3");
-  private readonly detailMeta = document.createElement("div");
-  private readonly description = document.createElement("p");
-  private signature = "";
+  private readonly content: NotificationContentView;
 
   constructor(
     private readonly t: Translate,
     actions: {
       preview(): void;
+      closed(): void;
       all(): void;
       back(): void;
       page(delta: -1 | 1): void;
@@ -77,6 +59,7 @@ export class NotificationCenterView {
       retry(): void;
     },
   ) {
+    this.content = new NotificationContentView(t, actions.entry);
     this.trigger.id = "notificationCenterButton";
     this.trigger.className = "icon-button notification-center-button";
     this.trigger.setAttribute("aria-haspopup", "dialog");
@@ -102,12 +85,6 @@ export class NotificationCenterView {
     this.busy.className = "notification-center-busy";
     setMessageHtml(this.busy, busyIndicator);
     this.busy.setAttribute("role", "status");
-    this.list.className = "notification-center-list";
-    this.list.setAttribute("role", "list");
-    this.detail.className = "notification-detail";
-    this.detailMeta.className = "notification-detail-meta";
-    this.description.className = "notification-description";
-    this.detail.append(this.detailTitle, this.detailMeta, this.description);
     this.pagination.className = "notification-center-pages";
     this.previous.dataset.notificationsPrevious = "";
     this.next.dataset.notificationsNext = "";
@@ -122,7 +99,7 @@ export class NotificationCenterView {
     this.link.dataset.notificationsLink = "";
     this.link.rel = "noopener noreferrer";
     this.footer.append(this.all, this.pagination, this.delivery, this.link);
-    this.dialog.append(header, this.busy, this.notice, this.retry, this.list, this.detail, this.footer);
+    this.dialog.append(header, this.busy, this.notice, this.retry, this.content.list, this.content.detail, this.footer);
     document.body.append(this.dialog);
 
     this.trigger.onclick = actions.preview;
@@ -133,12 +110,9 @@ export class NotificationCenterView {
     this.previous.onclick = () => actions.page(-1);
     this.next.onclick = () => actions.page(1);
     this.delivery.onclick = actions.deliver;
-    this.list.onclick = (event) => {
-      const row = (event.target as Element).closest<HTMLButtonElement>("[data-notification-key]");
-      const item = this.entries.find((entry) => row?.dataset.notificationKey === notificationKey(entry));
-      if (item) actions.entry(item);
-    };
     this.dialog.addEventListener("close", () => {
+      if (this.dialog.open) return;
+      actions.closed();
       this.trigger.setAttribute("aria-expanded", "false");
       if (!document.querySelector("dialog[open]")) this.trigger.focus();
     });
@@ -151,7 +125,18 @@ export class NotificationCenterView {
     window.addEventListener("resize", this.position);
   }
 
-  private entries: NotificationItem[] = [];
+  get isOpen() {
+    return this.dialog.open;
+  }
+
+  get scrollTop() {
+    return this.content.list.scrollTop;
+  }
+
+  set scrollTop(value: number) {
+    this.content.list.scrollTop = value;
+  }
+
   private readonly position = () => {
     const rect = this.trigger.getBoundingClientRect();
     this.dialog.style.setProperty("--notification-anchor-top", `${Math.round(rect.bottom + 6)}px`);
@@ -168,24 +153,12 @@ export class NotificationCenterView {
     this.focus();
   }
   focus(key?: string) {
-    const target = key ? this.list.querySelector<HTMLElement>(`[data-notification-key="${CSS.escape(key)}"]`) : null;
+    const target = key ? this.content.findRow(key) : null;
     (target ?? this.heading).focus({ preventScroll: true });
   }
   closeDialog() {
     this.dialog.close();
   }
-  private timestamp(entry: NotificationItem, full = false) {
-    const time = document.createElement("time");
-    time.dateTime = new Date(entry.createdAt).toISOString();
-    time.textContent = new Intl.DateTimeFormat(
-      document.documentElement.lang || "en",
-      full
-        ? { dateStyle: "long", timeStyle: "short" }
-        : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
-    ).format(entry.createdAt);
-    return time;
-  }
-
   render(state: NotificationViewState) {
     const { mode, unread, loading, error } = state;
     this.dialog.dataset.notificationsView = mode;
@@ -202,6 +175,20 @@ export class NotificationCenterView {
     localizeText(this.all, "notifications.viewAll", undefined, this.t);
     localizeText(this.page, "notifications.page", { number: state.page }, this.t);
     localizeText(this.retry, "common.retry", undefined, this.t);
+    this.renderFooter(state);
+    this.busy.hidden = !loading;
+    this.back.hidden = mode === "preview";
+    this.retry.hidden = !error;
+    const notice = error || (!loading && mode !== "detail" && !state.entries.length ? "notifications.empty" : null);
+    this.notice.hidden = !notice;
+    if (notice) localizeText(this.notice, notice, undefined, this.t);
+
+    const focus = this.content.render(state);
+    if (focus) this.focus(focus);
+  }
+
+  private renderFooter(state: NotificationViewState) {
+    const { mode, loading } = state;
     const action = state.detail?.action;
     const href = mode === "detail" && action?.type === "link" ? notificationHref(action.href) : null;
     if (href && action?.type === "link") {
@@ -212,82 +199,14 @@ export class NotificationCenterView {
     } else this.link.removeAttribute("href");
     this.link.hidden = !href;
     if (state.intentLabel) localizeText(this.delivery, state.intentLabel, undefined, this.t);
-    this.busy.hidden = !loading;
-    this.back.hidden = mode === "preview";
-    this.detail.hidden = mode !== "detail";
-    this.list.hidden = mode === "detail" || !state.entries.length;
     this.all.hidden = mode !== "preview";
     this.delivery.hidden = mode !== "detail" || action?.type !== "intent" || !state.intentLabel;
     this.pagination.hidden = mode !== "history" || !(state.page > 1 || state.hasNext);
     this.footer.hidden = this.all.hidden && this.delivery.hidden && this.link.hidden && this.pagination.hidden;
     this.previous.disabled = state.page <= 1 || loading;
     this.next.disabled = !state.hasNext || loading;
-    this.retry.hidden = !error;
-    const notice = error || (!loading && mode !== "detail" && !state.entries.length ? "notifications.empty" : null);
-    this.notice.hidden = !notice;
-    if (notice) localizeText(this.notice, notice, undefined, this.t);
-
-    this.entries = state.entries;
-    if (state.detail) {
-      const [label, icon] = kinds[state.detail.category ?? "notice"] ?? kinds.notice;
-      const type = document.createElement("span");
-      const stamp = this.timestamp(state.detail, true);
-      this.detailTitle.textContent = state.detail.title || this.t("notifications.ready");
-      localizeText(type, label, undefined, this.t);
-      const picture = document.createElement("span");
-      picture.className = "notification-row-icon";
-      setMessageHtml(picture, codexIcon(icon));
-      this.detailMeta.replaceChildren(picture, type, stamp);
-      this.description.hidden = !state.detail.description;
-      setOpaqueText(this.description, state.detail.description ?? "");
-    }
-    const signature = JSON.stringify([state.entries, document.documentElement.lang, mode]);
-    if (signature === this.signature) return;
-    this.signature = signature;
-    const focus = (document.activeElement as HTMLElement)?.dataset.notificationKey;
-    const scroll = this.list.scrollTop;
-    this.list.replaceChildren(
-      ...state.entries.map((entry) => this.row(entry, mode === "preview" && state.direct(entry))),
-    );
-    this.list.scrollTop = scroll;
-    if (focus && !this.list.hidden) this.focus(focus);
   }
 
-  private row(entry: NotificationItem, direct: boolean) {
-    const row = document.createElement("li");
-    const action = button();
-    const [label, icon] = kinds[entry.category ?? "notice"] ?? kinds.notice;
-    action.className = "notification-row";
-    action.dataset.notificationKey = notificationKey(entry);
-    action.dataset.unread = String(entry.readAt === null);
-    const picture = document.createElement("span");
-    picture.className = "notification-row-icon";
-    setMessageHtml(picture, codexIcon(icon));
-    const text = document.createElement("span");
-    text.className = "notification-row-copy";
-    const title = document.createElement("strong");
-    title.textContent = entry.title || this.t("notifications.ready");
-    title.title = title.textContent;
-    const type = document.createElement("span");
-    localizeText(type, label, undefined, this.t);
-    text.append(title, type);
-    const side = document.createElement("span");
-    side.className = "notification-row-aside";
-    const mark = document.createElement("span");
-    mark.className = "notification-row-dot";
-    if (entry.readAt === null) {
-      const unread = document.createElement("span");
-      unread.className = "sr-only";
-      localizeText(unread, "notifications.new", undefined, this.t);
-      mark.append(unread);
-    }
-    const arrow = document.createElement("span");
-    setMessageHtml(arrow, codexIcon(direct ? "arrowUpRight" : "chevronRight"));
-    side.append(mark, this.timestamp(entry), arrow);
-    action.append(picture, text, side);
-    row.append(action);
-    return row;
-  }
   dispose() {
     window.removeEventListener("resize", this.position);
     this.trigger.remove();

@@ -13,18 +13,20 @@ interface ScopedCreationRendering {
   call(call: ApplicationToolCall): Promise<ApplicationToolResult>;
 }
 
+export interface CreationRenderContext {
+  task: CreationTaskSpec;
+  input: CreationInputSnapshot;
+  signal: AbortSignal;
+  readNativeFile?(filename: string): Promise<Buffer>;
+  execution(call: ApplicationToolCall): CreationExecution;
+  active(call: ApplicationToolCall): Promise<void>;
+  assert(call: ApplicationToolCall): Promise<CreationExecution>;
+}
+
 /** Renderers receive one application-owned task and the current execution fence, never a model-selected owner. */
 export interface CreationRendering {
   available(): Promise<readonly import("../../../shared/creation/contracts.js").CreationOutputType[]>;
   nativeImage?(owner: string, runtimeId: string, model: string): Promise<boolean>;
   capabilities?(owner: string, runtime: HarnessRuntimeView): Promise<HarnessCreationCapabilities>;
-  open(context: {
-    task: CreationTaskSpec;
-    input: CreationInputSnapshot;
-    signal: AbortSignal;
-    readNativeFile?(filename: string): Promise<Buffer>;
-    execution(call: ApplicationToolCall): CreationExecution;
-    active(call: ApplicationToolCall): Promise<void>;
-    assert(call: ApplicationToolCall): Promise<CreationExecution>;
-  }): ScopedCreationRendering | Promise<ScopedCreationRendering>;
+  open(context: CreationRenderContext): ScopedCreationRendering | Promise<ScopedCreationRendering>;
 }

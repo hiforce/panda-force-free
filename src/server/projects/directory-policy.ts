@@ -2,8 +2,9 @@ import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../shared/records.js";
-import { harnessId } from "../../shared/harness/presentation.js";
-import { ProjectError } from "./catalog.js";
+import type { RpcRequest } from "../../shared/rpc-types.js";
+import { harnessId } from "../../shared/engine/session-reference.js";
+import { ProjectError } from "./catalog-values.js";
 import type { ProjectSnapshot, ProjectVisibility } from "../../shared/engine/types.js";
 
 /** Browser visibility is independent of engine sandbox permissions and never relocates native history. */
@@ -33,12 +34,13 @@ export class ProjectDirectoryPolicy {
       return false;
     }
   }
-  remember(value: unknown): boolean {
+  remember(value: unknown, update = true): boolean {
     if (isRecord(value) && typeof value.id === "string" && this.protectedSession(value.id, value)) return false;
     if (this.allowExternal) return true;
     if (!isRecord(value) || typeof value.id !== "string") return false;
-    this.sessions.delete(value.id);
+    if (update) this.sessions.delete(value.id);
     if (!this.allowsPath(value.cwd)) return false;
+    if (!update) return true;
     this.sessions.set(value.id, String(value.cwd));
     while (this.sessions.size > 10000) this.sessions.delete(this.sessions.keys().next().value!);
     return true;
@@ -78,7 +80,12 @@ export class ProjectDirectoryPolicy {
     if (params.cwd !== undefined && !this.allowsPath(params.cwd))
       throw new ProjectError(403, "projects.errorDirectoryOutsideRoot");
   }
-  async list(method: string, value: unknown, getSession: (id: string) => Promise<unknown>): Promise<unknown> {
+  async list(
+    method: string,
+    value: unknown,
+    getSession: (id: string) => Promise<unknown>,
+    isCurrent?: () => boolean,
+  ): Promise<unknown> {
     if (["thread/list", "thread/loaded/list"].includes(method) && isRecord(value) && Array.isArray(value.data))
       value = {
         ...value,
@@ -104,7 +111,7 @@ export class ProjectDirectoryPolicy {
           continue;
         }
       }
-      if (this.remember(session)) data.push(entry);
+      if (this.remember(session, isCurrent?.() ?? true)) data.push(entry);
     }
     return { ...value, data };
   }
@@ -187,4 +194,16 @@ export class ProjectDirectoryPolicy {
       return { ...input, ...this.visibility(input as unknown as ProjectVisibility) };
     return input;
   }
+}
+
+export function projectSessionRequest(
+  request: RpcRequest,
+  policy: Pick<ProjectDirectoryPolicy, "list">,
+  getSession: (id: string) => Promise<unknown>,
+  observe: () => { isCurrent(): boolean },
+): RpcRequest {
+  return async (method, params) => {
+    const observation = observe();
+    return policy.list(method, await request(method, params), getSession, () => observation.isCurrent());
+  };
 }

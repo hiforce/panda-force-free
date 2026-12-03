@@ -9,12 +9,13 @@ import {
   getBrowserI18n,
   localizeText,
   localizeAttribute,
-} from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+} from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { creationApiFor, CreationApiError } from "./api.js";
-import { storage, STORAGE_KEYS } from "../storage.js";
+import { storage, STORAGE_KEYS } from "../core/storage.js";
 import { aggregateCreationActivity, type ActivityTask } from "./activity-model.js";
 import { CreationHistoryControl } from "./history-control.js";
+import { readCreationActivityCache } from "./session-snapshots.js";
 import { creationRecordTitle } from "./record-view.js";
 import { creationRecordView } from "./record-view.js";
 
@@ -55,10 +56,9 @@ export class CreationActivity {
   ) {
     host.classList.add("creation-activity");
     this.cacheKey = STORAGE_KEYS.creationSnapshotFor(identity, "list");
-    const cached = storage.getSessionJson(this.cacheKey, null);
-    if (cached && Date.now() - cached.at < 300000 && Array.isArray(cached.tasks))
-      this.tasks = aggregateCreationActivity(cached.tasks);
-    if (cached && Number.isSafeInteger(cached.before)) this.historyBefore = cached.before;
+    const cached = readCreationActivityCache(identity);
+    if (cached && Date.now() - cached.at < 300000) this.tasks = aggregateCreationActivity(cached.tasks);
+    this.historyBefore = cached?.before ?? 0;
     this.history = new CreationHistoryControl(
       identity,
       () => {

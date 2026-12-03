@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { createSessionDiscovery, directoryKey } from "../../src/server/conversation/discovery.js";
-import { createSessionDirectoryIndex } from "../../src/client/session-directory-index.js";
+import { createSessionDirectoryIndex } from "../../src/client/projects/session-directory-index.js";
 
-import { sessionFolderTree } from "../../src/client/sidebar-session-folders.js";
-import { createSessionListHistory } from "../../src/client/session-list-history.js";
+import { sessionFolderTree } from "../../src/client/sidebar/folders.js";
+import { createSessionListHistory } from "../../src/client/conversation-history/discovery.js";
 test("directory browsing keeps full paths distinct and combines directory and text filters", async () => {
   const rows = [
     { id: "one", name: "Invoices", cwd: "/alpha/shop/" },
@@ -72,6 +72,26 @@ test("invalidating a directory read cannot publish its stale response", async ()
   resolveFirst({ directories: [{ path: "/stale", count: 1 }], nextCursor: null });
   expect((await old)[0].path).toBe("/fresh");
   expect(await index.read()).toBe(fresh);
+});
+
+test("directory refresh stops at its retry budget without fetching pages from invalidated snapshots", async () => {
+  const cursors: string[] = [];
+  let churn = true;
+  const index = createSessionDirectoryIndex({
+    directories: async (cursor = "") => {
+      cursors.push(cursor);
+      if (churn && cursors.length <= 6) {
+        index.invalidate();
+        return { directories: [{ path: "/stale", count: 10 }], nextCursor: cursor ? null : "stale-page" };
+      }
+      return { directories: [{ path: "/fresh", count: 1 }], nextCursor: null };
+    },
+  });
+  await expect(index.read()).rejects.toMatchObject({ messageId: "sessions.directoryLoadFailed" });
+  expect(cursors).toEqual(["", "", ""]);
+  churn = false;
+  expect(await index.read()).toEqual([{ path: "/fresh", count: 1, unassignedCount: 1 }]);
+  expect(cursors).toEqual(["", "", "", ""]);
 });
 
 test("directory counts use actual assigned session IDs and cannot hide an unassigned session", async () => {

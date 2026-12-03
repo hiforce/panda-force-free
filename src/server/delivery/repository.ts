@@ -12,6 +12,7 @@ import { initializePublicationSchema } from "./storage/schema.js";
 import { PublicationLeases, type PublicationLease } from "./storage/leases.js";
 import { PublicationEffects } from "./storage/effects.js";
 import { PublicationSnapshots } from "./storage/snapshots.js";
+import type { SitePublicationRecords, SitePublicationJobs } from "./site-storage-port.js";
 export type { PublicationLease } from "./storage/leases.js";
 
 const terminal = (phase: string) => ["published", "failed", "cancelled"].includes(phase);
@@ -27,7 +28,7 @@ type JobRow = {
 };
 
 /** Frozen bytes are transactionally pinned until a terminal outcome. The bounded store works without a queue service. */
-export class PublicationRepository {
+export class PublicationRepository implements SitePublicationRecords, SitePublicationJobs {
   private leases: PublicationLeases;
   private effects: PublicationEffects;
   private snapshots: PublicationSnapshots;

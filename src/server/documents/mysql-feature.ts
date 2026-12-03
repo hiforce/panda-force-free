@@ -1,3 +1,4 @@
+import type { MySQLReader } from "../database/mysql-transaction-session.js";
 import { documentApplication } from "./application.js";
 import type { MetadataStore } from "../../shared/async-value.js";
 import type { SQL } from "bun";
@@ -6,7 +7,7 @@ import { builtinSiteThemes, type SiteThemeCatalog } from "../../shared/presentat
 import { createMySQLDocumentStorage } from "./mysql-storage.js";
 import { DocumentSourceReader } from "./source-reader.js";
 import { DocumentImageIngestion } from "./ingestion/images.js";
-import { MySQLDocumentIngestion } from "./ingestion/mysql-service.js";
+import { DocumentIngestion } from "./ingestion/service.js";
 import { MySQLDocumentService } from "./mysql-service.js";
 import { MySQLDocumentAssets } from "./mysql-assets.js";
 import { MySQLDocumentLanguages } from "./mysql-languages.js";
@@ -16,8 +17,8 @@ import { MySQLDocumentPlacements } from "./placements/mysql-service.js";
 import { MySQLProjectDocumentNavigation } from "./navigation/mysql-service.js";
 import { MySQLDocumentSpaceSnapshots } from "./mysql-space-snapshot.js";
 import { documentRoutes } from "./routes.js";
-import { mysqlProjectLibraryRoutes } from "./mysql-library-routes.js";
-import { mysqlDocumentPlacementRoutes } from "./placements/mysql-routes.js";
+import { projectLibraryRoutes } from "./library-routes.js";
+import { documentPlacementRoutes } from "./placements/routes.js";
 import { projectDocumentTreeRoutes } from "./navigation/routes.js";
 import { sourceImagePolicy } from "./source-profile/image-policy.js";
 import { assertOwnershipVisible } from "./ownership/record.js";
@@ -30,7 +31,7 @@ export function createMySQLDocumentFeature(options: {
   themes?: MetadataStore<SiteThemeCatalog>;
   stateRoot: string;
   allowedRoots: string[];
-  requireProject(id: string): unknown;
+  requireProject(id: string, reader?: MySQLReader): unknown;
 }) {
   const storage = options.storage ?? createMySQLDocumentStorage(options.sql),
     { session, spaces, documents } = storage,
@@ -44,7 +45,7 @@ export function createMySQLDocumentFeature(options: {
   };
   const assets = new MySQLDocumentAssets(storage.assets, join(options.stateRoot, "data", "document-assets"), detail),
     profiles = new MySQLDocumentSourceProfiles(spaces, sources, storage.profiles, options.requireProject);
-  const ingestion = new MySQLDocumentIngestion(
+  const ingestion = new DocumentIngestion(
     sources,
     spaces,
     new DocumentImageIngestion(assets),
@@ -96,9 +97,9 @@ export function createMySQLDocumentFeature(options: {
     snapshots: new MySQLDocumentSpaceSnapshots(session, service, placements),
     routes: [
       ...documentRoutes(documentApplication(service, assets, languages, profiles)),
-      ...mysqlProjectLibraryRoutes(library),
+      ...projectLibraryRoutes(library),
       ...projectDocumentTreeRoutes(navigation),
-      ...mysqlDocumentPlacementRoutes(placements),
+      ...documentPlacementRoutes(placements),
     ],
     close() {},
   };

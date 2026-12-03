@@ -4,38 +4,43 @@ import { unzipSync } from "fflate";
 import sharp from "sharp";
 import { createSiteBuildFixture } from "../support/site-build-fixture.mjs";
 import { waitFor } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 
 test("site build routes freeze saved revisions and owned images, survive restart, and keep output private", async () => {
   const f = await createSiteBuildFixture(),
-    app = f.app;
+    app = f.app,
+    http = authenticatedHttp(app.base);
   const call = async (path: string, method = "GET", body?: unknown, headers = {}) => {
     const response =
       path === "/api/projects" && method === "POST"
         ? Response.json(f.app.legacyProject(body), { status: 201 })
-        : await fetch(app.base + path, {
-            method,
-            headers: { ...app.headers, "Content-Type": "application/json", ...headers },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          });
+        : await http.request(path, body, method, { origin: app.base, ...headers });
     return { status: response.status, body: await response.json() };
   };
   try {
     expect((await fetch(app.base + "/api/site-builds/availability")).status).toBe(401);
+    const login = await call("/api/auth/login", "POST", { username: "fixture-owner", password: "visibility-test" });
+    expect(login.status).toBeLessThan(300);
+    if (login.body.migrationRequired)
+      expect((await call("/api/auth/setup", "POST", { username: "fixture-owner" })).status).toBeLessThan(300);
+    const database = await http.json<{ initialChoiceRequired: boolean }>("/api/system/database");
+    if (database.initialChoiceRequired)
+      expect((await call("/api/system/database/selection", "POST", { driver: "sqlite" })).status).toBeLessThan(300);
     expect((await call("/api/site-builds/availability")).body.state).toBe("ready");
     const catalog = (await call("/api/projects")).body;
     const project = (
       await call("/api/projects", "POST", { code: "builds", name: "Builds", revision: catalog.revision })
     ).body.projects[0];
-    const space = (
-      await call("/api/document-spaces", "POST", {
-        projectId: project.id,
-        name: "Site",
-        code: "site",
-        engine: "hexo",
-        sourceMode: "managed",
-        locale: "en",
-      })
-    ).body.space;
+    const createdSpace = await call("/api/document-spaces", "POST", {
+      projectId: project.id,
+      name: "Site",
+      code: "site",
+      engine: "hexo",
+      sourceMode: "managed",
+      locale: "en",
+    });
+    expect(createdSpace.status).toBe(201);
+    const space = createdSpace.body.space;
     const source = (
       await call("/api/documents", "POST", {
         spaceId: space.id,
@@ -48,11 +53,11 @@ test("site build routes freeze saved revisions and owned images, survive restart
     const picture = await sharp({ create: { width: 10, height: 10, channels: 3, background: "blue" } })
       .png()
       .toBuffer();
-    const upload = await fetch(
-      app.base +
-        "/api/document-assets?" +
-        new URLSearchParams({ document: source.document.id, name: "original image.png" }),
-      { method: "POST", headers: app.headers, body: picture },
+    const upload = await http.request(
+      "/api/document-assets?" + new URLSearchParams({ document: source.document.id, name: "original image.png" }),
+      picture,
+      "POST",
+      { origin: app.base },
     );
     const asset = (await upload.json()).asset;
     const saved = (
@@ -117,14 +122,12 @@ test("site build routes freeze saved revisions and owned images, survive restart
     const finished = (await call("/api/site-builds/detail?id=" + request.id)).body;
     expect(finished.logs).toContain("Fixture build completed");
     expect(finished.build.sources[0].revisionId).toBe(saved.revision.id);
-    const preview = await fetch(app.base + `/api/site-builds/preview/${request.id}/index.html`, {
-      headers: app.headers,
-    });
+    const preview = await http.request(`/api/site-builds/preview/${request.id}/index.html`);
     expect(preview.status).toBe(200);
     expect(preview.headers.get("content-security-policy")).toContain("sandbox;");
     expect(await preview.text()).not.toContain("parent.__unsafeBuild");
     expect((await fetch(app.base + `/api/site-builds/preview/${request.id}/index.html`)).status).toBe(401);
-    const downloaded = await fetch(app.base + `/api/site-builds/download?id=${request.id}`, { headers: app.headers });
+    const downloaded = await http.request(`/api/site-builds/download?id=${request.id}`);
     expect(downloaded.headers.get("content-disposition")).toContain("attachment;");
     const files = unzipSync(new Uint8Array(await downloaded.arrayBuffer()));
     expect(files["index.html"]).toBeDefined();

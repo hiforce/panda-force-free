@@ -9,7 +9,7 @@ import {
   DatabaseManagementState,
   type StoredDatabaseOperation,
   type StoredDatabasePlan,
-} from "../../src/server/database/management/state.js";
+} from "../../src/server/application/database/management/state.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { mysqlModelModule } from "../../src/server/database/mysql-model.js";
 import { mysqlDataMigrationModule } from "../../src/server/database/modules/migrations.js";
@@ -18,9 +18,9 @@ import {
   executeApplicationMigration,
   migrationUnitsFingerprint,
   type ApplicationMigrationUnit,
-} from "../../src/server/database/migration/coordinator.js";
+} from "../../src/server/application/database/migration/coordinator.js";
 import { captureFrozenSQLiteSource } from "../../src/server/database/migration/snapshot.js";
-import { assertApplicationDatabaseActivation } from "../../src/server/database/migration/activation.js";
+import { assertApplicationDatabaseActivation } from "../../src/server/application/database/migration/activation.js";
 import { readApplicationDatabaseConfig, type ApplicationDatabaseConfig } from "../../src/server/database/config.js";
 
 const fixture = process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE;
@@ -150,6 +150,7 @@ test.skipIf(!fixture)(
             }),
         },
       ];
+      let connections = 0;
       const options = {
         state,
         operationId: id,
@@ -157,7 +158,10 @@ test.skipIf(!fixture)(
         runtimeBindings: new Set(["fixtures"]),
         current: { schema: 1, driver: "sqlite" } as const,
         units,
-        connect: async () => new SQL({ ...c, database: schema, adapter: "mysql", max: 3 }),
+        connect: async () => {
+          connections++;
+          return new SQL({ ...c, database: schema, adapter: "mysql", max: 3 });
+        },
         prepare: async (directory: string) => {
           captures++;
           return {
@@ -176,6 +180,21 @@ test.skipIf(!fixture)(
       expect(Number((await sql`SELECT count(*) n FROM panda_force_fixture`)[0].n)).toBe(100);
       expect((await sql`SELECT state FROM panda_force_database_installation WHERE id=1`)[0].state).toBe("staging");
       expect(await readApplicationDatabaseConfig(root)).toEqual({ schema: 1, driver: "sqlite" });
+      await state.write("plans", planId, {
+        ...plan,
+        config: { ...plan.config, mysql: { ...plan.config.mysql, tls: { mode: "verify" } } },
+      });
+      const drifted = await executeApplicationMigration(options);
+      expect(drifted).toMatchObject({
+        id,
+        status: "failed",
+        error: { code: "migrationTargetChanged" },
+        target: plan.public.target,
+      });
+      expect(connections).toBe(1);
+      expect(captures).toBe(1);
+      expect(Number((await sql`SELECT count(*) n FROM panda_force_fixture`)[0].n)).toBe(100);
+      await state.write("plans", planId, plan);
       const complete = await executeApplicationMigration(options);
       expect(complete.status).toBe("complete");
       expect(complete.modules[0]?.rows).toBe(205);

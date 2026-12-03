@@ -1,9 +1,9 @@
-import { harnessId } from "../../shared/harness/presentation.js";
+import { harnessId } from "../../shared/engine/session-reference.js";
 import type { SessionSummary, ProjectSnapshot } from "../../shared/engine/types.js";
 import type { ProjectDirectoryPolicy } from "./directory-policy.js";
-import { ProjectError } from "./catalog.js";
+import { ProjectError } from "./catalog-values.js";
 
-import type { ProjectSessionBinding } from "./session-membership.js";
+import type { ProjectSessionBinding } from "../conversation-history/session-membership.js";
 
 export interface ManagedProjectSessions<Context> {
   get(context: Context, id: string): Promise<SessionSummary>;

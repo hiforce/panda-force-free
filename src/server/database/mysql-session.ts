@@ -1,64 +1,69 @@
 import type { SQL } from "bun";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { consistentMySQLRead } from "./consistent-read.js";
 import { mysqlInteger } from "./mysql-model.js";
-/** Native metadata facets share one reserved transaction. The composition root selects a trusted, application-owned mutex and numeric columns. */
+import { MySQLTransactionSession, type MySQLReader, type MySQLRow } from "./mysql-transaction-session.js";
+
+export type BorrowMySQLReader = <T>(read: (reader?: MySQLReader) => T) => T;
+
+interface MySQLSessionOptions {
+  mutexTable: string;
+  numericColumns?: readonly string[];
+  transactionConnection?: <T>(work: (sql: SQL) => Promise<T>) => Promise<T>;
+  readConnection?: BorrowMySQLReader;
+}
+
+/** Publication metadata shares a write fence and can read committed state without acquiring it. */
 export class MySQLSession {
-  private current = new AsyncLocalStorage<SQL>();
-  private integerFields: ReadonlySet<string>;
-  private mutex: string;
-  constructor(
-    private pool: SQL,
-    private options: {
-      mutexTable: string;
-      numericColumns?: readonly string[];
-      transactionConnection?: <T>(work: (sql: SQL) => Promise<T>) => Promise<T>;
-    },
-  ) {
+  private readonly session: MySQLTransactionSession;
+  private readonly borrowRead: BorrowMySQLReader;
+
+  constructor(pool: SQL, options: MySQLSessionOptions) {
     if (!/^panda_force_[a-zA-Z0-9_]{1,52}$/.test(options.mutexTable)) throw Error("invalidDatabaseIdentifier");
-    this.mutex = "`" + options.mutexTable + "`";
-    this.integerFields = new Set(options.numericColumns ?? []);
-  }
-  async atomic<T>(work: () => Promise<T>): Promise<T> {
-    if (this.current.getStore()) return work();
-    const transaction =
-      this.options.transactionConnection ??
-      (<R>(work: (sql: SQL) => Promise<R>) => consistentMySQLRead(this.pool, work));
-    return transaction(async (sql) => {
-      await sql.unsafe(`INSERT INTO ${this.mutex}(id) VALUES(1) ON DUPLICATE KEY UPDATE id=id`);
-      await sql.unsafe(`SELECT id FROM ${this.mutex} WHERE id=1 FOR UPDATE`);
-      return this.current.run(sql, work);
+    const mutex = "`" + options.mutexTable + "`";
+    const integerFields = new Set(options.numericColumns ?? []);
+    this.borrowRead = options.readConnection ?? ((read) => read());
+    this.session = new MySQLTransactionSession(pool, {
+      beginWrite: options.transactionConnection ?? ((work) => consistentMySQLRead(pool, work)),
+      async lock(sql) {
+        await sql.unsafe(`INSERT INTO ${mutex}(id) VALUES(1) ON DUPLICATE KEY UPDATE id=id`);
+        await sql.unsafe(`SELECT id FROM ${mutex} WHERE id=1 FOR UPDATE`);
+      },
+      decode(row) {
+        return Object.fromEntries(
+          Object.entries(row).map(([key, value]) => [
+            key,
+            value !== null && (typeof value === "number" || typeof value === "bigint" || integerFields.has(key))
+              ? mysqlInteger(value)
+              : value,
+          ]),
+        );
+      },
     });
   }
-  private normalize<T>(row: Record<string, unknown>): T {
-    return Object.fromEntries(
-      Object.entries(row).map(([key, value]) => [
-        key,
-        value !== null && (typeof value === "number" || typeof value === "bigint" || this.integerFields.has(key))
-          ? mysqlInteger(value)
-          : value,
-      ]),
-    ) as T;
+
+  read<T>(work: () => T | Promise<T>): Promise<T> {
+    return this.borrowRead((reader) => this.session.snapshot(work, reader));
   }
-  async all<T = Record<string, unknown>>(statement: string, values: readonly unknown[] = []): Promise<T[]> {
-    const sql = this.current.getStore();
-    if (!sql) return this.atomic(() => this.all(statement, values));
-    const rows = await sql.unsafe(statement, [...values] as never[]);
-    return rows.map((row: Record<string, unknown>) => this.normalize<T>(row));
+
+  write<T>(work: () => T | Promise<T>): Promise<T> {
+    return this.session.transaction(work);
   }
-  async one<T = Record<string, unknown>>(statement: string, values: readonly unknown[] = []): Promise<T | null> {
-    return (await this.all<T>(statement, values))[0] ?? null;
+
+  all<T = MySQLRow>(statement: string, values: readonly unknown[] = []): Promise<T[]> {
+    return this.borrowRead((reader) => this.session.all<T>(statement, [...values], reader));
   }
-  async execute(
-    statement: string,
-    values: readonly unknown[] = [],
-  ): Promise<{ changes: number; lastInsertRowid: number }> {
-    const sql = this.current.getStore();
-    if (!sql) return this.atomic(() => this.execute(statement, values));
-    const result = await sql.unsafe(statement, [...values] as never[]);
-    return {
-      changes: mysqlInteger(result.affectedRows ?? 0),
-      lastInsertRowid: mysqlInteger(result.lastInsertRowid ?? 0),
-    };
+
+  one<T = MySQLRow>(statement: string, values: readonly unknown[] = []): Promise<T | null> {
+    return this.borrowRead((reader) => this.session.one<T>(statement, [...values], reader));
+  }
+
+  execute(statement: string, values: readonly unknown[] = []): Promise<{ changes: number; lastInsertRowid: number }> {
+    return this.session.transactionConnection(async (sql) => {
+      const result = await sql.unsafe(statement, [...values] as never[]);
+      return {
+        changes: mysqlInteger(result.affectedRows ?? 0),
+        lastInsertRowid: mysqlInteger(result.lastInsertRowid ?? 0),
+      };
+    });
   }
 }

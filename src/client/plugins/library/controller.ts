@@ -7,28 +7,33 @@ import type {
   TemplateRelease,
   TemplateDraftPreview,
 } from "../../../shared/plugins/library.js";
-import { pluginApi, PluginApiError } from "../api.js";
-import { packageReview } from "../views.js";
-import { setMessageHtml, errorText } from "../../i18n.js";
+import { PluginApiError } from "../api.js";
+import { setMessageHtml, errorText } from "../../i18n/index.js";
+import { ModalDialog } from "../../ui/modal-dialog.js";
 
 import { templateLibraryApi as api } from "./api.js";
 import { TemplateLibraryEditor } from "./editor.js";
 import { templateDefinition } from "./defaults.js";
-import { libraryFrame, libraryList, validationReport } from "./views.js";
+import {
+  hideLibrarySampleApproval,
+  libraryFrame,
+  libraryList,
+  showLibraryApproval,
+  validationReport,
+} from "./views.js";
 import { createLibrarySamplePreview } from "./sample-preview.js";
-import { readTemplateLibraryArchive } from "./import.js";
+import { createTemplateLibraryCommands, type LibraryOpening, type LibraryTask } from "./commands.js";
 
 /** Server state and working form state have separate owners; list refresh never replaces a dirty editor. */
 export function createTemplateLibrary(t: Translate, onClose: () => void, id = "templateLibraryDialog") {
-  const dialog = document.createElement("dialog");
-  dialog.id = id;
-  dialog.className = "package-dialog template-library-dialog";
-  document.body.append(dialog);
+  const modal = new ModalDialog("package-dialog template-library-dialog", { id });
+  const { element: dialog } = modal;
+  const titleId = id + "Title";
+  dialog.setAttribute("aria-labelledby", titleId);
   const get = <T extends HTMLElement>(query: string) => dialog.querySelector<T>(query)!;
   let epoch = 0,
     busy = false,
     dirty = false,
-    previous: Element | null = null,
     editor: TemplateLibraryEditor | null = null;
   let current: TemplateDraft | null = null,
     release: TemplateRelease | null = null,
@@ -77,7 +82,7 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
   function close(notify = true) {
     epoch++;
     samplePreview.clear();
-    dialog.close();
+    modal.close();
     dialog.replaceChildren();
     editor = null;
     current = null;
@@ -86,8 +91,7 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
     discard = null;
     selectedImport = null;
     dirty = false;
-    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-    previous = null;
+    modal.restoreFocus();
     if (notify) onClose();
   }
   function navigate(task: () => void) {
@@ -96,22 +100,23 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
     get("#libraryDiscard").hidden = false;
     get("#libraryDiscard").scrollIntoView({ block: "nearest" });
   }
-  async function run(task: (generation: number) => Promise<void>) {
+  async function run(task: LibraryTask) {
     if (busy || !dialog.open) return;
     busy = true;
     const generation = epoch;
+    const active = () => generation === epoch && dialog.open;
     controls();
     notice(t("plugins.working"));
     try {
-      await task(generation);
+      await task(active);
     } catch (error) {
-      if (generation === epoch)
+      if (active())
         notice(
           errorText(error instanceof PluginApiError ? error.payload : null, t, "plugins.packageUnavailable"),
           true,
         );
     } finally {
-      if (generation === epoch) {
+      if (active()) {
         busy = false;
         controls();
         importSelected();
@@ -123,24 +128,14 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
     const selected = selectedImport;
     selectedImport = null;
     if (selected.epoch !== epoch) return;
-    navigate(
-      () =>
-        void run(async (generation) => {
-          const definition = await readTemplateLibraryArchive(selected.file);
-          if (generation !== epoch) return;
-          const result = await api.save(definition, null);
-          if (generation !== epoch) return;
-          install(result.draft.definition, result.draft);
-          await refresh(generation);
-        }),
-    );
+    navigate(() => void run((active) => commands.importFile(selected.file, active)));
   }
   function list() {
     setMessageHtml(get("#libraryList"), libraryList(t, snapshot, get<HTMLInputElement>("#librarySearch").value));
   }
-  async function refresh(generation: number) {
+  async function refresh(active: LibraryOpening) {
     const next = await api.list();
-    if (generation !== epoch) return;
+    if (!active()) return;
     snapshot = next;
     list();
     notice("");
@@ -161,168 +156,50 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
     get("#libraryApproval").replaceChildren();
     get("#libraryPreview").replaceChildren();
     get("#libraryDeleteConfirm").hidden = true;
-    editor = new TemplateLibraryEditor(get("#libraryEditor"), t, changed, () => samplePreview.clear());
+    editor = new TemplateLibraryEditor(get("#libraryEditor"), t, changed, () => {
+      samplePreview.clear();
+      hideLibrarySampleApproval(get("#libraryApproval"));
+    });
     editor.mount(definition, selected);
     setMessageHtml(get("#libraryReport"), validationReport(t, current, release));
     controls();
   }
-  async function action(name: string, button: HTMLButtonElement, generation: number) {
-    if (name === "refresh") return refresh(generation);
-    if (name === "select") {
-      const result = await api.detail(button.dataset.id!);
-      if (generation === epoch) install(result.draft.definition, result.draft);
-      return;
-    }
-    if (name === "release") {
-      const result = await api.release(button.dataset.id!, button.dataset.version!);
-      if (generation === epoch) install(result.release.definition, null, result.release);
-      return;
-    }
-    if (name === "save") {
-      const result = await api.save(await editor!.value(), current);
-      if (generation !== epoch) return;
-      install(result.draft.definition, result.draft);
-      await refresh(generation);
-      return;
-    }
-    if (name === "preview" && current) {
-      await samplePreview.show(get("#libraryPreview"), current, editor!.selectedFixture);
-      if (generation !== epoch) return;
-      notice("");
-      return;
-    }
-    if (name === "review-sample" && current) {
-      const pinned = current,
-        selected = editor!.selectedFixture,
-        review = await pluginApi.review(pinned.definition.package);
-      if (generation !== epoch) return;
-      setMessageHtml(get("#libraryApproval"), packageReview(t, review, "librarySamplePackage"));
-      get<HTMLFormElement>("#librarySamplePackageApproval").onsubmit = (event) => {
-        event.preventDefault();
-        if (!get<HTMLInputElement>("#librarySamplePackageAccept").checked) return;
-        void run(async (generation) => {
-          await pluginApi.install(pinned.definition.package, review);
-          if (generation !== epoch) return;
-          get("#libraryApproval").replaceChildren();
-          await samplePreview.show(get("#libraryPreview"), pinned, selected);
-          if (generation === epoch) notice(t("plugins.sampleThemeReviewed"));
-        });
-      };
-      notice(t("plugins.readyForReview"));
-      return;
-    }
-    if (name === "baseline" && current && preview) {
-      if (preview.definitionDigest !== current.digest || preview.draftRevision !== current.revision)
-        throw new PluginApiError(409, { messageId: "plugins.libraryConflict" });
-      const result = await api.baseline(current, preview.fixtureId, preview.actualDigest!);
-      if (generation !== epoch) return;
-      install(result.draft.definition, result.draft);
-      await refresh(generation);
-      return;
-    }
-    if (name === "validate" && current) {
-      const showingPreview = Boolean(preview);
-      const result = await api.validate(current);
-      if (generation !== epoch) return;
-      current = result.draft;
-      setMessageHtml(get("#libraryReport"), validationReport(t, current, null));
-      if (showingPreview) await samplePreview.show(get("#libraryPreview"), current, editor!.selectedFixture);
-      if (generation !== epoch) return;
-      await refresh(generation);
-      return;
-    }
-    if (name === "fork") {
-      const version = get<HTMLInputElement>("#libraryNextVersion").value;
-      const result = release
-        ? await api.forkRelease(release.id, release.version, version)
-        : await api.fork(current!, version);
-      if (generation !== epoch) return;
-      install(result.draft.definition, result.draft);
-      await refresh(generation);
-      return;
-    }
-    if (name === "review" && current) {
-      const pinned = current,
-        review = await pluginApi.review(current.definition.package);
-      if (generation !== epoch) return;
-      setMessageHtml(
-        get("#libraryApproval"),
-        packageReview(t, review, "libraryPackage", "plugins.libraryConfirmArchive"),
-      );
-      get<HTMLFormElement>("#libraryPackageApproval").onsubmit = (event) => {
-        event.preventDefault();
-        if (!get<HTMLInputElement>("#libraryPackageAccept").checked) return;
-        void run(async (generation) => {
-          const result = await api.publish(pinned, review);
-          if (generation !== epoch) return;
-          install(result.release.definition, null, result.release);
-          await refresh(generation);
-          notice(t("plugins.libraryPublishedState"));
-        });
-      };
-      notice(t("plugins.readyForReview"));
-      return;
-    }
-    if (name === "export") {
-      const definition = release?.definition || (await editor!.value()),
-        blob = new Blob(
-          [
-            JSON.stringify(
-              {
-                schema: 1,
-                definition,
-                ...(release
-                  ? {
-                      release: {
-                        id: release.id,
-                        version: release.version,
-                        digest: release.digest,
-                        publishedAt: release.publishedAt,
-                      },
-                      verification: release.validation,
-                    }
-                  : {}),
-              },
-              null,
-              2,
-            ),
-          ],
-          { type: "application/json" },
-        );
-      const url = URL.createObjectURL(blob),
-        link = document.createElement("a");
-      link.href = url;
-      link.download = `${definition.package.manifest.id}-${definition.package.manifest.version}.template.json`;
-      link.hidden = true;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      notice("");
-      return;
-    }
-    if (name === "confirm-delete" && current) {
-      await api.remove(current);
-      if (generation !== epoch) return;
-      current = null;
-      release = null;
-      dirty = false;
-      preview = null;
-      editor = null;
-      get("#libraryContent").hidden = true;
-      get("#libraryEditorEmpty").hidden = false;
-      get("#libraryEditor").replaceChildren();
-      get("#libraryApproval").replaceChildren();
-      get("#libraryPreview").replaceChildren();
-      get("#libraryDeleteConfirm").hidden = true;
-      await refresh(generation);
-      return;
-    }
+  function removeSelection() {
+    current = null;
+    release = null;
+    dirty = false;
+    editor = null;
+    samplePreview.clear();
+    get("#libraryContent").hidden = true;
+    get("#libraryEditorEmpty").hidden = false;
+    get("#libraryEditor").replaceChildren();
+    get("#libraryApproval").replaceChildren();
+    get("#libraryDeleteConfirm").hidden = true;
   }
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    navigate(() => close());
+  function validateView(draft: TemplateDraft) {
+    current = draft;
+    get("#libraryApproval").replaceChildren();
+    const report = get("#libraryReport");
+    setMessageHtml(report, validationReport(t, draft, null));
+    dialog.scrollTop = 0;
+    get(".template-library-layout").scrollTop = 0;
+    get(".template-library-layout > main").scrollTop = 0;
+    report.querySelector("h3")?.scrollIntoView({ block: "nearest" });
+  }
+  const commands = createTemplateLibraryCommands(t, {
+    selection: () => ({ draft: current, release, editor, preview }),
+    install,
+    removeSelection,
+    refresh,
+    notice,
+    validateView,
+    showPreview: (draft, fixture) => samplePreview.show(get("#libraryPreview"), draft, fixture),
+    nextVersion: () => get<HTMLInputElement>("#libraryNextVersion").value,
+    showApproval: (kind, review, approve) => showLibraryApproval(get("#libraryApproval"), t, kind, review, approve),
+    clearApproval: () => get("#libraryApproval").replaceChildren(),
+    run,
   });
+  modal.interceptCancel(() => navigate(() => close()));
   dialog.addEventListener("click", (event) => {
     const button =
       event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-library-action]") : null;
@@ -348,7 +225,7 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
       return;
     }
     if (name === "new") return navigate(() => install(templateDefinition()));
-    const execute = () => void run((generation) => action(name, button, generation));
+    const execute = () => void run((active) => commands.execute(name, button, active));
     if (["select", "release"].includes(name)) navigate(execute);
     else execute();
   });
@@ -356,11 +233,10 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
     close,
     open(value?: PluginPackage) {
       close(false);
-      previous = document.activeElement;
       busy = false;
-      setMessageHtml(dialog, libraryFrame(t));
+      setMessageHtml(dialog, libraryFrame(t, titleId));
       if (window.matchMedia("(max-width:700px)").matches) get<HTMLDetailsElement>(".library-browser").open = false;
-      dialog.showModal();
+      modal.show();
       get<HTMLInputElement>("#librarySearch").oninput = list;
       get<HTMLInputElement>("#libraryImport").onchange = () => {
         const input = get<HTMLInputElement>("#libraryImport"),
@@ -370,9 +246,9 @@ export function createTemplateLibrary(t: Translate, onClose: () => void, id = "t
         input.value = "";
         importSelected();
       };
-      void run(async (generation) => {
-        await refresh(generation);
-        if (value && generation === epoch) install(templateDefinition(value));
+      void run(async (active) => {
+        await refresh(active);
+        if (value && active()) install(templateDefinition(value));
       });
     },
   };

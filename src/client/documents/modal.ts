@@ -1,31 +1,29 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, messageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, messageHtml, errorText } from "../i18n/index.js";
 
 import { DocumentApiError } from "./api.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
 
 /** Owns form and focus lifetime; feature navigation can close it without accepting a stale response. */
 export class DocumentModal {
-  readonly element = document.createElement("dialog");
+  readonly element: HTMLDialogElement;
+  private readonly modal: ModalDialog;
   private epoch = 0;
   private settle: (() => void) | null = null;
   constructor(
     private t: Translate,
     id = "documentDialog",
   ) {
-    this.element.id = id;
-    this.element.className = "workbench-dialog document-dialog";
-    document.body.append(this.element);
-    this.element.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      this.close();
-    });
+    this.modal = new ModalDialog("workbench-dialog document-dialog", { id });
+    this.element = this.modal.element;
+    this.modal.interceptCancel(() => this.close());
   }
   close() {
     this.epoch++;
     const settle = this.settle;
     this.settle = null;
-    this.element.close();
+    this.modal.close();
     this.element.replaceChildren();
     settle?.();
   }
@@ -51,7 +49,7 @@ export class DocumentModal {
     return new Promise((resolve) => {
       let result: T | null = null;
       this.settle = () => {
-        if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+        this.modal.restoreFocus();
         resolve(result);
       };
       form.onsubmit = async (event) => {
@@ -79,7 +77,7 @@ export class DocumentModal {
           button.disabled = !!options.canSubmit && !options.canSubmit();
         }
       };
-      this.element.showModal();
+      this.modal.show({ returnFocus: previous });
     });
   }
   get generation() {

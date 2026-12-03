@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import packageInfo from "../../package.json";
 import { existingApplicationPath, pandaEnvironment } from "./environment.js";
-import { defaultBrowseRoots } from "./path-utils.js";
+import { defaultBrowseRoots } from "./security/path-utils.js";
 import { productStateRoot } from "./state-root.js";
 import { inspectCompiledCdn } from "./http/cdn-policy.js";
 

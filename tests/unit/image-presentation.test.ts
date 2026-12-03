@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createLocalImagePresenter } from "../../src/server/workspace/image-presentation.js";
-import { itemImageReferences } from "../../src/client/rendering.js";
+import { itemImageReferences } from "../../src/client/conversation-presentation/markdown.js";
 
 test("history and notifications use saved image files without shipping base64 copies", () => {
   const root = mkdtempSync(join(tmpdir(), "image-presentation-"));

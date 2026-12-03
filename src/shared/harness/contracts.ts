@@ -74,6 +74,7 @@ export interface HarnessCatalog {
   runtimes: HarnessRuntimeView[];
   profiles: HarnessProfileView[];
   canManage: boolean;
+  creationScope?: string;
 }
 export interface HarnessPingResult {
   requestId: string;
@@ -195,6 +196,8 @@ export type HarnessErrorCode =
   | "notFound"
   | "forbidden"
   | "conflict"
+  | "creationRequestConflict"
+  | "creationAccountChanged"
   | "busy"
   | "unavailable"
   | "authentication"

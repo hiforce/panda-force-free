@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { bindDocumentEditorHost } from "../../src/client/documents/editor-bindings.js";
+import { bindDocumentEditorHost, DocumentEditorViewLifetime } from "../../src/client/documents/editor-bindings.js";
 
 function fixture() {
   const dom = new JSDOM(
@@ -113,5 +113,60 @@ test("editor action rejection is reported without leaking an unhandled asynchron
     expect((f.errors[0] as Error).message).toBe("rejected");
   } finally {
     f.close();
+  }
+});
+
+test("returning to the same editor ignores detached render callbacks and late mutation notifications", async () => {
+  const view = new DocumentEditorViewLifetime();
+  const dom = new JSDOM('<section></section><nav><button data-doc-action="restore">Restore</button></nav>');
+  try {
+    const host = dom.window.document.querySelector("section")!;
+    const toolbar = dom.window.document.querySelector("nav")!;
+    const effects: string[] = [];
+    let finishWrite!: () => void;
+    let failAction!: (error: Error) => void;
+    const actions = {
+      capture() {},
+      async save() {},
+      focus() {},
+      action: () => new Promise<never>((_, reject) => (failAction = reject)),
+      error: (error: unknown) => effects.push(String(error)),
+    };
+    const first = view.mount(host, actions, toolbar);
+    const chosen = view.selected();
+    const firstRender = view.rendered();
+    const latestRender = view.rendered();
+    expect(firstRender()).toBe(false);
+    expect(latestRender()).toBe(true);
+    expect(chosen()).toBe(true);
+    const completed = view.complete(
+      async () => {
+        await new Promise<void>((resolve) => (finishWrite = resolve));
+        effects.push("committed");
+      },
+      () => effects.push("old reader updated"),
+    );
+    toolbar.querySelector("button")!.click();
+    view.advance();
+    view.advance();
+    finishWrite();
+    failAction(new Error("old selection"));
+    await completed;
+    expect(chosen()).toBe(false);
+    expect(latestRender()).toBe(false);
+    expect(effects).toEqual(["committed"]);
+    await view.complete(
+      async () => {},
+      () => effects.push("current reader updated"),
+    );
+    toolbar.querySelector("button")!.click();
+    failAction(new Error("current selection"));
+    await Promise.resolve();
+    expect(effects).toEqual(["committed", "current reader updated", "Error: current selection"]);
+    view.mount(host, actions, toolbar);
+    expect(first.aborted).toBe(true);
+  } finally {
+    view.detach();
+    dom.window.close();
   }
 });

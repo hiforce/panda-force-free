@@ -1,6 +1,9 @@
+import { createFileContentServices } from "../../src/server/application/file-content.js";
 import { expect, test } from "bun:test";
 import { ProjectCatalog } from "../../src/server/projects/catalog.js";
 import { createContentAccess } from "../../src/server/content-access/integration/feature.js";
+import { createSQLiteContentAccessPersistence } from "../../src/server/content-access/storage/grants.js";
+import { DocumentFileProjects } from "../../src/server/documents/files/projects.js";
 import { scopedFileDocuments } from "../../src/server/content-access/integration/files.js";
 import { projectFileApiFixture } from "../support/project-file-api-fixture.js";
 import { projectKnowledgeMarkdown } from "../../src/server/project-content/paths.js";
@@ -9,6 +12,103 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ProjectContentCoordinator } from "../../src/server/project-content/coordinator.js";
+
+test("SQLite creator reservations participate in the project catalog transaction", async () => {
+  const catalog = new ProjectCatalog(":memory:");
+  const root = await mkdtemp(join(tmpdir(), "panda-creator-reservation-"));
+  const owner = "a".repeat(64);
+  const member = "b".repeat(64);
+  const project = "project-1";
+  try {
+    catalog.db.query("INSERT INTO projects VALUES('project-1','fixture','Fixture','',1,1)").run();
+    const persistence = createSQLiteContentAccessPersistence(catalog.db);
+    const requireProject = (id: string) => catalog.project(id);
+    const options = {
+      stateRoot: root,
+      projects: () => catalog.snapshot().projects,
+      requireProject,
+      documents: new DocumentFileProjects(root, requireProject),
+      owner: () => owner,
+      localAdministrator: () => owner,
+      ownerAllowed: () => true,
+    };
+    const report = (error: unknown) => {
+      throw error;
+    };
+    const feature = createContentAccess({ ...options, report, openPersistence: () => persistence }, {});
+    expect(() => feature.reserveCreator(owner, project, [member])).toThrow("invalidInput");
+    const reserve = () => feature.reserveCreator(owner, project, [member]);
+    expect(() =>
+      catalog.db.transaction(() => {
+        reserve();
+        expect(persistence.store.projectOwner?.(project)).toBe(owner);
+        throw new Error("Roll back the catalog reservation");
+      })(),
+    ).toThrow("Roll back the catalog reservation");
+    expect(persistence.store.projectOwner?.(project)).toBeNull();
+    expect(persistence.store.role(member, project)).toBeNull();
+    const asynchronousAdapter = createContentAccess(
+      {
+        ...options,
+        report,
+        openPersistence: () => ({
+          ...persistence,
+          catalogReservation: {
+            active: true,
+            reserveCreator: (id, project, time, members) => {
+              persistence.catalogReservation?.reserveCreator(id, project, time, members);
+              return Promise.resolve() as unknown as undefined;
+            },
+          },
+        }),
+      },
+      {},
+    );
+    expect(() => catalog.db.transaction(() => asynchronousAdapter.reserveCreator(owner, project, [member]))()).toThrow(
+      "invalidInput",
+    );
+    expect(persistence.store.projectOwner?.(project)).toBeNull();
+    catalog.db.transaction(reserve)();
+    expect(persistence.store.projectOwner?.(project)).toBe(owner);
+    expect(persistence.store.role(member, project)).toBe("contributor");
+  } finally {
+    catalog.db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("persistence initialization failures are reported and cross-project access fails closed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "panda-unavailable-access-"));
+  const owner = "a".repeat(64);
+  const failure = new Error("Cannot open membership store");
+  const reported: unknown[] = [];
+  const requireProject = () => {
+    throw new Error("Unavailable authorization must not read project data");
+  };
+  try {
+    const feature = createContentAccess(
+      {
+        openPersistence: () => {
+          throw failure;
+        },
+        stateRoot: root,
+        projects: () => [],
+        requireProject,
+        documents: new DocumentFileProjects(root, requireProject),
+        owner: () => owner,
+        localAdministrator: () => owner,
+        ownerAllowed: () => true,
+        report: (error) => reported.push(error),
+      },
+      {},
+    );
+    expect(reported).toEqual([failure]);
+    expect(() => feature.require(owner, "project-1")).toThrow("documents.unavailable");
+    expect(() => feature.require(owner, "personal")).not.toThrow();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("independent owner adapters queue reads of the same physical project instead of failing on ref-lock contention", async () => {
   const files = await projectFileApiFixture();
@@ -33,7 +133,7 @@ test("cached and previously opened file authorities cannot write after a project
     catalog.db.query("INSERT INTO projects VALUES('project-1','fixture-project','Fixture','',1,1)").run();
     const feature = createContentAccess(
         {
-          db: catalog.db,
+          openPersistence: () => createSQLiteContentAccessPersistence(catalog.db),
           stateRoot: root,
           projects: () => catalog.snapshot().projects,
           requireProject: (id) => catalog.project(id),
@@ -45,7 +145,11 @@ test("cached and previously opened file authorities cannot write after a project
         },
         {},
       ),
-      scoped = scopedFileDocuments({ root: files.root, assetRoot: files.assetRoot }, feature.require);
+      scoped = scopedFileDocuments(
+        createFileContentServices,
+        { root: files.root, assetRoot: files.assetRoot },
+        feature.require,
+      );
     await expect(feature.require(alice, "project-1")).rejects.toThrow();
     await feature.service.set(admin, { project: "project-1", owner: alice, role: "contributor", revision: 0 });
     const app = scoped(alice, "contribute"),
@@ -53,6 +157,8 @@ test("cached and previously opened file authorities cannot write after a project
       before = await repository.coordinator.view(async (view) => view.commit);
     expect((await feature.service.view(alice)).projects.map((p) => p.id)).toEqual(["project-1"]);
     await feature.service.set(admin, { project: "project-1", owner: alice, role: "reader", revision: 1 });
+    await expect(app.originals.metadata("project-1")).rejects.toMatchObject({ status: 404 });
+    await expect(app.creations.list("project-1")).rejects.toMatchObject({ status: 404 });
     expect(scoped(alice, "contribute")).toBe(app);
     await expect(app.projectContent.view("project-1", async () => null)).rejects.toMatchObject({
       code: "notFound",

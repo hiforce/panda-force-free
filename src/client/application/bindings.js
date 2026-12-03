@@ -1,6 +1,40 @@
-import { bindMessages } from "../i18n.js";
-import { renderAssistantMarkdown } from "../rendering.js";
-import { closestElement, findElement } from "./../dom.js";
+// @ts-check
+
+import { bindMessages } from "../i18n/index.js";
+import { renderAssistantMarkdown } from "../conversation-presentation/markdown.js";
+import { closestElement, findElement } from "../core/dom.js";
+
+/**
+ * @param {MouseEvent} e
+ * @param {Pick<Parameters<typeof assembleBindings>[0], "imagesPort" | "panelsPort" | "identityPort">} ports
+ */
+function openAttachment(e, { imagesPort, panelsPort, identityPort }) {
+  const target = e.target instanceof Element ? e.target : null,
+    image = closestElement("[data-image-src]", target);
+  if (image) {
+    e.preventDefault();
+    imagesPort.openImageViewer(
+      image.dataset.imageSrc || "",
+      image.dataset.imageTitle || findElement("img", image)?.alt || "Image",
+      image.dataset.imagePath || "",
+    );
+    return;
+  }
+  const citation = closestElement("a[data-file-reference]", target);
+  const path = citation?.dataset.fileReference;
+  if (!citation || !path) return;
+  e.preventDefault();
+  const reference = {
+    path,
+    lineStart: Number(citation.dataset.fileLineStart) || null,
+    lineEnd: Number(citation.dataset.fileLineEnd) || null,
+  };
+  dispatchEvent(new CustomEvent("panda-force:file-reference", { detail: reference }));
+  panelsPort.filePreview.open({
+    ...reference,
+    cwd: citation.dataset.fileCwd || identityPort.imageCwd(),
+  });
+}
 
 // Delegates global shell events after every feature interface has been assembled.
 /** @param {import("./ports.js").FeatureOptions<"i18n" | "$" | "workspacePreparation" | "state", "images" | "panels" | "localization" | "synchronization" | "sidebarLayout" | "usage" | "identity" | "models" | "settings" | "workbench" | "navigation", "bindings">} options */
@@ -35,32 +69,7 @@ export function assembleBindings({
     );
     localizationPort.refreshLocalizedRuntime();
 
-    document.addEventListener("click", (e) => {
-      const target = e.target instanceof Element ? e.target : null,
-        image = closestElement("[data-image-src]", target);
-      if (image) {
-        e.preventDefault();
-        imagesPort.openImageViewer(
-          image.dataset.imageSrc || "",
-          image.dataset.imageTitle || findElement("img", image)?.alt || "Image",
-          image.dataset.imagePath || "",
-        );
-        return;
-      }
-      const citation = closestElement("a[data-file-reference]", target);
-      if (!citation) return;
-      e.preventDefault();
-      const reference = {
-        path: citation.dataset.fileReference,
-        lineStart: Number(citation.dataset.fileLineStart) || null,
-        lineEnd: Number(citation.dataset.fileLineEnd) || null,
-      };
-      dispatchEvent(new CustomEvent("panda-force:file-reference", { detail: reference }));
-      panelsPort.filePreview.open({
-        ...reference,
-        cwd: citation.dataset.fileCwd || identityPort.imageCwd(),
-      });
-    });
+    document.addEventListener("click", (event) => openAttachment(event, { imagesPort, panelsPort, identityPort }));
     document.addEventListener("click", (e) => {
       const path = e.composedPath();
       if (
@@ -104,8 +113,7 @@ export function assembleBindings({
     addEventListener("resize", () => {
       panelsPort.syncOverlayPanelMode();
       sidebarLayoutPort.syncSidebarLayout();
-      for (const terminalState of Object.values(panelsPort.terminalStates))
-        requestAnimationFrame(() => panelsPort.fitTerminal(terminalState));
+      requestAnimationFrame(panelsPort.fitTerminal);
     });
     window.addEventListener("keydown", (e) => {
       if (e.target instanceof Element && closestElement(".terminal-host", e.target)) return;

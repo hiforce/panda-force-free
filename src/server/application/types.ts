@@ -1,5 +1,5 @@
 import type { config } from "../config.js";
-import type { createMySQLRuntimeStores } from "../database/runtime-stores.js";
+import type { createMySQLRuntimeStores } from "./database/runtime-stores.js";
 import type { publicationOwner } from "../connections/integration/identity.js";
 
 /** Only application composition depends on concrete adapter types; domain ports stay independent. */

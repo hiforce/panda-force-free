@@ -1,4 +1,4 @@
-import type { ReadQueries } from "../../../shared/storage/read-queries.js";
+import type { ReadQueries } from "../../database/read-queries.js";
 import type { WorkflowStep } from "../../../shared/delivery/workflow.js";
 
 export interface StepRow extends Omit<WorkflowStep, "key" | "result"> {

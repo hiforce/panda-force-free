@@ -19,6 +19,7 @@ try {
     for (const width of [1440, 390]) {
       const snapshot = await (await context.request.get(app.base + "/api/projects")).json();
       const response = await context.request.post(app.base + "/api/projects", {
+        headers: { Origin: app.base },
         data: { revision: snapshot.revision, code: "shared-policy-" + width, name: "Shared research " + width },
       });
       assert.ok(response.ok(), await response.text());
@@ -70,7 +71,7 @@ try {
       await app.signIn(context);
       const api = async (path, body) => {
         const response = body
-          ? await context.request.post(app.base + path, { data: body })
+          ? await context.request.post(app.base + path, { data: body, headers: { Origin: app.base } })
           : await context.request.get(app.base + path);
         assert.ok(response.ok(), await response.text());
         return response.json();
@@ -106,6 +107,13 @@ try {
       page.on("request", (request) => {
         if (new URL(request.url()).pathname === "/api/search/settings" && request.method() === "PUT") writes++;
       });
+      await host.locator("[data-policy-choice]").first().click();
+      assert.match(await host.locator('[name="pf-search-exclude"]').inputValue(), /^secrets\/\d\.md$/);
+      assert.match(await host.locator("[data-search-notice]").innerText(), /Previous settings loaded|历史规则已载入/);
+      await host.locator("[data-scope-project]").selectOption("personal");
+      assert.equal(await host.locator("[data-search-notice]").innerText(), "");
+      await host.locator("[data-scope-project]").selectOption(project.id);
+      await host.locator("[data-project-policy-history] > summary").click();
       await host.locator("[data-policy-choice]").first().click();
       assert.match(await host.locator('[name="pf-search-exclude"]').inputValue(), /^secrets\/\d\.md$/);
       assert.equal(writes, 0);

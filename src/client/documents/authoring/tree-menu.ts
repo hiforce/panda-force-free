@@ -1,5 +1,5 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
-import { setMessageHtml, messageHtml } from "../../i18n.js";
+import { setMessageHtml, messageHtml } from "../../i18n/index.js";
 
 export type TreeMenuAction = "new-child" | "new-child-template" | "rename" | "move" | "trash";
 /** A bounded anchored menu owns outside-click, keyboard and scrolling cleanup. */

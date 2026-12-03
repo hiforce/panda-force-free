@@ -1,7 +1,7 @@
 import type { PluginExportRef } from "../plugins/exports.js";
 import type { PresentationLabel } from "../presentation/labels.js";
 import type { BuildEngine } from "../builds/engines.js";
-import type { PublicationFormat } from "../publishing/content.js";
+import type { PublicationFormat } from "../publication-protocol/formats.js";
 import type { SkillOutput } from "../skills/contracts.js";
 import type { SkillPackOrigin } from "../skills/registry.js";
 import type { PortableTemplateOrigin } from "./portable/registry.js";

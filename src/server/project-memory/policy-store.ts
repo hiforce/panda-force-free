@@ -1,8 +1,8 @@
 import { HarnessError } from "../../shared/harness/contracts.js";
 import type { MemoryPolicy, MemoryPreferences, ProjectMemoryLanguage } from "../../shared/project-memory/contracts.js";
 import { defaultMemoryLanguage, memoryLanguage } from "../../shared/project-memory/language.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
 import type { MemoryReader } from "./evidence.js";
 import type { ModelReviewPort } from "./model-review.js";
 import { defaultPolicy, digest, namespace, policyKey, policyKind } from "./records.js";
@@ -12,9 +12,9 @@ export class MemoryPolicyStore {
   private readonly reader: MemoryReader;
 
   constructor(
-    private readonly metadata: Pick<HarnessMetadata, "transaction" | "read" | "list">,
+    private readonly metadata: Pick<RecordStore, "transaction" | "read" | "list">,
     private readonly dirtySearch: (
-      tx: HarnessMetadataTransaction,
+      tx: RecordTransaction,
       owner: string,
       projectId: string,
       createOnly: boolean,

@@ -1,4 +1,4 @@
-import type { ConnectionRepository } from "../repository.js";
+import type { ConnectionRecords } from "../record-port.js";
 import type { ConnectionService } from "../service.js";
 import { ConnectionError } from "../errors.js";
 import { connectionVersion } from "../validation.js";
@@ -8,7 +8,7 @@ import { sftpHostKey } from "./sftp-input.js";
 export class SftpHostTrust {
   constructor(
     private connections: ConnectionService,
-    private records: ConnectionRepository,
+    private records: ConnectionRecords,
   ) {}
   replace(owner: string, id: string, value: unknown) {
     const { connection } = this.connections.owned(owner, id);

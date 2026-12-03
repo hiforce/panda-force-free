@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { createUserInputCard } from "../../src/client/user-input.js";
+import { createUserInputCard } from "../../src/client/ui/user-input.js";
 let dom: JSDOM;
 const previous = globalThis.document;
 afterEach(() => {

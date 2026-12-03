@@ -3,6 +3,11 @@ import type { CreationRunPermit } from "./contracts.js";
 interface Waiter {
   grant(): void;
 }
+
+interface ReservedSlot extends CreationRunPermit {
+  discard(): void;
+}
+
 /** Waiting questions release inference capacity. Answered runs reacquire it in FIFO order before the model continues. */
 export class CreationRunSlots {
   private held = 0;
@@ -17,12 +22,12 @@ export class CreationRunSlots {
   get available() {
     return this.held < this.capacity && !this.waiters.length;
   }
-  private released() {
+  private released(notifyScheduler = true) {
     this.held--;
     while (this.held < this.capacity && this.waiters.length) this.waiters.shift()!.grant();
-    this.changed();
+    if (notifyScheduler) this.changed();
   }
-  reserve(): CreationRunPermit | null {
+  reserve(): ReservedSlot | null {
     if (!this.available) return null;
     this.held++;
     let state: "held" | "suspended" | "waiting" | "closed" = "held";
@@ -32,6 +37,15 @@ export class CreationRunSlots {
       if (state !== "held") return;
       state = "suspended";
       this.released();
+    };
+    const close = (notifyScheduler: boolean) => {
+      if (state === "closed") return;
+      const held = state === "held";
+      state = "closed";
+      rejectWaiting?.(new Error("Creation permit closed"));
+      pending = null;
+      if (held) this.released(notifyScheduler);
+      else if (notifyScheduler) this.changed();
     };
     return {
       suspend,
@@ -78,15 +92,9 @@ export class CreationRunSlots {
         });
         return pending;
       },
-      close: () => {
-        if (state === "closed") return;
-        const held = state === "held";
-        state = "closed";
-        rejectWaiting?.(new Error("Creation permit closed"));
-        pending = null;
-        if (held) this.released();
-        else this.changed();
-      },
+      close: () => close(true),
+      // An unsuccessful claim returns capacity to waiting runs without scheduling itself again.
+      discard: () => close(false),
     };
   }
 }

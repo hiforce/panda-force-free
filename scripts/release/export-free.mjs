@@ -31,6 +31,27 @@ export function isPublicSourcePath(path) {
   );
 }
 
+function publicTestCatalog(bytes, approved) {
+  const catalog = JSON.parse(bytes);
+  const included = (file) => approved.has("tests/" + file);
+  const browser = catalog.browser.filter(included);
+  const groups = Object.fromEntries(
+    Object.entries(catalog.groups).map(([name, members]) => [name, members.filter(included)]),
+  );
+  return Buffer.from(
+    JSON.stringify(
+      {
+        browser,
+        groups,
+        live: catalog.live.filter(({ file }) => included(file)),
+        tooling: catalog.tooling.filter(({ file }) => included(file)),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+}
+
 // Export bytes from one Git tree, not a checkout or a copy of its history/state.
 export function exportFree({ source = process.cwd(), ref = "HEAD", destination, allowDirty = false }) {
   source = resolve(source);
@@ -91,6 +112,7 @@ export function exportFree({ source = process.cwd(), ref = "HEAD", destination, 
       pkg.homepage = "https://github.com/hiforce/panda-force-free#readme";
       bytes = Buffer.from(JSON.stringify(pkg, null, 2) + "\n");
     }
+    if (path === "scripts/testing/suites.json") bytes = publicTestCatalog(bytes, approvedSet);
     // Keep the lockfile's root workspace name consistent with the exported manifest.
     if (path === "bun.lock")
       bytes = Buffer.from(bytes.toString().replace(/("name":\s*)"[^"]+"/, '$1"panda-force-free"'));

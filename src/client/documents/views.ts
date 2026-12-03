@@ -1,9 +1,9 @@
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml, messageAttributes } from "../i18n.js";
+import { messageHtml, messageAttributes } from "../i18n/index.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { DocumentDetail, DocumentRecord, DocumentSpace } from "../../shared/documents/contracts.js";
 import type { DocumentDraft } from "./drafts.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 export function action(t: Translate, id: MessageId, name: string, extra = "", primary = false) {
   return `<button type="button" class="wb-button${primary ? " primary" : ""}" data-doc-action="${name}" ${extra}>${messageHtml(id, undefined, t)}</button>`;

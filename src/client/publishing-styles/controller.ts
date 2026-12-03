@@ -2,14 +2,15 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
 import { documentApi } from "../documents/api.js";
 import { publishingApiFor } from "../publishing/api.js";
-import { pluginApi, PluginApiError } from "../plugins/api.js";
+import { pluginApi } from "../plugins/api.js";
 import { createPackageManager } from "../plugins/controller.js";
 import { createTemplateLibrary } from "../plugins/library/controller.js";
-import { errorText, setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 
 import { escapeHtml as e } from "../../shared/html.js";
-import { styleKey, styleMatches, type PublishingStyle } from "./catalog.js";
-import { stylesFrame, styleCard } from "./views.js";
+import { styleCard, styleKey, type PublishingStyle } from "../ui/publishing-style-card.js";
+import { styleMatches } from "./catalog.js";
+import { stylesFrame, styleFailure, styleNotice } from "./views.js";
 import { createStyleDetail } from "./detail.js";
 
 /** Page lifetime, catalog requests and preview requests have independent generations. */
@@ -31,27 +32,13 @@ export function createPublishingStyleCenter(t: Translate) {
     () => registry,
     (draft) => library.open(draft),
   );
-  function notice(node: HTMLElement, value: string, failed = false) {
-    const target = node.querySelector<HTMLElement>("[data-style-notice]");
-    if (target) {
-      target.textContent = value;
-      target.dataset.error = String(failed);
-    }
-  }
-  function report(node: HTMLElement, error: unknown) {
-    notice(
-      node,
-      errorText(error instanceof PluginApiError ? error.payload : null, t, "plugins.packageUnavailable"),
-      true,
-    );
-  }
   function render() {
     if (!host) return;
     const query = host.querySelector<HTMLInputElement>("[data-style-search]")!.value;
     const filter = host.querySelector<HTMLSelectElement>("[data-style-filter]")!.value;
     const items = styles.filter((style) => style.kind === tab && styleMatches(style, query, filter, t));
     setMessageHtml(host.querySelector("[data-style-grid]")!, items.map((style) => styleCard(t, style)).join(""));
-    if (!busy) notice(host, items.length ? "" : t("plugins.stylesEmpty"));
+    if (!busy) styleNotice(host, items.length ? "" : t("plugins.stylesEmpty"));
   }
   function filters() {
     if (!host) return;
@@ -73,7 +60,7 @@ export function createPublishingStyleCenter(t: Translate) {
       generation = ++epoch;
     busy = true;
     target.setAttribute("aria-busy", "true");
-    notice(target, t("plugins.working"));
+    styleNotice(target, t("plugins.working"));
     try {
       const [sites, channels, installed] = await Promise.all([
         documentApi.themes(),
@@ -89,7 +76,7 @@ export function createPublishingStyleCenter(t: Translate) {
       busy = false;
       render();
     } catch (error) {
-      if (generation === epoch) report(target, error);
+      if (generation === epoch) styleFailure(target, error, t);
     } finally {
       if (generation === epoch) {
         busy = false;

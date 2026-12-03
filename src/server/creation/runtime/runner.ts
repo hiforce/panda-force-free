@@ -15,7 +15,7 @@ export class CreationRunner {
   private again = false;
   constructor(
     private readonly queue: CreationScheduling,
-    private readonly worker: CreationWorker,
+    private readonly worker: Pick<CreationWorker, "run">,
     private readonly outputs: Pick<CreationOutputs, "reconcile">,
     private readonly diagnostic: (stage: "run" | "schedule" | "recovery", error: unknown) => void,
     private readonly now: () => number = Date.now,
@@ -68,16 +68,19 @@ export class CreationRunner {
       try {
         claim = await this.queue.claim(this.now());
       } catch (error) {
-        permit.close();
+        permit.discard();
         throw error;
       }
       if (!claim) {
-        permit.close();
+        permit.discard();
         break;
       }
       if (this.closing) {
-        await this.queue.release(claim.lease, this.now());
-        permit.close();
+        try {
+          await this.queue.release(claim.lease, this.now());
+        } finally {
+          permit.discard();
+        }
         break;
       }
       const controller = new AbortController(),

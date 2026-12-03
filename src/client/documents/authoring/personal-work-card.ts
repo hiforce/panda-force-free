@@ -1,7 +1,7 @@
 import { escapeHtml as e } from "../../../shared/html.js";
 import type { Translate } from "../../../shared/i18n/messages.js";
-import { codexIcon } from "../../codex-icons.js";
-import { messageAttributes } from "../../i18n.js";
+import { codexIcon } from "../../core/codex-icons.js";
+import { messageAttributes } from "../../i18n/index.js";
 
 export function personalWorkCard(
   t: Translate,

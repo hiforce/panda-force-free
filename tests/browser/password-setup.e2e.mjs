@@ -20,8 +20,10 @@ try {
     errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let setupRequests = 0;
+  let statusRequests = 0;
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/api/auth/setup")) setupRequests++;
+    if (request.method() === "GET" && request.url().endsWith("/api/auth/status")) statusRequests++;
   });
   await page.addInitScript(() => {
     globalThis.__pandaForceTest = true;
@@ -67,6 +69,41 @@ try {
   await page.locator("#passwordLoginButton").click();
   await page.getByRole("alert").filter({ hasText: "Passwords do not match" }).waitFor();
   await page.locator("#passwordConfirmInput").fill(password);
+  const before = statusRequests;
+  const release = Promise.withResolvers();
+  await page.route(
+    "**/api/auth/setup",
+    async (route) => {
+      await release.promise;
+      const response = await route.fetch();
+      assert.ok(response.ok(), await response.text());
+      const headers = response.headers();
+      delete headers["set-cookie"];
+      await context.clearCookies();
+      await route.fulfill({ response, headers });
+    },
+    { times: 1 },
+  );
+  const received = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/api/auth/setup"),
+  );
+  await page.locator("#passwordLoginButton").click();
+  try {
+    await received;
+    await page.locator("#passwordLoginForm").evaluate((form) => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    assert.equal(setupRequests, 1);
+  } finally {
+    release.resolve();
+  }
+  await page.getByRole("heading", { name: "Welcome back", exact: true }).waitFor();
+  assert.equal(await page.locator("#app").isVisible(), false);
+  assert.equal(await page.locator("#passwordInput").inputValue(), "");
+  assert.equal(statusRequests, before + 1);
+  assert.equal(setupRequests, 1);
+  await page.locator("#passwordInput").fill(password);
   await page.locator("#passwordLoginButton").click();
   await page.locator("#pandaLogout").waitFor({ state: "attached" });
   assert.ok((await page.locator("#pandaLogout").textContent()).includes("PandaForce"));
@@ -99,6 +136,23 @@ try {
   await page.locator("#passwordInput").fill(password);
   await page.locator("#passwordLoginButton").click();
   await page.getByRole("alert").filter({ hasText: "Incorrect username or password" }).waitFor();
+  await page.route(
+    "**/api/auth/login",
+    async (route) => {
+      const established = await context.request.post(f.base + "/api/auth/login", {
+        headers: { Origin: f.base },
+        data: { username: "owner", password },
+      });
+      assert.ok(established.ok(), await established.text());
+      await route.fulfill({ status: 503, json: {} });
+    },
+    { times: 1 },
+  );
+  await page.locator("#passwordLoginButton").click();
+  await page.getByRole("alert").filter({ hasText: "Unable to log in" }).waitFor();
+  assert.equal(await page.locator("#app").isVisible(), false);
+  assert.equal(await page.locator("#usernameInput").inputValue(), "wrong-owner");
+  await context.clearCookies();
   await f.restart();
   await page.reload();
   await page.getByRole("heading", { name: "Welcome back", exact: true }).waitFor();
@@ -116,7 +170,10 @@ try {
       darkMode: true,
       passwordVisibility: true,
       mismatchValidation: true,
+      duplicateSetupCollapsed: true,
+      setupResponseWithoutSession: true,
       administratorLogin: true,
+      differentAccountDuringUnknownSignIn: true,
       logout: true,
       restartPersistence: true,
       errors,

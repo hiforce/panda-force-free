@@ -1,5 +1,6 @@
+import { isRecord } from "../../shared/records.js";
 import type { CreationSessionDomain } from "../contracts/session-workspace.js";
-import { storage } from "../storage.js";
+import { storage } from "../core/storage.js";
 import { CreationApiError } from "./api.js";
 import type { CommandPorts } from "./session-commands.js";
 import type { CreationSessionState } from "./session-state.js";
@@ -41,11 +42,12 @@ export class CreationSessionGoals {
     )
       throw new Error(this.port.t("creation.goalPending"));
     const controls = this.port.controls();
+    const selection = controls.requestedSelection ?? controls;
     const request = this.state.pendingGoal || {
       id: crypto.randomUUID(),
       ...command,
       ...(["set", "create"].includes(command.action)
-        ? { runtimeId: controls.runtimeId, model: controls.model || undefined, effort: controls.effort || undefined }
+        ? { runtimeId: selection.runtimeId, model: selection.model || undefined, effort: selection.effort || undefined }
         : {}),
     };
     this.state.pendingGoal = request;
@@ -54,7 +56,8 @@ export class CreationSessionGoals {
     this.state.goalWriting = true;
     this.port.renderPending();
     const clear = () => {
-      if (storage.getJson(key, null)?.id === request.id) storage.remove(key);
+      const saved = storage.getJson(key, null);
+      if (isRecord(saved) && saved.id === request.id) storage.remove(key);
       if (epoch === this.state.epoch) this.state.pendingGoal = undefined;
     };
     try {

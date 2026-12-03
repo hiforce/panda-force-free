@@ -82,20 +82,20 @@ export interface AutocompleteState {
 
 export interface ApprovalChoice {
   label: string;
-  labelKey: string;
+  labelKey: import("./i18n/messages.js").MessageId;
   labelValues?: Record<string, string | number>;
   decision: unknown;
 }
 export interface ApprovalModel {
   kind: string;
   identity: string;
-  identityKey: string;
+  identityKey: import("./i18n/messages.js").MessageId;
   identityValues?: Record<string, string | number>;
   title: string;
-  titleKey?: string;
+  titleKey?: import("./i18n/messages.js").MessageId;
   titleValues?: Record<string, string | number>;
   subtitle?: string | null;
-  subtitleKey?: string | null;
+  subtitleKey?: import("./i18n/messages.js").MessageId | null;
   subtitleValues?: Record<string, string | number>;
   command?: string | null;
   cwd?: string | null;

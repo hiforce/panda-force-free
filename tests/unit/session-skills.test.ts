@@ -8,7 +8,7 @@ import {
   sessionSkillsFromInput,
   stripSessionSkillPreview,
 } from "../../src/shared/session-skills.js";
-import { buildComposerInput, composerTextFromInput, composerInputKey } from "../../src/client/composer-attachments.js";
+import { buildComposerInput, composerTextFromInput, composerInputKey } from "../../src/shared/engine/composer-input.js";
 
 test("frozen skill records remain separate from visible prompts, attachments and delivery identity", () => {
   const summary = [

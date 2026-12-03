@@ -1,9 +1,9 @@
+import { projectVisibilityState } from "../../shared/project-visibility.js";
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readPrivateDatabaseFile } from "../database/config.js";
-import { projectVisibilityState } from "./visibility-records.js";
 import { visibilityPathHash } from "./mysql-project-visibility.js";
 import { migrateSQLiteModule, type MigrationTable } from "../database/data-migration.js";
 import { settingsMySQLModels } from "../database/modules/settings.js";

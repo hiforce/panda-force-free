@@ -1,8 +1,8 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { MemoryBackfillTask, MemoryBackfillView } from "../../shared/project-memory/contracts.js";
-import { codexIcon } from "../codex-icons.js";
-import type { harnessApi } from "../harness/api.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import type { runtimeRequest } from "../runtime-access/request.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 
 const dayMs = 86_400_000;
 
@@ -10,7 +10,7 @@ export function mountMemoryBackfill(
   host: HTMLDetailsElement,
   path: string,
   t: Translate,
-  request: ReturnType<typeof harnessApi>,
+  request: ReturnType<typeof runtimeRequest>,
   signal: AbortSignal,
   refreshContributions: () => Promise<void>,
 ) {

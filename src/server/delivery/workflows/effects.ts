@@ -1,12 +1,12 @@
 import type { JsonValue, WorkflowPlan } from "../../../shared/delivery/workflow.js";
-import type { PublicationLease } from "../storage/leases.js";
-import type { WorkflowRepository } from "../storage/workflows.js";
+import type { PublicationLease } from "../storage/lease-contract.js";
+import type { WorkflowJobs } from "../workflow-storage-port.js";
 import type { WorkflowEffects, WorkflowHandler } from "./ports.js";
 import { RemoteOperationError, WorkflowDeferred } from "./errors.js";
 
 /** Fences new effects; settlement remains possible after an operator requests a stop. */
 export function workflowEffects(
-  store: WorkflowRepository,
+  store: WorkflowJobs,
   handler: WorkflowHandler,
   owner: string,
   plan: WorkflowPlan,

@@ -1,25 +1,32 @@
 import { mkdir, writeFile, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
+import type { TrustedBuildThemeCodec } from "../shared/build-protocol/theme.js";
 import { verifyBuildTheme, BuildThemeError } from "../shared/builds/theme.js";
 import { verifyBuildProject } from "../shared/builds/project.js";
 import { buildInput, BuildError } from "../shared/builds/validation.js";
-import { materializeInstalledTheme } from "./installed-theme.js";
-import { verifyThemeDependencies, themeDependencies } from "./dependencies.js";
+import { materializeInstalledTheme } from "./themes/installed.js";
+import { verifyThemeDependencies, themeDependencies } from "./themes/dependencies.js";
 import { prepareHexo } from "./engines/hexo.js";
 import { prepareDocusaurus } from "./engines/docusaurus.js";
 import { ResourceBuildRequest, type ExecutionInput } from "../shared/builds/resources.js";
-import { materializeResourceTheme } from "./resource-theme.js";
+import { materializeResourceTheme } from "./themes/resource.js";
 import { buildRequirements, resourceBuildRequirements } from "../shared/builds/capabilities.js";
 import { HEXO_STYLUS_VERSION } from "../shared/builds/toolchain.js";
+import { siteThemeCss } from "./themes/profile.js";
 
 /** Verify frozen inputs and grant only a private workspace to each engine adapter. */
-export async function scaffold(value: ExecutionInput, root: string, toolchain = "/opt/engines") {
+export async function scaffold(
+  value: ExecutionInput,
+  root: string,
+  toolchain = "/opt/engines",
+  trustedThemes?: TrustedBuildThemeCodec,
+) {
   const resource = value instanceof ResourceBuildRequest ? value : null,
-    input = buildInput(resource ? resource.descriptor.input : value);
+    input = buildInput(resource ? resource.descriptor.input : value, trustedThemes?.normalize);
   if (input.theme) {
     try {
-      await verifyBuildTheme(input.theme, input.engine);
+      await verifyBuildTheme(input.theme, input.engine, trustedThemes);
     } catch (error) {
       if (error instanceof BuildThemeError) throw new BuildError(error.message);
       throw error;
@@ -29,9 +36,10 @@ export async function scaffold(value: ExecutionInput, root: string, toolchain = 
   const requirements = resource
     ? resourceBuildRequirements(input, resource.descriptor.files)
     : buildRequirements(input);
+  const dependencies = resource?.descriptor.theme.dependencies ?? themeDependencies(input);
   await verifyThemeDependencies(input, toolchain, {
     ...(requirements.hexoStylus ? { "hexo-renderer-stylus": HEXO_STYLUS_VERSION } : {}),
-    ...(resource?.descriptor.theme.dependencies ?? themeDependencies(input)),
+    ...dependencies,
   });
   const put = async (path: string, content: string | Uint8Array) => {
     const target = join(root, path);
@@ -55,7 +63,9 @@ export async function scaffold(value: ExecutionInput, root: string, toolchain = 
       toolchain,
       put,
       installed,
-      ...(resource ? { dependencies: resource.descriptor.theme.dependencies } : {}),
+      dependencies,
+      profileCss: input.theme?.schema === 1 ? siteThemeCss(input) : null,
     };
-  return { hexo: prepareHexo, docusaurus: prepareDocusaurus }[input.engine](input, workspace);
+  const { site, documents, project } = input;
+  return { hexo: prepareHexo, docusaurus: prepareDocusaurus }[input.engine]({ site, documents, project }, workspace);
 }

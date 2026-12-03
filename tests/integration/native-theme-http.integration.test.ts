@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { unzipSync } from "fflate";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { nativeSettings, nativeZipSource } from "../support/native-theme.js";
 import type { SourceStageView } from "../../src/shared/packages/stages/contracts.js";
 import type {
@@ -12,38 +13,12 @@ import type {
 
 test("native theme HTTP routes require authenticated exact approvals and persist receipts across application restart", async () => {
   const app = await createAppFixture(),
-    cookies = new Map<string, string>(),
+    client = authenticatedHttp(app.base),
     { bytes } = await nativeZipSource();
-  async function request(
-    path: string,
-    body?: unknown,
-    method = body === undefined ? "GET" : "POST",
-    headers: Record<string, string> = {},
-  ) {
-    const result = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body: body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body) }),
-    });
-    for (const cookie of result.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
-    return result;
-  }
-  async function json<T>(path: string, body?: unknown, method?: string) {
-    const result = await request(path, body, method);
-    expect(result.status).toBeLessThan(400);
-    return (await result.json()) as T;
-  }
+  const { request, json } = client;
   try {
     expect((await request("/api/templates/native")).status).toBe(401);
-    await json("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
-    await json("/api/auth/setup", { username: "fixture-owner" });
+    await client.signIn();
     const stage = await json<SourceStageView>("/api/package-sources", {
       purpose: "templates",
       operationId: randomUUID(),

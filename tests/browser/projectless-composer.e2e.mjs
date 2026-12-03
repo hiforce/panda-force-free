@@ -7,6 +7,8 @@ const page = await browser.newPage({ viewport: { width: 1018, height: 980 }, col
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 await page.goto(runtime.base, { waitUntil: "networkidle" });
+await page.locator("#newTask").click();
+await page.locator("#composerProjectButton").waitFor({ state: "visible" });
 const selectedProject = await page.evaluate(() => ({
   trigger: document.querySelector("#composerProjectButton")?.textContent?.trim(),
   triggerHidden: document.querySelector("#composerProjectButton")?.hidden,
@@ -15,6 +17,31 @@ const selectedProject = await page.evaluate(() => ({
 }));
 await page.click("#composerProjectButton");
 await page.waitForSelector("#folderDialog[open]");
+await page.waitForFunction(() => !document.querySelector("#folderConfirm").disabled);
+const latestPath = page.locator("#folderPathInput");
+const workingFolder = await page.locator("#projectPath").textContent();
+let requestStarted;
+let releaseConfirmation;
+const confirmationStarted = new Promise((resolve) => (requestStarted = resolve));
+const delayedConfirmation = new Promise((resolve) => (releaseConfirmation = resolve));
+const delayWorkspaceContext = async (route) => {
+  const response = await route.fetch();
+  requestStarted();
+  await delayedConfirmation;
+  await route.fulfill({ response });
+};
+await page.route("**/api/workspace/context?cwd=*", delayWorkspaceContext, { times: 1 });
+await page.locator("#folderConfirm").click();
+await confirmationStarted;
+await latestPath.fill("still editing a different folder");
+const contextReturned = page.waitForResponse((response) => response.url().includes("/api/workspace/context?cwd="));
+releaseConfirmation();
+qualityAssert.equal((await contextReturned).status(), 200);
+await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+qualityAssert.equal(await latestPath.inputValue(), "still editing a different folder");
+qualityAssert.equal(await page.locator("#folderConfirm").isDisabled(), true);
+qualityAssert.equal(await page.locator("#projectPath").textContent(), workingFolder);
+qualityAssert.equal(await page.locator("#folderDialog").evaluate((dialog) => dialog.open), true);
 await page.screenshot({ path: artifact("composer-project-picker.png"), fullPage: false });
 const picker = await page.evaluate(() => ({
   projectless: document.querySelector("#projectlessOption")?.textContent?.replace(/\s+/g, " ").trim(),
@@ -96,10 +123,6 @@ await browser.close();
   );
   qualityAssert.ok(projectPickerReopened, "Condition: !projectPickerReopened");
   qualityAssert.ok(existing.triggerHidden, "Condition: !existing.triggerHidden");
-  qualityAssert.equal(
-    existing.placeholder,
-    "Ask for follow-up changes",
-    "Condition: existing.placeholder!=='Ask for follow-up changes'",
-  );
+  qualityAssert.equal(existing.placeholder, "Add details, files or skills to continue…");
   qualityAssert.ok(!errors.length, "Condition: errors.length");
 }

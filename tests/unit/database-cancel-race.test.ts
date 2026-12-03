@@ -7,10 +7,10 @@ import {
   DatabaseManagementState,
   type StoredDatabaseOperation,
   type StoredDatabasePlan,
-} from "../../src/server/database/management/state.js";
-import { DatabaseManagementService } from "../../src/server/database/management/service.js";
+} from "../../src/server/application/database/management/state.js";
+import { DatabaseManagementService } from "../../src/server/application/database/management/service.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
-import { executeApplicationMigration } from "../../src/server/database/migration/coordinator.js";
+import { executeApplicationMigration } from "../../src/server/application/database/migration/coordinator.js";
 
 test("a backend gate failure cannot resurrect a cancellation completed while reading its plan", async () => {
   const root = await mkdtemp(join(tmpdir(), "pf-db-cancel-race-"));

@@ -42,6 +42,11 @@ await page.evaluate(() => {
     itemId: "runtime-file",
     changes: [{ path: "/tmp/runtime.ts", kind: "update", diff: "@@ -1 +1 @@\n-old\n+new" }],
   });
+  api.notify("item/fileChange/outputDelta", {
+    turnId: "runtime-turn",
+    itemId: "runtime-file",
+    delta: "patch progress\n",
+  });
 });
 await page.waitForFunction(() =>
   document.querySelector('[data-item-id="runtime-command"] .activity-name')?.textContent.includes("Running command"),
@@ -61,6 +66,8 @@ const running = await page.evaluate(() => ({
     ?.textContent.trim(),
   fileDiff: document.querySelector('[data-item-id="runtime-file"] + .activity-output')?.textContent,
   fileExpanded: document.querySelector('[data-item-id="runtime-file"]')?.getAttribute("aria-expanded"),
+  fileOutput: globalThis.__pandaForceDebug.state.activityItems.get("runtime-turn")?.get("runtime-file")
+    ?.aggregatedOutput,
 }));
 await page.evaluate(() =>
   globalThis.__pandaForceDebug.notify("item/completed", {
@@ -176,7 +183,9 @@ await page.evaluate(() => {
     ],
   });
 });
-await page.locator('#sessionToolShortcuts [data-session-tool="changes"]').click();
+if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
+await page.locator("#sessionToolsTab").click();
+await page.locator('#sessionToolsList [data-session-tool="changes"]').click();
 await page.click("#reviewTab");
 const recovered = await page.evaluate(() => ({
   stopped: !document.querySelector("#sendButton")?.classList.contains("stop"),
@@ -220,6 +229,7 @@ await browser.close();
   qualityAssert.ok(running.filePath?.endsWith("runtime.ts"), "Condition: !running.filePath?.endsWith('runtime.ts')");
   qualityAssert.ok(running.fileDiff?.includes("+new"), "Condition: !running.fileDiff?.includes('+new')");
   qualityAssert.equal(running.fileExpanded, "true", "Condition: running.fileExpanded!=='true'");
+  qualityAssert.equal(running.fileOutput, "patch progress\n");
   qualityAssert.equal(completedLabel?.trim(), "Edited a file", "Condition: completedLabel?.trim()!=='Edited a file'");
   qualityAssert.equal(syncing.output, "building\nbundled\n", "Condition: syncing.output!=='building\\nbundled\\n'");
   qualityAssert.equal(syncing.expanded, "true", "Condition: syncing.expanded!=='true'");

@@ -17,6 +17,7 @@ import { builtinFormats } from "../../src/server/publishing/adapters/builtin-for
 import { xArticleDraft } from "../../src/server/publishing/adapters/x/article-content.js";
 import { documentPublicationSources } from "../../src/server/publishing/integration/document-source.js";
 import { createPublishingFeature } from "../../src/server/publishing/integration/feature.js";
+import { VariantRepository } from "../../src/server/publishing/variant-repository.js";
 
 const asset = "/api/document-assets/content?id=11111111-1111-1111-1111-111111111111";
 const text = (value: string): RichTextNode => ({ type: "text", text: value });
@@ -244,7 +245,7 @@ test("a real project original produces frozen rich variants, owned image exports
       body: richBody(`/api/document-assets/content?id=${image.id}`),
     });
     const bridge = documentPublicationSources(documents.service, documents.assets);
-    let publishing = createPublishingFeature(db, bridge.sources, bridge.assets);
+    let publishing = createPublishingFeature(new VariantRepository(db), bridge.sources, bridge.assets);
     const prepare = (format: string) =>
       publishing.variants.prepare({
         documentId: saved.document.id,
@@ -282,7 +283,7 @@ test("a real project original produces frozen rich variants, owned image exports
     });
     db.close();
     db = new Database(join(root, "variants.sqlite"));
-    publishing = createPublishingFeature(db, bridge.sources, bridge.assets);
+    publishing = createPublishingFeature(new VariantRepository(db), bridge.sources, bridge.assets);
     const frozen = await publishing.variants.detail(article.variant.id);
     expect(frozen.stale).toBe(true);
     expect(frozen.review?.digest).toBe(article.digest);

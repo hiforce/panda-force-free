@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from "../storage.js";
+import { STORAGE_KEYS } from "../core/storage.js";
 interface ModelSettings {
   model?: string;
   effort?: string;

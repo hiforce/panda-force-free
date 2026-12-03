@@ -1,7 +1,9 @@
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
 import { botUi, type BotContext } from "./ui.js";
 import type { MessageId } from "../../shared/i18n/messages.js";
 const pendingFocus = new WeakMap<HTMLDialogElement, HTMLElement>();
+const replacedDialogs = new WeakSet<HTMLDialogElement>();
 
 /** Native dialogs own focus trapping; closing removes all draft or secret DOM. */
 export function botDialog(
@@ -14,14 +16,13 @@ export function botDialog(
 ) {
   const { h, button } = botUi(context.t),
     previous = restoreFocus ?? document.activeElement,
-    dialog = document.createElement("dialog");
-  dialog.className = "bot-dialog wb-form";
+    modal = new ModalDialog("bot-dialog wb-form", { host });
+  const { element: dialog } = modal;
   dialog.setAttribute("aria-labelledby", "botDialogTitle");
   setMessageHtml(
     dialog,
     `<header class="bot-dialog-heading"><div><h2 id="botDialogTitle">${h(title)}</h2>${hint ? `<p>${h(hint)}</p>` : ""}</div>${button("common.close", "data-close", false, "x")}<div class="bot-dialog-notice" role="status" aria-live="polite" data-bot-dialog-notice></div></header><div class="bot-dialog-body">${body}</div>`,
   );
-  host.append(dialog);
   dialog.addEventListener("keydown", (event) => {
     if (event.key === "Escape") event.stopPropagation();
   });
@@ -31,27 +32,29 @@ export function botDialog(
   };
   dialog.addEventListener("close", () => {
     dialog.remove();
-    queueMicrotask(() => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-      else {
-        const marker =
-          previous instanceof HTMLElement
-            ? Object.entries(previous.dataset).find(([key]) => ["edit", "newBot", "issueKey", "detail"].includes(key))
+    if (replacedDialogs.has(dialog)) return;
+    queueMicrotask(() =>
+      modal.restoreFocus({
+        fallback: () => {
+          const marker =
+            previous instanceof HTMLElement
+              ? Object.entries(previous.dataset).find(([key]) =>
+                  ["edit", "newBot", "issueKey", "detail", "integrationFocus"].includes(key),
+                )
+              : null;
+          const target = marker
+            ? host.querySelector<HTMLElement>(
+                `[data-${marker[0].replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(marker[1] ?? "")}"]`,
+              )
             : null;
-        const target = marker
-          ? host.querySelector<HTMLElement>(
-              `[data-${marker[0].replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(marker[1] ?? "")}"]`,
-            )
-          : null;
-        const fallback = target ?? host.querySelector<HTMLElement>("h1");
-        if (fallback) {
-          if (!target) fallback.tabIndex = -1;
-          fallback.focus({ preventScroll: true });
-        }
-      }
-    });
+          const fallback = target ?? host.querySelector<HTMLElement>("h1");
+          if (fallback && !target) fallback.tabIndex = -1;
+          return fallback;
+        },
+      }),
+    );
   });
-  dialog.showModal();
+  modal.show({ returnFocus: previous });
   return dialog;
 }
 export function dialogPending(dialog: HTMLDialogElement, pending: boolean) {
@@ -76,4 +79,57 @@ export function dialogPending(dialog: HTMLDialogElement, pending: boolean) {
     next?.focus({ preventScroll: true });
     pendingFocus.delete(dialog);
   }
+}
+
+export function closeReplacedBotDialog(dialog: HTMLDialogElement) {
+  replacedDialogs.add(dialog);
+  dialog.close();
+  dialog.remove();
+}
+
+export function isBotDialogOpen(dialog: HTMLDialogElement) {
+  return dialog.open && dialog.isConnected;
+}
+
+export function setBotDialogNotice(dialog: HTMLDialogElement, message: string) {
+  const notice = dialog.querySelector<HTMLElement>("[data-bot-dialog-notice]")!;
+  notice.textContent = message;
+  notice.hidden = !message;
+}
+
+export function runBotDialogAction(
+  dialog: HTMLDialogElement,
+  context: BotContext,
+  work: () => Promise<void>,
+  after?: () => void,
+) {
+  if (!isBotDialogOpen(dialog) || dialog.dataset.pending === "true") return;
+  return context.execute(async () => {
+    if (!isBotDialogOpen(dialog) || dialog.dataset.pending === "true") return;
+    dialogPending(dialog, true);
+    try {
+      await work();
+    } catch (error) {
+      if (isBotDialogOpen(dialog)) throw error;
+    } finally {
+      if (isBotDialogOpen(dialog)) {
+        dialogPending(dialog, false);
+        after?.();
+      }
+    }
+  });
+}
+
+export async function finishBotDialogAction(dialog: HTMLDialogElement, context: BotContext, message: MessageId) {
+  if (!isBotDialogOpen(dialog)) return;
+  let notice = context.t(message);
+  try {
+    await context.reload();
+  } catch {
+    // Refreshing the list cannot undo a mutation already acknowledged by the server.
+    notice += " " + context.t("cli.botLoadFailed");
+  }
+  if (!isBotDialogOpen(dialog)) return;
+  dialog.close();
+  context.notice(notice);
 }

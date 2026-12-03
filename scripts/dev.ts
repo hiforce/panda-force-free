@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { CLIENT_SHARED_RUNTIMES } from "../src/shared/client-entrypoints.js";
 
 const root = resolve(import.meta.dir, "..");
 
@@ -8,7 +9,7 @@ const commands = [
     args: [
       "bun",
       "build",
-      "src/client/app.js",
+      "src/client/composition/app.js",
       "--target=browser",
       "--outfile=public/app.bundle.js",
       "--watch",
@@ -21,16 +22,28 @@ const commands = [
     args: [
       "bun",
       "build",
-      "src/client/auth-bootstrap.js",
-      "src/client/i18n.js",
-      "src/client/panda-brand.js",
+      "src/client/auth/auth-bootstrap.ts",
+      "src/client/startup/panda-brand.js",
       "--target=browser",
       "--outdir=public",
+      "--entry-naming=[name].[ext]",
       "--external=/app.bundle.js",
       "--watch",
       "--no-clear-screen",
     ],
   },
+  ...Object.entries(CLIENT_SHARED_RUNTIMES).map(([source, output]) => ({
+    name: "frontend-" + output,
+    args: [
+      "bun",
+      "build",
+      "src/client/" + source,
+      "--target=browser",
+      "--outfile=public/" + output,
+      "--watch",
+      "--no-clear-screen",
+    ],
+  })),
   {
     name: "server",
     args: ["bun", "--watch", "--no-clear-screen", "src/server/main.ts"],

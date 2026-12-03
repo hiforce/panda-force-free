@@ -9,7 +9,7 @@ import { openCliCredentialStore } from "../../src/server/cli/auth/sqlite.js";
 import { CliProfiles } from "../../src/cli/profiles.js";
 import { cliApiRoute } from "../../src/server/cli/integration/http.js";
 import { createRouter } from "../../src/server/http/router.js";
-import { createCodexBridge } from "../../src/server/bridge/codex-process.js";
+import { createCodexBridge } from "../../src/server/engines/codex-process.js";
 const evidence = resolve(process.env.PANDA_FORCE_CLI_AGENT_EVIDENCE_DIR || ".artifacts/cli-native-agent-clients");
 await mkdir(evidence, { recursive: true });
 const root = await mkdtemp(join(tmpdir(), "panda-agent-probe-")),

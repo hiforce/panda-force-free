@@ -204,17 +204,22 @@ export class PackageSourceStages<S extends MetadataStore<SourceStageStore> = Sou
     return this.operations.run(() => this.removeCommand(actor, id, revision));
   }
   private async removeCommand(actor: string, id: string, revision: number): Promise<SourceStageView> {
-    const current = await this.read(actor, id);
-    stageRevision(revision);
-    if (current.state === "removed") return current;
-    const stage = await this.store.removing(actor, id, revision, this.now());
+    return await mapMetadata(this.read(actor, id), (current) => {
+      stageRevision(revision);
+      if (current.state === "removed") return current;
+      return mapMetadata(this.store.removing(actor, id, revision, this.now()), (stage) =>
+        this.finishRemoval(actor, id, stage.revision),
+      );
+    });
+  }
+  private async finishRemoval(actor: string, id: string, revision: number) {
     this.operations.abort(id);
     await this.files.remove(id).catch((error: unknown) => {
       throw stageError(error);
     });
     const value = await this.read(actor, id);
     if (value.state === "removed") return value;
-    return await this.store.removed(actor, id, stage.revision, this.now());
+    return await this.store.removed(actor, id, revision, this.now());
   }
   async shutdown(): Promise<void> {
     await this.operations.drain();

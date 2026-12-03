@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { CreationError, type CreationExecution, type CreationFailure, type CreationLease } from "../contracts.js";
+import {
+  CreationError,
+  type CreationContextReceipt,
+  type CreationExecution,
+  type CreationFailure,
+  type CreationLease,
+} from "../contracts.js";
 import type { CreationGoalStore } from "../goals/contracts.js";
 import { creationDigest, creationInteger, creationText } from "../validation.js";
 import { MySQLCreationContext } from "./mysql-context.js";
@@ -133,14 +139,21 @@ export class MySQLCreationLeases {
       return true;
     });
   }
-  async reply(lease: CreationLease, text: string, now: number) {
+  async reply(lease: CreationLease, text: string, now: number, context?: CreationContextReceipt) {
     return this.context.transaction(async () => {
       const row = await this.tasks.row(lease.owner, lease.taskId),
         namespace = this.context.namespace;
       if (!this.matches(row, lease) || row.cancelRequested || (row.leaseUntil ?? 0) <= now) return false;
       const pending = await this.context
         .sql`SELECT 1 FROM panda_force_creation_messages WHERE namespace=${namespace} AND taskId=${row.id} AND state<>'delivered' LIMIT 1`;
-      if (pending.length || (await this.tasks.hasPending(row.id))) return false;
+      if (await this.tasks.hasPending(row.id)) return false;
+      if (pending.length) {
+        if (!context?.contextVersion) return false;
+        const [latest] = await this.context
+          .sql`SELECT id FROM panda_force_creation_messages WHERE namespace=${namespace} AND taskId=${row.id} ORDER BY createdAt DESC,id DESC LIMIT 1`;
+        const goal = await this.goalStore().read(lease.owner, row.id);
+        if (context.contextVersion !== latest?.id || context.goalVersion !== goal?.at) return false;
+      }
       await new MySQLCreationProgress(this.context, this.tasks).progress.record(
         lease,
         creationReplyProgress(lease, text, now),

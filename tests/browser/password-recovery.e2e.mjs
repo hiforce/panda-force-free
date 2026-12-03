@@ -6,6 +6,7 @@ import { smtpFixture } from "../support/smtp-fixture.ts";
 import { SQLiteLocalUsers } from "../../src/server/auth/users/sqlite.ts";
 import { artifact } from "../support/browser-runtime.mjs";
 const results = [];
+const recoveryDraftKey = "panda-force-password-recovery";
 const currentPassword = { value: "Browser-initial-123" };
 const cookie = (r) => r.headers.get("set-cookie").split(";")[0];
 for (const [engine, width] of [
@@ -118,6 +119,30 @@ for (const [engine, width] of [
       await page.reload();
       await page.locator("#recovery-code").waitFor();
       assert.equal(await page.locator("[data-recovery-resend]").isDisabled(), true);
+      const savedDraft = await page.evaluate((key) => sessionStorage.getItem(key), recoveryDraftKey);
+      assert.deepEqual(Object.keys(JSON.parse(savedDraft)).sort(), [
+        "autoSend",
+        "challengeId",
+        "expiresAt",
+        "identifier",
+        "resendAt",
+        "verificationId",
+      ]);
+      if (locale === "en") {
+        const accountChange = await ctx.newPage();
+        await accountChange.goto(f.base + "/reset-password");
+        await accountChange.evaluate(
+          ([key, draft]) => sessionStorage.setItem(key, draft),
+          [recoveryDraftKey, savedDraft],
+        );
+        await accountChange.reload();
+        await accountChange.locator("[data-recovery-back]").click();
+        await accountChange.locator("#recovery-identifier").waitFor();
+        assert.equal(await accountChange.evaluate((key) => sessionStorage.getItem(key), recoveryDraftKey), null);
+        await accountChange.reload();
+        await accountChange.locator("#recovery-identifier").waitFor();
+        await accountChange.close();
+      }
       await page.locator("#recovery-code").fill(code === "000000" ? "111111" : "000000");
       await page.locator("[data-email-onboarding-status][data-state=error]").waitFor();
       assert.equal(await page.locator("#recovery-code").getAttribute("aria-invalid"), "true");
@@ -129,6 +154,7 @@ for (const [engine, width] of [
       assert.equal(await page.evaluate(() => location.hash), "");
       await page.screenshot({ path: artifact(`recovery-password-${locale}-${width}.png`) });
       await page.locator("#recovery-password").fill("Changed-browser-123");
+      assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), recoveryDraftKey), savedDraft);
       await page.goBack();
       await page.locator("#recovery-code").waitFor();
       if (locale === "zh-TW" && width === 390) {
@@ -140,11 +166,26 @@ for (const [engine, width] of [
       await page.goForward();
       await page.locator("#recovery-password").waitFor();
       assert.equal(await page.locator("#recovery-password").inputValue(), "Changed-browser-123");
+      if (locale === "en") {
+        await page.goBack();
+        await page.locator("[data-recovery-back]").click();
+        await page.locator("#recovery-identifier").fill("root@example.com");
+        await page.locator("[data-email-onboarding] button[type=submit]").click();
+        await page.locator("#recovery-code").waitFor();
+        const retriedDraft = JSON.parse(await page.evaluate((key) => sessionStorage.getItem(key), recoveryDraftKey));
+        assert.equal(retriedDraft.challengeId, JSON.parse(savedDraft).challengeId);
+        assert.equal(retriedDraft.verificationId, JSON.parse(savedDraft).verificationId);
+        await page.locator("#recovery-code").fill(code);
+        await page.locator("#recovery-password").waitFor();
+        assert.equal(await page.locator("#recovery-password").inputValue(), "");
+        assert.equal(mail.messages.length, count + 1);
+      }
       const nextPassword = "Changed-browser-" + locale + "-123";
       await page.locator("#recovery-password").fill(nextPassword);
       await page.locator("#recovery-confirm").fill(nextPassword);
       await page.locator("[data-email-onboarding] button[type=submit]").click();
       await page.locator(".auth-recovery-login").waitFor();
+      assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), recoveryDraftKey), null);
       const labels = { en: "Back to sign in", "zh-CN": "返回登录", "zh-HK": "返回登入", "zh-TW": "返回登入" };
       assert.equal(await page.locator(".auth-recovery-login").innerText(), labels[locale]);
       assert.equal(await page.locator("#passwordGate a:visible").count(), 1);

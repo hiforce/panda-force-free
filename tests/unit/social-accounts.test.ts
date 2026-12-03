@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SocialAccountRepository } from "../../src/server/connections/accounts/repository.js";
 import { SocialAccountService } from "../../src/server/connections/accounts/service.js";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
+import { accountAuthorizationView } from "../../src/server/connections/accounts/authorization-view.js";
+import { CredentialError } from "../../src/server/security/crypto/errors.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 import { CredentialRepository } from "../../src/server/connections/credentials/repository.js";
 import { ConnectionVault } from "../../src/server/connections/credentials/vault.js";
 import { OAuthAttempts } from "../../src/server/connections/oauth/attempts.js";
@@ -14,7 +16,7 @@ import { OAuthConsent } from "../../src/server/connections/oauth/service.js";
 import { XOAuthProvider } from "../../src/server/connections/adapters/x/oauth.js";
 import { connectionKey } from "../../src/server/connections/integration/key-provider.js";
 
-function fixture(db = new Database(":memory:")) {
+function fixture(db = new Database(":memory:"), checkProject: () => void = () => {}) {
   const owner = "fixture-owner",
     project = randomUUID(),
     records = new SocialAccountRepository(db),
@@ -26,6 +28,8 @@ function fixture(db = new Database(":memory:")) {
     permitted = true,
     identityWait = async () => {};
   const service = new SocialAccountService(
+    "sync",
+    { transaction: (work) => db.transaction(work).immediate() },
     records,
     secrets,
     cipher,
@@ -49,6 +53,7 @@ function fixture(db = new Database(":memory:")) {
     },
     (actor, id) => {
       if (actor !== owner || id !== project || !permitted) throw Error("Project access denied");
+      checkProject();
     },
   );
   const consent = new OAuthConsent(attempts, cipher, service);
@@ -94,6 +99,65 @@ async function authorize(f: ReturnType<typeof fixture>) {
   const start = await f.consent.start(f.owner, f.input.id);
   return f.consent.callback(f.owner, new URL(start.url).searchParams.get("state")!, "fixture-code");
 }
+
+test("SQLite account creation checks project access inside the write transaction", async () => {
+  const db = new Database(":memory:");
+  const f = fixture(db, () => {
+    if (db.inTransaction) throw new Error("Project access changed under lock");
+  });
+  try {
+    await expect(f.service.create(f.owner, f.input)).rejects.toThrow("Project access changed under lock");
+    expect(f.records.encryptedCount()).toBe(0);
+    expect(f.secrets.count()).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test("SQLite account updates, OAuth acceptance and token rotation recheck project access before writing", async () => {
+  const db = new Database(":memory:");
+  let denyLocked = false;
+  const f = fixture(db, () => {
+    if (denyLocked && db.inTransaction) throw new Error("Project access changed under lock");
+  });
+  try {
+    const account = await f.service.create(f.owner, f.input);
+    const attempt = f.attempts.reserve(f.service.current(f.owner, account.id));
+    const grant = { expiresAt: Date.now() + 7200000, scopes: ["tweet.write"] };
+    const credential = await f.cipher.seal(f.binding, { accountId: "12345", accessToken: "fixture-replacement" });
+    denyLocked = true;
+    expect(() =>
+      f.service.accept({
+        attempt,
+        account: { id: "12345", username: "fixture_user", name: "Fixture User" },
+        grant,
+        credential,
+      }),
+    ).toThrow("Project access changed under lock");
+    expect(f.service.detail(f.owner, account.id)).toEqual(account);
+    expect(f.secrets.count()).toBe(0);
+
+    denyLocked = false;
+    expect((await authorize(f)).phase).toBe("complete");
+    const authorized = f.service.detail(f.owner, account.id);
+    const target = f.service.accessTarget(f.owner, account.id);
+    const saved = f.secrets.get(f.binding);
+    denyLocked = true;
+    await expect(
+      f.service.update(f.owner, account.id, { version: authorized.version, name: "Changed", enabled: false }),
+    ).rejects.toThrow("Project access changed under lock");
+    expect(f.secrets.get(f.binding)).toEqual(saved);
+
+    const lease = f.secrets.acquire(f.binding, target.credentialRevision, 60000);
+    const leased = f.secrets.get(f.binding);
+    expect(() => f.service.rotate(target, lease, credential, grant)).toThrow("Project access changed under lock");
+    expect(f.secrets.get(f.binding)).toEqual(leased);
+    expect(f.service.detail(f.owner, account.id).version).toBe(authorized.version);
+    f.secrets.release(f.binding, lease);
+  } finally {
+    db.close();
+  }
+});
 
 test("social account configuration is encrypted, owner scoped, idempotent and has no directory identity", async () => {
   const f = fixture();
@@ -241,6 +305,8 @@ test("the encryption key cannot be regenerated when only saved OAuth application
     attempts.abandon("fixture", attempt.id);
     expect(attempts.encryptedCount()).toBe(0);
     const service = new SocialAccountService(
+      "sync",
+      { transaction: (work) => db.transaction(work).immediate() },
       records,
       secrets,
       cipher,
@@ -291,6 +357,38 @@ test("an account persistence failure rolls back both credentials and consent com
     expect((await f.consent.verify(f.owner, start.id)).phase).toBe("complete");
     expect(f.requests).toBe(3);
     expect(f.secrets.count()).toBe(1);
+  } finally {
+    f.db.close();
+  }
+});
+
+test("account health keeps synchronous reads and matches MySQL promises without exposing credential fields", async () => {
+  const f = fixture();
+  try {
+    await f.service.create(f.owner, f.input);
+    await authorize(f);
+    const account = f.service.detail(f.owner, f.input.id);
+    const entry = f.secrets.get(f.binding);
+    for (const [refreshState, authorizationState] of [
+      ["ready", "ready"],
+      ["pending", "refreshing"],
+      ["uncertain", "reauthorizationRequired"],
+    ] as const) {
+      const row = { ...entry, metadata: { ...entry.metadata, refreshState } };
+      const sync = accountAuthorizationView(f.owner, account, { get: () => row });
+      const asyncRead = accountAuthorizationView(f.owner, account, { get: async () => row });
+      expect(sync.authorizationState).toBe(authorizationState);
+      expect(JSON.stringify(sync)).not.toContain("envelope");
+      expect(await asyncRead).toEqual(sync);
+    }
+    const missing = new CredentialError("credentialMissing");
+    const sync = accountAuthorizationView(f.owner, account, {
+      get: () => {
+        throw missing;
+      },
+    });
+    expect(sync.authorizationState).toBe("reauthorizationRequired");
+    expect(await accountAuthorizationView(f.owner, account, { get: () => Promise.reject(missing) })).toEqual(sync);
   } finally {
     f.db.close();
   }

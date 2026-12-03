@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { emptyDocumentTemplate } from "../../src/shared/templates/authoring/defaults.js";
 import type { TemplateDraftResult, TemplateDraftDetail } from "../../src/shared/templates/authoring/contracts.js";
 import type { TemplateImage } from "../../src/shared/templates/authoring/images.js";
@@ -11,33 +12,8 @@ import type { RichDocumentLayoutTemplate } from "../../src/shared/templates/type
 
 test("owned rich template HTTP workflows bind images, immutable releases and retry receipts across restart", async () => {
   const app = await createAppFixture(),
-    cookies = new Map<string, string>();
-  async function request(
-    path: string,
-    body?: unknown,
-    method = body === undefined ? "GET" : "POST",
-    headers: Record<string, string> = {},
-  ) {
-    const response = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
-    return response;
-  }
-  async function json<T>(path: string, body?: unknown, method?: string) {
-    const response = await request(path, body, method);
-    expect(response.status).toBeLessThan(400);
-    return (await response.json()) as T;
-  }
+    client = authenticatedHttp(app.base);
+  const { request, json } = client;
   const id = randomUUID(),
     command = {
       id,
@@ -48,8 +24,7 @@ test("owned rich template HTTP workflows bind images, immutable releases and ret
     };
   try {
     expect((await request("/api/template-drafts")).status).toBe(401);
-    await json("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
-    await json("/api/auth/setup", { username: "fixture-owner" });
+    await client.signIn();
     expect((await request("/api/template-drafts", { ...command, owner: "forged" })).status).toBe(400);
     expect((await request("/api/template-drafts", command, "POST", { origin: "https://other.example" })).status).toBe(
       401,

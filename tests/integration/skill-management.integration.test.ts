@@ -20,7 +20,7 @@ test("native template uploads bind real provenance and selected authority; inspe
       headers: {
         cookie: [...cookies.values()].join("; "),
         "content-type": "application/json",
-        ...(origin ? { origin } : {}),
+        origin: origin ?? app.base,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -34,8 +34,13 @@ test("native template uploads bind real provenance and selected authority; inspe
   const upload = { content, name: "writing.skill.json", selected: ["blog-outline"] };
   try {
     expect((await call("/api/skill-packs/review", upload)).status).toBe(401);
-    await call("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });
-    await call("/api/auth/setup", { username: "fixture-owner" });
+    const login = await call<{ migrationRequired: boolean }>("/api/auth/login", {
+      username: "fixture-owner",
+      password: "visibility-test",
+    });
+    expect(login.status).toBe(200);
+    if (login.body.migrationRequired)
+      expect((await call("/api/auth/setup", { username: "fixture-owner" })).status).toBe(200);
     expect((await call("/api/skill-packs/review", { ...upload, origin: { kind: "builtin" } })).status).toBe(400);
     expect((await call("/api/skill-packs/review", { ...upload, content: "{}" })).status).toBe(400);
     expect((await call("/api/skill-packs/review", { ...upload, name: "../private.json" })).status).toBe(400);

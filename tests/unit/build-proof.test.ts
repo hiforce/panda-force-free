@@ -105,9 +105,9 @@ test("gadget source styles change the certificate while regenerated CSS does not
   const root = mkdtempSync(join(tmpdir(), "panda-gadget-source-proof-"));
   try {
     mkdirSync(join(root, "src/client/gadget"), { recursive: true });
-    mkdirSync(join(root, "src/gadget/system/composer"), { recursive: true });
+    mkdirSync(join(root, "src/gadget/system/client"), { recursive: true });
     mkdirSync(join(root, "public"));
-    const paths = ["src/client/gadget/style.css", "src/gadget/system/composer/style.css"];
+    const paths = ["src/client/gadget/style.css", "src/gadget/system/client/composer.css"];
     for (const path of paths) writeFileSync(join(root, path), ".gadget { display: grid; }");
     writeFileSync(join(root, "public/gadget.css"), "previous generated bundle");
     const before = sourceIdentity(root).sha256;

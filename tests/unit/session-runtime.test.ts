@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createSessionRuntime } from "../../src/client/session-runtime.js";
+import { createSessionRuntime } from "../../src/client/conversation-interactions/session-runtime.js";
 
 const started = (turnId: string, historyTailId = "previous") => ({
   status: { type: "active" },

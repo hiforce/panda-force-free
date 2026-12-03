@@ -11,7 +11,9 @@ export function inspectContracts(directory?: string) {
   let interfaces = 0;
   const directories = directory
     ? [directory]
-    : ["src/client/contracts", "src/server/contracts", "src/shared/engine"].map((path) => resolve(path));
+    : ["src/client/contracts", "src/server/contracts", "src/shared/engine", "src/shared/i18n"].map((path) =>
+        resolve(path),
+      );
   for (const folder of directories)
     for (const name of readdirSync(folder).filter((entry) => entry.endsWith(".ts"))) {
       const source = ts.createSourceFile(

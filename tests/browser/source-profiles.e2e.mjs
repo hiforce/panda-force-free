@@ -22,8 +22,11 @@ try {
       const api = async (path, data, method = data === undefined ? "get" : "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined)
           return fixture.app.legacyProject(data);
-        const res = await context.request[method](fixture.app.base + path, { data });
-        assert.ok(res.ok(), path + ": " + (await res.text()));
+        const res = await context.request[method](fixture.app.base + path, {
+          data,
+          headers: { Origin: fixture.app.base },
+        });
+        assert.ok(res.ok(), `${path}: ${res.status()} ${await res.text()}`);
         return res.json();
       };
       const source = join(root, "blog-" + width);
@@ -122,11 +125,9 @@ try {
       await page.locator("#build-locale").fill("en");
       await page.locator("#build-locale").dispatchEvent("change");
       await page.locator("#createSiteBuild").click();
-      await waitFor(
-        () => [...fixture.inputs.values()].some((input) => input.theme?.id === `example.source-${width}.site`),
-        "source profile reaches executor",
+      const captured = await waitFor(() =>
+        [...fixture.inputs.values()].find((input) => input.theme?.id === `example.source-${width}.site`),
       );
-      const captured = [...fixture.inputs.values()].find((input) => input.theme?.id === `example.source-${width}.site`);
       assert.equal(captured.project.config.blog_language, "en");
       assert.equal(captured.site.basePath, "/journal/");
       assert.match(captured.documents[0].content, /diagram-en.png/);

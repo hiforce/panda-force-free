@@ -1,3 +1,4 @@
+import type { NormalizeTrustedBuildTheme } from "../build-protocol/theme.js";
 import { BuildError, BUILD_LIMITS, buildInput } from "./validation.js";
 import {
   decodeResourceBuild,
@@ -16,6 +17,7 @@ export class WorkerInputCollector {
   private expected: number | null = null;
   private native = false;
   private complete = false;
+  constructor(private readonly normalizeTrusted?: NormalizeTrustedBuildTheme) {}
   push(value: Uint8Array): boolean {
     if (this.complete) throw new BuildError("invalidResourceBuild");
     const prior = this.size;
@@ -40,7 +42,7 @@ export class WorkerInputCollector {
       offset += chunk.length;
     }
     return this.native
-      ? decodeResourceBuild(bytes)
-      : buildInput(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+      ? decodeResourceBuild(bytes, this.normalizeTrusted)
+      : buildInput(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), this.normalizeTrusted);
   }
 }

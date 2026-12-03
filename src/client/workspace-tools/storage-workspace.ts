@@ -2,12 +2,14 @@ import { storageBrowserPath } from "../../shared/workspace-tools/storage-browser
 import { storageToolsPath, type RegisteredStorageConnection } from "../../shared/workspace-tools/storage.js";
 import { escapeHtml } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { busyIndicator } from "../busy-indicator.js";
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
-import { openStorageConnectionEditor, storageProviderIcon, storageProviderLabel } from "./storage-editor.js";
-import { StorageConnectionError, storageConnectionsApi } from "./storage-api.js";
+import { busyIndicator } from "../ui/busy-indicator.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { openStorageConnectionEditor } from "./storage-editor.js";
+import { storageProviderIcon, storageProviderLabel } from "../storage-connections/providers.js";
+import { storageConnectionsApi } from "./storage-api.js";
+import { StorageConnectionError } from "../storage-connections/request.js";
 import { openStorageDetails } from "./storage-details.js";
 
 const outcomes = {

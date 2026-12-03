@@ -3,7 +3,7 @@ import { realpath, readdir, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { SourceDocument, SourceInspection } from "../../shared/documents/contracts.js";
 import { isRecord } from "../../shared/records.js";
-import { inside } from "../path-utils.js";
+import { inside } from "../security/path-utils.js";
 import { DocumentError } from "./errors.js";
 import { contentHash } from "./content-hash.js";
 import { MAX_DOCUMENT_BYTES, documentPath } from "./validation.js";

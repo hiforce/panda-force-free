@@ -1,8 +1,8 @@
 import type { Translate } from "../../src/shared/i18n/messages.js";
 import type { FeatureOptions, ApplicationPorts } from "../../src/client/application/ports.js";
 import type { NativeInput, HistoryQuery } from "../../src/shared/data-contracts.js";
-import { createConversationCache } from "../../src/client/conversation-cache.js";
-import { requireElement } from "../../src/client/dom.js";
+import { createConversationCache } from "../../src/client/conversation-history/cache.js";
+import { requireElement } from "../../src/client/core/dom.js";
 
 declare const t: Translate;
 declare const options: FeatureOptions<"t", "submission">;
@@ -41,11 +41,11 @@ declare const sidebar: ApplicationPorts["sidebar"];
 // @ts-expect-error Inferred JavaScript objects must not silently accept unknown port members.
 sidebar.missingMethod();
 
-import { createFeaturePort, installFeature } from "../../src/client/application/composition.js";
-const strictPort = createFeaturePort<{ submit(text: string): void }>("typed");
-installFeature(strictPort, {
-  // @ts-expect-error Installing a mismatched implementation cannot widen the declared port.
-  submit(count: number) {
+const submission: Pick<ApplicationPorts["submission"], "submitPrompt"> = {
+  // @ts-expect-error A concrete feature implementation must satisfy its declared port.
+  submitPrompt(count: number) {
     void count;
+    return Promise.resolve(undefined);
   },
-});
+};
+void submission;

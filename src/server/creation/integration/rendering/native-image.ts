@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, lstat, realpath } from "node:fs/promises";
 import { isRecord } from "../../../../shared/records.js";
 import type { CodexConnection, CodexTransport, CodexTransportFactory } from "../../../engines/codex-transport.js";
-import { createCodexBridge } from "../../../bridge/codex-process.js";
+import { createCodexBridge } from "../../../engines/codex-process.js";
 import { registerApplicationRoot, rememberApplicationSession } from "../../../engines/application-tools/sessions.js";
 import { creationRecord, creationUuid } from "../../validation.js";
 import {

@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { verifyPluginPackage } from "../../src/shared/plugins/package.js";
-import { freezeTrustedBuildTheme } from "../../src/shared/builds/trusted-theme.js";
+import { freezeTrustedBuildTheme } from "../../src/shared/build-theme-integration/trusted.js";
 import { profileThemePackage as profiles } from "../support/profile-theme-package.js";
 import { exampleThemePackage } from "../support/theme-package.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freezePackageProfile } from "../../src/shared/builds/profile-theme.js";
+import { freezePackageProfile } from "../../src/server/plugins/integration/package-profile.js";
 import {
   freezeBuildTheme,
   freezeDeclarativeBuildTheme,
@@ -21,7 +21,7 @@ import { openPluginDatabase } from "../../src/server/plugins/storage/database.js
 import { installedPresentation } from "../../src/server/plugins/integration/presentation.js";
 import { builtinBuildAuthority } from "../../src/server/builds/authority.js";
 import type { BuildInput } from "../../src/shared/builds/contracts.js";
-import { siteThemeCss } from "../../src/document-worker/theme.js";
+import { siteThemeCss } from "../../src/document-worker/themes/profile.js";
 import { packageSourceTheme } from "../../src/server/plugins/authoring.js";
 
 test("declarative profiles are portable data with no code grant or resource tree", async () => {

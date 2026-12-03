@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CreationMediaCredential } from "../../../../shared/creation/media-executors.js";
-import type { CredentialCipher } from "../../../connections/credentials/cipher.js";
+import type { CredentialCipher } from "../../../security/crypto/cipher.js";
 import { MediaExecutorError } from "../../media-executors/contracts.js";
 
 type StoredCredential = CreationMediaCredential & { keyRevision: number; envelope: string | null };

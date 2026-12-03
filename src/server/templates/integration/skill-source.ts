@@ -1,3 +1,4 @@
+import { regionalBuiltinSkillCatalogs } from "../../../shared/i18n/builtin-skill-catalogs.js";
 import { internalExecutionSkill, skillPresentationType } from "../../../shared/skills/presentation.js";
 import { localizedPresentation } from "../../../shared/presentation/localized.js";
 import type { SkillRegistryPage } from "../../../shared/skills/registry.js";
@@ -22,7 +23,7 @@ export function skillTemplateSource(
         revision = page.revision;
         for (const pack of page.packages) {
           for (const original of pack.manifest.skills) {
-            const skill = skillDisplayDefinition(pack, original);
+            const skill = skillDisplayDefinition(pack, original, regionalBuiltinSkillCatalogs);
             if (internalExecutionSkill(pack, skill)) continue;
             const reference = {
               registry: "skills" as const,

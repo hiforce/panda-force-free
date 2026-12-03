@@ -22,3 +22,16 @@ export interface VariantSummary {
   createdAt: number;
 }
 export type VariantExport = "html" | "text" | "bundle";
+
+/** History does not need a channel body, HTML preview or complete canonical source snapshot. */
+export function variantSummary(variant: ContentVariant): VariantSummary {
+  return {
+    id: variant.id,
+    revisionId: variant.source.revisionId,
+    format: variant.format,
+    templateId: variant.templateId,
+    templateVersion: variant.templateVersion,
+    title: variant.title,
+    createdAt: variant.createdAt,
+  };
+}

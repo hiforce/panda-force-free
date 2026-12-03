@@ -1,8 +1,9 @@
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 import type { MemorySourceLocation } from "../../shared/project-memory/contracts.js";
-import type { HarnessHistory, HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import type { ProjectMemoryEvidence } from "./evidence.js";
 import { describeMemory } from "./projection.js";
 import { entryId, evidenceKind, namespace, type MemoryEvidence } from "./records.js";
@@ -11,8 +12,8 @@ import { readMemoryDetail } from "./timeline.js";
 
 export class MemorySourceHistory {
   constructor(
-    private readonly metadata: Pick<HarnessMetadata, "transaction">,
-    private readonly history: Pick<HarnessHistory, "messageAt">,
+    private readonly metadata: Pick<RecordStore, "transaction">,
+    private readonly history: Pick<ConversationHistory, "messageAt">,
     private readonly sources: Pick<MemorySourceAccess, "readSource" | "retainedSource" | "source" | "authorize">,
     private readonly evidence: ProjectMemoryEvidence,
   ) {}
@@ -23,7 +24,7 @@ export class MemorySourceHistory {
     conversationId: string,
     messageId: string,
   ): Promise<MemorySourceLocation> {
-    const locate = async (tx: HarnessMetadataTransaction) => {
+    const locate = async (tx: RecordTransaction) => {
       const source =
         (await this.sources.readSource(owner, projectId, conversationId, tx)) ??
         (await this.sources.retainedSource(owner, projectId, conversationId, tx));

@@ -31,7 +31,7 @@ try {
         manifest = fixture.pack.manifest;
       const content = new TextDecoder().decode(encodeSkillBundle(fixture.pack));
       const api = async (path, data) => {
-        const response = await context.request.post(app.base + path, { data });
+        const response = await context.request.post(app.base + path, { data, headers: { Origin: app.base } });
         assert.ok(response.ok(), path + ": " + (await response.text()));
         return response.json();
       };
@@ -154,6 +154,16 @@ try {
       );
       await page.screenshot({ path: `${out}/preview-${width}.png` });
       assert.deepEqual(errors, []);
+      const enabledSkill = listing.templates.find(
+        (value) =>
+          value.reference.packageId === "panda-force.essentials" && value.reference.exportId === "software-prd",
+      );
+      assert.ok(enabledSkill?.state.enabled && enabledSkill.state.active);
+      await dialog.locator('[data-template-detail="close"]').click();
+      await page.locator(`[data-template-key="${enabledSkill.key}"]`).click();
+      await dialog.locator('[data-template-detail="apply"]:visible').click();
+      await page.waitForURL("**/create");
+      await page.locator('#composerSkills [data-selected-skill="software-prd"]').waitFor();
       const legacy = await context.newPage();
       await legacy.goto(app.base + "/workspace");
       await legacy.evaluate(async (item) => {
@@ -171,6 +181,47 @@ try {
       await legacy.evaluate(() => globalThis.__legacySkillCommands.run("article"));
       await legacy.locator('#templateAuthoringEditor .document-rich-content[contenteditable="true"]').waitFor();
       await legacy.evaluate(() => globalThis.__legacySkillCommands.close());
+      const legacyDraft = await legacy.evaluate(async (item) => {
+        const tab = sessionStorage.getItem("panda-force-creation-tab") || crypto.randomUUID();
+        sessionStorage.setItem("panda-force-creation-tab", tab);
+        const key = "panda-force-creation:" + JSON.stringify(["existing-page", "personal", tab]);
+        const pending = { id: crypto.randomUUID(), prompt: "An uncertain request", selections: [] };
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            prompt: "Keep my draft",
+            profileId: "",
+            parentId: null,
+            selections: [],
+            skillsVersion: 2,
+            pending,
+          }),
+        );
+        await globalThis.__legacySkillCommands.run("detail", item);
+        return { key, pending };
+      }, enabledSkill);
+      const legacyApply = legacy.locator('[data-template-detail="apply"]');
+      await legacyApply.click();
+      await legacy.waitForFunction(
+        () => document.querySelector("[data-template-detail-notice]")?.textContent === "creative.pendingCreation",
+      );
+      assert.ok(legacy.url().endsWith("/workspace"));
+      assert.deepEqual(
+        await legacy.evaluate((key) => JSON.parse(localStorage.getItem(key)).pending, legacyDraft.key),
+        legacyDraft.pending,
+      );
+      await legacy.evaluate((key) => {
+        const draft = JSON.parse(localStorage.getItem(key));
+        localStorage.setItem(key, JSON.stringify({ ...draft, pending: null }));
+      }, legacyDraft.key);
+      await legacyApply.click();
+      await legacy.waitForURL("**/create");
+      const applied = await legacy.evaluate((key) => JSON.parse(localStorage.getItem(key)), legacyDraft.key);
+      assert.equal(applied.prompt, "Keep my draft");
+      assert.deepEqual(
+        applied.selections.map(({ packageId, id }) => [packageId, id]),
+        [[enabledSkill.reference.packageId, enabledSkill.reference.exportId]],
+      );
       await legacy.close();
       measurements.push({
         browser: engine.name(),

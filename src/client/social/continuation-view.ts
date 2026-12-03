@@ -2,7 +2,7 @@ import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { WorkflowRecord } from "../../shared/delivery/workflow.js";
 import { executionWorkflowSteps } from "../../shared/delivery/recovery.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 export const canSubmit = (record: WorkflowRecord) =>
   !record.cancellation &&

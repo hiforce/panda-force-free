@@ -32,7 +32,7 @@ try {
       );
       await app.signIn(context);
       const api = async (path, data, method = data === undefined ? "get" : "post") => {
-        const response = await context.request[method](app.base + path, { data });
+        const response = await context.request[method](app.base + path, { data, headers: { Origin: app.base } });
         assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       };
@@ -58,11 +58,13 @@ try {
         { type: "paragraph", content: [{ type: "text", text: "{{body}}" }] },
         { type: "image", attrs: { src: "/api/document-assets/content?id=" + image.id, alt: "Example illustration" } },
       ];
-      const template = await new DocumentTemplateAuthoring(createPortableTemplateTypes(), templateDocumentCodec).create(
-          definition,
-          { read: async () => bytes },
-        ),
-        content = new TextDecoder().decode(await exportPortableTemplates([template])),
+      const alternate = structuredClone(definition);
+      alternate.id += "-alternate";
+      alternate.name = { en: "Alternate layout", "zh-CN": "备用版式" };
+      const authoring = new DocumentTemplateAuthoring(createPortableTemplateTypes(), templateDocumentCodec),
+        template = await authoring.create(definition, { read: async () => bytes }),
+        other = await authoring.create(alternate, { read: async () => bytes }),
+        content = new TextDecoder().decode(await exportPortableTemplates([template, other])),
         review = await api("/api/templates/review", { content, name: "article.json" });
       await api("/api/templates/install", {
         content,
@@ -104,16 +106,61 @@ try {
       };
       await directory();
       await page.locator(".document-workspace-more summary").click();
+      const obsolete = Promise.withResolvers();
+      const releaseObsolete = Promise.withResolvers();
+      let failCatalogOnce = true;
+      const catalogPattern = "**/api/template-catalog?*";
+      await page.route(catalogPattern, async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        if (failCatalogOnce && query.get("type") === "panda.document-template") {
+          failCatalogOnce = false;
+          return route.fulfill({ status: 503, json: { messageId: "plugins.packageUnavailable" } });
+        }
+        if (query.get("search") === "obsolete-catalog-query") {
+          obsolete.resolve();
+          await releaseObsolete.promise;
+          return route.fulfill({ json: { templates: [], nextCursor: null, total: 0 } }).catch(() => {});
+        }
+        return route.continue();
+      });
       await page.locator('[data-authoring-action="new-template"]:visible').click();
       const picker = page.locator("#documentTemplatePicker"),
         choose = async () => {
           await picker
-            .locator(".document-template-choice")
+            .locator(`[data-template-key^="portable:template:${definition.id}:"]`)
             .filter({ hasText: locale === "en" ? "Project introduction" : "项目介绍" })
             .click();
           await picker.locator("#apply-template-topic").waitFor();
         };
+      const results = picker.locator("[data-picker-choices]"),
+        search = picker.locator("#documentTemplateSearch"),
+        retry = picker.locator("[data-picker-retry]");
+      await retry.waitFor();
+      await retry.click();
+      await results.locator(".document-template-choice").first().waitFor();
+      assert.equal(await retry.isVisible(), false);
+      await search.fill("obsolete-catalog-query");
+      await obsolete.promise;
+      await search.fill("");
+      await waitFor(async () => (await results.getAttribute("aria-busy")) === "false");
+      releaseObsolete.resolve();
+      await page.unroute(catalogPattern);
       await choose();
+      const preview = picker.locator("[data-picker-preview]");
+      await preview.locator("summary").click();
+      await preview.locator("iframe").waitFor();
+      const alternateName = locale === "en" ? "Alternate layout" : "备用版式";
+      await picker
+        .locator(`[data-template-key^="portable:template:${alternate.id}:"]`)
+        .filter({ hasText: alternateName })
+        .click();
+      await picker.locator("[data-picker-fields] h3").filter({ hasText: alternateName }).waitFor();
+      assert.equal(await preview.evaluate((details) => details.open), false);
+      assert.equal(await preview.locator("iframe").count(), 0);
+      await preview.locator("summary").click();
+      await preview.locator("iframe").waitFor();
+      await choose();
+      assert.equal(await preview.evaluate((details) => details.open), false);
       await picker.locator("#document-template-title").fill("A reusable project guide");
       await picker.locator("#apply-template-topic").fill("Project overview");
       await picker

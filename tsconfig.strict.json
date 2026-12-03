@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "checkJs": false, "noImplicitAny": true }
+  "compilerOptions": { "noImplicitAny": true }
 }

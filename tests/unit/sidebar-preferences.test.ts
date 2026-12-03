@@ -5,9 +5,12 @@ const english = createI18nRuntime().t;
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
-import { createThreadSidebar } from "../../src/client/threads-sidebar.js";
+import { createThreadSidebar } from "../../src/client/sidebar/controller.js";
+import { createSidebarSessionBrowser } from "../../src/client/sidebar/browser.js";
+import { STORAGE_KEYS } from "../../src/client/core/storage.js";
+import type { DirectoryEntry } from "../../src/shared/engine/session-discovery.js";
 
-test("folder sidebar sorting, pagination and pin persistence are independent of session activity", async () => {
+async function withSidebarDocument(run: (dom: JSDOM) => Promise<void>) {
   const dom = new JSDOM(readFileSync(new URL("../../public/index.html", import.meta.url), "utf8"), {
     url: "https://fixture.example",
   });
@@ -15,6 +18,10 @@ test("folder sidebar sorting, pagination and pin persistence are independent of 
     "document",
     "window",
     "localStorage",
+    "AbortController",
+    "Element",
+    "HTMLElement",
+    "Node",
     "addEventListener",
     "removeEventListener",
     "requestAnimationFrame",
@@ -40,6 +47,19 @@ test("folder sidebar sorting, pagination and pin persistence are independent of 
                   ? dom.window[key].bind(dom.window)
                   : dom.window[key],
       });
+    await run(dom);
+  } finally {
+    for (const key of globals) {
+      const value = previous.get(key);
+      if (value) Object.defineProperty(globalThis, key, value);
+      else delete globalThis[key];
+    }
+    dom.window.close();
+  }
+}
+
+test("folder sidebar sorting, pagination and pin persistence are independent of session activity", async () => {
+  await withSidebarDocument(async (dom) => {
     const threads = Array.from({ length: 12 }, (_, i) => ({
       id: "page-" + i,
       name: "Session " + i,
@@ -56,20 +76,40 @@ test("folder sidebar sorting, pagination and pin persistence are independent of 
     });
     const state = scope.state;
     const sessions = createSessionState(scope);
-    const $ = (selector) => dom.window.document.querySelector(selector);
     const create = () =>
       createThreadSidebar({
         sessions,
         state,
-        $,
         t: english,
-        escapeHtml: (value) => String(value),
-        shortPath: (path) => path,
-        titleOf: (thread) => thread.name,
-        readVisibility: async () => ({ revision: 0, hiddenProjects: {} }),
-        updateThreadRowMeta: () => {},
-        onRender: () => {},
+        display: {
+          escapeHtml: String,
+          shortPath: (path) => path || "",
+          titleOf: (thread) => thread.name || thread.id,
+          updateThreadRowMeta: () => {},
+        },
+        layout: { mobileSidebarEnabled: () => false, setSidebarOpen: () => {} },
+        navigation: { openThread: async () => true, startNewTask: () => {} },
+        workspace: { setProjectless: () => {}, setWorkspace: () => {} },
+        commands: {
+          submitNativeSlashCommand: async () => {},
+          deleteSession: async () => {},
+          cleanupDeletedSession: () => {},
+          removeCachedConversation: async () => {},
+          refreshThreadList: async () => {},
+        },
+        notices: {
+          getToastProject: () => null,
+          toast: () => {},
+          dismissToast: () => {},
+          addPersistentError: () => {},
+          removePersistentError: () => {},
+        },
+        visibility: {
+          read: async () => ({ revision: 0, hiddenProjects: {} }),
+          write: async () => ({ revision: 1, hiddenProjects: {} }),
+        },
       });
+    dom.window.localStorage.setItem(STORAGE_KEYS.sidebarProjectExpansion, "null");
     const sidebar = create();
     await sidebar.loadProjectVisibility();
     const order = () =>
@@ -109,12 +149,59 @@ test("folder sidebar sorting, pagination and pin persistence are independent of 
     await restored.loadProjectVisibility();
     expect(restored.isProjectPinned("/projects/recent")).toBe(true);
     expect(order()).toEqual(["/projects/recent", "/projects/older"]);
-  } finally {
-    for (const key of globals) {
-      const value = previous.get(key);
-      if (value) Object.defineProperty(globalThis, key, value);
-      else delete globalThis[key];
-    }
-    dom.window.close();
-  }
+  });
+});
+
+test("an obsolete or detached directory read cannot set the sidebar failure state", async () => {
+  await withSidebarDocument(async (dom) => {
+    dom.window.localStorage.setItem(STORAGE_KEYS.sidebarUnassignedView, "folders");
+    const host = document.createElement("section");
+    document.body.append(host);
+    const reads: PromiseWithResolvers<readonly DirectoryEntry[]>[] = [];
+    const errors: unknown[] = [];
+    let revision = 0;
+    const browser = createSidebarSessionBrowser({
+      catalog: {
+        get revision() {
+          return revision;
+        },
+        historyRevision: 0,
+        directoryIndex: {
+          read() {
+            const deferred = Promise.withResolvers<readonly DirectoryEntry[]>();
+            reads.push(deferred);
+            return deferred.promise;
+          },
+          invalidate() {},
+        },
+        history: async () => ({ sessions: [], nextCursor: null }),
+        projectForSession: () => undefined,
+        wasHistorySessionRemoved: () => false,
+      },
+      t: english,
+      directoryRoots: () => undefined,
+      appendRows: () => {},
+      onError: (error) => errors.push(error),
+    });
+    browser.render(host, []);
+    expect(reads).toHaveLength(1);
+    revision++;
+    browser.render(host, []);
+    expect(reads).toHaveLength(2);
+    reads[0]!.reject(new Error("obsolete"));
+    await Promise.resolve();
+    expect(errors).toEqual([]);
+    expect(host.querySelector(".sidebar-sessions-more")).toBeNull();
+    reads[1]!.resolve([{ path: "/current", count: 1 }]);
+    await Promise.resolve();
+    expect(host.querySelector('[data-session-directory="/current"]')).not.toBeNull();
+
+    revision++;
+    browser.render(host, []);
+    expect(reads).toHaveLength(3);
+    browser.detach();
+    reads[2]!.reject(new Error("detached"));
+    await Promise.resolve();
+    expect(errors).toEqual([]);
+  });
 });

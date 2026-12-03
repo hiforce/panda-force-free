@@ -1,19 +1,20 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WebSocketServer } from "ws";
-import { createCodexBridge } from "../../src/server/bridge/codex-process.js";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { EngineEnvelope } from "../../src/shared/engine/contracts.js";
+import { createCodexBridge } from "../../src/server/engines/codex-process.js";
 
-async function fixture(reply: (message: any, socket: any) => void, initializeDelay = 0) {
+async function fixture(reply: (message: EngineEnvelope, socket: WebSocket) => void, initializeDelay = 0) {
   const directory = mkdtempSync(join(tmpdir(), "panda-bridge-"));
   const socketPath = join(directory, "daemon.sock");
   const server = createServer();
   const sockets = new WebSocketServer({ server });
   sockets.on("connection", (socket) =>
     socket.on("message", (raw) => {
-      const message = JSON.parse(String(raw));
+      const message = JSON.parse(String(raw)) as EngineEnvelope;
       if (message.method === "initialize")
         setTimeout(() => socket.send(JSON.stringify({ id: message.id, result: {} })), initializeDelay);
       else if (message.id !== undefined) reply(message, socket);
@@ -142,3 +143,109 @@ test("an isolated process startup failure rejects waiting callers without an unh
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("the shared transport delivers continuation frames as one UTF-8 input", async () => {
+  const input = [{ type: "text", text: "檔🙂".repeat(160000) }];
+  let turns = 0;
+  let received: unknown;
+  const f = await fixture((message, socket) => {
+    turns++;
+    received = message.params?.input;
+    socket.send(JSON.stringify({ id: message.id, result: { accepted: true } }));
+  });
+  try {
+    expect(await f.bridge.request("turn/start", { threadId: "A", input })).toEqual({ accepted: true });
+    expect(turns).toBe(1);
+    expect(received).toEqual(input);
+  } finally {
+    await f.close();
+  }
+});
+
+test("an isolated leader can exit before the last complete response and notification drain", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "panda-codex-drain-"));
+  const pidFile = join(directory, "leader.pid"),
+    release = join(directory, "release"),
+    childSource = `
+      const path = ${JSON.stringify(release)};
+      const fs = require("node:fs");
+      const until = Date.now() + 1200;
+      while (!fs.existsSync(path) && Date.now() < until) await Bun.sleep(5);
+      if (fs.existsSync(path)) {
+        console.log(JSON.stringify({ id: Number(process.argv.at(-1)), result: { label: "尾端" } }));
+        console.log(JSON.stringify({ method: "thread/status/changed", params: { threadId: "tail" } }));
+      }
+    `;
+  writeFileSync(
+    join(directory, "codex"),
+    `#!${process.execPath}
+      import { spawn } from "node:child_process";
+      import { writeFileSync } from "node:fs";
+      import { createInterface } from "node:readline";
+      for await (const line of createInterface({ input: process.stdin })) {
+        const input = JSON.parse(line);
+        if (input.method === "initialize") console.log(JSON.stringify({ id: input.id, result: {} }));
+        if (input.method === "thread/list") {
+          spawn(${JSON.stringify(process.execPath)}, ["--eval", ${JSON.stringify(childSource)}, "--", String(input.id)], {
+            stdio: ["ignore", "inherit", "ignore"],
+          }).unref();
+          writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+          process.exit(0);
+        }
+      }
+    `,
+    { mode: 0o700 },
+  );
+  let stopping = false;
+  const events: string[] = [];
+  const disconnected = Promise.withResolvers<void>();
+  const bridge = createCodexBridge({
+    connection: { mode: "isolated" },
+    defaultCwd: directory,
+    processEnvironment: { PATH: directory + ":" + process.env.PATH },
+    clientInfo: { name: "drain_fixture", title: "Drain fixture", version: "1" },
+    isShuttingDown: () => stopping,
+    onMessage(message) {
+      if (message.method) events.push(message.method);
+    },
+    onConnected() {
+      events.push("ready");
+    },
+    onDisconnected() {
+      events.push("disconnected");
+      disconnected.resolve();
+    },
+  });
+  const result = bridge.request("thread/list");
+  void result.catch(() => {});
+  try {
+    const until = Date.now() + 2500;
+    while (!existsSync(pidFile) && Date.now() < until) await Bun.sleep(5);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    let leaderExited = false;
+    while (Date.now() < until) {
+      try {
+        process.kill(pid, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        leaderExited = true;
+        break;
+      }
+      await Bun.sleep(5);
+    }
+    expect(leaderExited).toBe(true);
+    await Bun.sleep(20);
+    expect(events).toEqual(["ready"]);
+    expect(() => bridge.sendRaw({ method: "thread/read" })).toThrow("Codex app-server disconnected");
+    writeFileSync(release, "");
+    expect(await result).toEqual({ label: "尾端" });
+    await disconnected.promise;
+    expect(events).toEqual(["ready", "thread/status/changed", "disconnected"]);
+  } finally {
+    stopping = true;
+    bridge.cancelRestart();
+    bridge.rejectPending(new Error("Fixture closed"));
+    bridge.terminate();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 7000);

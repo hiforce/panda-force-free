@@ -1,8 +1,8 @@
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { localizeAttribute, messageAttributes, messageHtml, setMessageHtml, setOpaqueText } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { localizeAttribute, messageAttributes, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import { escapeHtml } from "../../shared/html.js";
-import { bindMenuDismiss, focusMenuSelection, mountSessionMenu, restoreSessionMenu } from "../session-controls/menu.js";
+import { bindMenuDismiss, focusMenuSelection, mountSessionMenu, restoreSessionMenu } from "../ui/composer-menu.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SessionControlView } from "../contracts/session-workspace.js";
 

@@ -1,11 +1,10 @@
 import type { SiteThemeDescriptor } from "../../shared/presentation/themes.js";
 import { themeReference } from "../../shared/presentation/themes.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { messageHtml, setMessageHtml } from "../i18n.js";
+import { messageHtml, setMessageHtml } from "../i18n/index.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { presentationLabel } from "../presentation-labels.js";
-import { styleCard } from "../publishing-styles/views.js";
-import { styleReference } from "../publishing-styles/catalog.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
+import { styleCard, styleReference } from "../ui/publishing-style-card.js";
 
 export function themeOptions(t: Translate, themes: SiteThemeDescriptor[], selected: string) {
   const known = selected === "default" || themes.some((theme) => themeReference(theme) === selected);

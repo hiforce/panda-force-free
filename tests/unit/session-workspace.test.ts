@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { sessionUsageView } from "../../src/client/session-workspace/usage.js";
+import { sessionUsageView } from "../../src/client/ui/session-usage.js";
 import { createSessionToolRegistry } from "../../src/client/session-workspace/tool-registry.js";
 import { createSessionToolStorage } from "../../src/client/session-workspace/tool-storage.js";
-import { STORAGE_KEYS } from "../../src/client/storage.js";
+import { STORAGE_KEYS } from "../../src/client/core/storage.js";
 import type { SessionTool } from "../../src/client/contracts/session-workspace.js";
 
 describe("session token projection", () => {

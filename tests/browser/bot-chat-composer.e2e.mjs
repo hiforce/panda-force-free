@@ -99,6 +99,7 @@ try {
         { bot } = await api("/api/bots", {
           name: "Conversation helper " + locale,
           code: "chat-input-" + locale.toLowerCase(),
+          model: "gpt-fixture",
         }),
         treeBefore = await api("/api/project-document-tree?project=" + project.id),
         page = await context.newPage(),
@@ -168,12 +169,58 @@ try {
       await page.screenshot({ path: `${out}/skills-${locale}-${width}.png` });
       await skills.locator("[data-skill-browser-close]").last().click();
       await plus.click();
+      if (locale === "en") {
+        await page.evaluate((selectedProject) => {
+          const fetch = globalThis.fetch;
+          globalThis.fetch = (input, options) => {
+            const uri = new URL(input instanceof Request ? input.url : input, location.href);
+            if (
+              !uri.pathname.endsWith("/project-documents/capabilities") ||
+              uri.searchParams.get("project") !== "personal"
+            )
+              return fetch(input, options);
+            // Model a response that has left the transport and cannot be cancelled by the old view.
+            return new Promise((resolve) => {
+              globalThis.releaseOldPickerCapabilities = () => {
+                globalThis.fetch = fetch;
+                const advertised = new Response(JSON.stringify({ storage: "legacy" }), {
+                  headers: { "content-type": "application/json" },
+                });
+                const read = advertised.text.bind(advertised);
+                advertised.text = async () => {
+                  const value = await read();
+                  globalThis.oldPickerCapabilitiesConsumed = true;
+                  return value;
+                };
+                resolve(advertised);
+              };
+            });
+          };
+        }, project.id);
+      }
       await menu.locator("[data-add-documents]").click();
       await menu.locator("[data-add-project]:enabled").waitFor();
+      if (locale === "en") await page.waitForFunction(() => !!globalThis.releaseOldPickerCapabilities);
       await menu.locator("[data-add-project]").selectOption(project.id);
       await menu.locator("[data-add-document]").first().waitFor();
+      if (locale === "en") {
+        await page.evaluate(() => globalThis.releaseOldPickerCapabilities());
+        await page.waitForFunction(() => globalThis.oldPickerCapabilitiesConsumed === true);
+      }
       await page.screenshot({ path: `${out}/documents-${locale}-${width}.png` });
+      const selectedRevision =
+        locale === "en"
+          ? page.waitForRequest((request) => {
+              const uri = new URL(request.url());
+              return uri.pathname.endsWith("/revisions") && uri.searchParams.get("id") === created.operation.documentId;
+            })
+          : undefined;
       await menu.locator("[data-add-document]").first().click();
+      if (selectedRevision) {
+        const uri = new URL((await selectedRevision).url());
+        assert.equal(uri.pathname, "/api/project-documents/revisions");
+        assert.equal(uri.searchParams.get("project"), project.id);
+      }
       await page.waitForFunction(
         () => document.querySelectorAll('.bot-chat-composer .composer-attachment[data-status="ready"]').length === 3,
       );

@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
+
+async function chooseExampleStorage(base: string) {
+  const client = authenticatedHttp(base);
+  await client.signIn();
+  await client.chooseSQLiteIfNeeded();
+}
 
 test("document API requires authentication, checks origin and persists optimistic revisions across restart", async () => {
   const fixture = await createAppFixture();
@@ -16,6 +23,7 @@ test("document API requires authentication, checks origin and persists optimisti
   };
   try {
     expect((await fetch(fixture.base + "/api/document-spaces?project=absent")).status).toBe(401);
+    await chooseExampleStorage(fixture.base);
     const catalog = (await call("/api/projects")).body;
     const { body: created } = await call("/api/projects", "POST", {
       name: "Documentation",
@@ -88,6 +96,7 @@ test("source image import is authenticated, origin-protected and revision-checke
     });
   }
   try {
+    await chooseExampleStorage(fixture.base);
     await mkdir(join(root, "assets"));
     const content = "# Article\n\n![Diagram](assets/diagram.png)";
     await writeFile(join(root, "article.md"), content);

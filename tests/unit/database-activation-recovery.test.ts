@@ -10,6 +10,7 @@ async function recoveryAfterCleanupFailure(mode: "close" | "clear-before" | "cle
     import { join } from "node:path";
     import { pathToFileURL } from "node:url";
     const source = name => pathToFileURL(join(process.cwd(), "src/server/database/", name)).href;
+    const application = name => pathToFileURL(join(process.cwd(), "src/server/application/database/", name)).href;
     const mode = process.argv.at(-1);
     const root = await mkdtemp(join(tmpdir(), "pf-activation-recovery-"));
     const operationId = randomUUID(), planId = randomUUID();
@@ -35,18 +36,18 @@ async function recoveryAfterCleanupFailure(mode: "close" | "clear-before" | "cle
     });
     const registry = { ordered: () => [], readiness: () => [], assertCutoverReady() {}, upgrade: async () => [], inspect: async () => [] };
     mock.module(source("provider.js"), () => ({ connectMySQL: async () => sql }));
-    mock.module(source("application-registry.js"), () => ({ createApplicationDatabaseRegistry: () => registry }));
-    mock.module(source("runtime-stores.js"), () => ({ applicationMySQLRuntimeBindings: [] }));
-    mock.module(source("maintenance.js"), () => ({ startDatabaseMaintenance: async () => ({ close: async () => { maintenanceCloses++; } }) }));
-    mock.module(source("migration/legacy-sources.js"), () => ({
+    mock.module(application("application-registry.js"), () => ({ createApplicationDatabaseRegistry: () => registry }));
+    mock.module(application("runtime-bindings.js"), () => ({ applicationMySQLRuntimeBindings: [] }));
+    mock.module(application("maintenance.js"), () => ({ startDatabaseMaintenance: async () => ({ close: async () => { maintenanceCloses++; } }) }));
+    mock.module(application("migration/legacy-sources.js"), () => ({
       createLegacySQLiteMigrationSources: async () => ({
         units: [], prepare: async () => ({ schema: 1, operationId, sources: [], preservedModules: [], unitsFingerprint: createHash("sha256").update("[]").digest("hex") }),
       }),
     }));
-    const { DatabaseManagementState } = await import(source("management/state.js"));
-    const { recoverPendingApplicationMigration } = await import(source("migration/recovery.js"));
+    const { DatabaseManagementState } = await import(application("management/state.js"));
+    const { recoverPendingApplicationMigration } = await import(application("migration/recovery.js"));
     const { readApplicationDatabaseConfig } = await import(source("config.js"));
-    const { assertApplicationDatabaseActivation } = await import(source("migration/activation.js"));
+    const { assertApplicationDatabaseActivation } = await import(application("migration/activation.js"));
     const state = new DatabaseManagementState(root), now = Date.now();
     const config = { schema: 1, driver: "mysql", mysql: { hostname: "fixture.invalid", port: 3306, database: "fixture", username: "fixture", password: "fixture-only", tls: { mode: "disabled" }, max: 2, connectionTimeout: 5, idleTimeout: 30 } };
     const publicPlan = { id: planId, source: { driver: "sqlite" }, target: { driver: "mysql", hostname: "fixture.invalid", port: 3306, database: "fixture", tls: "disabled" }, restartRequired: true, ready: true, modules: [], issues: [], expiresAt: now + 60000 };

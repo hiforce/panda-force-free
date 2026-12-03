@@ -1,10 +1,10 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { remoteTerminalPath, type RemoteConnection } from "../../shared/workspace-tools/remote.js";
 import { escapeHtml } from "../../shared/html.js";
-import { busyIndicator } from "../busy-indicator.js";
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
+import { busyIndicator } from "../ui/busy-indicator.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 import { remoteApi, RemoteApiError } from "./remote-api.js";
 import { editRemote } from "./remote-editor.js";
 
@@ -24,6 +24,21 @@ export function createRemoteWorkspace(t: Translate) {
     closeEditor = undefined;
     root = visible = undefined;
     path = "";
+  }
+  function openEditor(section: HTMLElement, profile?: RemoteConnection) {
+    closeEditor?.();
+    const close = editRemote(
+      t,
+      () => {
+        if (visible !== section || closeEditor !== close) return;
+        closeEditor = undefined;
+        loading?.abort();
+        loading = undefined;
+        void refresh();
+      },
+      profile,
+    );
+    closeEditor = close;
   }
   function renderList() {
     const section = visible;
@@ -53,16 +68,7 @@ export function createRemoteWorkspace(t: Translate) {
     for (const entry of list.querySelectorAll<HTMLButtonElement>("[data-remote-edit]"))
       entry.onclick = () => {
         const profile = items.find((item) => item.id === entry.dataset.remoteEdit);
-        if (profile)
-          closeEditor = editRemote(
-            t,
-            () => {
-              if (visible !== section) return;
-              closeEditor = undefined;
-              void refresh();
-            },
-            profile,
-          );
+        if (profile && section) openEditor(section, profile);
       };
   }
   async function refresh() {
@@ -118,13 +124,7 @@ export function createRemoteWorkspace(t: Translate) {
       <button type="button" class="wb-button" data-remote-retry hidden>${msg("common.retry")}</button>
     </div>`,
     );
-    (requireElement("[data-remote-add]", section) as HTMLButtonElement).onclick = () => {
-      closeEditor = editRemote(t, () => {
-        if (visible !== section) return;
-        closeEditor = undefined;
-        void refresh();
-      });
-    };
+    requireElement("button[data-remote-add]", section).onclick = () => openEditor(section);
     (requireElement("[data-remote-retry]", section) as HTMLButtonElement).onclick = () => void refresh();
     void refresh();
   }

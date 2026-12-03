@@ -1,3 +1,4 @@
+import { WorkflowRepository } from "../../src/server/delivery/storage/workflows.js";
 import { randomUUID } from "node:crypto";
 import type { SocialAccounts, SocialSources } from "../../src/server/delivery/social/ports.js";
 import type { WorkflowRecord } from "../../src/shared/delivery/workflow.js";
@@ -38,42 +39,45 @@ export async function projectSocialFixture(
   };
   const sources = routeSocialSources(
     legacy,
-    fileSocialSources({
-      variants: {
-        capture(id) {
-          reads();
-          return t.feature().variants.capture(id);
+    fileSocialSources(
+      {
+        variants: {
+          capture(id) {
+            reads();
+            return t.feature().variants.capture(id);
+          },
+        },
+        reference: (id) => t.feature().variants.repository.files.reference(id),
+        queries: {
+          async record(...args) {
+            reads();
+            const result = await t.f.application().queries.record(...args);
+            state.afterRecord?.();
+            return result;
+          },
+        },
+        assets: {
+          list(...args) {
+            reads();
+            return t.f.application().assets.list(...args);
+          },
+          content(...args) {
+            reads();
+            return t.f.application().assets.content(...args);
+          },
+        },
+        spaces: {
+          get(...args) {
+            reads();
+            return t.f.application().spaces.get(...args);
+          },
+        },
+        requireProject(id) {
+          if (!t.f.grants.has(id)) throw new DeliveryError("notFound", 404);
         },
       },
-      reference: (id) => t.feature().variants.repository.files.reference(id),
-      queries: {
-        async record(...args) {
-          reads();
-          const result = await t.f.application().queries.record(...args);
-          state.afterRecord?.();
-          return result;
-        },
-      },
-      assets: {
-        list(...args) {
-          reads();
-          return t.f.application().assets.list(...args);
-        },
-        content(...args) {
-          reads();
-          return t.f.application().assets.content(...args);
-        },
-      },
-      spaces: {
-        get(...args) {
-          reads();
-          return t.f.application().spaces.get(...args);
-        },
-      },
-      requireProject(id) {
-        if (!t.f.grants.has(id)) throw new DeliveryError("notFound", 404);
-      },
-    }),
+      "sync",
+    ),
     (id) => t.feature().variants.repository.files.reference(id)?.source.projectId,
   );
   const accounts: SocialAccounts = {
@@ -100,8 +104,9 @@ export async function projectSocialFixture(
     },
   };
   function open() {
+    const db = t.db();
     const feature = createSocialPublicationFeature({
-      db: t.db(),
+      workflow: (kind, now) => new WorkflowRepository(db, kind, now),
       sources,
       accounts,
       now: options.now,

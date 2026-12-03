@@ -93,8 +93,10 @@ test("nested render batches flush once and reject unbalanced completion", () => 
 });
 
 test("projection updates reject command dispatch and coalesce construction invalidations", () => {
-  const updates = createProjectionUpdates();
-  expect(() => updates.request("turn/start")).toThrow("Unknown projection");
+  const { requests: updates, attach } = createProjectionUpdates();
+  expect(Object.keys(updates)).toEqual(["request"]);
+  expect(() => updates.request("turn/start" as never)).toThrow("Unknown projection");
+  expect(() => updates.request({ toString: () => "sidebar" } as never)).toThrow("Unknown projection");
   updates.request("sidebar");
   updates.request("sidebar");
   let count = 0;
@@ -111,11 +113,97 @@ test("projection updates reject command dispatch and coalesce construction inval
           : () => {},
     },
   );
-  updates.attach(handlers);
+  attach(handlers);
   expect(count).toBe(1);
   updates.request("sidebar");
   expect(count).toBe(2);
-  expect(() => updates.attach(handlers)).toThrow("already attached");
+  expect(() => attach(handlers)).toThrow("already attached");
+});
+
+test("startup attaches inbound transport before projecting its first event and keeps batch flush ordering", async () => {
+  const { assembleApplicationProjections } = await import("../../src/client/application/application-projections.js");
+  const { requests, attach } = createProjectionUpdates();
+  const batch = createRenderBatch();
+  const events: string[] = [];
+  const noop = () => {};
+  requests.request("goals", "construction");
+  requests.request("sidebar");
+  requests.request("newTask");
+  requests.request("sessionOpened", "discarded");
+  assembleApplicationProjections({
+    attach: (handlers) => {
+      events.push("replay");
+      attach(handlers);
+    },
+    renderBatch: {
+      subscribe(listener) {
+        events.push("batch subscribe");
+        return batch.subscribe(listener);
+      },
+    },
+    transport: {
+      attach(handlers) {
+        events.push("transport");
+        handlers.envelope({ id: "first" });
+      },
+      syncHarnessRoute: noop,
+    },
+    connection: {
+      handle() {
+        events.push("inbound");
+        requests.request("goals", "first");
+      },
+      setStatus: noop,
+      onDisrupted: noop,
+    },
+    navigation: {
+      workbench: {
+        workbench: {
+          refresh: noop,
+          taskStarted: () => events.push("new task"),
+          threadOpened: (id) => events.push("opened " + id),
+        },
+      },
+      sidebar: { renderThreads: () => events.push("sidebar") },
+      workspace: {
+        renderHeader: noop,
+        refreshComposerPlaceholder: noop,
+        applySelectedProjectWorkspace: noop,
+        syncProjectControl: noop,
+      },
+    },
+    session: {
+      workspace: { refresh: () => events.push("session refresh") },
+      details: { syncSummaryPanel: noop },
+      review: { renderChanges: noop, reviewController: { flush: (id) => events.push("review " + id) } },
+      goals: { syncGoalStatusSurface: (id) => events.push("goals " + id) },
+      status: { syncSessionStatusSurface: noop },
+      models: { renderContextUsage: noop },
+    },
+    stream: {
+      activity: { activityRenderer: { flush: () => events.push("activity") } },
+      composer: { syncComposerSubmitState: noop, resizePrompt: noop, persistComposerDraft: noop },
+      timeline: { renderThread: async () => {} },
+      sideTasks: { renderSideTasks: noop, flush: () => events.push("side tasks") },
+      delivery: { renderPendingUserMessages: noop },
+      approvals: { restorePendingApprovals: noop, approvalMenuController: { close: noop } },
+      messages: { upsertItem: noop },
+    },
+  }).bind();
+  expect(events).toEqual([
+    "transport",
+    "inbound",
+    "batch subscribe",
+    "replay",
+    "goals first",
+    "session refresh",
+    "sidebar",
+  ]);
+  requests.request("newTask");
+  requests.request("sessionOpened", "current");
+  batch.begin();
+  batch.end("turn");
+  expect(events.slice(-5)).toEqual(["new task", "opened current", "activity", "review turn", "side tasks"]);
 });
 
 test("a slower folder read cannot overwrite the latest selection", async () => {

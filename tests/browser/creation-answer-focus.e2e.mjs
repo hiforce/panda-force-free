@@ -96,12 +96,52 @@ try {
       await submit.click();
       await question.locator(".user-input-error").waitFor();
       assert.equal(await field.inputValue(), "For 新用户 users");
+      const checkLateAnswer = locale === "en" || locale === "zh-TW";
+      const acknowledged = Promise.withResolvers();
+      const releaseAnswer = Promise.withResolvers();
+      if (checkLateAnswer) {
+        await page.route(
+          "**/document-creations/answer",
+          async (route) => {
+            const response = await route.fetch();
+            acknowledged.resolve();
+            await releaseAnswer.promise;
+            await route.fulfill({ response });
+          },
+          { times: 1 },
+        );
+      }
       const submitted = page.waitForResponse((response) => response.url().endsWith(prefix + "/answer"));
       await submit.click();
+      const nextDraft = "Keep the new creation draft";
+      if (checkLateAnswer) {
+        try {
+          await Promise.race([
+            acknowledged.promise,
+            Bun.sleep(5000).then(() => {
+              throw new Error("Answer did not reach the server");
+            }),
+          ]);
+          await page.evaluate(() => {
+            history.pushState(null, "", "/create");
+            dispatchEvent(new PopStateEvent("popstate"));
+          });
+          await question.waitFor({ state: "hidden" });
+          await page.locator("#prompt").fill(nextDraft);
+        } finally {
+          releaseAnswer.resolve();
+        }
+      }
       const answer = await submitted;
       assert.equal(answer.status(), 200, await answer.text());
       assert.deepEqual(answer.request().postDataJSON().answers.audience.answers, ["For 新用户 users"]);
       await question.waitFor({ state: "hidden" });
+      if (checkLateAnswer) {
+        await answer.finished();
+        await page.waitForTimeout(300);
+        assert.equal(new URL(page.url()).pathname, "/create", "A late answer must retain the new route");
+        assert.equal(await page.locator("#prompt").inputValue(), nextDraft);
+      }
       assert.deepEqual(errors, []);
       records.push({ locale, width, answerFocusAndSelectionDuringRefresh: true, submissionRetryPreservedDraft: true });
       console.log(`${locale} ${width}: answer focus, selection and submission retry verified`);

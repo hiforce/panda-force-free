@@ -6,7 +6,8 @@ import type {
   DocumentWorkingContent,
 } from "../../../shared/documents/working-copy.js";
 import { documentJson as json, DocumentApiError } from "../api.js";
-import { request } from "../../http-client.js";
+import { request } from "../../core/http-client.js";
+import { readJsonResponse } from "../../core/http-json.js";
 import { personalContentPath } from "../../../shared/creative/scope.js";
 
 export interface FileEditorCommand {
@@ -59,9 +60,11 @@ export function fileDocumentApi(project: string, id: string) {
         ),
         { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file },
       );
-      const payload = await response.json();
-      if (!response.ok) throw new DocumentApiError(response.status, payload);
-      return (payload as { asset: DocumentAsset }).asset;
+      const result = await readJsonResponse<{ asset: DocumentAsset }>(
+        response,
+        (status, payload) => new DocumentApiError(status, payload),
+      );
+      return result.asset;
     },
   };
 }

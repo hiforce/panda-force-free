@@ -52,7 +52,7 @@ try {
         assert(response.ok(), await response.text());
         return response.json();
       };
-      const { bot } = await api("", { name: "盼盼 · 入职助手", code: "content-" + width });
+      const { bot } = await api("", { name: "盼盼 · 入职助手", code: "content-" + width, model: "gpt-fixture" });
       const page = await context.newPage(),
         errors = [];
       let sends = 0;

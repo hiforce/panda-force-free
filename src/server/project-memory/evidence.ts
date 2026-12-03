@@ -1,5 +1,5 @@
-import type { HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import { applyMemoryResolutions, resolvedConflictKind, type MemoryResolution } from "./conflict-worker.js";
 import { groupMemoryEvidence, projectMemories } from "./projection.js";
 import {
@@ -12,13 +12,13 @@ import {
   type MemoryOrder,
 } from "./records.js";
 
-export type MemoryReader = Pick<HarnessMetadataTransaction, "get" | "list">;
+export type MemoryReader = Pick<RecordTransaction, "get" | "list">;
 type EntrySelector = (row: Pick<MemoryEvidence, "key" | "scope" | "title">) => boolean;
 
 /** Reads the effective evidence in one project and suppresses retired sources and versions. */
 export class ProjectMemoryEvidence {
   constructor(
-    private readonly metadata: HarnessMetadata,
+    private readonly metadata: RecordStore,
     private readonly sourceGeneration: (
       owner: string,
       projectId: string,
@@ -66,7 +66,7 @@ export class ProjectMemoryEvidence {
     projectId: string,
     reader: MemoryReader,
     options: {
-      rows?: HarnessRecord[];
+      rows?: StoredRecord[];
       select?: EntrySelector;
       includeEpisodes?: boolean;
       withGraph?: boolean;

@@ -2,8 +2,8 @@ import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import type { MarkdownManager } from "@tiptap/markdown";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { codexIcon } from "../codex-icons.js";
-import { localizeAttribute, messageHtml, setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { localizeAttribute, messageHtml, setMessageHtml } from "../i18n/index.js";
 import {
   blockActions,
   blockActionAvailable,

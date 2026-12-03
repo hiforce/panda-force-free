@@ -1,9 +1,6 @@
 import type { Conversation, EngineItem, EngineTurn } from "../engine/types.js";
 import type { HarnessConversationSnapshot, HarnessConversation, HarnessMessage } from "./contracts.js";
-export const harnessConversationId = (id: string) => `harness:${id}`;
-export function harnessId(id: unknown): string | null {
-  return typeof id === "string" && /^harness:[a-f0-9-]{36}$/.test(id) ? id.slice(8) : null;
-}
+import { harnessConversationId } from "../engine/session-reference.js";
 export function harnessSummary(conversation: Omit<HarnessConversation, "owner" | "historyBytes">): Conversation {
   return {
     id: harnessConversationId(conversation.id),

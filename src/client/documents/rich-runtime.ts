@@ -4,7 +4,7 @@ import { MarkdownManager } from "@tiptap/markdown";
 import Placeholder from "@tiptap/extension-placeholder";
 import { documentEditorExtensions } from "../../shared/documents/editor-schema.js";
 import { normalizeRichBody, richImageId } from "../../shared/documents/rich-body.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { DocumentApiError } from "./api.js";
 import type { RichEditorPort, RichEditorOptions } from "./rich-port.js";
 import { DocumentRichToolbar } from "./rich-toolbar.js";

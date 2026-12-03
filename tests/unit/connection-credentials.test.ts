@@ -4,8 +4,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
-import { FileCredentialKey, initializeCredentialKey } from "../../src/server/connections/credentials/file-key.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
+import { FileCredentialKey, initializeCredentialKey } from "../../src/server/security/crypto/file-key.js";
 import { CredentialRepository } from "../../src/server/connections/credentials/repository.js";
 import { ConnectionVault } from "../../src/server/connections/credentials/vault.js";
 

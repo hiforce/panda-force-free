@@ -5,6 +5,14 @@ import { BotError } from "../../shared/bots/contracts.js";
 import { botTaskState, botTaskView } from "../../shared/bots/task-state.js";
 import { botHasCallbackDecision } from "../../shared/bots/actions.js";
 
+/** An expired callback lease requires manual reconciliation before any further side effect. */
+export function interruptBotTask(task: BotTask, now: number) {
+  task.status = botHasCallbackDecision(task) ? "callback_unknown" : "review";
+  task.reason ??= "Execution interrupted; manual review required";
+  if (task.status === "review") task.failure = "execution";
+  task.updatedAt = now;
+}
+
 /** Cancel and pause fence the current lease before an engine interruption can return late output. */
 export function changeBotTaskLifecycle(
   store: {

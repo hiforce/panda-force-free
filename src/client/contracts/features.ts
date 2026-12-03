@@ -1,10 +1,13 @@
-import type { DirectorySource } from "../../shared/session-discovery.js";
+import type { FilePreviewPort } from "./file-preview.js";
+import type { DirectorySource } from "../../shared/engine/session-discovery.js";
 import type { ClientRpc, TransportHandlers } from "./rpc.js";
 import type { DataView } from "../../shared/data-view.js";
+import type { SessionInspectorTab } from "./session-workspace.js";
 import type { SessionActivity, ProductProject } from "../../shared/data-contracts.js";
 import type {
   Conversation,
   SessionSummary,
+  EngineError,
   EngineItem,
   EngineTurn,
   EngineModel,
@@ -17,6 +20,7 @@ import type {
   Timestamp,
   ProjectVisibility,
   ProjectAssignment,
+  ProjectSnapshot,
 } from "../../shared/engine/types.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { StateScope, StateStore } from "./ownership.js";
@@ -34,6 +38,7 @@ import type { SessionControlView } from "./session-workspace.js";
 import type {
   DraftRepository,
   SessionRepository,
+  ProjectionHandlers,
   ProjectionUpdates,
   ComposerHistory,
   ConversationRepository,
@@ -52,24 +57,32 @@ export interface SessionRuntime {
   acceptsTurn(id: string, turnId?: string): boolean;
   update(id: string, change?: SessionActivity): boolean;
   observeTurn(id: string, turn?: View<EngineTurn>, historyTailId?: string): void;
-  rememberError(id: string, error: unknown): void;
+  rememberError(id: string, error: { message: string; turnId?: string }): void;
   clearError(id: string): void;
   remove(id: string): boolean;
   clear(): void;
 }
 export interface BusinessProjects extends DirectorySource {
-  directoryIndex: import("../../shared/session-discovery.js").DirectoryIndex;
+  directoryIndex: import("../../shared/engine/session-discovery.js").DirectoryIndex;
   apply(snapshot: unknown): void;
   load(): Promise<void>;
+  refresh(): Promise<void>;
   sessions(): View<SessionSummary>[];
-  projects(): View<ProductProject>[];
-  get(id: string): View<ProductProject> | null;
-  projectForSession(id: string): View<ProductProject> | null;
-  assignment(id: string): View<ProjectAssignment> | null;
+  projects(): View<ProductProject & { threads: SessionSummary[] }>[];
+  get(id: string): View<ProductProject> | undefined;
+  projectForSession(id: string): View<ProductProject> | undefined;
+  assignment(id: string): View<ProjectAssignment> | undefined;
+  sessionProject(id: string): {
+    project: Pick<ProductProject, "id" | "name" | "code"> | null;
+    projectReadMessage?: "common.loadingProjects" | "errors.couldNotLoadProjects";
+  };
+  confirmAssignment(id: string): void;
   readonly ready: boolean;
   readonly revision: number;
   workspace(projectId: string): Promise<{ path: string; state: "preparing" | "ready" }>;
-  save(fields: Partial<ProductProject> & { members?: string[] }): Promise<ProductProject>;
+  save(
+    fields: Partial<ProductProject> & { members?: string[]; operationId?: string; revision?: number },
+  ): Promise<ProductProject>;
   projectMembers(projectId?: string): Promise<import("../../shared/content-access.js").ProjectMemberOptions>;
   saveProjectMembers(
     projectId: string,
@@ -77,7 +90,7 @@ export interface BusinessProjects extends DirectorySource {
     members: string[],
     ownerId?: string,
   ): Promise<import("../../shared/content-access.js").ProjectMemberOptions>;
-  assign(projectId: string | null, sessionIds: readonly string[], revision?: number): Promise<void>;
+  assign(projectId: string | null, sessionIds: readonly string[], revision?: number): Promise<ProjectSnapshot>;
   history(options?: {
     search?: string;
     directory?: string;
@@ -135,7 +148,17 @@ export interface QueuePort {
   renderMessageQueue: () => void;
   refreshMessageQueue: (threadId?: string) => Promise<void>;
   queuePrompt: () => Promise<void>;
-  settleQueuedMessage: (item: View<EngineItem>, turnId: string, threadId?: string) => void;
+  settleQueuedMessage: (item: View<EngineItem>, turnId: string | undefined, threadId?: string) => void;
+}
+
+export interface SessionStatusProjection {
+  sessionStatusError(thread: View<SessionSummary> | null): EngineError | null;
+  sessionHasActiveLatestTurn(thread: View<SessionSummary> | null): boolean;
+  sessionHasSuccessfulLatestTurn(thread: View<SessionSummary>): boolean;
+  deriveSessionStatus: StatusPort["deriveSessionStatus"];
+  errorMessage(value: unknown): string;
+  errorStatus: StatusPort["errorStatus"];
+  summaryStatusError(thread: View<SessionSummary>): View<SessionSummary["error"] | SessionSummary["status"]> | null;
 }
 
 export interface StatusPort {
@@ -207,7 +230,10 @@ export interface ModelsPort {
     settings?: View<SessionSummary> | import("../../shared/engine/types.js").SessionSettings,
   ) => void;
   permissionThreadPolicy: () => PermissionPolicy;
-  commitSessionModelSettings: (threadId: string) => void;
+  captureTurnModelReceipt(
+    threadId: string | undefined,
+    selection: Readonly<{ model: string; effort: string }>,
+  ): (destination: string) => (() => void) | null;
   syncPermissionControl: () => void;
   openModelMenu: (view?: string, back?: (() => void) | null) => void;
   openPermissionMenu: (back?: (() => void) | null) => void;
@@ -286,17 +312,19 @@ export interface SessionWorkspacePort {
   openSettings: (kind: "model" | "permissions") => void;
   bind: () => void;
   refresh: () => void;
-  open: (tab?: string) => void;
+  open: (tab?: SessionInspectorTab) => void;
   close: () => void;
   openUsage: () => void;
 }
 
+export type TurnTiming = Pick<EngineTurn, "startedAt" | "completedAt" | "startedAtMs" | "completedAtMs" | "durationMs">;
+
 export interface TimingPort {
   timestampSeconds: (value: unknown) => number | null;
   syncWorkedForDivider: (turnId: string, durationMs?: number | null) => void;
-  recordTurnTiming: (turnId: string, turn?: {}) => void;
-  turnDurationMs: (turn?: {}) => number | null;
-  setMessageTime: (el: HTMLElement, timestamp: Timestamp, label: string) => void;
+  recordTurnTiming: (turnId: string, turn?: TurnTiming) => void;
+  turnDurationMs: (turn?: TurnTiming) => number | undefined;
+  setMessageTime: (el: HTMLElement, timestamp: Timestamp | undefined, label: string) => void;
 }
 
 export interface StartupPort {
@@ -333,7 +361,7 @@ export interface NoticesPort {
 
 export interface NavigationPort {
   bind: () => void;
-  openThread: (id: string, fallbackSummary?: View<SessionSummary> | null) => Promise<boolean>;
+  openThread: (id: string, fallbackSummary?: View<SessionSummary> | null, canAdopt?: () => boolean) => Promise<boolean>;
   startNewTask: ({
     saveCurrentDraft,
     projectId,
@@ -392,6 +420,7 @@ export interface TransportPort {
   harnessManaged: () => boolean;
   canSteerTurn: (turnId: string) => boolean;
   harnessContext: () => string;
+  sessionModelContext: (threadId: string) => string | null;
   connect: () => void;
   rpc: ClientRpc;
   postBridge: (path: string, payload: unknown, signal?: AbortSignal) => Promise<unknown>;
@@ -438,7 +467,7 @@ export interface UsagePort {
 export interface SettingsPort {
   bind: () => void;
   openSettings: (page?: string, options?: { route?: string }) => void;
-  settingsRoutePage: (pathname?: string) => string;
+  settingsRoutePage: (pathname?: string) => string | null;
   hideSettings: () => void;
   showSettings: (page?: string, { updateRoute }?: { updateRoute?: boolean | undefined }) => void;
   setSettingsPage: (page?: string, { updateRoute }?: { updateRoute?: boolean | undefined }) => void;
@@ -482,21 +511,9 @@ export interface PanelsPort {
     loadTimer: ReturnType<typeof setTimeout> | null;
     loadRequest: number;
   };
-  filePreview: { readonly isOpen: boolean; open(reference: unknown): Promise<void>; close(): void };
+  filePreview: FilePreviewPort;
   syncOverlayPanelMode: () => void;
-  terminalStates: {
-    side: {
-      hostId: string;
-      panelId: string;
-      term: import("@xterm/xterm").Terminal | null;
-      fit: import("@xterm/addon-fit").FitAddon | null;
-      ws: WebSocket | null;
-      resizeObserver: ResizeObserver | null;
-      reconnectTimer: ReturnType<typeof setTimeout> | null;
-      loading: Promise<void> | null;
-    };
-  };
-  fitTerminal: (terminalState: PanelsPort["terminalStates"]["side"]) => void;
+  fitTerminal: () => void;
 }
 
 export interface BindingsPort {
@@ -530,20 +547,32 @@ export interface SubmissionPort {
 }
 
 export interface MessagesPort {
-  appendAssistantDelta: (params: { itemId: string; turnId: string; delta: string; pandaReceivedAt?: number }) => void;
+  appendAssistantDelta: (params: {
+    itemId: string;
+    turnId: string;
+    delta: string;
+    pandaReceivedAt?: string | number;
+  }) => void;
   releaseItem: (node: HTMLElement) => void;
-  upsertItem: (item: View<EngineItem>, turnId: string, root?: HTMLElement, live?: boolean) => void;
+  upsertItem: (
+    item: View<EngineItem>,
+    turnId: string,
+    root?: HTMLElement,
+    live?: boolean,
+    itemNotification?: boolean,
+  ) => void;
 }
 
 export interface EnvironmentPort {
   drafts: DraftRepository;
   identityKey: string | undefined;
   sessions: SessionRepository;
-  i18n: I18nRuntime;
+  i18n: I18nRuntime & { bindings: { refresh(): void } };
   $: DomLookup;
   t: Translate;
   configurationReadiness: ConfigurationReadiness;
   viewUpdates: ProjectionUpdates;
+  attachProjectionUpdates: (handlers: ProjectionHandlers) => void;
   renderBatch: RenderBatch;
   selection: RequestGate;
   stateDomains: StateStore;
@@ -561,11 +590,14 @@ export interface DeliveryPort {
   lock: (owner: string, token: symbol) => void;
   lockIfFree: (owner: string, token: symbol) => void;
   nextMessageId: (prefix: string) => string;
-  track: (message: View<EngineItem>) => void;
+  track: (message: EngineItem) => void;
   hasMessage: (id: string) => boolean;
+  trackTurnStart: (clientId: string, threadId: string, confirm: (() => void) | null) => void;
+  settleTurnStart: (clientId: string, threadId: string, accepted?: boolean) => void;
+  discardTurnStart: (threadId: string) => void;
   renderPendingUserMessages: () => void;
   pendingMessageOwner: () => string;
-  releasePromptSubmission: (token: symbol) => void;
+  releasePromptSubmission: (token?: symbol) => void;
   setPendingMessageDelivery: (id: string, delivery: string) => void;
 }
 
@@ -636,7 +668,14 @@ export interface InputSessionsPort {
 }
 
 export interface IdentityPort {
-  claimOptimisticUser: (item: View<EngineItem>, root: HTMLElement, turnId: string) => HTMLElement | null;
+  claimOptimisticUser: (
+    item: View<EngineItem>,
+    root: HTMLElement,
+    turnId: string,
+    itemNotification?: boolean,
+  ) => HTMLElement | null;
+  consumeAcknowledgedSteering: (item: View<EngineItem>, root: HTMLElement, turnId: string) => boolean;
+  observeLiveUserEcho: (item: View<EngineItem>, node: HTMLElement) => void;
   imageCwd: (item?: {}) => string;
   claimEquivalentUserMessage: (item: View<EngineItem>, root: HTMLElement, turnId: string) => HTMLElement | null;
   claimEquivalentAgentMessage: (item: View<EngineItem>, turnId: string) => HTMLElement | null;
@@ -652,7 +691,7 @@ export interface SidebarPort {
   refreshSessionMenu(): void;
   dispose: () => void;
   bind: () => void;
-  setProjectHidden: (project: string, hidden: boolean, expectedHiddenAt?: number | null) => Promise<ProjectVisibility>;
+  setProjectHidden: (project: string, hidden: boolean, expectedHiddenAt?: number) => Promise<ProjectVisibility>;
   toggleProjectPinned: (path: string) => void;
   isProjectPinned: (path: string) => boolean;
   renderThreads: () => void;
@@ -663,13 +702,11 @@ export interface SidebarPort {
 
 export interface WorkbenchPort {
   workbench: {
-    creationSession: () => import("./session-workspace.js").CreationSessionDomain | null;
     refresh: () => void;
     navigate: (path: string, { replace }?: { replace?: boolean | undefined }) => void;
     threadOpened: (id: string) => void;
     taskStarted: () => void;
     rememberProject: () => void;
-    associateSession: (id: string) => Promise<void>;
     openSearch: () => void;
     keyboard: (event: KeyboardEvent) => boolean;
     readonly route: { page: string; id: string; projectId: string };

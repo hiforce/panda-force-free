@@ -3,7 +3,7 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { PublicationImage } from "../../shared/delivery/media.js";
 import type { WorkflowRecord } from "../../shared/delivery/workflow.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 /** Preview only authorized local assets; never use a platform response as an image URL. */
 export function mediaPreview(t: Translate, record: WorkflowRecord, images: PublicationImage[]) {

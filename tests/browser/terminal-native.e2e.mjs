@@ -123,6 +123,32 @@ try {
   console.log(JSON.stringify({ composer, ansi, terminal, errors }, null, 2));
   await page.screenshot({ path: ".artifacts/terminal-open.png" });
 
+  await page.evaluate(() => {
+    const { ws } = globalThis.__codexTerminals.side;
+    const blob = new Blob();
+    blob.arrayBuffer = () =>
+      new Promise((resolve) => {
+        globalThis.releaseClosingTerminalFrame = () =>
+          resolve(new TextEncoder().encode("\r\nFINAL_TERMINAL_FRAME\r\n").buffer);
+      });
+    void ws.onmessage(new MessageEvent("message", { data: blob }));
+    ws.close();
+  });
+  await page.waitForFunction(() => globalThis.__codexTerminals.side.reconnectTimer !== null);
+  await page.locator("#newTab").click();
+  await page.locator("#sideTerminalPanel").waitFor({ state: "hidden" });
+  await page.evaluate(() => globalThis.releaseClosingTerminalFrame());
+  await page.waitForFunction(() => {
+    const term = globalThis.__codexTerminals.side.term;
+    return Array.from({ length: term.buffer.active.length }, (_, index) =>
+      term.buffer.active.getLine(index)?.translateToString(true),
+    ).some((line) => line?.includes("FINAL_TERMINAL_FRAME"));
+  });
+  await page.waitForFunction(() => globalThis.__codexTerminals.side.reconnectTimer === null);
+  qualityAssert.equal(await page.evaluate(() => globalThis.__codexTerminals.side.ws), null);
+  await page.locator('[data-side-panel-action="terminal"]').click();
+  await page.waitForFunction(() => document.querySelector("#sideTerminalHost")?.dataset.connected === "true");
+
   {
     qualityAssert.equal(
       composer.value,

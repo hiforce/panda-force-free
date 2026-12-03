@@ -27,7 +27,9 @@ try {
       await center.locator(".template-card").first().waitFor();
       assert.equal(await center.locator("h1").textContent(), locale === "en" ? "Site themes" : "站点主题");
       assert.equal(await center.locator(".template-card").count(), 2);
-      await center.locator('[data-template-key^="builtin:site-theme:panda.journal:"]').click();
+      const journal = center.locator('[data-template-key^="builtin:site-theme:panda.journal:"]');
+      await journal.focus();
+      await journal.click();
       const preview = page.locator("#managedTemplateDialog");
       const previewFrame = async (stage) => {
         console.log(`${engine.name()} ${width}: waiting for ${stage}`);
@@ -53,7 +55,9 @@ try {
       assert.deepEqual(siteCopy.manifest.permissions, ["content:site-themes"]);
       assert.equal(siteCopy.manifest.siteThemes[0].kind, "profile");
       assert.equal(await preview.locator('[data-template-detail="edit"]').isVisible(), false);
-      await preview.locator('[data-template-detail="close"]').click();
+      await page.keyboard.press("Escape");
+      await preview.waitFor({ state: "hidden" });
+      assert.equal(await journal.evaluate((element) => document.activeElement === element), true);
       const library = page.locator("#managedPublishingDrafts");
       await page.goto(fixture.base + "/publish/x");
       await center.locator('[data-template-key^="builtin:channel-template:technical:"]').click();

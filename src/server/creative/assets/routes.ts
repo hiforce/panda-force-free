@@ -15,7 +15,7 @@ import { CreativeSlidePreviews } from "./slide-previews.js";
 import type { Route, RouteContext } from "../../http/router.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
-import { readRequestBytes } from "../../request-bytes.js";
+import { readRequestBytes } from "../../security/request-bytes.js";
 import { DocumentError } from "../../documents/errors.js";
 import { documentRouteProtection } from "../../documents/protection.js";
 import { fileChoice, fileDigest, fileRecord, fileText } from "../../project-content/codec-values.js";

@@ -1,15 +1,69 @@
 import { describe, expect, test } from "bun:test";
 import { parse } from "acorn";
+import ts from "typescript";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname, relative } from "node:path";
 import { STATE_CONTRACTS } from "../../src/client/application/state-contracts.js";
 import { inspectDependencies } from "../../scripts/quality/dependencies.mjs";
-const root = resolve(import.meta.dir, "../../src/client"),
-  folder = resolve(root, "application");
-const files = readdirSync(folder)
-  .filter((f) => f.endsWith(".js"))
-  .map((f) => resolve(folder, f));
+const root = resolve(import.meta.dir, "../../src/client");
+const startupAssembly = [
+  "composition/application.ts",
+  "composition/conversation-interaction.ts",
+  "composition/workspace-lifecycle.ts",
+  "composition/workspace-chrome.ts",
+];
+
+function walkStartupAssembly(visit: (node: ts.Node) => void) {
+  function walkSource(node: ts.Node) {
+    visit(node);
+    ts.forEachChild(node, walkSource);
+  }
+  for (const relativePath of startupAssembly) {
+    const file = resolve(root, relativePath);
+    walkSource(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true));
+  }
+}
+
+function callName(callee: ts.Expression) {
+  if (ts.isIdentifier(callee)) return callee.text;
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  return undefined;
+}
+
+const files = ["application", "composition"].flatMap((area) => {
+  const folder = resolve(root, area);
+  return readdirSync(folder)
+    .filter((file) => file.endsWith(".js") && file !== "app.js")
+    .map((file) => resolve(folder, file));
+});
 const ast = (file) => parse(readFileSync(file, "utf8"), { ecmaVersion: "latest", sourceType: "module" });
+
+function typedAssemblyInterfaces() {
+  const factories = ["application", "composition"].flatMap((area) => {
+    const folder = resolve(root, area);
+    return readdirSync(folder)
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
+      .map((file) => resolve(folder, file));
+  });
+  const project = resolve(root, "../..");
+  const { config } = ts.readConfigFile(resolve(project, "tsconfig.strict.json"), ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, project);
+  const program = ts.createProgram(factories, options);
+  const checker = program.getTypeChecker();
+  const interfaces = new Map<string, Set<string>>();
+  for (const file of factories) {
+    for (const node of program.getSourceFile(file)!.statements) {
+      if (!ts.isFunctionDeclaration(node) || !node.name?.text.startsWith("assemble")) continue;
+      if (!node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword)) continue;
+      const name = node.name.text.slice("assemble".length);
+      const signature = checker.getSignatureFromDeclaration(node)!;
+      const members = checker.getPropertiesOfType(checker.getReturnTypeOfSignature(signature));
+      interfaces.set(name[0].toLowerCase() + name.slice(1), new Set(members.map(({ name }) => name)));
+    }
+  }
+  return interfaces;
+}
+
 test("application decisions use branded dialogs instead of browser-native prompts", () => {
   const violations = [];
   function inspect(directory) {
@@ -43,15 +97,13 @@ function walk(node, visit) {
 }
 describe("client module boundaries", () => {
   test("the entry delegates startup and the composition root has no native RPC or DOM event logic", () => {
-    const entry = ast(resolve(root, "app.js"));
+    const entry = ast(resolve(root, "composition/app.js"));
     expect(entry.body.map((n) => n.type)).toEqual(["ImportDeclaration", "ExpressionStatement"]);
     const violations = [];
-    walk(ast(resolve(root, "application.js")), (node) => {
-      if (
-        node.type === "CallExpression" &&
-        ["rpc", "fetch", "querySelector", "addEventListener"].includes(node.callee.name || node.callee.property?.name)
-      )
-        violations.push(node.callee.name || node.callee.property.name);
+    walkStartupAssembly((node) => {
+      if (!ts.isCallExpression(node)) return;
+      const name = callName(node.expression);
+      if (name && ["rpc", "fetch", "querySelector", "addEventListener"].includes(name)) violations.push(name);
     });
     expect(violations).toEqual([]);
   });
@@ -59,9 +111,11 @@ describe("client module boundaries", () => {
     for (const file of files) {
       expect(readFileSync(file, "utf8").split("\n").length).toBeLessThanOrEqual(500);
       for (const node of ast(file).body.filter((n) => n.type === "ImportDeclaration"))
-        expect([resolve(root, "app.js"), resolve(root, "application.js")]).not.toContain(
-          resolve(dirname(file), node.source.value),
-        );
+        expect(
+          ["composition/app.js", "composition/application.js", "composition/application.ts"].map((file) =>
+            resolve(root, file),
+          ),
+        ).not.toContain(resolve(dirname(file), node.source.value));
     }
   });
   test("local client imports form an acyclic graph", () => {
@@ -91,18 +145,34 @@ describe("client module boundaries", () => {
   });
 });
 
+function assembledMembers(file, factory) {
+  const result = factory.body.body.at(-1);
+  expect(result.type).toBe("ReturnStatement");
+  if (result.argument.type === "ObjectExpression") return result.argument.properties.map((p) => p.key.name);
+  expect(result.argument.type).toBe("CallExpression");
+  const name = result.argument.callee.name;
+  const binding = ast(file).body.find(
+    (node) => node.type === "ImportDeclaration" && node.specifiers.some((binding) => binding.local.name === name),
+  );
+  expect(binding).toBeDefined();
+  const imported = binding.specifiers.find((binding) => binding.local.name === name);
+  const target = resolve(dirname(file), binding.source.value);
+  const declaration = ast(target).body.find(
+    (node) => node.type === "ExportNamedDeclaration" && node.declaration?.id?.name === imported.imported.name,
+  ).declaration;
+  return assembledMembers(target, declaration);
+}
+
 test("every declared peer member exists on the assembled feature interface", () => {
-  const interfaces = new Map(),
+  const interfaces = typedAssemblyInterfaces(),
     factories = [];
   for (const file of files)
     for (const node of ast(file).body) {
       const fn = node.type === "ExportNamedDeclaration" ? node.declaration : null;
       if (fn?.type !== "FunctionDeclaration" || !fn.id.name.startsWith("assemble")) continue;
       const name = fn.id.name.slice("assemble".length),
-        key = name[0].toLowerCase() + name.slice(1),
-        result = fn.body.body.at(-1);
-      expect(result.type).toBe("ReturnStatement");
-      interfaces.set(key, new Set(result.argument.properties.map((p) => p.key.name)));
+        key = name[0].toLowerCase() + name.slice(1);
+      interfaces.set(key, new Set(assembledMembers(file, fn)));
       factories.push({ file, fn });
     }
   const missing = [];
@@ -120,9 +190,9 @@ test("every declared peer member exists on the assembled feature interface", () 
         missing.push(relative(root, file) + ": " + node.object.name + "." + node.property.name);
     });
   expect(missing).toEqual([]);
-});
+}, 20000);
 
-test("reciprocal feature dependencies stay within the reviewed UI coordination budget", () => {
+test("features have no reciprocal port dependencies", () => {
   const dependencies = new Map<string, Set<string>>();
   for (const file of files)
     for (const node of ast(file).body) {
@@ -145,12 +215,41 @@ test("reciprocal feature dependencies stay within the reviewed UI coordination b
   const pairs: string[] = [];
   for (const [owner, peers] of dependencies)
     for (const peer of peers) if (owner < peer && dependencies.get(peer)?.has(owner)) pairs.push(owner + ":" + peer);
-  expect(pairs.sort()).toEqual(["panels:settings", "sidebar:workbench"]);
+  expect(pairs.sort()).toEqual([]);
+});
+
+function assemblyInputs(factory) {
+  const pattern = factory.params[0];
+  const fields = (node) => (node?.properties ?? []).map((item) => item.key?.name ?? item.key?.value);
+  if (pattern.type === "ObjectPattern") return fields(pattern);
+  const capabilities = [];
+  walk(factory.body, (node) => {
+    if (node.type === "VariableDeclarator" && node.init?.name === pattern.name) {
+      capabilities.push(...fields(node.id));
+    }
+    if (node.type === "MemberExpression" && node.object.name === pattern.name) {
+      capabilities.push(node.property.name ?? node.property.value);
+    }
+  });
+  return capabilities;
+}
+
+test("assembly grant checks include member access and local options destructuring", () => {
+  const fixture = parse(
+    "function assembleView(options) { const { t, stateDomains: grants } = options; options.state; }",
+    {
+      ecmaVersion: "latest",
+    },
+  ).body[0];
+  expect(assemblyInputs(fixture)).toEqual(["t", "stateDomains", "state"]);
 });
 
 test("features receive named services and state access matches explicit grants", () => {
-  walk(ast(resolve(root, "application.js")), (node) => {
-    if (node.type === "SpreadElement") throw Error("Composition must inject named capabilities");
+  walkStartupAssembly((node) => {
+    if (ts.isSpreadAssignment(node) || ts.isSpreadElement(node))
+      throw Error("Composition must inject named capabilities");
+    if (ts.isNewExpression(node) && callName(node.expression) === "Proxy")
+      throw Error("Composition must inject initialized services and explicitly deferred actions");
   });
   for (const file of files)
     for (const node of ast(file).body) {
@@ -169,6 +268,6 @@ test("features receive named services and state access matches explicit grants",
         if (owner !== "diagnostics" && member.property.name === "stateDomains")
           throw Error("Privileged diagnostic access leaked");
       });
-      if (owner !== "diagnostics") expect(fn.params[0].properties.map((p) => p.key.name)).not.toContain("stateDomains");
+      if (owner !== "diagnostics") expect(assemblyInputs(fn)).not.toContain("stateDomains");
     }
 });

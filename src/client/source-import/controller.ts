@@ -1,294 +1,271 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SourceLimits } from "../../shared/packages/sources/contracts.js";
 import type { SourceStageView } from "../../shared/packages/stages/contracts.js";
-import { setMessageHtml, errorText } from "../i18n.js";
-
-import { sourceImportApi, sourceFileDigest, SourceApiError, inspectTemplateSource } from "./api.js";
-import { sourceImportFrame, sourceTaskFrame, sourceInProgress } from "./views.js";
+import { setMessageHtml, errorText } from "../i18n/index.js";
+import type { MountCandidateImports, SourceImportModal } from "../contracts/source-import.js";
+import { closestElement, requireElement } from "../core/dom.js";
+import { AsyncViewState } from "../core/async-view-state.js";
+import { sourceImportApi, SourceApiError, inspectTemplateSource } from "./api.js";
+import { renderSourceTask, sourceImportFrame } from "./views.js";
 import { createSourceInspection } from "./inspection.js";
+import { SourceSubmission } from "./submission.js";
+import { SourceTaskList } from "./tasks.js";
 
-/** The dialog projects server revisions; polling never replaces active inputs or a newer task receipt. */
-export function createSourceImport(t: Translate, changed: () => void = () => {}) {
-  const dialog = document.createElement("dialog"),
-    api = sourceImportApi("templates");
-  dialog.id = "sourceTemplateImport";
-  dialog.className = "package-dialog source-import-dialog";
-  document.body.append(dialog);
-  let epoch = 0,
-    inspectionEpoch = 0,
-    inspectedId: string | null = null,
-    opened = false,
-    busy = false,
-    reading = false,
-    limits: SourceLimits | null = null,
-    resumeId: string | null = null,
-    autoInspectId: string | null = null,
-    previous: HTMLElement | null = null,
-    timer: ReturnType<typeof setTimeout> | undefined,
-    abort: AbortController | null = null,
-    attempt: { key: string; id: string } | null = null,
-    inspection: ReturnType<typeof createSourceInspection> | null = null;
-  const tasks = new Map<string, SourceStageView>(),
-    pending = new Set<string>();
-  const get = <T extends HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
-  function notice(value: string, error = false) {
-    const node = get("[data-source-notice]");
-    node.textContent = value;
-    node.dataset.error = String(error);
+type SourceApi = ReturnType<typeof sourceImportApi>;
+type RenderSourceNotice = (
+  element: HTMLElement,
+  message: string,
+  options: { error: boolean; hideWhenEmpty?: boolean },
+) => void;
+
+/** Each opening owns its inputs, request cancellation, and candidate inspection. */
+class SourceImportSession {
+  private readonly lifetime = new AbortController();
+  private readonly inspectionRead = new AsyncViewState(this.lifetime.signal);
+  private readonly inspection;
+  private readonly tasks;
+  private readonly submission;
+  private limits: SourceLimits | null = null;
+  private resumeId: string | null = null;
+  private autoInspectId: string | null = null;
+  private inspectedId: string | null = null;
+  private busy = false;
+  private policyLoading = false;
+
+  constructor(
+    private readonly t: Translate,
+    private readonly dialog: HTMLDialogElement,
+    private readonly api: SourceApi,
+    mountCandidates: MountCandidateImports,
+    private readonly renderNotice: RenderSourceNotice,
+  ) {
+    this.inspection = createSourceInspection(t, this.get("[data-source-inspection]"), mountCandidates);
+    this.submission = new SourceSubmission(api);
+    const list = this.get("[data-source-tasks]");
+    const status = this.get("[data-source-read-status]");
+    this.tasks = new SourceTaskList(api, this.lifetime.signal, {
+      render: (task, pending) => {
+        renderSourceTask(list, task, pending, t);
+        this.inspectWhenReady(task);
+      },
+      empty: (empty) => {
+        this.get("[data-source-empty]").hidden = !empty;
+      },
+      status: (value) => {
+        const failed = value?.kind === "failed";
+        const text = failed
+          ? [this.failureText(value.error), value.paused ? t("sources.autoRefreshPaused") : ""]
+              .filter(Boolean)
+              .join(" ")
+          : value
+            ? t("sources.autoRefreshPaused")
+            : "";
+        this.renderNotice(status, text, { error: failed, hideWhenEmpty: true });
+      },
+    });
   }
-  function failure(error: unknown) {
-    notice(errorText(error instanceof SourceApiError ? error.payload : null, t, "sources.stageUnavailable"), true);
+
+  private get<S extends string>(selector: S) {
+    return requireElement(selector, this.dialog);
   }
-  function controls() {
-    get<HTMLButtonElement>("[data-source-submit]").disabled = busy || !limits;
-    get<HTMLFormElement>("[data-source-form]").setAttribute("aria-busy", String(busy));
+
+  private get active() {
+    return !this.lifetime.signal.aborted;
   }
-  function render(task: SourceStageView) {
-    let node = get("[data-source-tasks]").querySelector<HTMLElement>(`[data-source-task="${task.id}"]`);
-    if (task.state === "removed") {
-      node?.remove();
+
+  private notice(value: string, error = false) {
+    this.renderNotice(this.get("[data-source-notice]"), value, { error });
+  }
+
+  private failureText(error: unknown) {
+    return errorText(error instanceof SourceApiError ? error.payload : null, this.t, "sources.stageUnavailable");
+  }
+
+  private controls() {
+    this.get("button[data-source-submit]").disabled = this.busy || !this.limits;
+    this.get("form[data-source-form]").setAttribute("aria-busy", String(this.busy));
+  }
+
+  close() {
+    this.lifetime.abort();
+    this.inspection.clear();
+  }
+
+  private async loadPolicy() {
+    if (this.policyLoading) return;
+    this.policyLoading = true;
+    try {
+      const policy = await this.api.policy(this.lifetime.signal);
+      if (!this.active) return;
+      this.limits = policy.limits;
+      this.controls();
+      this.notice("");
+    } catch (error) {
+      if (this.active) this.notice(this.failureText(error), true);
+    } finally {
+      this.policyLoading = false;
+    }
+  }
+
+  async start(selectedFile?: File) {
+    void this.tasks.refresh();
+    await this.loadPolicy();
+    if (this.active && selectedFile) await this.submit(selectedFile);
+  }
+
+  private showSourceKind(zip: boolean) {
+    this.get("[data-source-zip]").hidden = !zip;
+    this.get("[data-source-github]").hidden = zip;
+  }
+
+  changeKind() {
+    this.resumeId = null;
+    this.showSourceKind(this.get("select[data-source-kind]").value === "zip-upload");
+  }
+
+  async submit(selectedFile?: File) {
+    if (!this.active || this.busy || !this.limits) return;
+    this.busy = true;
+    this.controls();
+    this.notice(this.t("sources.working"));
+    try {
+      const task =
+        this.get("select[data-source-kind]").value === "zip-upload"
+          ? await this.submission.upload(selectedFile ?? this.get("input[data-source-file]").files?.[0], {
+              signal: this.lifetime.signal,
+              limit: this.limits.archiveBytes,
+              resumeId: this.resumeId,
+              reserved: (receipt) => {
+                if (!this.active) return;
+                if (selectedFile) this.autoInspectId = receipt.id;
+                this.tasks.merge([receipt]);
+                this.inspectWhenReady(this.tasks.get(receipt.id));
+              },
+            })
+          : await this.submission.github({
+              repository: this.get("input[data-source-repository]").value.trim(),
+              ref: this.get("input[data-source-ref]").value.trim() || null,
+              root: this.get("input[data-source-root]").value.trim(),
+            });
+      if (!this.active) return;
+      this.tasks.merge([task]);
+      this.resumeId = null;
+      this.notice("");
+    } catch (error) {
+      if (this.active) this.notice(this.failureText(error), true);
+    } finally {
+      if (this.active) {
+        this.busy = false;
+        this.controls();
+        void this.tasks.refresh();
+      }
+    }
+  }
+
+  private inspectWhenReady(task: SourceStageView | undefined) {
+    if (!task || this.autoInspectId !== task.id || task.state !== "ready") return;
+    this.autoInspectId = null;
+    void this.command("inspect", task);
+  }
+
+  private async inspect(task: SourceStageView) {
+    const { signal, isCurrent } = this.inspectionRead.start();
+    this.inspectedId = task.id;
+    this.inspection.loading();
+    try {
+      const result = await inspectTemplateSource(task.id, signal);
+      if (isCurrent()) this.inspection.show(result, task.id);
+    } catch (error) {
+      if (isCurrent()) {
+        this.inspection.clear();
+        this.notice(this.failureText(error), true);
+      }
+    }
+  }
+
+  private async command(action: "inspect" | "cancel" | "remove", task: SourceStageView) {
+    await this.tasks.command(task.id, async () => {
+      try {
+        if (action === "inspect") return await this.inspect(task);
+        const result = action === "cancel" ? await this.api.cancel(task) : await this.api.remove(task);
+        if (!this.active) return;
+        this.tasks.merge([result]);
+        if (action === "remove" && this.inspectedId === task.id) {
+          this.inspectedId = null;
+          this.inspectionRead.cancel();
+          this.inspection.clear();
+        }
+      } catch (error) {
+        if (this.active) this.notice(this.failureText(error), true);
+      } finally {
+        if (action !== "inspect") void this.tasks.refresh();
+      }
+    });
+  }
+
+  action(action: string | undefined, button: HTMLButtonElement) {
+    if (action === "refresh") {
+      void this.tasks.refresh();
+      if (!this.limits) void this.loadPolicy();
       return;
     }
-    if (!node) {
-      node = document.createElement("article");
-      node.dataset.sourceTask = task.id;
-      node.className = "source-task";
-      setMessageHtml(node, sourceTaskFrame(t));
-      get("[data-source-tasks]").prepend(node);
-    }
-    node.querySelector("[data-source-name]")!.textContent =
-      task.request.source.kind === "zip-upload" ? task.request.source.name : task.request.source.repository;
-    const status = node.querySelector<HTMLElement>("[data-source-status]")!;
-    status.textContent = t(`sources.${task.state}`);
-    status.dataset.active = String(sourceInProgress(task));
-    node.querySelector("[data-source-failure]")!.textContent = task.failure ? t(`sources.${task.failure}`) : "";
-    node.querySelector("[data-source-hint]")!.textContent =
-      task.state === "reserved" && task.request.source.kind === "zip-upload" ? t("sources.uploadRequired") : "";
-    for (const button of node.querySelectorAll<HTMLButtonElement>("[data-source-action]")) {
-      const action = button.dataset.sourceAction;
-      button.hidden =
-        action === "resume"
-          ? task.state !== "reserved" || task.request.source.kind !== "zip-upload"
-          : action === "inspect"
-            ? task.state !== "ready"
-            : action === "cancel"
-              ? !["reserved", "uploading", "uploaded", "acquiring", "writing"].includes(task.state)
-              : task.state === "removing";
-      button.disabled = pending.has(task.id);
-    }
-  }
-  function merge(values: readonly SourceStageView[]) {
-    for (const task of [...values].reverse()) {
-      const prior = tasks.get(task.id);
-      if (prior && prior.revision >= task.revision) continue;
-      tasks.set(task.id, task);
-      render(task);
-      if (autoInspectId === task.id && task.state === "ready") {
-        autoInspectId = null;
-        void command("inspect", task);
-      }
-    }
-    get("[data-source-empty]").hidden = [...tasks.values()].some((task) => task.state !== "removed");
-  }
-  async function refresh() {
-    if (!opened || reading) return;
-    const generation = epoch;
-    reading = true;
-    clearTimeout(timer);
-    try {
-      const values = await api.list(abort!.signal);
-      if (generation !== epoch) return;
-      merge(values);
-    } catch (error) {
-      if (generation === epoch) failure(error);
-    } finally {
-      if (generation === epoch) {
-        reading = false;
-        if ([...tasks.values()].some(sourceInProgress)) timer = setTimeout(() => void refresh(), 1500);
-      }
-    }
-  }
-  async function submit(selectedFile?: File) {
-    if (busy || !limits) return;
-    const generation = epoch,
-      file = selectedFile ?? get<HTMLInputElement>("[data-source-file]").files?.[0],
-      kind = get<HTMLSelectElement>("[data-source-kind]").value,
-      resumed = resumeId;
-    busy = true;
-    controls();
-    notice(t("sources.working"));
-    try {
-      let task: SourceStageView;
-      if (kind === "zip-upload") {
-        if (!file) throw new SourceApiError(400, { messageId: "sources.chooseSource" });
-        if (!resumed && file.size > limits.archiveBytes)
-          throw new SourceApiError(413, {
-            messageId: "sources.fileTooLarge",
-            messageArgs: { bytes: limits.archiveBytes },
-          });
-        const sha256 = await sourceFileDigest(file);
-        if (generation !== epoch) return;
-        if (resumed) {
-          task = await api.task(resumed);
-          if (
-            task.request.source.kind !== "zip-upload" ||
-            task.request.source.bytes !== file.size ||
-            task.request.source.sha256 !== sha256
-          )
-            throw new SourceApiError(409, { messageId: "sources.sourceChanged" });
-        } else {
-          const input = { source: { kind: "zip-upload", name: file.name, bytes: file.size, sha256 } },
-            key = JSON.stringify(input);
-          if (!attempt || attempt.key !== key) attempt = { key, id: crypto.randomUUID() };
-          task = await api.submit(attempt.id, input);
-        }
-        if (selectedFile && generation === epoch) autoInspectId = task.id;
-        if (generation === epoch) merge([task]);
-        // An accepted upload finishes even if the dialog closes; its receipt is available on reopening.
-        if (task.state === "reserved") task = await api.upload(task, file);
-      } else {
-        const input = {
-            source: {
-              kind: "github",
-              repository: get<HTMLInputElement>("[data-source-repository]").value.trim(),
-              ref: get<HTMLInputElement>("[data-source-ref]").value.trim() || null,
-              root: get<HTMLInputElement>("[data-source-root]").value.trim(),
-            },
-          },
-          key = JSON.stringify(input);
-        if (!attempt || attempt.key !== key) attempt = { key, id: crypto.randomUUID() };
-        task = await api.submit(attempt.id, input);
-      }
-      if (generation !== epoch) return;
-      merge([task]);
-      resumeId = null;
-      notice("");
-      void refresh();
-    } catch (error) {
-      if (generation === epoch) {
-        failure(error);
-        void refresh();
-      }
-    } finally {
-      if (generation === epoch) {
-        busy = false;
-        controls();
-      }
-    }
-  }
-  async function command(action: string, task: SourceStageView) {
-    if (pending.has(task.id)) return;
-    const generation = epoch;
-    pending.add(task.id);
-    render(task);
-    try {
-      if (action === "inspect") {
-        const inspectionGeneration = ++inspectionEpoch;
-        inspectedId = task.id;
-        inspection?.loading();
-        const value = await inspectTemplateSource(task.id);
-        if (generation === epoch && inspectionGeneration === inspectionEpoch) inspection?.show(value, task.id);
-      } else {
-        const value = action === "cancel" ? await api.cancel(task) : await api.remove(task);
-        if (generation === epoch) {
-          merge([value]);
-          if (action === "remove" && inspectedId === task.id) {
-            inspectionEpoch++;
-            inspectedId = null;
-            inspection?.clear();
-          }
-        }
-      }
-    } catch (error) {
-      if (generation === epoch && (action !== "inspect" || inspectedId === task.id)) failure(error);
-    } finally {
-      if (generation === epoch) {
-        pending.delete(task.id);
-        const current = tasks.get(task.id);
-        if (current) render(current);
-        void refresh();
-      }
-    }
-  }
-  function close() {
-    epoch++;
-    inspectionEpoch++;
-    inspectedId = null;
-    opened = false;
-    busy = reading = false;
-    clearTimeout(timer);
-    abort?.abort();
-    abort = null;
-    tasks.clear();
-    pending.clear();
-    limits = null;
-    attempt = null;
-    resumeId = null;
-    autoInspectId = null;
-    inspection?.clear();
-    inspection = null;
-    if (dialog.open) dialog.close();
-    previous?.focus();
-    previous = null;
-  }
-  dialog.oncancel = (event) => {
-    event.preventDefault();
-    close();
-  };
-  dialog.onsubmit = (event) => {
-    if (event.target instanceof Element && event.target.matches("[data-source-form]")) {
-      event.preventDefault();
-      void submit();
-    }
-  };
-  dialog.onchange = (event) => {
-    if (event.target instanceof Element && event.target.matches("[data-source-kind]")) {
-      const zip = get<HTMLSelectElement>("[data-source-kind]").value === "zip-upload";
-      get("[data-source-zip]").hidden = !zip;
-      get("[data-source-github]").hidden = zip;
-      resumeId = null;
-    }
-  };
-  dialog.onclick = (event) => {
-    const button =
-      event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-source-action]") : null;
-    if (!button || button.disabled) return;
-    const action = button.dataset.sourceAction!;
-    if (action === "close") return close();
-    if (action === "refresh") return void refresh();
-    const task = tasks.get(button.closest<HTMLElement>("[data-source-task]")?.dataset.sourceTask ?? "");
+    const task = this.tasks.get(closestElement("[data-source-task]", button)?.getAttribute("data-source-task") ?? "");
     if (!task) return;
     if (action === "resume") {
-      resumeId = task.id;
-      get<HTMLSelectElement>("[data-source-kind]").value = "zip-upload";
-      get("[data-source-zip]").hidden = false;
-      get("[data-source-github]").hidden = true;
-      notice(t("sources.uploadRequired"));
-      get<HTMLInputElement>("[data-source-file]").click();
-    } else void command(action, task);
+      this.resumeId = task.id;
+      this.get("select[data-source-kind]").value = "zip-upload";
+      this.showSourceKind(true);
+      this.notice(this.t("sources.uploadRequired"));
+      this.get("input[data-source-file]").click();
+    } else if (action === "inspect" || action === "cancel" || action === "remove") void this.command(action, task);
+  }
+}
+
+export function createSourceImport(
+  t: Translate,
+  {
+    mountCandidates,
+    modal,
+    renderNotice,
+  }: {
+    mountCandidates: MountCandidateImports;
+    modal: SourceImportModal;
+    renderNotice: RenderSourceNotice;
+  },
+) {
+  const dialog = modal.element;
+  const api = sourceImportApi("templates");
+  let session: SourceImportSession | undefined;
+  function close() {
+    session?.close();
+    session = undefined;
+    modal.close();
+    modal.restoreFocus({ preventScroll: false });
+  }
+  modal.interceptCancel(close);
+  dialog.onsubmit = (event) => {
+    if (!closestElement("[data-source-form]", event.target)) return;
+    event.preventDefault();
+    void session?.submit();
+  };
+  dialog.onchange = (event) => {
+    if (closestElement("[data-source-kind]", event.target)) session?.changeKind();
+  };
+  dialog.onclick = (event) => {
+    const button = closestElement("button[data-source-action]", event.target);
+    if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+    if (button.dataset.sourceAction === "close") close();
+    else session?.action(button.dataset.sourceAction, button);
   };
   return {
     close,
-    async open(selectedFile?: File) {
+    open(selectedFile?: File) {
       close();
-      opened = true;
-      previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      abort = new AbortController();
-      const generation = epoch;
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMessageHtml(dialog, sourceImportFrame(t));
-      dialog.showModal();
-      inspection = createSourceInspection(t, get("[data-source-inspection]"), changed);
-      void refresh();
-      try {
-        const policy = await api.policy(abort.signal);
-        if (generation === epoch) {
-          limits = policy.limits;
-          controls();
-          if (selectedFile) await submit(selectedFile);
-        }
-      } catch (error) {
-        if (generation === epoch) failure(error);
-      }
+      modal.show({ returnFocus: opener });
+      session = new SourceImportSession(t, dialog, api, mountCandidates, renderNotice);
+      return session.start(selectedFile);
     },
   };
 }

@@ -3,8 +3,8 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import { creativeFileExtension, creativeFilePreview } from "../../shared/creative/file-types.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { creativeAssetsApi } from "../creative/assets-api.js";
-import { request } from "../http-client.js";
-import { setMessageHtml, messageHtml, messageAttributes, localizeText } from "../i18n.js";
+import { request } from "../core/http-client.js";
+import { setMessageHtml, messageHtml, messageAttributes, localizeText } from "../i18n/index.js";
 
 /** Receipts render immediately. Only visible image covers transfer bytes; opening uses the protected original viewer. */
 export function appendCreationArtifact(host: HTMLElement, artifact: CreationArtifact, t: Translate) {

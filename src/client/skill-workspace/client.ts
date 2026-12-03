@@ -1,11 +1,12 @@
+import { isRecord } from "../../shared/records.js";
 import type {
   SkillWorkspaceCommand,
   SkillWorkspaceMutation,
   SkillWorkspaceSnapshot,
-} from "../../shared/skill-workspace.js";
-import { storage, STORAGE_KEYS } from "../storage.js";
-import { templateJson } from "../templates/api.js";
-import { PluginApiError } from "../plugins/api.js";
+} from "../../shared/skill-workspace/model.js";
+import { storage, STORAGE_KEYS } from "../core/storage.js";
+import { requestPluginJson } from "../core/http-json.js";
+import { PluginApiError } from "../core/http-errors.js";
 
 async function timed<T>(read: (signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController(),
@@ -28,7 +29,15 @@ export class SkillWorkspaceClient {
     const identity = (globalThis as typeof globalThis & { __pandaForceIdentityKey?: string }).__pandaForceIdentityKey;
     this.cacheKey = categoriesOnly && identity ? STORAGE_KEYS.skillCategoriesFor(identity) : null;
     const cached = this.cacheKey && storage.getSessionJson(this.cacheKey, null);
-    if (cached && Date.now() - cached.at < 300000) this.snapshot = cached.value;
+    if (
+      isRecord(cached) &&
+      typeof cached.at === "number" &&
+      Date.now() - cached.at < 300000 &&
+      isRecord(cached.value) &&
+      typeof cached.value.revision === "number" &&
+      Array.isArray(cached.value.categories)
+    )
+      this.snapshot = cached.value as unknown as SkillWorkspaceSnapshot;
   }
   private listeners = new Set<() => void>();
   private read: Promise<void> | null = null;
@@ -50,7 +59,7 @@ export class SkillWorkspaceClient {
     this.loading = true;
     this.notify();
     this.read = timed((signal) =>
-      templateJson<SkillWorkspaceSnapshot>(
+      requestPluginJson<SkillWorkspaceSnapshot>(
         "/api/skill-workspace" + (this.categoriesOnly ? "?view=categories" : ""),
         "GET",
         undefined,
@@ -97,7 +106,7 @@ export class SkillWorkspaceClient {
     this.error = null;
     this.notify();
     this.write = timed((signal) =>
-      templateJson<SkillWorkspaceSnapshot>("/api/skill-workspace/commands", "POST", input, signal),
+      requestPluginJson<SkillWorkspaceSnapshot>("/api/skill-workspace/commands", "POST", input, signal),
     )
       .then(
         (value) => {

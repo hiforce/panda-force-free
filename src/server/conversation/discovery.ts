@@ -2,23 +2,20 @@ import { isRecord } from "../../shared/records.js";
 import type { RpcRequest } from "../../shared/rpc-types.js";
 import type { SessionSummary } from "../../shared/engine/types.js";
 
-import type { DirectoryPage, SessionPage } from "../../shared/session-discovery.js";
+import type { SessionDiscovery } from "../../shared/engine/session-discovery.js";
 
-export interface SessionDiscovery {
-  history(options?: { search?: string; directory?: string; cursor?: string | null }): Promise<SessionPage>;
-  directories(cursor?: string | null, assigned?: ReadonlySet<string>): Promise<DirectoryPage>;
-}
-import { directoryKey, sessionMatches } from "../../shared/session-discovery.js";
-export { directoryKey } from "../../shared/session-discovery.js";
+import { directoryKey, sessionMatches } from "../../shared/engine/session-discovery.js";
+export { directoryKey } from "../../shared/engine/session-discovery.js";
 
 export function createSessionDiscovery({
   request,
-  recordSessions = () => {},
+  observeCatalog,
 }: {
   request: RpcRequest;
-  recordSessions?: (result: unknown) => void;
+  observeCatalog?: () => (result: unknown) => void;
 }): SessionDiscovery {
   async function page(cursor: string | null) {
+    const record = observeCatalog?.();
     const result = await request("thread/list", {
       limit: 100,
       sortKey: "recency_at",
@@ -27,7 +24,7 @@ export function createSessionDiscovery({
       ...(cursor ? { cursor } : {}),
     });
     if (!isRecord(result) || !Array.isArray(result.data)) throw new Error("Invalid engine session page");
-    recordSessions(result);
+    record?.(result);
     const sessions: SessionSummary[] = [];
     for (const entry of result.data) {
       if (!isRecord(entry) || typeof entry.id !== "string") continue;

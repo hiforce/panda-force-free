@@ -8,6 +8,10 @@ import type { SiteBuildRequest } from "../../src/shared/builds/jobs.js";
 import { builtinSiteThemes } from "../../src/shared/presentation/themes.js";
 import { projectDocumentBuildSources } from "../../src/server/builds/integration/project-document-sources.js";
 import { createSiteBuildFeature } from "../../src/server/builds/integration/feature.js";
+import { SiteBuildRepository } from "../../src/server/builds/repository.js";
+import { SiteBuildArtifacts } from "../../src/server/builds/artifacts.js";
+import { FileResourceBuildInputs } from "../../src/server/builds/resource-inputs.js";
+import { HttpSiteExecutor } from "../../src/server/builds/adapters/http-executor.js";
 import { nativeBuildThemes } from "../../src/server/templates/integration/native-build-themes.js";
 import { nativeThemeFixture, nativeZipSource } from "./native-theme.js";
 import { projectFileApiFixture } from "./project-file-api-fixture.js";
@@ -40,14 +44,16 @@ export async function nativeProjectBuildFixture() {
   });
   function open() {
     feature = createSiteBuildFeature({
-      db,
-      stateRoot: root,
-      executorUrl: executor.url,
-      tokenFile,
+      jobs: new SiteBuildRepository(db),
+      artifacts: new SiteBuildArtifacts(join(root, "data", "site-builds")),
+      resourceInputs: new FileResourceBuildInputs(
+        join(root, "data", "site-build-inputs"),
+        native.owned.ingestion.runtime,
+      ),
+      executor: new HttpSiteExecutor(executor.url, tokenFile),
       owner: (context) =>
         typeof context.req.headers["x-fixture-owner"] === "string" ? context.req.headers["x-fixture-owner"] : actor,
       nativeThemes: nativeBuildThemes(themeService),
-      inputBudget: native.owned.ingestion.runtime,
       sources: projectDocumentBuildSources({
         ...f.application(),
         themes: builtinSiteThemes,

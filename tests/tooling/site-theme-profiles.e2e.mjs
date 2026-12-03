@@ -6,7 +6,7 @@ import { DockerBuildDriver } from "../../src/executor/docker/driver.js";
 import { executorConfig } from "../../src/executor/config.js";
 import { builtinSiteThemes } from "../../src/shared/presentation/themes.js";
 import { freezeBuildTheme } from "../../src/shared/builds/theme.js";
-import { freezePackageProfile } from "../../src/shared/builds/profile-theme.js";
+import { freezePackageProfile } from "../../src/server/plugins/integration/package-profile.js";
 import { PUBLIC_STYLE_SAMPLE } from "../../src/shared/presentation/sample-content.js";
 import { siteSampleInput } from "../../src/server/plugins/integration/site-sample-input.js";
 import { profileThemePackage } from "../support/profile-theme-package.js";

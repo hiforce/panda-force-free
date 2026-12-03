@@ -111,6 +111,11 @@ describe("authentication deployment boundary", () => {
           }
           expect(ready).toBe(true);
           expect((await fetch(`${base}/api/auth/status`).then((res) => res.json())).authenticated).toBe(false);
+          const deepLink = `${base}/settings/memory-settings?project=fixture`;
+          const loginShell = await fetch(deepLink);
+          expect(loginShell.status).toBe(200);
+          expect(loginShell.headers.get("content-type")).toContain("text/html");
+          expect((await fetch(deepLink, { method: "HEAD" })).status).toBe(401);
           for (const path of ["/api/health", "/api/events", "/api/rpc", "/app.bundle.js"]) {
             const denied = await fetch(`${base}${path}`);
             expect(denied.status).toBe(401);
@@ -125,6 +130,9 @@ describe("authentication deployment boundary", () => {
           });
           expect(login.status).toBe(200);
           const cookie = login.headers.get("set-cookie")!.split(";")[0];
+          const workspaceShell = await fetch(deepLink, { headers: { cookie } });
+          expect(workspaceShell.status).toBe(200);
+          expect(workspaceShell.headers.get("content-type")).toContain("text/html");
           expect((await fetch(`${base}/api/health`, { headers: { cookie } })).status).toBe(200);
           const events = await fetch(`${base}/api/events`, { headers: { cookie } });
           expect(events.status).toBe(200);

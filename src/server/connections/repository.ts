@@ -2,13 +2,9 @@ import type { Database } from "bun:sqlite";
 import type { PublicationConnection, ConnectionInput } from "../../shared/connections/contracts.js";
 import { ConnectionError } from "./errors.js";
 
-export interface OwnedConnection {
-  ownerId: string;
-  targetPath: string;
-  connection: PublicationConnection;
-}
+import type { ConnectionRecords, OwnedConnection } from "./record-port.js";
 /** Targets retain ownership when disabled, so another connection cannot silently take over a site. */
-export class ConnectionRepository {
+export class ConnectionRepository implements ConnectionRecords {
   constructor(private db: Database) {
     db.exec(
       "CREATE TABLE IF NOT EXISTS publication_connection_schema(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL)",

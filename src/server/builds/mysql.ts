@@ -1,19 +1,17 @@
 import type { SQL } from "bun";
 import { MySQLLedger, type AsyncStore, type MySQLLedgerTransaction } from "../packages/mysql-ledger.js";
-import { createHash } from "node:crypto";
 import type { BuildInput } from "../../shared/builds/contracts.js";
 import type { SiteBuild, SiteBuildRequest, BuildSourceRevision } from "../../shared/builds/jobs.js";
 import { SiteBuildError } from "./errors.js";
 import { utf8Prefix } from "../../shared/utf8.js";
-import { buildThemeMetadata } from "../../shared/builds/theme.js";
-import { buildProjectMetadata } from "../../shared/builds/project.js";
 import { terminalBuildRun } from "../../shared/builds/run.js";
 import type { ResourceBuildRequest } from "../../shared/builds/resources.js";
 import type { BuildRunChanges } from "../../shared/builds/run.js";
 import { MySQLProjectResourceRepository } from "./mysql-project-resource-repository.js";
 import type { SiteBuildJobs } from "./job-port.js";
+import { hashBuildInput, newSiteBuildRecord, updateBuildRunRecord } from "./build-record.js";
 export const terminalBuild = terminalBuildRun;
-export const hashBuildInput = (input: BuildInput) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
+export { hashBuildInput } from "./build-record.js";
 /** MySQL owns application intent and recovery; the executor owns container execution. */
 export class MySQLSiteBuildRepository extends MySQLLedger implements AsyncStore<SiteBuildJobs> {
   public override transaction<T>(work: () => Promise<T>): Promise<T> {
@@ -87,38 +85,7 @@ export class MySQLSiteBuildRepository extends MySQLLedger implements AsyncStore<
     ).get())!;
     if (count.active >= 4) throw new SiteBuildError("busy", 429);
     if (count.visible >= 1000 || count.total >= 10000) throw new SiteBuildError("historyFull", 507);
-    const job: SiteBuild = {
-      id: request.id,
-      spaceId: request.spaceId,
-      ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
-      ...(sourceSnapshot ? { sourceSnapshot } : {}),
-      engine: input.engine,
-      preset: input.preset,
-      ...(input.theme ? { theme: buildThemeMetadata(input.theme) } : {}),
-      ...(input.project ? { project: buildProjectMetadata(input.project) } : {}),
-      ...(resource
-        ? {
-            inputProtocol: 2 as const,
-            nativeTheme: {
-              ...request.nativeTheme!,
-              source: resource.descriptor.theme.source,
-              engineVersion: resource.descriptor.theme.engineVersion,
-            },
-          }
-        : {}),
-      site: input.site,
-      sources,
-      inputHash: resource?.digest ?? hashBuildInput(input),
-      phase: "queued",
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      error: null,
-      connection: "ready",
-      outputBytes: 0,
-      fileCount: 0,
-      artifactAvailable: false,
-      image: null,
-    };
+    const job = newSiteBuildRecord(request, input, sources, sourceSnapshot, resource);
     await this.query(
       "INSERT INTO panda_force_site_builds(id,spaceId,request,record,input,createdAt,projectId,logs) VALUES(?,?,?,?,?,?,?,'')",
     ).run(
@@ -171,15 +138,7 @@ export class MySQLSiteBuildRepository extends MySQLLedger implements AsyncStore<
   }
   async update(id: string, changes: BuildRunChanges) {
     return this.transaction(async () => {
-      const current = await this.stored(id),
-        safe = Object.fromEntries(
-          Object.entries(changes).filter(([key]) =>
-            ["phase", "connection", "error", "image", "outputBytes", "fileCount", "artifactAvailable"].includes(key),
-          ),
-        );
-      if (terminalBuild(current) && changes.phase && changes.phase !== current.phase)
-        throw new SiteBuildError("executorConflict", 409);
-      const job = { ...current, ...safe, updatedAt: Date.now() } as SiteBuild;
+      const job = updateBuildRunRecord(await this.stored(id), changes);
       await this.query(
         "UPDATE panda_force_site_builds SET record=?,terminal=?,input=CASE WHEN ?=1 THEN NULL ELSE input END WHERE id=?",
       ).run(JSON.stringify(job), Number(terminalBuild(job)), Number(terminalBuild(job)), id);

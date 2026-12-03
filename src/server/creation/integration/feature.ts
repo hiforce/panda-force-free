@@ -1,6 +1,6 @@
 import type { CreationSubmissionTasks } from "../submissions.js";
 import type { CreationOutputTasks } from "../ports.js";
-import type { CreationManagement, CreationHistory } from "../service.js";
+import type { CreationManagement, CreationHistory } from "../ports.js";
 import type { CreationRunTasks, CreationScheduling } from "../runtime/contracts.js";
 import type { CreationQuestionStore } from "../questions/contracts.js";
 import { join } from "node:path";
@@ -22,8 +22,12 @@ import { FileCreationDocumentOutput } from "./document-output.js";
 import { CreationOutputs } from "../outputs.js";
 import { CreationSubmissions } from "../submissions.js";
 import { CreationWorker } from "../runtime/worker.js";
+import { CreationRunOutcome } from "../runtime/run-outcome.js";
+import { createCreationExecutionTools } from "../runtime/execution-tools.js";
 import { CreationRunner } from "../runtime/runner.js";
-import { CreationService } from "../service.js";
+import { createCreationService } from "../service.js";
+import { CreationTaskProjection } from "../task-projection.js";
+import { CreationTaskDetails } from "../task-details.js";
 import { creationAuthority } from "./authority.js";
 import { creationRoutes } from "./routes.js";
 import { SQLiteCreationProgress } from "../storage/progress.js";
@@ -47,6 +51,56 @@ import { stableJson } from "../../../shared/stable-json.js";
 import type { MediaJobScope } from "./media-executors/jobs.js";
 
 /** This composition owns its database and files. Documents, skills, auth and engine adapters keep their own lifetimes. */
+function readOwnedArtifactOriginal(
+  image: Pick<NonNullable<Parameters<typeof createCreationFeature>[0]["image"]>, "assets">,
+): NonNullable<Parameters<typeof creationAuthority>[0]["original"]> {
+  return async (owner, artifact) => {
+    const source = await (await image.assets(owner, artifact.projectId)).original(artifact.projectId, artifact.assetId);
+    if (
+      source.asset.id !== artifact.assetId ||
+      source.asset.kind !== artifact.kind ||
+      source.asset.project !== artifact.projectId
+    )
+      throw new CreationError("notFound");
+    return {
+      ...artifact,
+      version: source.asset.version,
+      commit: source.commit,
+      title: source.asset.title,
+      source: source.asset.source,
+    };
+  };
+}
+
+type CreationWorkerAssembly = Omit<Parameters<typeof createCreationExecutionTools>[0], "now" | "diagnostic"> & {
+  queue: Pick<CreationScheduling, "release" | "fail" | "reply">;
+  inputs: FileCreationInputs;
+  questions: CreationQuestions;
+  engines: CreationEngines;
+  workspaces: FileCreationWorkspaces;
+};
+
+function assembleCreationWorker({ queue, inputs, questions, engines, workspaces, ...tools }: CreationWorkerAssembly) {
+  const diagnostic = (error: unknown) => reportDiagnostic("creation-engine", error);
+  const now = Date.now;
+  return new CreationWorker({
+    tasks: tools.tasks,
+    outcome: new CreationRunOutcome(tools.tasks, queue, tools.authorize, now),
+    inputs,
+    tooling: createCreationExecutionTools({ ...tools, now, diagnostic }),
+    questions,
+    engines,
+    authorize: tools.authorize,
+    now,
+    leaseMs: 30000,
+    diagnostic,
+    progress: tools.progress,
+    userMessages: tools.userMessages,
+    goals: tools.goals,
+    workspaces,
+  });
+}
+
 export function createCreationFeature(options: {
   stateRoot: string;
   workspaceRoot?: string;
@@ -186,26 +240,23 @@ export function createCreationFeature(options: {
       rendering = options.image
         ? creationImageTools({ ...options.image, outputs, tasks, materials: options.materials, messages })
         : undefined,
-      worker = new CreationWorker(
+      worker = assembleCreationWorker({
         tasks,
         queue,
         inputs,
         outputs,
         questions,
-        options.engines,
-        options.authorize,
-        Date.now,
-        30000,
-        (error) => reportDiagnostic("creation-engine", error),
+        engines: options.engines,
+        authorize: options.authorize,
         progress,
-        messages,
-        options.materials,
+        userMessages: messages,
+        materials: options.materials,
         goals,
         workspaces,
-        options.destinations,
-        options.directories,
+        destinations: options.destinations,
+        directories: options.directories,
         rendering,
-      ),
+      }),
       runner = new CreationRunner(
         queue,
         worker,
@@ -218,26 +269,7 @@ export function createCreationFeature(options: {
       access = creationAuthority({
         ...options,
         rendering,
-        original: options.image
-          ? async (owner, artifact) => {
-              const source = await (
-                await options.image!.assets(owner, artifact.projectId)
-              ).original(artifact.projectId, artifact.assetId);
-              if (
-                source.asset.id !== artifact.assetId ||
-                source.asset.kind !== artifact.kind ||
-                source.asset.project !== artifact.projectId
-              )
-                throw new CreationError("notFound");
-              return {
-                ...artifact,
-                version: source.asset.version,
-                commit: source.commit,
-                title: source.asset.title,
-                source: source.asset.source,
-              };
-            }
-          : undefined,
+        original: options.image ? readOwnedArtifactOriginal(options.image) : undefined,
       }),
       submissions = new CreationSubmissions(
         tasks,
@@ -249,25 +281,42 @@ export function createCreationFeature(options: {
         (owner, id) => savedArtifacts.read(owner, id),
         (owner, id) => progress?.list(owner, id) ?? [],
       ),
-      service = new CreationService(
+      taskProjection = new CreationTaskProjection(
         tasks,
-        queue,
-        submissions,
         inputs,
         questions,
         options.authorize,
-        access.availability,
-        runner,
-        Date.now,
+        goals,
+        options.documents.location,
+        (owner, id) => savedArtifacts.read(owner, id),
+      ),
+      taskDetails = new CreationTaskDetails(
+        taskProjection,
+        tasks,
+        inputs,
+        questions,
+        options.authorize,
         progress,
         messages,
         createSkillSummaryReader(options.skills),
         goals,
         workspaces,
-        options.documents.location,
-        (owner, id) => savedArtifacts.read(owner, id),
         (task) => workspaceOutput.location(task),
-      );
+      ),
+      service = createCreationService({
+        tasks,
+        history: queue,
+        submissions,
+        projection: taskProjection,
+        details: taskDetails,
+        questions,
+        authorize: options.authorize,
+        availability: access.availability,
+        runtime: runner,
+        now: Date.now,
+        messages,
+        goals,
+      });
     let closing: Promise<void> | null = null;
     return {
       service,

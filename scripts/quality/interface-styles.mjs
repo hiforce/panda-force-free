@@ -1,31 +1,98 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, sep } from "node:path";
+import { cssLanguage } from "@codemirror/lang-css";
+import { trustedQualityReferences } from "./trusted-baseline.mjs";
 
-export const interfaceStyleFiles = [
-  "public/workbench-layout.css",
-  "public/workbench.css",
-  "public/gadget.css",
-  "public/workbench-forms.css",
-  "public/knowledge.css",
-  "public/cli.css",
-  "public/bots.css",
-  "public/database.css",
-  "public/original-storage.css",
-  "public/settings-workspace.css",
-  "public/creative.css",
-  "public/creation.css",
-  "public/appearance.css",
-  "public/style.css",
-  "public/packages.css",
-  "public/session-workspace.css",
-  "public/message-composer.css",
-  "public/document-workspace.css",
-  "public/document-authoring.css",
-  "public/file-preview.css",
-];
+const isStylesheet = (path) => path.endsWith(".css");
+
+export const interfaceStyleFiles = readdirSync("public", { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && isStylesheet(entry.name))
+  .map((entry) => join(entry.parentPath, entry.name).split(sep).join("/"))
+  .sort();
+
+const legacyStyleFiles = ["public/style.css", "public/workbench.css"];
+const styleBaselineFile = new URL("./interface-style-baseline.json", import.meta.url);
+
+function declarationScope(declaration, css) {
+  const scope = [];
+  for (let node = declaration.parent; node?.parent; node = node.parent)
+    if (node.name === "Block") scope.push(css.slice(node.parent.from, node.from).trim());
+  return scope.reverse();
+}
+
+/** Parse declaration values, excluding selector IDs, URL fragments, comments and quoted text. */
+export function interfaceStyleDebt(files) {
+  const debt = new Map();
+  for (const [file, css] of Object.entries(files)) {
+    if (!isStylesheet(file)) continue;
+    cssLanguage.parser.parse(css).iterate({
+      enter(token) {
+        const color = token.name === "ColorLiteral";
+        if (!color && token.name !== "Important") return;
+        const literal = css.slice(token.from, token.to).toLowerCase();
+        if (color && !/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/.test(literal)) return;
+        let declaration = token.node.parent;
+        while (declaration && declaration.name !== "Declaration") declaration = declaration.parent;
+        if (!declaration?.firstChild) return;
+        const field = declaration.firstChild;
+        const property = css.slice(field.from, field.to);
+        // A theme-owned token defines the palette. Track applications of colors and legacy definitions.
+        if (color && file === "public/appearance.css" && property.startsWith("--")) return;
+        const value = css
+          .slice(field.to, declaration.to)
+          .replace(/^\s*:\s*/, "")
+          .trim();
+        const key = JSON.stringify([
+          file,
+          declarationScope(declaration, css),
+          property,
+          color ? "color" : "important",
+          value,
+          color ? literal : null,
+        ]);
+        debt.set(key, (debt.get(key) ?? 0) + 1);
+      },
+    });
+  }
+  return Object.fromEntries([...debt].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)));
+}
+
+export function reviewInterfaceStyleDebt(actual, baseline, exact = true) {
+  const failures = [];
+  for (const key of new Set([...Object.keys(actual), ...Object.keys(baseline)])) {
+    const found = actual[key] ?? 0;
+    const allowed = baseline[key] ?? 0;
+    if (found <= allowed && (!exact || found === allowed)) continue;
+    const [file, scope, property, kind, value] = JSON.parse(key);
+    failures.push(
+      `${file}: ${scope.join(" → ")} ${property} ${kind} ${value} has ${found} occurrence(s), expected ${allowed}`,
+    );
+  }
+  return failures;
+}
+
+function previousInterfaceStyles(reference, required) {
+  const tree = spawnSync("git", ["ls-tree", "-r", "--name-only", "-z", reference, "--", "public/"], {
+    encoding: "utf8",
+  });
+  if (tree.status !== 0) {
+    if (required) throw new Error("Cannot read interface stylesheets from the required baseline reference");
+    return null;
+  }
+  const files = {};
+  for (const file of tree.stdout.split("\0").filter(isStylesheet)) {
+    const result = spawnSync("git", ["show", reference + ":" + file], { encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`Cannot read baseline stylesheet ${file}`);
+    files[file] = result.stdout;
+  }
+  return interfaceStyleDebt(files);
+}
 
 /** Checks the active shell and feature stylesheet boundaries, not visual taste. */
-export function inspectInterfaceStyles(files) {
-  const failures = [];
+export function inspectInterfaceStyles(files, baseline = JSON.parse(readFileSync(styleBaselineFile, "utf8"))) {
+  const debt = interfaceStyleDebt(files);
+  const failures = reviewInterfaceStyleDebt(debt, baseline);
   const owner = "public/workbench-layout.css";
   const tokens = [
     "--pf-page-padding",
@@ -104,13 +171,26 @@ export function inspectInterfaceStyles(files) {
       declarations.includes("appearance: none"),
   );
   if (!selectOwned) failures.push("Shared select component is missing");
-  return { checked: Object.keys(files).length, failures };
+  const counts = Object.fromEntries(legacyStyleFiles.map((file) => [file, { color: 0, important: 0 }]));
+  for (const [key, count] of Object.entries(debt)) {
+    const [file, , , kind] = JSON.parse(key);
+    if (counts[file]) counts[file][kind] += count;
+  }
+  return { checked: Object.keys(files).length, failures, legacyDebt: counts };
 }
 
 export function auditInterfaceStyles() {
-  return inspectInterfaceStyles(
+  const { references, required } = trustedQualityReferences("interface");
+  const baseline = JSON.parse(readFileSync(styleBaselineFile, "utf8"));
+  const result = inspectInterfaceStyles(
     Object.fromEntries(interfaceStyleFiles.map((file) => [file, readFileSync(file, "utf8")])),
+    baseline,
   );
+  for (const trusted of references) {
+    const previous = previousInterfaceStyles(trusted, required);
+    if (previous) result.failures.push(...reviewInterfaceStyleDebt(baseline, previous, false));
+  }
+  return result;
 }
 
 if (import.meta.main) {

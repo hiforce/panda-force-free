@@ -1,22 +1,28 @@
+import { isRecord } from "../../shared/records.js";
 import {
   creationUpdateGeneration,
   type CreationRequest,
   type CreationSkillSelection,
+  type CreationTaskDetail,
 } from "../../shared/creation/contracts.js";
 import { defaultCreationOutput } from "../../shared/creation/default-output.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { CreationSessionDomain, SessionControlView } from "../contracts/session-workspace.js";
 import { documentTreeApi } from "../documents/authoring/tree-api.js";
-import { storage } from "../storage.js";
+import { storage } from "../core/storage.js";
 import { CreationApiError, creationApiFor } from "./api.js";
 import type { CreationWorkspaceBridge } from "./session-port.js";
 import type { CreationSessionState } from "./session-state.js";
+import { creationActive } from "./activity.js";
 import { creationCanUpdate } from "./state.js";
 
 export interface CommandPorts {
   t: Translate;
   api(): ReturnType<typeof creationApiFor>;
   controls(): SessionControlView;
+  taskForSubmission(): Promise<CreationTaskDetail | undefined>;
+  defaultRuntime(): Promise<string> | undefined;
+  nativeImageAvailable(runtimeId: string | undefined): Promise<boolean>;
   persist(): void;
   preferenceKey(): string;
   refresh(): Promise<void>;
@@ -24,6 +30,14 @@ export interface CommandPorts {
   navigate(path: string): void;
   bridge: Pick<CreationWorkspaceBridge, "accepted" | "changed">;
 }
+type SubmissionIntent = {
+  route: NonNullable<CreationSessionState["route"]>;
+  epoch: number;
+  prompt: string;
+  selections: readonly CreationSkillSelection[];
+  attachments: { materialId: string }[];
+};
+
 /** Pending command identities survive failures and remain scoped to the page model. */
 export class CreationSessionCommands {
   private destination?: {
@@ -34,7 +48,6 @@ export class CreationSessionCommands {
   constructor(
     private readonly state: CreationSessionState,
     private readonly port: CommandPorts,
-    private readonly defaultRuntime: () => Promise<string> | undefined,
   ) {}
   private readDestination() {
     const epoch = this.state.epoch;
@@ -65,6 +78,21 @@ export class CreationSessionCommands {
   warmDestination() {
     void this.readDestination();
   }
+  async stop() {
+    if (!this.state.route?.id || !this.state.task || !creationActive(this.state.task)) return;
+    const id = this.state.task.id || this.state.route.id,
+      epoch = this.state.epoch,
+      api = this.port.api();
+    const active = this.state.stopping.get(id);
+    if (active) return active;
+    const pending = (async () => {
+      await api.cancel(id);
+      if (epoch === this.state.epoch) await this.port.refresh();
+    })().finally(() => this.state.stopping.delete(id));
+    this.state.stopping.set(id, pending);
+    return pending;
+  }
+
   async submit(input: Parameters<CreationSessionDomain["submit"]>[0]) {
     const route = this.state.route,
       epoch = this.state.epoch;
@@ -84,64 +112,74 @@ export class CreationSessionCommands {
     }
     await this.whileSending(route.key, async () => {
       if (!this.state.pending) {
-        const update = this.state.updateTarget,
-          task = this.state.task;
-        if (
-          update &&
-          (!creationCanUpdate(task) || task?.id !== update.id || creationUpdateGeneration(task) !== update.generation)
-        )
-          throw new Error(this.port.t("creation.updateClosed"));
-        const control = this.port.controls(),
-          id = crypto.randomUUID(),
-          locale = document.documentElement.lang || "en";
-        const [runtimeId, target] = await Promise.all([
-          update ? undefined : control.runtimeId || this.defaultRuntime(),
-          route.id
-            ? this.state.task?.artifact && this.state.task.state === "succeeded"
-              ? this.port
-                  .api()
-                  .options()
-                  .then((options) => ({ outputType: defaultCreationOutput(options) }))
-              : undefined
-            : this.readDestination().then((destination) => ({
-                ...destination,
-                projectId: "personal",
-                parentId: null,
-                locale,
-              })),
-        ]);
-        if (epoch !== this.state.epoch) return;
-        const output = !update ? (this.state.output ?? task?.outputType ?? target?.outputType) : undefined;
-        const media = !update ? (this.state.media ?? (this.state.output ? undefined : task?.media)) : undefined;
-        if ((output === "image" || output === "slides") && !media)
-          throw new Error(this.port.t("creation.mediaRequired"));
-        if (media?.source === "harness" && !this.state.runtime?.creationCapabilities?.nativeImage)
-          throw new Error(this.port.t("creation.mediaUnavailable"));
-        this.state.pending = {
-          id,
-          taskId: update?.id || task?.id || route.id || undefined,
-          request: {
-            id,
-            prompt,
-            ...(!update || input.selections.length ? { selections: [...input.selections] } : {}),
-            attachments,
-            dialogue: true,
-            ...(update
-              ? { updateGeneration: update.generation }
-              : {
-                  ...(runtimeId ? { runtimeId } : {}),
-                  ...(control.model ? { model: control.model } : {}),
-                  ...(control.effort ? { effort: control.effort } : {}),
-                }),
-            ...target,
-            ...(output ? { outputType: output } : {}),
-            ...(media ? { media } : {}),
-          },
-        };
+        const pending = await this.prepare({ route, epoch, prompt, attachments, selections: input.selections });
+        if (!pending || epoch !== this.state.epoch) return;
+        this.state.pending = pending;
         this.port.persist();
       }
       await this.dispatch();
     });
+  }
+
+  private async prepare({ route, epoch, prompt, selections, attachments }: SubmissionIntent) {
+    const task = route.id ? await this.port.taskForSubmission() : undefined;
+    if (epoch !== this.state.epoch) return;
+    if (route.id && !task) throw new Error(this.port.t("creation.unavailable"));
+    const update = this.state.updateTarget;
+    if (
+      update &&
+      (!creationCanUpdate(task) || task?.id !== update.id || creationUpdateGeneration(task) !== update.generation)
+    )
+      throw new Error(this.port.t("creation.updateClosed"));
+
+    const controls = this.port.controls();
+    const selection = controls.requestedSelection ?? controls;
+    const preferredOutput = this.state.output;
+    const preferredMedia = this.state.media;
+    const [runtimeId, target] = await Promise.all([
+      update ? undefined : selection.runtimeId || this.port.defaultRuntime(),
+      this.submissionTarget(route, task),
+    ]);
+    if (epoch !== this.state.epoch) return;
+    const output = !update ? (preferredOutput ?? task?.outputType ?? target?.outputType) : undefined;
+    const media = !update ? (preferredMedia ?? (preferredOutput ? undefined : task?.media)) : undefined;
+    if ((output === "image" || output === "slides") && !media) throw new Error(this.port.t("creation.mediaRequired"));
+    if (media?.source === "harness") {
+      const nativeImageAvailable = await this.port.nativeImageAvailable(runtimeId);
+      if (epoch !== this.state.epoch) return;
+      if (!nativeImageAvailable) throw new Error(this.port.t("creation.mediaUnavailable"));
+    }
+    const id = crypto.randomUUID();
+    return {
+      id,
+      taskId: update?.id || task?.id || route.id || undefined,
+      request: {
+        id,
+        prompt,
+        ...(!update || selections.length ? { selections: [...selections] } : {}),
+        attachments,
+        dialogue: true,
+        ...(update
+          ? { updateGeneration: update.generation }
+          : {
+              ...(runtimeId ? { runtimeId } : {}),
+              ...(selection.model ? { model: selection.model } : {}),
+              ...(selection.effort ? { effort: selection.effort } : {}),
+            }),
+        ...target,
+        ...(output ? { outputType: output } : {}),
+        ...(media ? { media } : {}),
+      },
+    };
+  }
+
+  private async submissionTarget(route: SubmissionIntent["route"], task: CreationTaskDetail | undefined) {
+    if (route.id)
+      return task?.artifact && task.state === "succeeded"
+        ? { outputType: defaultCreationOutput(await this.port.api().options()) }
+        : undefined;
+    const locale = document.documentElement.lang || "en";
+    return { ...(await this.readDestination()), projectId: "personal", parentId: null, locale };
   }
 
   async dispatchPending() {
@@ -166,13 +204,13 @@ export class CreationSessionCommands {
       pending = this.state.pending,
       epoch = this.state.epoch;
     if (!route || !pending) return;
-    const key = this.port.preferenceKey(),
-      model = this.state.model,
-      effort = this.state.effort,
-      api = this.port.api();
+    const key = this.port.preferenceKey();
+    const api = this.port.api();
     const clearPending = () => {
-      const saved = storage.getJson(key, { model, effort, pending: null });
-      if (saved.pending?.id === pending.id) storage.setJson(key, { ...saved, pending: null });
+      const saved = storage.getJson(key, null);
+      if (isRecord(saved) && isRecord(saved.pending) && saved.pending.id === pending.id)
+        storage.setJson(key, { ...saved, pending: null });
+      if (this.state.route?.key === route.key && this.state.pending?.id === pending.id) this.state.pending = undefined;
     };
     try {
       const request = { ...pending.request, id: pending.id };
@@ -182,7 +220,6 @@ export class CreationSessionCommands {
         : await api.submit(request as CreationRequest);
       const sameRound = route.id && (result.task.id === route.id || result.task.id === pending.taskId);
       clearPending();
-      if (epoch === this.state.epoch && this.state.pending?.id === pending.id) this.state.pending = undefined;
       const materials = (pending.request.attachments || []) as readonly { materialId: string }[];
       this.port.bridge.accepted(
         route.key,
@@ -202,7 +239,6 @@ export class CreationSessionCommands {
         ![408, 429].includes(error.status)
       ) {
         clearPending();
-        if (epoch === this.state.epoch && this.state.pending?.id === pending.id) this.state.pending = undefined;
         if (this.destination?.epoch === epoch) this.destination = undefined;
         if (epoch === this.state.epoch && error.status === 409) void this.port.refresh();
       }

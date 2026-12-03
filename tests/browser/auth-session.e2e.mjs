@@ -10,7 +10,7 @@ const status = {
 };
 let requests = 0;
 const build = await Bun.build({
-  entrypoints: [new URL("../../src/client/auth-session.js", import.meta.url).pathname],
+  entrypoints: [new URL("../../src/client/auth/session.js", import.meta.url).pathname],
   target: "browser",
 });
 assert.ok(build.success, build.logs.join("\n"));

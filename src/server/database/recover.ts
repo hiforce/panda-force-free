@@ -6,14 +6,12 @@ import { request as httpsRequest } from "node:https";
 import { dirname, isAbsolute, join } from "node:path";
 import { isIP } from "node:net";
 import { readPrivateDatabaseFile } from "./config.js";
-import { databaseIdentifier } from "./management/state.js";
-import type { DatabaseHostRecoveryMarker } from "./management/host-recovery.js";
-import { serverTranslator } from "../i18n/messages.js";
+import { databaseIdentifier, recoveryCapability, type DatabaseHostRecoveryMarker } from "./recovery-protocol.js";
+import { serverTranslator } from "../../shared/i18n/server-translator.js";
 import type { MessageId } from "../../shared/i18n/messages.js";
 import { REQUIRED_LOCALE_CODES } from "../../shared/i18n/locale-policy.js";
 
 const locales: readonly string[] = REQUIRED_LOCALE_CODES;
-const capability = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
 class RecoveryCommandError extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -68,7 +66,7 @@ async function savedCapability(path: string): Promise<SavedCapability | null> {
   try {
     await privateDirectory(dirname(path));
     const saved = await privateJson<SavedCapability>(path);
-    if (!databaseIdentifier(saved.operationId) || !capability(saved.statusToken))
+    if (!databaseIdentifier(saved.operationId) || !recoveryCapability(saved.statusToken))
       throw new RecoveryCommandError("hostRecoveryPrivateFile");
     return saved;
   } catch (error) {
@@ -167,7 +165,7 @@ export async function recoverDatabaseOperation(options: DatabaseRecoveryCommandO
   await privateDirectory(options.stateRoot, false);
   await privateDirectory(directory);
   const marker = await privateJson<DatabaseHostRecoveryMarker>(join(directory, "host-recovery.json"));
-  if (!databaseIdentifier(marker.operationId) || !capability(marker.secret))
+  if (!databaseIdentifier(marker.operationId) || !recoveryCapability(marker.secret))
     throw new RecoveryCommandError("hostRecoveryPrivateFile");
   const maintenance = (await call(base, "/api/system/database/maintenance")) as {
     operationId?: unknown;

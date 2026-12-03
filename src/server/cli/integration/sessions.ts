@@ -3,7 +3,7 @@ import { CliError, cliId, cliObject, cliText } from "../../../shared/cli/contrac
 import { validSessionReference } from "../../../shared/engine/session-reference.js";
 import type { SessionSummary } from "../../../shared/engine/types.js";
 import type { HarnessConversation, HarnessMessage } from "../../../shared/harness/contracts.js";
-import { harnessConversationId, harnessId } from "../../../shared/harness/presentation.js";
+import { harnessConversationId, harnessId } from "../../../shared/engine/session-reference.js";
 import { visibleHarnessText } from "../../../shared/harness/text.js";
 import type { HarnessConversations } from "../../harness/conversations.js";
 import type { HarnessPrincipal } from "../../harness/registry.js";

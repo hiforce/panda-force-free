@@ -88,6 +88,16 @@ test("integration API keeps connections private, checks origins and Bot ownershi
         delivery: { channel: true },
       };
     expect((await call(path, config, "bob")).status).toBe(404);
+    const oversized = { padding: "x".repeat(24000) };
+    const unowned = await call(path, oversized, "bob");
+    expect(unowned.status).toBe(404);
+    expect(await unowned.json()).toEqual({ error: { code: "notFound" } });
+    const denied = await call(path, oversized, "bob", "https://outside.invalid");
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: { code: "forbidden" } });
+    const invalid = await call(path, oversized);
+    expect(invalid.status).toBe(413);
+    expect(await invalid.json()).toEqual({ error: { code: "invalidInput" } });
     const configured = await call(path, config);
     expect(configured.status).toBe(200);
     const view = (await configured.json()).integration;

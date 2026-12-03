@@ -3,7 +3,7 @@ import { sourceAssetExtensions } from "../sites/profile.js";
 import { metadataFieldNames } from "../sites/profile.js";
 import { buildBinaryFile } from "./files.js";
 import { BuildError } from "./errors.js";
-import { packageSha256 } from "../plugins/validation.js";
+import { contentSha256 } from "../packages/digest.js";
 
 export const SITE_PROJECT_PROTOCOL = "site-projects/v1";
 export interface BuildProjectSnapshot {
@@ -71,7 +71,7 @@ export function buildProject(value: unknown): BuildProjectSnapshot {
 export async function verifyBuildProject(value: BuildProjectSnapshot) {
   const project = buildProject(value);
   for (const file of project.files)
-    if ((await packageSha256(Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0)))) !== file.sha256)
+    if ((await contentSha256(Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0)))) !== file.sha256)
       throw new BuildError("inputDigestMismatch");
   return project;
 }

@@ -28,7 +28,13 @@ test("video process arguments are literal, child environment excludes applicatio
         signal: new AbortController().signal,
         timeoutMs: 5000,
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ name: "CreationError", code: "unavailable" });
+    await expect(
+      creationVideoProcess(process.execPath, ["-e", 'console.error("fixture error"); process.exit(1)'], {
+        signal: new AbortController().signal,
+        timeoutMs: 5000,
+      }),
+    ).rejects.toMatchObject({ name: "CreationError", code: "unavailable", cause: { message: "fixture error\n" } });
     await expect(
       creationVideoProcess(process.execPath, ["-e", "setTimeout(()=>{},10000)"], {
         signal: new AbortController().signal,

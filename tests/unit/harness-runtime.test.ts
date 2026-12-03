@@ -1,3 +1,4 @@
+import { memorySessionOperations } from "../../src/server/project-memory/session-operations.js";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, symlink, link, rename, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,21 +6,27 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
+import { activeToolPermission } from "../../src/server/harness/adapters/active-tool-permission.js";
 import { AcpSessionAgent } from "../../src/server/harness/adapters/acp-session.js";
 import { AntigravityHarnessAgent } from "../../src/server/harness/adapters/antigravity.js";
 import { ZCodeHarnessAgent } from "../../src/server/harness/adapters/zcode.js";
 import { HarnessRegistry } from "../../src/server/harness/registry.js";
 import { HarnessConversations, type HarnessConversationOptions } from "../../src/server/harness/conversations.js";
+import type { StoredConversation } from "../../src/server/harness/conversation-state.js";
 import { HarnessStdioTransport } from "../../src/server/harness/adapters/stdio.js";
-import type { HarnessAgent, HarnessAgentEvent, HarnessAgentInfo } from "../../src/server/harness/ports.js";
+import type {
+  HarnessAgent,
+  HarnessAgentEvent,
+  HarnessAgentInfo,
+  HarnessPrompt,
+} from "../../src/server/harness/ports.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../src/shared/harness/contracts.js";
+import { sessionSkillContext } from "../../src/shared/session-skills.js";
 import { HarnessDiagnostics } from "../../src/server/harness/diagnostics.js";
 import { applicationRuntimes } from "../../src/server/harness/application.js";
-import {
-  allowsHarnessOutputWrite,
-  createHarnessWorkspace,
-  harnessOutputReader,
-} from "../../src/server/harness/workspaces.js";
+import { attachmentInstructions } from "../../src/server/workspace/attachment-workspace.js";
+import { createHarnessWorkspace } from "../../src/server/harness/workspaces.js";
+import { allowsNativeOutputWrite, nativeOutputReader } from "../../src/server/engines/native-output-files.js";
 import { ProjectMemory } from "../../src/server/project-memory/service.js";
 import {
   memoryFixtureOrganizer,
@@ -31,8 +38,8 @@ import type { ModelReviewPort } from "../../src/server/project-memory/model-revi
 import { conversationKey, type MemoryConversation } from "../../src/server/project-memory/records.js";
 import { decode, save } from "../../src/server/harness/records.js";
 import { ProjectCatalog } from "../../src/server/projects/catalog.js";
-import type { ProjectSessionMembership } from "../../src/server/projects/session-membership.js";
-import { harnessConversationId } from "../../src/shared/harness/presentation.js";
+import type { ProjectSessionMembership } from "../../src/server/conversation-history/session-membership.js";
+import { harnessConversationId } from "../../src/shared/engine/session-reference.js";
 import { serveHostAgent } from "../../src/server/harness/host.js";
 const directories: string[] = [];
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -47,20 +54,88 @@ afterEach(async () => {
 });
 const administrator = { owner: "one", administrator: true };
 
+test("operator profile assembly preserves provider order and host application boundaries", async () => {
+  const { harnessProfiles } = await import("../../src/server/harness/profiles.js");
+  const driver = {} as Parameters<typeof harnessProfiles>[1];
+  const command = "/fixture/executor";
+  const accountHome = "/fixture/account";
+  const socketPath = "/fixture/executor.sock";
+  const zcode = { providerId: "fixture", model: "model", efforts: ["medium"], defaultEffort: "medium" };
+  const env = {
+    PANDA_FORCE_APP_SERVER_MODE: "isolated",
+    PANDA_FORCE_GROK_COMMAND: "/bin/sh",
+    PANDA_FORCE_CODEX_HARNESS_PROFILES: JSON.stringify([{ id: "custom-codex", name: " Custom Codex ", socketPath }]),
+    PANDA_FORCE_ZCODE_HARNESS_PROFILES: JSON.stringify([
+      {
+        id: "local-zcode",
+        name: "ZCode",
+        command,
+        builtinConfig: "/fixture/base.json",
+        providerConfig: "/fixture/provider.json",
+        ...zcode,
+      },
+    ]),
+    PANDA_FORCE_ANTIGRAVITY_HARNESS_PROFILES: JSON.stringify([
+      { id: "agy", name: "Antigravity", command, accountHome },
+    ]),
+    PANDA_FORCE_CLAUDE_CODE_HARNESS_PROFILES: JSON.stringify([
+      { id: "claude", name: "Claude Code", command, claudeCommand: command, accountHome },
+    ]),
+    PANDA_FORCE_HOST_HARNESS_PROFILES: JSON.stringify([
+      { id: "host-claude", name: "Claude Host", kind: "claude-code", socketPath },
+      { id: "host-zcode", name: "ZCode Host", kind: "zcode", socketPath, ...zcode },
+    ]),
+    PANDA_FORCE_HARNESS_PROFILES: JSON.stringify([{ id: "grok", name: " Grok Build ", command, accountHome }]),
+  };
+  const profiles = harnessProfiles("/fixture/state", driver, env);
+  expect(profiles.map(({ id }) => id)).toEqual([
+    "codex",
+    "custom-codex",
+    "local-zcode",
+    "agy",
+    "claude",
+    "host-claude",
+    "host-zcode",
+    "grok",
+  ]);
+  const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+  expect(byId.get("codex")?.applicationScopes).toEqual(["project-memory"]);
+  expect(byId.get("custom-codex")).toMatchObject({ name: "Custom Codex", applicationEngine: expect.any(Function) });
+  expect(byId.get("host-claude")).toMatchObject({
+    hostSocket: true,
+    isolatedApplicationWorkspace: true,
+    applicationScopes: ["bots", "creation", "project-memory"],
+  });
+  expect(byId.get("host-zcode")?.applicationScopes).toBeUndefined();
+  expect(byId.get("local-zcode")?.applicationScopes).toEqual(["bots", "creation", "project-memory"]);
+  expect(byId.get("grok")).toMatchObject({ name: " Grok Build ", applicationScopes: ["project-memory"] });
+  expect(
+    harnessProfiles("/fixture/state", driver, { ...env, PANDA_FORCE_HARNESS_PROFILES: "[]" }).map(({ id }) => id),
+  ).not.toContain("grok-build");
+});
+
 test("native output readers return only bounded originals within the captured runtime workspace", async () => {
   const root = await temporary();
   const directory = join(root, "workspace");
   await mkdir(directory);
-  const read = await harnessOutputReader(directory);
+  const read = await nativeOutputReader(directory);
   await writeFile(join(directory, "proof.html"), "<p>Native original</p>");
   await writeFile(join(root, "other.html"), "Private unrelated file");
   await symlink(join(root, "other.html"), join(directory, "symlink.html"));
   await link(join(root, "other.html"), join(directory, "hardlink.html"));
   expect((await read("proof.html")).toString()).toBe("<p>Native original</p>");
-  expect(await allowsHarnessOutputWrite(directory, "native.png")).toBe(true);
+  expect(await allowsNativeOutputWrite(directory, "native.png")).toBe(true);
+  await expect(read("../other.html")).rejects.toBeInstanceOf(HarnessError);
+  await expect(read("../other.html")).rejects.toMatchObject({ code: "invalidInput" });
+  await expect(read("symlink.html")).rejects.toMatchObject({
+    name: "DocumentError",
+    code: "outsideRoots",
+    status: 403,
+  });
+  await expect(read("hardlink.html")).rejects.toMatchObject({ name: "DocumentError", code: "sourceUnavailable" });
   for (const name of ["../other.html", "symlink.html", "hardlink.html", join(root, "other.html")]) {
     await expect(read(name)).rejects.toThrow();
-    expect(await allowsHarnessOutputWrite(directory, name)).toBe(false);
+    expect(await allowsNativeOutputWrite(directory, name)).toBe(false);
   }
   await rename(directory, join(root, "retired"));
   await mkdir(directory);
@@ -446,12 +521,17 @@ async function fixture(
     sharedCodex?: boolean;
     projectBinding?: (id: string) => Promise<ProjectSessionMembership | null>;
     beforeOpen?: () => Promise<void>;
+    beforeDispatch?: (prompt: HarnessPrompt) => Promise<void>;
+    reply?: (emit: (event: HarnessAgentEvent) => Promise<void>) => Promise<void>;
     modelReview?: ModelReviewPort;
     memoryClock?: () => number;
     sourcePage?: HarnessConversationOptions["sourcePage"];
     initialInfo?: HarnessAgentInfo;
     sessionInfo?: HarnessAgentInfo;
     openFailure?: HarnessError;
+    attachmentInstructions?: HarnessConversationOptions["instructions"];
+    workspace?: HarnessConversationOptions["workspace"];
+    extraRuntimeId?: string;
   } = {},
 ) {
   const directory = await temporary(),
@@ -470,7 +550,7 @@ async function fixture(
   let release: (() => void) | null = null;
   const registry = new HarnessRegistry(
     metadata,
-    ["codex", "grok-build"].map((id) => ({
+    ["codex", "grok-build", ...(options.extraRuntimeId ? [options.extraRuntimeId] : [])].map((id) => ({
       id,
       name: id,
       kind: id === "codex" ? ("codex" as const) : ("grok-build" as const),
@@ -487,11 +567,14 @@ async function fixture(
             return open(cwd, id);
           },
           prompt: async (session, input, emit) => {
+            await options.beforeDispatch?.(input);
+            await input.beforeDispatch?.();
             sharedConnections.push(scope.sharedCodex === true);
             prompts.push({ runtime: id, session: session.id, cwd: session.cwd, text: input.text, model: input.model });
             if (options.hold) await new Promise<void>((resolve) => (release = resolve));
             if (options.fail) throw Error("disconnect");
-            await emit({ type: "text", text: `${id} reply` });
+            if (options.reply) await options.reply(emit);
+            else await emit({ type: "text", text: `${id} reply` });
             return { stopReason: "complete" };
           },
           ...(id === "codex" && options.steer
@@ -529,11 +612,13 @@ async function fixture(
     memory: options.memory ? memory : undefined,
     sharedCodex: options.sharedCodex,
     registry,
-    workspace: async () => directory,
+    workspace: options.workspace ?? (async () => directory),
     authorize: async () => {},
     attachments: async () => [],
+    instructions: options.attachmentInstructions,
     sourcePage: options.sourcePage,
   });
+  const sessionMemory = memorySessionOperations(memory, metadata, (...args) => conversations.memoryAuthority(...args));
   cleanups.push(async () => {
     await conversations.close();
     await memory.close();
@@ -545,6 +630,7 @@ async function fixture(
     metadata,
     registry,
     conversations,
+    sessionMemory,
     prompts,
     openedModes,
     sharedConnections,
@@ -553,6 +639,65 @@ async function fixture(
     release: () => release?.(),
   };
 }
+for (const late of ["success", "failure"] as const)
+  test(`late runtime ${late} cannot change the capability catalog of a newer configuration`, async () => {
+    const opening = Promise.withResolvers<void>();
+    const resumed = Promise.withResolvers<void>();
+    let first = true;
+    const { registry, directory } = await fixture({
+      async beforeOpen() {
+        if (!first) return;
+        first = false;
+        opening.resolve();
+        await resumed.promise;
+        if (late === "failure") throw new HarnessError("authentication", 403);
+      },
+    });
+    const target = "grok-build";
+    const original = await registry.agent(administrator, target, "old-session", directory);
+    try {
+      const outcome = original.agent.create(directory).then(
+        () => "success",
+        () => "failure",
+      );
+      await opening.promise;
+      const configured = await registry.configure(administrator, { ...original.runtime, name: "Renamed Runtime" });
+      expect(configured.runtimes.find(({ id }) => id === target)).toMatchObject({
+        revision: original.runtime.revision + 1,
+        status: "unknown",
+        models: [],
+      });
+      resumed.resolve();
+      expect(await outcome).toBe(late);
+      const current = (await registry.catalog(administrator)).runtimes.find(({ id }) => id === target);
+      expect(current).toMatchObject({ name: "Renamed Runtime", status: "unknown", models: [] });
+      expect(current?.error).toBeUndefined();
+
+      const confirmed = (await registry.probe(administrator, target, directory)).runtimes.find(
+        ({ id }) => id === target,
+      )!;
+      expect(confirmed).toMatchObject({ status: "ready", models: info.models });
+      const updated = await registry.configure(administrator, {
+        ...confirmed,
+        defaultModel: "model",
+        defaultEffort: "high",
+      });
+      expect(updated.runtimes.find(({ id }) => id === target)).toMatchObject({
+        status: "ready",
+        models: info.models,
+        defaultModel: "model",
+        defaultEffort: "high",
+      });
+      await expect(registry.configure(administrator, { ...confirmed, defaultModel: "model" })).rejects.toMatchObject({
+        code: "conflict",
+        status: 409,
+      });
+    } finally {
+      resumed.resolve();
+      await original.agent.close();
+    }
+  });
+
 test("an existing non-private project conversation resumes through shared Codex without changing its history", async () => {
   const projectId = "workspace";
   const f = await fixture({ memory: true, sharedCodex: true });
@@ -676,6 +821,38 @@ test("Antigravity keeps concurrent native prompt output in the original run afte
   });
 }, 15000);
 
+test("ZCode denies a pending application write when the native turn fails before acknowledgment", async () => {
+  const cwd = await temporary();
+  const provider = join(cwd, "provider.json");
+  const receipt = join(cwd, "permission-result.txt");
+  await writeFile(provider, JSON.stringify({ writePermissionProbe: true }));
+  const agent = new ZCodeHarnessAgent({
+    command: join(import.meta.dir, "../support/zcode-stdio-fixture.mjs"),
+    cwd,
+    env: { PATH: process.env.PATH, HOME: cwd, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: provider },
+    model: "fixture",
+    providerId: "fixture",
+    application: {
+      instructions: "Write the requested artifact.",
+      scope: "creation",
+      nativeOutput: true,
+      mcpServer: { type: "http", name: "panda", url: "http://127.0.0.1:1", headers: [] },
+    },
+  });
+  cleanups.push(() => agent.close());
+  const session = await agent.create(cwd);
+  const prompt = (text: string) =>
+    agent.prompt(
+      session,
+      { text, attachments: [], model: null, effort: null, operationId: randomUUID() },
+      async () => {},
+    );
+  await expect(prompt("Write the report")).resolves.toMatchObject({ stopReason: "complete" });
+  expect(await readFile(receipt, "utf8")).toBe("allow");
+  await expect(prompt("Fail before acknowledgment")).rejects.toMatchObject({ code: "deliveryUncertain" });
+  expect(await readFile(receipt, "utf8")).toBe("deny");
+}, 5000);
+
 test("ZCode follows native guide delivery and keeps output from a late follow-up", async () => {
   const cwd = await temporary();
   const provider = join(cwd, "provider.json");
@@ -765,8 +942,80 @@ test("Codex steering is owned, fenced to the active turn and never replayed afte
   ]);
 }, 30000);
 
+test("managed sends and steering derive attachment workspace needs from user text", async () => {
+  const received: string[] = [];
+  const f = await fixture({
+    hold: true,
+    attachmentInstructions: ({ cwd, id }) => attachmentInstructions(() => cwd, [cwd], id),
+    steer: async (text) => {
+      received.push(text);
+    },
+  });
+  const guidance = sessionSkillContext([], "Export a PDF when the user requests one. 保存 PNG 图片。");
+  const { conversation } = await f.conversations.create(administrator, { runtimeId: "codex" });
+  const id = conversation.id;
+  const text = "继续重构。";
+  const { runId } = await f.conversations.submit(administrator, id, {
+    requestId: randomUUID(),
+    text: text + "\n" + guidance,
+  });
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).canSteer === true);
+
+  const supplement = (text: string) =>
+    f.conversations.steer(administrator, id, {
+      requestId: randomUUID(),
+      expectedTurnId: runId,
+      text: text + "\n" + guidance,
+    });
+  await supplement("请继续检查代码。");
+  expect(f.prompts.at(-1)?.text).toContain(text + "\n" + guidance);
+  expect(f.prompts.at(-1)?.text).not.toContain("<panda_attachment_workspace>");
+  expect(received[0]).toBe("请继续检查代码。\n" + guidance);
+  await expect(stat(join(f.directory, "attachments"))).rejects.toMatchObject({ code: "ENOENT" });
+
+  await supplement("请导出一份 CSV 文件。");
+  expect(received[1]).toContain(JSON.stringify(join(f.directory, "attachments", "output", id)));
+  expect(received[1]).toContain(guidance);
+  f.release();
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).run?.status === "complete");
+}, 30000);
+
+test("canceling a turn while attachment instructions are prepared prevents steering dispatch", async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<string>();
+  const received: string[] = [];
+  const f = await fixture({
+    hold: true,
+    attachmentInstructions: () => {
+      started.resolve();
+      return release.promise;
+    },
+    steer: async (text) => {
+      received.push(text);
+    },
+  });
+  const { conversation } = await f.conversations.create(administrator, { runtimeId: "codex" });
+  const id = conversation.id;
+  const turn = await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Start" });
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).canSteer === true);
+  const pending = f.conversations.steer(administrator, id, {
+    requestId: randomUUID(),
+    expectedTurnId: turn.runId,
+    text: "Please export a CSV",
+  });
+  void pending.catch(() => {});
+  await started.promise;
+  try {
+    await f.conversations.cancel(administrator, id, turn.runId);
+  } finally {
+    release.resolve("attachment context");
+  }
+  await expect(pending).rejects.toMatchObject({ code: "busy" });
+  expect(received).toEqual([]);
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).run?.status === "cancelled");
+}, 30000);
 test("project memory learns a completed user's convention, scopes recall and refreshes revoked native bindings", async () => {
-  const { conversations, memory, prompts, metadata, settleMemory } = await fixture({ memory: true });
+  const { conversations, sessionMemory, memory, prompts, metadata, settleMemory } = await fixture({ memory: true });
   const projectId = "atlas";
   const create = async (projectId: string, runtimeId: string, principal = administrator) =>
     (await conversations.create(principal, { projectId, runtimeId })).conversation.id;
@@ -816,9 +1065,7 @@ test("project memory learns a completed user's convention, scopes recall and ref
   expect(previous.text).toContain("24 hours");
   expect(previous.text).toContain(source);
   expect(previous.runtime).toBe("grok-build");
-  expect((await conversations.memoryDetails(administrator, release)).recalls).toMatchObject([
-    { runId, status: "sent" },
-  ]);
+  expect((await sessionMemory.details(administrator, release)).recalls).toMatchObject([{ runId, status: "sent" }]);
   await send(release, "Remind me of the release cache ttl");
   expect(prompts.at(-1)!.session).toBe(previous.session);
   expect(prompts.at(-1)!.text).not.toContain("24 hours");
@@ -830,18 +1077,135 @@ test("project memory learns a completed user's convention, scopes recall and ref
   await expect(
     memory.sourceHistory.sourceLocation(administrator.owner, projectId, source, retained.sources[0]!.messageId),
   ).resolves.toMatchObject({ retained: true });
-  const impact = await conversations.memoryRemovalImpact(administrator, source);
-  await conversations.configureMemory(administrator, source, { revision: 0, revoke: true, impactToken: impact.token });
+  const impact = await sessionMemory.removalImpact(administrator, source);
+  await sessionMemory.configure(administrator, source, { revision: 0, revoke: true, impactToken: impact.token });
   await expect(memory.sourceHistory.detail(administrator.owner, projectId, memoryId)).rejects.toMatchObject({
     code: "notFound",
   });
   expect(await memory.catalog(administrator.owner, projectId)).toEqual([]);
-  expect((await conversations.memoryDetails(administrator, release)).recalls).toMatchObject([{ references: [] }]);
+  expect((await sessionMemory.details(administrator, release)).recalls).toMatchObject([{ references: [] }]);
   await send(release, "Remind me of the release cache ttl");
   expect(prompts.at(-1)!.session).not.toBe(previous.session);
   expect(prompts.at(-1)!.text).not.toContain("24 hours");
   expect(await metadata.list("project-memory-job")).toEqual([]);
 }, 20000);
+
+test("withdrawal after dispatch staging prevents native delivery of recalled evidence", async () => {
+  const owner = administrator.owner;
+  const projectId = "atlas";
+  let staged: HarnessPrompt | undefined;
+  const resume = Promise.withResolvers<void>();
+  let pause = false;
+  const f = await fixture({
+    memory: true,
+    beforeDispatch: async (prompt) => {
+      if (!pause) return;
+      staged = prompt;
+      await resume.promise;
+    },
+  });
+  const create = async () => (await f.conversations.create(administrator, { projectId })).conversation.id;
+  const source = await create();
+  const target = await create();
+  await f.memory.policies.configure(owner, projectId, {
+    revision: 0,
+    write: true,
+    recall: true,
+    model: memoryFixturePolicy,
+  });
+  await f.conversations.submit(administrator, source, {
+    requestId: randomUUID(),
+    text: "Project convention [release]: cache ttl = 24 hours",
+  });
+  await eventually(async () => (await f.conversations.snapshot(administrator, source)).run?.status === "complete");
+  await f.settleMemory();
+  await eventually(async () => (await f.memory.catalog(owner, projectId)).length === 1);
+  pause = true;
+  try {
+    const { runId } = await f.conversations.submit(administrator, target, {
+      requestId: randomUUID(),
+      text: "What is the release cache ttl?",
+    });
+    await eventually(async () => staged !== undefined);
+    const input = staged!;
+    expect(input.text).toContain("24 hours");
+    expect(typeof input.beforeDispatch).toBe("function");
+    expect((await f.conversations.snapshot(administrator, target)).run?.status).toBe("dispatching");
+    expect((await f.sessionMemory.details(administrator, target)).recalls).toMatchObject([
+      { runId, status: "possible" },
+    ]);
+    const impact = await f.sessionMemory.removalImpact(administrator, source);
+    await f.sessionMemory.configure(administrator, source, { revision: 0, revoke: true, impactToken: impact.token });
+  } finally {
+    pause = false;
+    resume.resolve();
+  }
+  await eventually(async () => (await f.conversations.snapshot(administrator, target)).run?.status === "error");
+  expect((await f.conversations.snapshot(administrator, target)).run?.error).toBe("conflict");
+  expect(f.prompts).toHaveLength(1);
+  expect((await f.sessionMemory.details(administrator, target)).recalls.some(({ status }) => status === "sent")).toBe(
+    false,
+  );
+}, 20000);
+
+test("cancel while the native session is opening prevents a staged dispatch", async () => {
+  const opening = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const f = await fixture({
+    beforeOpen: async () => {
+      opening.resolve();
+      await resume.promise;
+    },
+  });
+  const id = (await f.conversations.create(administrator, {})).conversation.id;
+  const { runId } = await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Cancel this" });
+  try {
+    await opening.promise;
+    expect((await f.conversations.snapshot(administrator, id)).run?.status).toBe("prepared");
+    await f.conversations.cancel(administrator, id, runId);
+  } finally {
+    resume.resolve();
+  }
+  await eventually(async () => (await f.conversations.snapshot(administrator, id)).run?.status === "cancelled");
+  expect(f.prompts).toEqual([]);
+  await eventually(async () => f.lifecycle().closed === 1);
+  expect(f.lifecycle()).toEqual({ opened: 1, closed: 1 });
+});
+
+test("streamed text flushes by elapsed time and UTF-8 bytes before a later tool event", async () => {
+  const started = Promise.withResolvers<(event: HarnessAgentEvent) => Promise<void>>();
+  const complete = Promise.withResolvers<void>();
+  const f = await fixture({
+    reply: async (emit) => {
+      started.resolve(emit);
+      await complete.promise;
+    },
+  });
+  const id = (await f.conversations.create(administrator, {})).conversation.id;
+  const snapshot = () => f.conversations.snapshot(administrator, id);
+  const assistant = async () => (await snapshot()).messages.find((message) => message.role === "assistant");
+  await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Verify stream ordering" });
+  try {
+    const emit = await started.promise;
+    const short = "Start ";
+    const large = "测".repeat(5462);
+    await emit({ type: "text", text: short });
+    await eventually(async () => (await assistant())?.text === short);
+    await emit({ type: "text", text: large });
+    expect((await assistant())?.text).toBe(short + large);
+    await emit({ type: "activity" });
+    await emit({ type: "text", text: " tail" });
+    await emit({ type: "tool", id: "fixture-tool", name: "Fixture tool", status: "running" });
+    const tail = await snapshot();
+    expect(tail.messages.find((message) => message.role === "assistant")?.text).toBe(short + large + " tail");
+    expect(tail.messages.filter((message) => message.role === "tool")).toMatchObject([
+      { text: "Fixture tool", role: "tool", status: "running" },
+    ]);
+  } finally {
+    complete.resolve();
+  }
+  await eventually(async () => (await snapshot()).run?.status === "complete");
+});
 
 test("project archives preview changes, migrate across stores, recall with opt-in and withdraw package evidence", async () => {
   const origin = await fixture({ memory: true });
@@ -926,7 +1290,7 @@ test("project archives preview changes, migrate across stores, recall with opt-i
   const recalled = await ask();
   expect(recalled.text).toContain("7 days");
   expect(recalled.text).toContain(archive.packageId);
-  expect((await target.conversations.memoryDetails(administrator, conversation)).recalls[0]).toMatchObject({
+  expect((await target.sessionMemory.details(administrator, conversation)).recalls[0]).toMatchObject({
     status: "sent",
     references: [{ packages: [archive.packageId] }],
   });
@@ -938,7 +1302,7 @@ test("project archives preview changes, migrate across stores, recall with opt-i
 
   await origin.conversations.delete(administrator, source);
   expect((await origin.memory.archives.exportArchive(owner, "origin")).records.length).toBeGreaterThan(0);
-  await origin.conversations.configureMemory(administrator, source, { revision: 0, revoke: true });
+  await origin.sessionMemory.configure(administrator, source, { revision: 0, revoke: true });
   expect((await origin.memory.archives.exportArchive(owner, "origin")).records).toEqual([]);
   await expect(
     origin.memory.archives.archiveImport(owner, "stale", archive, undefined, authorize),
@@ -952,7 +1316,7 @@ test("project archives preview changes, migrate across stores, recall with opt-i
 
 test("only the catalog's project binding permits memory, and a first link does not process earlier turns", async () => {
   const binding = new Map<string, ProjectSessionMembership>();
-  const { conversations, memory, prompts, settleMemory } = await fixture({
+  const { conversations, sessionMemory, memory, prompts, settleMemory } = await fixture({
     memory: true,
     projectBinding: async (id) => binding.get(id) ?? null,
   });
@@ -978,10 +1342,10 @@ test("only the catalog's project binding permits memory, and a first link does n
   expect(prompts.at(-1)!.text).toContain("What is the release cache ttl?");
   expect(prompts.at(-1)!.text).not.toContain("24 hours");
   await send(target, "Project convention [release]: pre-link token = excluded");
-  await expect(conversations.memoryDetails(administrator, target)).rejects.toMatchObject({ code: "notFound" });
+  await expect(sessionMemory.details(administrator, target)).rejects.toMatchObject({ code: "notFound" });
 
   binding.set(target, { projectId, checkpoint: null });
-  expect((await conversations.memoryDetails(administrator, target)).contributions.entries).toEqual([]);
+  expect((await sessionMemory.details(administrator, target)).contributions.entries).toEqual([]);
   await send(target, "What is the release cache ttl?");
   expect(prompts.at(-1)!.text).toContain("24 hours");
   await send(target, "Project convention [release]: cleanup interval = 3 days");
@@ -1002,7 +1366,7 @@ test("the first durable project checkpoint excludes an in-flight independent tur
   const resume = Promise.withResolvers<void>();
   let pause = false;
   try {
-    const { conversations, memory, metadata, prompts, settleMemory } = await fixture({
+    const { conversations, sessionMemory, memory, metadata, prompts, settleMemory } = await fixture({
       memory: true,
       projectBinding: async (id) => catalog.sessionMembership(harnessConversationId(id)),
       beforeOpen: async () => {
@@ -1053,7 +1417,7 @@ test("the first durable project checkpoint excludes an in-flight independent tur
     await complete(target);
     expect(prompts.at(-1)!.text).toContain(question);
     expect(prompts.at(-1)!.text).not.toContain("24 hours");
-    expect((await conversations.memoryDetails(administrator, target)).recalls).toEqual([]);
+    expect((await sessionMemory.details(administrator, target)).recalls).toEqual([]);
 
     await send(target, question);
     await complete(target);
@@ -1089,7 +1453,7 @@ test("the first durable project checkpoint excludes an in-flight independent tur
 }, 20000);
 
 test("project memory isolates conflicting values and respects inherited source controls", async () => {
-  const { conversations, memory, prompts, settleMemory } = await fixture({ memory: true });
+  const { conversations, sessionMemory, memory, prompts, settleMemory } = await fixture({ memory: true });
   const projectId = "atlas";
   const first = (await conversations.create(administrator, { projectId })).conversation.id;
   const second = (await conversations.create(administrator, { projectId })).conversation.id;
@@ -1119,11 +1483,11 @@ test("project memory isolates conflicting values and respects inherited source c
   });
   await send(target, "release cache ttl?");
   expect(prompts.at(-1)!.text).not.toContain("Project memory");
-  const earlier = await conversations.memoryRemovalImpact(administrator, second);
+  const earlier = await sessionMemory.removalImpact(administrator, second);
   expect(earlier).toMatchObject({ recovers: 1, stops: 0, retains: 0, pauses: 0 });
   await conversations.rename(administrator, second, "Source for the conflict");
   await expect(
-    conversations.configureMemory(administrator, second, {
+    sessionMemory.configure(administrator, second, {
       revision: 0,
       revoke: true,
       write: false,
@@ -1131,8 +1495,8 @@ test("project memory isolates conflicting values and respects inherited source c
       impactToken: earlier.token,
     }),
   ).rejects.toMatchObject({ code: "conflict" });
-  const fresh = await conversations.memoryRemovalImpact(administrator, second);
-  await conversations.configureMemory(administrator, second, {
+  const fresh = await sessionMemory.removalImpact(administrator, second);
+  await sessionMemory.configure(administrator, second, {
     revision: 0,
     revoke: true,
     write: false,
@@ -1144,7 +1508,7 @@ test("project memory isolates conflicting values and respects inherited source c
   expect(recovered.versions.map((event) => event.reason)).toEqual(["recovered", "recorded"]);
   expect(JSON.stringify(recovered)).not.toContain(second);
   expect(recovered.versions.map((event) => event.entry?.value)).not.toContain("7d");
-  await conversations.configureMemory(administrator, target, {
+  await sessionMemory.configure(administrator, target, {
     revision: 0,
     revoke: false,
     write: null,
@@ -1152,19 +1516,19 @@ test("project memory isolates conflicting values and respects inherited source c
   });
   await send(target, "release cache ttl?");
   expect(prompts.at(-1)!.text).not.toContain("Project memory");
-  await conversations.configureMemory(administrator, target, { revision: 1, revoke: false, write: null, recall: null });
+  await sessionMemory.configure(administrator, target, { revision: 1, revoke: false, write: null, recall: null });
   await send(target, "release cache ttl?");
   expect(prompts.at(-1)!.text).toContain("24h");
   const update = (await conversations.create(administrator, { projectId })).conversation.id;
   await send(update, "Replace project convention [release]: cache ttl = 48h");
   await eventually(async () => (await entries())[0]?.value === "48h");
   expect((await detail()).versions[0]).toMatchObject({ reason: "replaced", entry: { value: "48h" } });
-  const removal = await conversations.memoryRemovalImpact(administrator, update);
+  const removal = await sessionMemory.removalImpact(administrator, update);
   expect(removal.stops).toBe(1);
   await conversations.delete(administrator, update, removal.token);
   expect((await entries())[0]?.value).toBe("48h");
-  const retainedImpact = await conversations.memoryRemovalImpact(administrator, update);
-  await conversations.configureMemory(administrator, update, {
+  const retainedImpact = await sessionMemory.removalImpact(administrator, update);
+  await sessionMemory.configure(administrator, update, {
     revision: 0,
     revoke: true,
     impactToken: retainedImpact.token,
@@ -1553,6 +1917,162 @@ describe("Harness runtime ownership, transactions and portable context", () => {
       code: "notFound",
     });
   });
+  test("the workspace context accompanies actual runtime handoffs and output requests only", async () => {
+    let rejectHandoff = false;
+    const f = await fixture({
+      attachmentInstructions: ({ cwd, id }) => attachmentInstructions(() => cwd, [cwd], id),
+      beforeOpen: async () => {
+        if (rejectHandoff) throw new HarnessError("unavailable", 503);
+      },
+    });
+    const { conversation } = await f.conversations.create(administrator, { runtimeId: "codex" });
+    const id = conversation.id;
+    const send = async (text: string) => {
+      await f.conversations.submit(administrator, id, { requestId: randomUUID(), text });
+      await eventually(async () => !(await f.conversations.snapshot(administrator, id)).conversation.activeRunId);
+      return (await f.conversations.snapshot(administrator, id)).conversation;
+    };
+    const original = await send("Continue the refactor.");
+    const workspace = join(f.directory, "attachments");
+    expect(f.prompts.at(-1)?.text).not.toContain("<panda_attachment_workspace>");
+    await expect(stat(workspace)).rejects.toMatchObject({ code: "ENOENT" });
+
+    const selected = await f.conversations.switch(administrator, id, "grok-build", original.revision);
+    await f.conversations.switch(administrator, id, "codex", selected.conversation.revision);
+    const continued = await send("继续之前的代码重构，稍后我会部署 NJ 环境。");
+    expect(f.prompts.at(-1)?.text).not.toContain("<panda_attachment_workspace>");
+    await expect(stat(workspace)).rejects.toMatchObject({ code: "ENOENT" });
+
+    await f.conversations.switch(administrator, id, "grok-build", continued.revision);
+    rejectHandoff = true;
+    await send("Try the next runtime.");
+    expect(f.prompts).toHaveLength(2);
+    rejectHandoff = false;
+    await send("Retry with this runtime.");
+    expect(f.prompts.at(-1)?.text).toContain(JSON.stringify(join(workspace, "output", id)));
+    await send("Continue. 不要导出 PDF。");
+    expect(f.prompts.at(-1)?.text).not.toContain("<panda_attachment_workspace>");
+    await send("請幫我匯出一份可下載的 CSV 檔案");
+    expect(f.prompts.at(-1)?.text).toContain(JSON.stringify(join(workspace, "output", id)));
+    const snapshot = await f.conversations.snapshot(administrator, id);
+    expect(snapshot.messages.map((message) => message.text).join("\n")).not.toContain("<panda_attachment_workspace>");
+  });
+  test("unpaged native imports include workspace guidance on the first successful handoff", async () => {
+    let rejectDispatch = false;
+    const f = await fixture({
+      extraRuntimeId: "import",
+      reply: async (emit) => {
+        if (rejectDispatch) throw new HarnessPromptError("unavailable", false);
+        await emit({ type: "text", text: "completed" });
+      },
+      attachmentInstructions: ({ cwd, id }) => attachmentInstructions(() => cwd, [cwd], id),
+      sourcePage: async () => {
+        throw new Error("Unpaged imports have no source page");
+      },
+    });
+    const send = async (id: string, text: string) => {
+      await f.conversations.submit(administrator, id, { requestId: randomUUID(), text });
+      await eventually(async () => !(await f.conversations.snapshot(administrator, id)).conversation.activeRunId);
+    };
+    const ordinary = await f.conversations.create(administrator, { runtimeId: "import" });
+    rejectDispatch = true;
+    try {
+      await send(ordinary.conversation.id, "Start a new task.");
+      expect((await f.conversations.snapshot(administrator, ordinary.conversation.id)).run?.status).toBe("error");
+    } finally {
+      rejectDispatch = false;
+    }
+    await send(ordinary.conversation.id, "Continue the new task.");
+    expect(f.prompts.at(-1)?.text).not.toContain("<panda_attachment_workspace>");
+    const imports = [
+      { nativeImport: true as const },
+      { history: [{ role: "user" as const, text: "A previously imported message" }] },
+    ];
+    for (const imported of imports) {
+      const created = await f.conversations.create(administrator, { runtimeId: "grok-build", ...imported });
+      const id = created.conversation.id;
+      expect(created.history).toMatchObject({ hasEarlier: false, nextCursor: null });
+      expect(created.conversation).not.toHaveProperty("nativeImport");
+      await expect(
+        f.conversations.snapshot(administrator, id, { sourceCursor: "stale", beforeSeq: 1 }),
+      ).rejects.toMatchObject({ code: "invalidInput" });
+      await send(id, "Continue the task.");
+      expect(f.prompts.at(-1)?.text).toContain(JSON.stringify(join(f.directory, "attachments", "output", id)));
+      rejectDispatch = true;
+      try {
+        await send(id, "This dispatch fails on the same runtime.");
+        expect((await f.conversations.snapshot(administrator, id)).run?.status).toBe("error");
+      } finally {
+        rejectDispatch = false;
+      }
+      const recordKey = "conversation:" + id;
+      const stored = decode<StoredConversation>(await f.metadata.read(recordKey))!;
+      expect(stored.bindings).toEqual([]);
+      expect(stored.lastCompletedRuntime).toMatchObject({ runtimeId: "grok-build" });
+      if (imported.history) {
+        stored.lastCompletedRuntime = { runtimeId: "codex", seq: 1 };
+        await f.metadata.transaction((tx) => save(tx, recordKey, "conversation", stored.owner, stored));
+      }
+      await send(id, "Continue on the same runtime.");
+      expect(f.prompts.at(-1)?.text).not.toContain("<panda_attachment_workspace>");
+    }
+  });
+  test("retries reuse an authorized native import only while its source and target still match", async () => {
+    let folder = "";
+    let rejectWorkspace = false;
+    const f = await fixture({
+      workspace: async (_principal, input) => {
+        expect(input.preserveSourceDirectory).toBe(true);
+        if (rejectWorkspace) throw new HarnessError("workspaceUnavailable", 409);
+        return folder;
+      },
+    });
+    folder = f.directory;
+    const history = [{ role: "user" as const, text: "Initial native turn", id: "source-1" }];
+    const original = { cwd: f.directory, title: "Native", history, cursor: null };
+    const imported = await f.conversations.importNative(administrator, "original", "grok-build", original);
+    const id = imported.conversation.id;
+    expect(imported.conversation).not.toHaveProperty("nativeImportFingerprint");
+    expect(imported.history.nextCursor).toBeNull();
+    expect(
+      (await f.conversations.importNative(administrator, "original", "grok-build", original, id)).conversation.id,
+    ).toBe(id);
+    rejectWorkspace = true;
+    await expect(
+      f.conversations.importNative(administrator, "original", "grok-build", original, id),
+    ).rejects.toMatchObject({ code: "workspaceUnavailable" });
+    rejectWorkspace = false;
+    const independent = await f.conversations.importNative(
+      { owner: "other", administrator: true },
+      "original",
+      "grok-build",
+      original,
+      id,
+    );
+    expect(independent.conversation.id).not.toBe(id);
+    const changed = {
+      ...original,
+      history: [...history, { role: "user" as const, text: "A newer native turn", id: "source-2" }],
+    };
+    const copied = await f.conversations.importNative(administrator, "original", "grok-build", changed, id);
+    expect(copied.conversation.id).not.toBe(id);
+    expect(copied.messages.map((message) => message.text)).toEqual(["Initial native turn", "A newer native turn"]);
+    expect((await f.conversations.snapshot(administrator, id)).messages.map((message) => message.text)).toEqual([
+      "Initial native turn",
+    ]);
+    const differentSource = await f.conversations.importNative(
+      administrator,
+      "another-native",
+      "grok-build",
+      original,
+      id,
+    );
+    expect(differentSource.conversation.id).not.toBe(id);
+    await f.conversations.delete(administrator, id);
+    const recreated = await f.conversations.importNative(administrator, "original", "grok-build", original, id);
+    expect(recreated.conversation.id).not.toBe(id);
+    expect(recreated.messages.map((message) => message.text)).toEqual(["Initial native turn"]);
+  });
   test("non-resumable engines use fresh sessions and retain visible context on consecutive sends", async () => {
     const f = await fixture({ initialInfo: { ...info, capabilities: { ...info.capabilities, load: false } } });
     const { conversation } = await f.conversations.create(administrator, { projectId: "atlas" });
@@ -1655,6 +2175,48 @@ describe("Harness runtime ownership, transactions and portable context", () => {
   });
 });
 describe("Harness stdio protocol", () => {
+  test("checks turn ownership when an application permission reply goes on the wire", async () => {
+    const directory = await temporary();
+    const script = join(directory, "permission.mjs");
+    await writeFile(
+      script,
+      `import readline from 'node:readline';
+      const lines = readline.createInterface({input: process.stdin});
+      const send = (frame) => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...frame}) + '\\n');
+      lines.on('line', (line) => {
+        const {id, method, params, result} = JSON.parse(line);
+        if (method === 'test') send({id, method: 'permission', params});
+        else send({id, result});
+      });`,
+    );
+    let epoch = 0;
+    let checks = 0;
+    const transport = new HarnessStdioTransport({
+      command: process.execPath,
+      args: [script],
+      cwd: directory,
+      env: process.env,
+      onRequest: async (_method, params) => {
+        const owner = epoch;
+        const reply = await activeToolPermission(
+          () => params.active === true && epoch === owner,
+          async () => {
+            checks++;
+            return true;
+          },
+          (allowed) => (allowed ? "allow" : "deny"),
+        );
+        if (params.cancelBeforeReply) queueMicrotask(() => epoch++);
+        return reply;
+      },
+    });
+    cleanups.push(() => transport.close());
+    expect(await transport.request("test", { active: true, cancelBeforeReply: true }, 2000)).toBe("deny");
+    expect(await transport.request("test", { active: false }, 2000)).toBe("deny");
+    expect(await transport.request("test", { active: true }, 2000)).toBe("allow");
+    expect(checks).toBe(2);
+  });
+
   test("preserves fragmented UTF-8, waits for persisted notifications, handles bidirectional IDs and a definitive response before exit", async () => {
     const directory = await temporary(),
       script = join(directory, "agent.mjs");
@@ -1949,7 +2511,7 @@ describe("Harness source history and materials", () => {
     expect(older.messages[0]).toMatchObject({ id: "old-user", seq: 0, createdAt: 1000 });
     expect(calls).toEqual(["original:opaque"]);
     const { harnessPresentation } = await import("../../src/shared/harness/presentation.js");
-    const { mergeConversationHistory } = await import("../../src/client/ui-core.js");
+    const { mergeConversationHistory } = await import("../../src/client/conversation-history/merge.js");
     const current = harnessPresentation(created),
       page = harnessPresentation(older);
     const merged = mergeConversationHistory(
@@ -1974,14 +2536,10 @@ describe("Harness source history and materials", () => {
     const resolver = new HarnessMaterials({
       roots: [root],
       allows: (value) => value.startsWith(root + "/"),
-      materials: () => ({
-        prepare: async (owner, refs) => {
-          if (owner !== "one" || JSON.stringify(refs) !== JSON.stringify([{ materialId: id }])) throw Error("notFound");
-          return [material];
-        },
-        read: async () => ({ success: true, text: "" }),
-        readOriginal: async () => bytes,
-      }),
+      owned: async (owner, reference) => {
+        if (owner !== "one" || reference !== id) return;
+        return { ...material, bytes };
+      },
     });
     const f = await fixture(),
       created = await f.conversations.create(administrator, {});

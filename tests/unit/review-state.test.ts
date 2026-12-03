@@ -11,6 +11,14 @@ describe("server-owned review state", () => {
     expect(store.get("thread-1", "turn-1")).toBeNull();
   });
 
+  test("rejects unbounded capacities and handles a disabled cache", () => {
+    for (const capacity of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => new ReviewDiffStore(capacity)).toThrow(RangeError);
+    const store = new ReviewDiffStore(0);
+    store.record({ threadId: "thread", turnId: "turn", diff: "diff" });
+    expect(store.get("thread", "turn")).toBeNull();
+  });
+
   test("enforces undo then reapply without replay", () => {
     const store = new ReviewDiffStore();
     store.record({ threadId: "thread-1", turnId: "turn-1", diff: "diff one" });

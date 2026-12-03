@@ -1,5 +1,5 @@
 import { HarnessError } from "../../shared/harness/contracts.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
 import { associationDocuments } from "./association.js";
 import type { ProjectMemoryEvidence } from "./evidence.js";
 import type { ProjectMemoryMaterialSearch } from "./material-search.js";
@@ -12,7 +12,7 @@ export class ProjectMemoryIndexes {
   readonly associations?: ProjectMemorySearch;
 
   constructor(
-    metadata: HarnessMetadata,
+    metadata: RecordStore,
     evidence: ProjectMemoryEvidence,
     now: () => number,
     searchProviders?: MemorySearchProviders,
@@ -49,7 +49,7 @@ export class ProjectMemoryIndexes {
     await Promise.all([this.primary?.close(), this.associations?.close(), this.materials?.close()]);
   }
 
-  async dirty(tx: HarnessMetadataTransaction, owner: string, project: string, createOnly = false) {
+  async dirty(tx: RecordTransaction, owner: string, project: string, createOnly = false) {
     await this.primary?.dirty(tx, owner, project, createOnly);
     await this.associations?.dirty(tx, owner, project, createOnly);
   }

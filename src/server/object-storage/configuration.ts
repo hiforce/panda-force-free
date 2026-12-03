@@ -1,29 +1,23 @@
-import type { OriginalStorageKind } from "../../shared/storage/contracts.js";
 import type {
-  OriginalStorageCredentials,
   OriginalStorageConnection,
-  OriginalStorageSettings,
-  OriginalStorageMutation,
+  OriginalStorageKind,
   OriginalStorageOperation,
+  OriginalStorageSettings,
 } from "../../shared/storage/contracts.js";
 import { registeredStorageId } from "../../shared/workspace-tools/storage.js";
 import { stableJson } from "../../shared/stable-json.js";
 import { ObjectStorageError } from "./contracts.js";
-import { PrivateStorageFiles } from "./private-files.js";
+import type { PrivateStorageFiles } from "./private-files.js";
 import { PrivateS3Client } from "./s3.js";
-import { storageSha256 } from "./sigv4.js";
+import { profileIdentity, StorageProfileFiles } from "./profile-files.js";
 import {
   storageMutation,
   storageConfigurationRecord,
-  storedStorageProfile,
   storageRecord,
   storageOperationId,
-  storageProfileId,
   storageTargetId,
   storageInteger,
   storageDigest,
-  storageCredentials,
-  type StoredStorageProfile,
   type StorageConfigurationRecord,
   type StorageProfileReference,
 } from "./config-codec.js";
@@ -57,23 +51,17 @@ const operationPath = (id: string, saved = false) => [
   id.slice(0, 2),
   id + (saved ? ".saved.json" : ".json"),
 ];
-const profileIdentity = (
-  p: Omit<StoredStorageProfile, "schema" | "id" | "createdAt" | "operationId" | "signature">,
-) => ({
-  endpoint: p.endpoint,
-  region: p.region,
-  bucket: p.bucket,
-  prefix: p.prefix,
-  forcePathStyle: p.forcePathStyle,
-  label: p.label,
-});
 
 /** Configuration activates an immutable provider and separate credential generation in one CAS publication. */
 export class OriginalStorageConfiguration {
+  private readonly profileFiles: StorageProfileFiles;
+
   constructor(
     readonly files: PrivateStorageFiles,
     private readonly registeredTarget?: (id: string) => Promise<RegisteredObjectTarget | null>,
-  ) {}
+  ) {
+    this.profileFiles = new StorageProfileFiles(files);
+  }
   private async current(): Promise<StorageConfigurationRecord> {
     const names = (await this.files.list(["config"])).filter((name) => /^\d{10}\.json$/.test(name));
     if (!names.length) return initial();
@@ -82,43 +70,10 @@ export class OriginalStorageConfiguration {
     if (generation(value.revision) !== name) return integrity();
     return value;
   }
-  private async profile(reference: StorageProfileReference) {
-    const profile = storedStorageProfile(await this.files.read(["profiles", reference.id + ".json"]));
-    if (profile.id !== reference.id || storageSha256(stableJson(profile)) !== reference.digest) return integrity();
-    return profile;
-  }
-  private async secret(reference: StorageProfileReference) {
-    const value = storageRecord(
-      await this.files.read(["credentials", reference.id, reference.credentialId + ".json"]),
-      ["schema", "profileId", "id", "revision", "requestSignature", "credentials", "signature"],
-    );
-    if (
-      value.schema !== 1 ||
-      storageProfileId(value.profileId) !== reference.id ||
-      storageOperationId(value.id) !== reference.credentialId ||
-      storageInteger(value.revision, 1) !== reference.credentialRevision
-    )
-      return integrity();
-    const credentials = storageCredentials(value.credentials),
-      content = {
-        schema: 1,
-        profileId: reference.id,
-        id: reference.credentialId,
-        revision: reference.credentialRevision,
-        requestSignature: storageDigest(value.requestSignature),
-        credentials,
-      };
-    if (
-      (await this.files.scope(stableJson(content))) !== value.signature ||
-      credentials.accessKeyId.slice(-4) !== reference.accessKeyHint
-    )
-      return integrity();
-    return credentials;
-  }
   private async view(record: StorageConfigurationRecord): Promise<OriginalStorageSettings> {
     const profiles: OriginalStorageSettings["profiles"] = [];
     for (const reference of record.profiles) {
-      const profile = await this.profile(reference);
+      const profile = await this.profileFiles.readProfile(reference);
       profiles.push({
         ...profileIdentity(profile),
         id: profile.id,
@@ -199,76 +154,6 @@ export class OriginalStorageConfiguration {
       currentRevision: current.revision,
     };
   }
-  private async prepareSecret(
-    profile: { id: string; digest: string },
-    revision: number,
-    input: OriginalStorageMutation,
-    credentials: OriginalStorageCredentials,
-    signature: string,
-  ): Promise<StorageProfileReference> {
-    const content = {
-        schema: 1,
-        profileId: profile.id,
-        id: input.operationId,
-        revision,
-        requestSignature: signature,
-        credentials,
-      },
-      record = { ...content, signature: await this.files.scope(stableJson(content)) },
-      path = ["credentials", profile.id, input.operationId + ".json"];
-    if (!(await this.files.writeOnce(path, record))) {
-      const previous = await this.files.read(path);
-      if (stableJson(previous) !== stableJson(record)) return conflict();
-    }
-    return {
-      ...profile,
-      credentialId: input.operationId,
-      credentialRevision: revision,
-      accessKeyHint: credentials.accessKeyId.slice(-4),
-    };
-  }
-  private async prepareProfile(
-    input: Extract<OriginalStorageMutation, { action: "configure" }>,
-    current: StorageConfigurationRecord,
-    signature: string,
-  ) {
-    const requested = input.profile!;
-    const old = requested.id ? current.profiles.find((value) => value.id === requested.id) : undefined;
-    if (requested.id && !old) return conflict();
-    const previous = old ? await this.profile(old) : undefined,
-      unchanged = previous && stableJson(profileIdentity(previous)) === stableJson(profileIdentity(requested));
-    if (old && unchanged) {
-      return requested.credentials
-        ? this.prepareSecret(old, old.credentialRevision + 1, input, requested.credentials, signature)
-        : old;
-    }
-    // A new endpoint never receives a kept secret from the old connection without an explicit new credential input.
-    if (!requested.credentials && (!old || !previous || requested.endpoint !== previous.endpoint))
-      throw new ObjectStorageError("storageInvalidConfiguration");
-    const credentials = requested.credentials ?? (await this.secret(old!)),
-      id = "s-" + (await this.files.scope("profile:" + input.operationId)).slice(0, 40),
-      path = ["profiles", id + ".json"];
-    let profile: StoredStorageProfile = {
-      schema: 1,
-      id,
-      ...profileIdentity(requested),
-      createdAt: Date.now(),
-      operationId: input.operationId,
-      signature,
-    };
-    if (!(await this.files.writeOnce(path, profile))) {
-      const existing = storedStorageProfile(await this.files.read(path));
-      if (
-        existing.id !== id ||
-        existing.operationId !== input.operationId ||
-        existing.signature !== signature ||
-        stableJson(profileIdentity(existing)) !== stableJson(profileIdentity(requested))
-      )
-        return conflict();
-      profile = existing;
-    }
-    return this.prepareSecret({ id, digest: storageSha256(stableJson(profile)) }, 1, input, credentials, signature);
-  }
   async save(value: unknown) {
     const input = storageMutation(value),
       signature = await this.files.scope(stableJson(input)),
@@ -310,7 +195,7 @@ export class OriginalStorageConfiguration {
     if (input.action === "credentials") {
       const old = current.profiles.find((profile) => profile.id === input.profileId);
       if (!old || old.credentialRevision !== input.credentialRevision) return conflict();
-      reference = await this.prepareSecret(old, old.credentialRevision + 1, input, input.credentials, signature);
+      reference = await this.profileFiles.stageCredentials(old, old.credentialRevision + 1, input, input.credentials, signature);
     } else {
       next.mode = input.mode;
       next.kinds = input.kinds;
@@ -321,7 +206,7 @@ export class OriginalStorageConfiguration {
         } else if (!current.profiles.some((profile) => profile.id === id)) return conflict();
         next.activeProfileId = id;
       } else if (input.action === "configure" && input.profile) {
-        reference = await this.prepareProfile(input, current, signature);
+        reference = await this.profileFiles.stageProfile(input, current, signature);
         next.activeProfileId = reference.id;
       }
       if (next.mode === "s3" && !next.activeProfileId) throw new ObjectStorageError("storageInvalidConfiguration");
@@ -352,8 +237,8 @@ export class OriginalStorageConfiguration {
     }
     const reference = current.profiles.find((profile) => profile.id === profileId);
     if (!reference || (expectedDigest !== undefined && reference.digest !== expectedDigest)) return integrity();
-    const profile = await this.profile(reference),
-      credentials = await this.secret(reference);
+    const profile = await this.profileFiles.readProfile(reference),
+      credentials = await this.profileFiles.readCredentials(reference);
     return {
       profile,
       digest: reference.digest,

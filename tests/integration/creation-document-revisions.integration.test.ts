@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import type { ApplicationRunCallbacks, ApplicationRunScope } from "../../src/shared/engine/application-tools.js";
 import { creationAppFixture } from "../support/creation-app.js";
 import { richDocumentFromMarkdown } from "../../src/server/documents/rich-codec.js";
+import { CreationMessages } from "../../src/server/creation/messages/service.js";
 
 type Fixture = Awaited<ReturnType<typeof creationAppFixture>>;
 async function edit(f: Fixture, id: string, content: string, save = true) {
@@ -317,3 +318,71 @@ test("continuation retains original image bytes and historical revisions while r
     await f.close();
   }
 }, 60000);
+
+for (const [length, status] of [
+  ["short", "pending"],
+  ["short", "failed"],
+  ["paged", "pending"],
+  ["paged", "failed"],
+] as const) {
+  test(`a fully read ${length} update can be saved with a ${status} acknowledgement`, async () => {
+    const f = await creationAppFixture();
+    const engineStarted = Promise.withResolvers<void>();
+    const messageAccepted = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
+    const finishWrite = Promise.withResolvers<void>();
+    const messageId = randomUUID();
+    const originalSeen = CreationMessages.prototype.seen;
+    let writes = 0;
+    CreationMessages.prototype.seen = function (lease, ids, now) {
+      if (!ids.includes(messageId)) return originalSeen.call(this, lease, ids, now);
+      writes++;
+      writing.resolve();
+      return finishWrite.promise;
+    };
+    try {
+      f.onRun(async (_input, callbacks, scope) => {
+        engineStarted.resolve();
+        await messageAccepted.promise;
+        const read = (args: unknown) =>
+          callbacks.call({ ...scope, callId: randomUUID(), name: "panda_creation_context", arguments: args });
+        if (length === "paged") expect((await read({})).success).toBe(true);
+        expect((await f.save(callbacks, scope, "Do not save an unread update")).success).toBe(false);
+        const reading = read(length === "short" ? {} : { messageId, offset: 280 });
+        await writing.promise;
+        if (status === "failed") {
+          finishWrite.reject(new Error("acknowledgement write failed"));
+          await finishWrite.promise.catch(() => undefined);
+        }
+        const readResult = await Promise.race([reading, Bun.sleep(1000).then(() => null)]);
+        expect(readResult?.success).toBe(true);
+        if (status === "pending") {
+          expect((await read({})).success).toBe(true);
+          expect(writes).toBe(1);
+        }
+        expect((await f.save(callbacks, scope, "Save after a complete read")).success).toBe(true);
+      });
+      const { request, response: created } = await f.create("Write a document after reading accepted input");
+      expect(created.status).toBe(202);
+      await engineStarted.promise;
+      const response = await f.files.call("/api/document-creations/message", "POST", {
+        taskId: request.id,
+        id: messageId,
+        prompt: length === "short" ? "One more requirement." : "One more requirement. ".repeat(50),
+      });
+      expect(response.status).toBe(202);
+      messageAccepted.resolve();
+      const saved = await f.until(request.id, (task) => ["succeeded", "failed"].includes(task.state));
+      expect(saved.state).toBe("succeeded");
+      const artifact = creationDocumentArtifact(saved.artifact)!;
+      expect((await f.files.application().queries.detail("project-1", artifact.documentId)).revision.content).toContain(
+        "Save after a complete read",
+      );
+    } finally {
+      CreationMessages.prototype.seen = originalSeen;
+      messageAccepted.resolve();
+      finishWrite.resolve();
+      await f.close();
+    }
+  }, 16000);
+}

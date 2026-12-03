@@ -29,7 +29,10 @@ export interface ConversationRendererServices {
   viewUpdates: import("../contracts/features.js").EnvironmentPort["viewUpdates"];
   turnFramesPort: import("../contracts/features.js").TurnFramesPort;
   activityPort: import("../contracts/features.js").ActivityPort;
-  submissionPort: import("../contracts/features.js").SubmissionPort;
+  sendQuestionAnswer: (
+    answer: string,
+    threadId: string,
+  ) => ReturnType<import("../contracts/features.js").SubmissionPort["submitPrompt"]>;
   timingPort: import("../contracts/features.js").TimingPort;
   queuePort: import("../contracts/features.js").QueuePort;
   identityPort: import("../contracts/features.js").IdentityPort;

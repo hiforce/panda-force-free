@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { createAppFixture } from "../support/app-fixture.mjs";
+import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
 const out = ".artifacts/configured-skill-categories/library-screens",
   records = [];
 await mkdir(out, { recursive: true });
@@ -124,14 +124,97 @@ for (const [engine, width, locale, theme] of [
     const pinned = (await read()).pins.find((p) => p.kind === "skill");
     assert.ok(pinned);
     assert.equal(pinned.version, "1.0.0");
+    const commandsPath = "**/api/skill-workspace/commands";
+    if (width !== 320) {
+      await page.locator('.skills-card-pin[aria-pressed="false"]').first().click();
+      await page.waitForFunction(() => document.querySelectorAll('.skills-card-pin[aria-pressed="true"]').length === 2);
+      const skillsBefore = (await read()).pins.filter((p) => p.kind === "skill");
+      const extra = skillsBefore.find((p) => p.key !== pinned.key);
+      assert.ok(extra);
+      await manage("pins");
+      await dialog.locator('[data-skills-pin-category="research"]').check();
+      await page.waitForFunction(() => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false");
+      const index = (await read()).pins.findIndex((p) => p.kind === "category" && p.id === "research");
+      assert.ok(index > 0);
+      await dialog.locator(`[data-skills-move="${index}"][data-direction="-1"]`).click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-skills-pin="category:research"]')?.contains(document.activeElement),
+      );
+      const reordered = (await read()).pins;
+      assert.equal(reordered[index - 1].id, "research");
+      assert.deepEqual(reordered.filter((p) => p.kind === "skill"), skillsBefore);
+      await dialog.locator(`[data-skills-pin=${JSON.stringify("skill:" + extra.key)}] [data-skills-unpin]`).click();
+      await page.waitForFunction(() => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false");
+      assert.deepEqual((await read()).pins.filter((p) => p.kind === "skill"), [pinned]);
+      await dialog.locator('header [data-skills-action="close"]').click();
+    }
     await card.locator(".template-card").click();
     const detail = page.locator("#managedTemplateDialog[open]");
     await detail.locator('[data-template-detail="categorize"]:enabled').waitFor();
     await detail.locator('[data-template-detail="categorize"]').click();
     await dialog.locator(`[data-skills-assignment="${category.id}"]`).check();
-    await dialog.locator('[data-skills-action="save-assignment"]').click();
-    await dialog.waitFor({ state: "hidden" });
-    await page.keyboard.press("Escape");
+    if (width === 320) {
+      await dialog.locator('[data-skills-action="save-assignment"]').click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.keyboard.press("Escape");
+    } else {
+      // The persisted command can be replayed and return to the same assignment draft.
+      const creationAttempts = [];
+      const dropCreation = async (route) => {
+        const mutation = route.request().postDataJSON();
+        if (mutation.command.type !== "create-category") return route.continue();
+        creationAttempts.push(mutation);
+        if (creationAttempts.length !== 1) return route.continue();
+        const response = await route.fetch();
+        assert.ok(response.ok(), await response.text());
+        await route.abort("failed");
+      };
+      await page.route(commandsPath, dropCreation);
+      await dialog.locator('[data-skills-action="new-category"]').click();
+      await dialog.locator('input[name="zh"]').fill("归类草稿");
+      await dialog.locator('input[name="en"]').fill("Assignment draft");
+      await dialog.locator('[data-skills-action="save-category"]').click();
+      await dialog.locator('[data-skills-action="retry"]:visible').click();
+      assert.equal(await dialog.locator(`[data-skills-assignment="${category.id}"]`).isChecked(), true);
+      assert.equal(creationAttempts.length, 2);
+      assert.deepEqual(creationAttempts[0], creationAttempts[1]);
+      assert.equal((await read()).categories.filter((entry) => entry.name.en === "Assignment draft").length, 1);
+      await page.unroute(commandsPath, dropCreation);
+
+      // A late successful assignment updates the catalogue while preserving the new dialog.
+      const releaseAssignment = Promise.withResolvers();
+      const deliveredAssignment = Promise.withResolvers();
+      let acceptedAssignment = false;
+      const holdAssignment = async (route) => {
+        if (route.request().postDataJSON().command.type !== "assign") return route.continue();
+        const response = await route.fetch();
+        assert.ok(response.ok(), await response.text());
+        acceptedAssignment = true;
+        try {
+          await releaseAssignment.promise;
+          await route.fulfill({ response });
+        } finally {
+          deliveredAssignment.resolve();
+        }
+      };
+      await page.route(commandsPath, holdAssignment);
+      try {
+        await dialog.locator('[data-skills-action="save-assignment"]').click();
+        await waitFor(() => acceptedAssignment);
+        await dialog.locator('header [data-skills-action="close"]').click();
+        await page.keyboard.press("Escape");
+        await manage("pins");
+        await dialog.locator(".skills-pin-list").waitFor();
+        releaseAssignment.resolve();
+        await page.waitForFunction(() => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false");
+        assert.equal(await dialog.locator(".skills-pin-list").isVisible(), true);
+        await dialog.locator('header [data-skills-action="close"]').click();
+      } finally {
+        releaseAssignment.resolve();
+        if (acceptedAssignment) await deliveredAssignment.promise;
+        await page.unroute(commandsPath, holdAssignment);
+      }
+    }
     await selectCategory(category.id);
     await page.waitForURL("**/skills/" + category.id);
     await page.locator(".template-card").waitFor();

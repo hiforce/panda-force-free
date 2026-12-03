@@ -92,6 +92,68 @@ guarded(
   30000,
 );
 
+guarded(
+  "pool retirement preserves a busy query, a transaction, and a reserved connection",
+  async () => {
+    const database = await isolatedMySQLDatabase("lifetime");
+    const { hostname, port, username, password } = await Bun.file(
+      process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE!,
+    ).json();
+    let pool: Awaited<ReturnType<typeof connectMySQL>> | undefined;
+    try {
+      const schema = (await database.sql.unsafe("SELECT DATABASE() selected"))[0].selected;
+      const config = databaseConfiguration({
+        schema: 1,
+        driver: "mysql",
+        mysql: {
+          hostname,
+          port,
+          username,
+          password,
+          database: schema,
+          tls: {
+            mode: "verify",
+            caFile: join(
+              dirname(resolve(process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE!)),
+              "mysql-tls",
+              "server-cert.pem",
+            ),
+          },
+          max: 2,
+          connectionTimeout: 3,
+          idleTimeout: 5,
+          maxLifetime: 1,
+        },
+      });
+      if (config.driver !== "mysql") throw Error("Expected MySQL");
+      // A deliberately short idle interval covers old drivers while keeping this test bounded.
+      pool = await connectMySQL({ ...config, mysql: { ...config.mysql, idleTimeout: 1 } });
+      await pool`CREATE TABLE lifetime_marker (id INT PRIMARY KEY)`;
+      const slowRead = pool`SELECT SLEEP(1.3) waited`;
+      expect(Number((await slowRead)[0].waited)).toBe(0);
+      await pool.begin(async (tx) => {
+        const before = (await tx`SELECT CONNECTION_ID() id`)[0].id;
+        await tx`INSERT INTO lifetime_marker VALUES (1)`;
+        await Bun.sleep(1300);
+        expect((await tx`SELECT CONNECTION_ID() id`)[0].id).toBe(before);
+      });
+      const lease = await pool.reserve();
+      try {
+        const before = (await lease`SELECT CONNECTION_ID() id`)[0].id;
+        await Bun.sleep(1300);
+        expect((await lease`SELECT CONNECTION_ID() id`)[0].id).toBe(before);
+      } finally {
+        lease.release();
+      }
+      expect(Number((await database.sql`SELECT COUNT(*) count FROM lifetime_marker`)[0].count)).toBe(1);
+    } finally {
+      await pool?.close();
+      await database.close();
+    }
+  },
+  15000,
+);
+
 test("a pre-authentication host-block packet produces an actionable failure and is not retried", async () => {
   let connections = 0;
   const server = createServer((socket) => {

@@ -6,7 +6,7 @@ import type {
 } from "../../shared/engine/application-tools.js";
 import { stableJson } from "../../shared/stable-json.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
-import { CreationError, type CreationExecution, type CreationLease } from "./contracts.js";
+import { CreationError, type CreationExecution, type CreationLease, type CreationContextReceipt } from "./contracts.js";
 import type { CreationExecutionTasks } from "./ports.js";
 import type { CreationOutputs } from "./outputs.js";
 import {
@@ -64,9 +64,7 @@ export function documentCreationTools(
   tasks: CreationExecutionTasks,
   outputs: Pick<CreationOutputs, "invoke">,
   now: () => number = Date.now,
-  contextVersion?: () => string | undefined,
-  goalVersion?: () => number | undefined,
-  contextReady?: () => boolean,
+  contextReceipt?: () => CreationContextReceipt,
   destinations?: CreationDocumentDestinations,
   directories?: CreationFileDirectories,
 ) {
@@ -142,21 +140,22 @@ export function documentCreationTools(
       }
       // A completed result is read-only. Native retries in the same live run never submit new document text.
       try {
-        if (!current.artifact && contextReady && !contextReady()) throw new CreationError("conflict");
+        const receipt = contextReceipt?.();
+        if (!current.artifact && receipt && !receipt.ready) throw new CreationError("conflict");
         const saved = current.artifact
           ? current
           : await outputs.invoke(
               {
                 ...bound,
-                ...(contextVersion?.() ? { contextVersion: contextVersion() } : {}),
-                ...(goalVersion?.() === undefined ? {} : { goalVersion: goalVersion() }),
+                ...(receipt?.contextVersion ? { contextVersion: receipt.contextVersion } : {}),
+                ...(receipt?.goalVersion === undefined ? {} : { goalVersion: receipt.goalVersion }),
               },
               call.arguments,
             );
         if (!saved.artifact) throw new CreationError("unavailable");
         return { success: true, text: stableJson(saved.artifact) };
       } catch (error) {
-        if (error instanceof CreationError && error.code === "conflict" && contextVersion)
+        if (error instanceof CreationError && error.code === "conflict" && contextReceipt)
           return {
             success: false,
             text: stableJson({

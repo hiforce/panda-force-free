@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 import { CredentialRepository } from "../../src/server/connections/credentials/repository.js";
 import { ConnectionVault } from "../../src/server/connections/credentials/vault.js";
 import { OAuthAttempts, type OAuthAttemptTarget } from "../../src/server/connections/oauth/attempts.js";

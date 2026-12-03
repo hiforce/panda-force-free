@@ -61,6 +61,9 @@
   border-right: 1px solid var(--pf-line);
   overflow: auto;
 }
+.publishing-settings > .styles-choice-grid {
+  flex-shrink: 0;
+}
 .publishing-settings-toggle {
   display: none;
 }

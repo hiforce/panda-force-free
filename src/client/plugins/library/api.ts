@@ -1,4 +1,4 @@
-import { request } from "../../http-client.js";
+import { requestJson } from "../../core/http-json.js";
 import { PluginApiError } from "../api.js";
 import type {
   TemplateDefinition,
@@ -9,14 +9,12 @@ import type {
 } from "../../../shared/plugins/library.js";
 import type { PluginInstallReview } from "../../../shared/plugins/registry.js";
 
-async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await request("/api/template-library" + path, {
+function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  return requestJson("/api/template-library" + path, {
     method,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    body,
+    error: (status, payload) => new PluginApiError(status, payload),
   });
-  const value: unknown = await response.json();
-  if (!response.ok) throw new PluginApiError(response.status, value);
-  return value as T;
 }
 export const templateLibraryApi = {
   list: () => json<TemplateLibrarySnapshot>(""),

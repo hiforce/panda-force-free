@@ -21,7 +21,7 @@ try {
         const response =
           data === undefined
             ? await context.request.get(fixture.app.base + path)
-            : await context.request.post(fixture.app.base + path, { data });
+            : await context.request.post(fixture.app.base + path, { data, headers: { Origin: fixture.app.base } });
         assert.ok(response.ok(), path + ": " + (await response.text()));
         return response.json();
       };

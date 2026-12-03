@@ -1,14 +1,28 @@
 import { afterEach, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { sidebarSessionGroups } from "../../src/client/sidebar-session-groups.js";
+import { sidebarSessionGroups } from "../../src/client/sidebar/groups.js";
 import { createSessionModelCache } from "../../src/client/session-controls/model-cache.js";
+import { createSessionModelPreferences } from "../../src/client/session-controls/model-preferences.js";
+import { createStateDomains } from "../../src/client/application/state-domains.js";
+import { assembleDelivery, createInputDeliveryEvents } from "../../src/client/application/delivery.js";
+import { createSessionDeletion } from "../../src/client/application/workspace-services.js";
+import { requireElement } from "../../src/client/core/dom.js";
+import { createLatestRequestGate } from "../../src/client/core/request-generation.js";
 import { createModelCatalogLoader } from "../../src/client/session-controls/model-loader.js";
-import { captureRenderFocus, restoreRenderFocus } from "../../src/client/render-focus.js";
+import { createApprovals } from "../../src/client/conversation-interactions/approvals.js";
+import { captureRenderFocus, restoreRenderFocus } from "../../src/client/ui/render-focus.js";
 import { GadgetMounts } from "../../src/client/gadget/mounts.js";
 import { ClientGadgetRegistry, type GadgetContext } from "../../src/client/gadget/contracts.js";
 import type { GadgetInstance, GadgetManifest } from "../../src/shared/gadget/contracts.js";
 import { publicationFormatCapabilities } from "../../src/shared/publishing/format-capabilities.js";
 import type { Translate } from "../../src/shared/i18n/messages.js";
+import { readFilePreview } from "../../src/client/file-preview/source.js";
+import { bindPermissionConfirmation } from "../../src/client/session-controls/permission-confirmation.js";
+import {
+  chooseSessionPermission,
+  normalizeSessionPermission,
+  turnPermissionPolicy,
+} from "../../src/client/session-controls/permission-policy.js";
 
 let dom: JSDOM | undefined;
 const globals = ["document", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "CSS"] as const;
@@ -92,6 +106,167 @@ test("optional model preferences repair corrupt storage and treat prototype-like
   expect(cache.read("session")).toEqual({ model: "model-b" });
 });
 
+test("only new-turn receipts can advance the dispatched session's model preferences", async () => {
+  const local = new JSDOM("", { url: "https://model-preference.test" });
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: local.window.localStorage });
+  try {
+    const domains = createStateDomains({ active: { id: "original", turns: [] } });
+    const { state, mutations } = domains.scope("models");
+    const diagnostic = domains.scope("diagnostics", { testing: true });
+    const scopes = new Map([
+      ["original", "harness:runtime-a"],
+      ["other", "harness:runtime-b"],
+    ]);
+    const activeScope = () => scopes.get(state.active?.id || "") || "codex";
+    const preferences = createSessionModelPreferences({
+      state,
+      context: activeScope,
+      writeSession: (id, value) => mutations.collection("sessionSettings").set(id, value),
+    });
+    const delivery = assembleDelivery({
+      state: domains.scope("delivery").state,
+      selection: createLatestRequestGate(),
+      viewUpdates: { request() {}, attach() {} },
+      $: requireElement,
+    });
+    let seenInQueue = 0;
+    const events = createInputDeliveryEvents(
+      {
+        refreshMessageQueue: async () => {},
+        settleQueuedMessage: () => {
+          seenInQueue++;
+        },
+      },
+      delivery,
+    );
+    const register = (clientId: string, model = "original-model", effort = "low") => {
+      const confirm = preferences.captureReceipt(
+        "original",
+        { model, effort },
+        (id) => scopes.get(id) || null,
+      )("original");
+      expect(confirm).not.toBeNull();
+      delivery.trackTurnStart(clientId, "original", confirm);
+    };
+    const echo = (clientId: string | undefined, thread?: string) =>
+      events.userItem({ id: "user", type: "userMessage", clientId }, "turn", thread);
+
+    preferences.chooseModel("original-model", "low");
+    register("start-1");
+    diagnostic.mutations.set("active", { id: "other", turns: [] });
+    preferences.chooseModel("different-model", "high");
+    echo("start-1", "other");
+    echo("start-1");
+    echo(undefined, "original");
+    echo("queue-1", "original");
+    expect(state.sessionSettings.get("original")?.source).toBe("user");
+    echo("start-1", "original");
+    expect(state.sessionSettings.get("original")).toMatchObject({
+      model: "original-model",
+      effort: "low",
+      runtimeContext: "harness:runtime-a",
+      source: "remote",
+    });
+    expect(state.sessionSettings.get("other")).toMatchObject({
+      model: "different-model",
+      effort: "high",
+      source: "user",
+    });
+    diagnostic.mutations.set("active", { id: "original", turns: [] });
+    expect(preferences.readLocal()).toBeNull();
+
+    preferences.chooseModel("edited-model", "medium");
+    const edited = state.sessionSettings.get("original");
+    delivery.settleTurnStart("start-1", "original");
+    echo("start-1", "original");
+    expect(state.sessionSettings.get("original")).toBe(edited);
+
+    register("start-2", "edited-model", "medium");
+    preferences.chooseModel("newer-model", "high");
+    preferences.chooseModel("edited-model", "medium");
+    const reselected = state.sessionSettings.get("original");
+    delivery.settleTurnStart("start-2", "original");
+    expect(state.sessionSettings.get("original")).toBe(reselected);
+    expect(preferences.readLocal()).toEqual({ model: "edited-model", effort: "medium" });
+
+    register("start-3", "edited-model", "medium");
+    scopes.set("original", "harness:runtime-c");
+    delivery.settleTurnStart("start-3", "original");
+    expect(state.sessionSettings.get("original")).toBe(reselected);
+    expect(preferences.readLocal()).toBeNull();
+
+    scopes.set("original", "harness:runtime-a");
+    register("start-4", "edited-model", "medium");
+    delivery.settleTurnStart("start-4", "original", false);
+    echo("start-4", "original");
+    expect(state.sessionSettings.get("original")).toBe(reselected);
+    expect(seenInQueue).toBe(7);
+
+    register("start-5", "edited-model", "medium");
+    delivery.trackTurnStart("start-6", "original", null);
+    delivery.settleTurnStart("start-5", "original");
+    delivery.settleTurnStart("start-6", "original");
+    expect(state.sessionSettings.get("original")).toBe(reselected);
+
+    register("start-7", "edited-model", "medium");
+    preferences.applyRemote("original", {
+      runtimeContext: "harness:runtime-a",
+      model: "edited-model",
+      reasoningEffort: "medium",
+    });
+    expect(state.sessionSettings.get("original")).toBe(reselected);
+    delivery.settleTurnStart("start-7", "original");
+    expect(state.sessionSettings.get("original")).toMatchObject({ model: "edited-model", source: "remote" });
+    expect(preferences.readLocal()).toBeNull();
+
+    preferences.chooseModel("draft-model", "low");
+    const deletion = createSessionDeletion({ rpc: async () => ({}) }, delivery);
+    register("start-8", "draft-model");
+    await deletion("original");
+    const beforeDeleteEcho = state.sessionSettings.get("original");
+    echo("start-8", "original");
+    expect(state.sessionSettings.get("original")).toBe(beforeDeleteEcho);
+
+    const draftChoice = { model: "original-model", effort: "low" };
+    const scopeFor = (id: string) => scopes.get(id) || null;
+    const pendingOriginal = preferences.captureReceipt("original", { model: "draft-model", effort: "low" }, scopeFor);
+    scopes.set("original", "harness:runtime-c");
+    expect(pendingOriginal("original")).toBeNull();
+    scopes.set("original", "harness:runtime-a");
+
+    preferences.chooseModel("no-effort-model", "high");
+    const noEffortChoice = { model: "no-effort-model", effort: "" };
+    expect(preferences.captureReceipt("original", noEffortChoice, scopeFor, ["high"])("original")).toBeNull();
+    const confirmLegacy = preferences.captureReceipt("original", noEffortChoice, scopeFor, [])("original");
+    expect(confirmLegacy).not.toBeNull();
+    confirmLegacy?.();
+    expect(state.sessionSettings.get("original")).toMatchObject({ ...noEffortChoice, source: "remote" });
+    expect(preferences.readLocal()).toBeNull();
+
+    diagnostic.mutations.set("active", null);
+    const pendingNew = preferences.captureReceipt(undefined, draftChoice, scopeFor);
+    preferences.chooseModel("different-model", "high");
+    preferences.chooseModel(draftChoice.model, draftChoice.effort);
+    scopes.set("newly-created", "harness:managed-codex");
+    expect(pendingNew("newly-created")).toBeNull();
+
+    const nextNew = preferences.captureReceipt(undefined, draftChoice, scopeFor);
+    const confirmNew = nextNew("newly-created");
+    expect(confirmNew).not.toBeNull();
+    confirmNew?.();
+    expect(state.sessionSettings.get("newly-created")).toMatchObject({
+      model: draftChoice.model,
+      effort: draftChoice.effort,
+      runtimeContext: "harness:managed-codex",
+    });
+  } finally {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+    local.window.close();
+  }
+});
+
 test("model catalog joins concurrent callers, reports one terminal failure and permits a later retry", async () => {
   const statuses: string[] = [],
     failures: unknown[] = [],
@@ -119,6 +294,33 @@ test("model catalog joins concurrent callers, reports one terminal failure and p
   fail = false;
   expect(await load({ attempts: 1 })).toBe(true);
   expect(accepted).toHaveLength(1);
+});
+
+test("model catalog does not retry the previous runtime during a scope switch", async () => {
+  const calls: string[] = [],
+    accepted: unknown[] = [],
+    failures: unknown[] = [];
+  let scope = "codex";
+  const load = createModelCatalogLoader({
+    context: () => scope,
+    request: async () => {
+      calls.push(scope);
+      if (scope === "codex") throw new Error("offline");
+      return { type: "rpc/result", result: { data: [{ model: "grok" }] } };
+    },
+    setStatus: () => {},
+    changed: () => {},
+    accept: (models) => accepted.push(models),
+    failed: (error) => failures.push(error),
+  });
+  const previous = load({ attempts: 2, retryDelayMs: 1 });
+  await Promise.resolve();
+  scope = "grok";
+  expect(await load({ attempts: 1 })).toBe(true);
+  expect(await previous).toBe(false);
+  expect(calls).toEqual(["codex", "grok"]);
+  expect(accepted).toEqual([[{ model: "grok" }]]);
+  expect(failures).toEqual([]);
 });
 
 test("model catalog identifies its own deadline and preserves native failures", async () => {
@@ -283,4 +485,167 @@ test("shared publication capabilities keep Post, Thread, Article and HTML distin
   expect(publicationFormatCapabilities("wechat")?.representation).toBe("html");
   expect(publicationFormatCapabilities("__proto__")).toBeNull();
   expect(publicationFormatCapabilities("unknown")).toBeNull();
+});
+
+test("approval refresh does not restore an approval resolved by the event stream", async () => {
+  const view = documentFixture();
+  view.id = "conversation";
+  const originalFetch = globalThis.fetch;
+  let snapshot = Promise.withResolvers<Response>();
+  const request = {
+    id: "request-1",
+    method: "item/commandExecution/requestApproval",
+    params: { threadId: "session-1" },
+  };
+  const state = { requestCards: new Map(), active: { id: "session-1" }, threads: [] };
+  let render = false;
+  const closeMenu = { close() {}, closeFor() {} };
+  const controller = createApprovals({
+    presentation: {
+      i18n: undefined,
+      $: () => view,
+      t: ((key: string) => key) as Translate,
+      escapeHtml: (value: string) => value,
+      shortPath: (value: string) => value,
+    },
+    state,
+    approvalMenuController: closeMenu,
+    respondToEngine: async () => {},
+    addPersistentError() {},
+    timeline: {
+      belongsToActiveThread: () => render,
+      ensureTurnTimeline: () => view,
+      ensureActivity: () => view,
+      setApprovalWaiting() {},
+      scrollBottom() {},
+    },
+    review: { diffForTurn: () => null, openReviewPanel() {} },
+    mutations: { collection: () => state.requestCards },
+  });
+  try {
+    globalThis.fetch = (() => snapshot.promise) as typeof fetch;
+    await controller.onServerRequest(request);
+    expect(controller.hasPendingApproval("session-1")).toBe(true);
+    const refresh = controller.refreshPendingApprovals();
+    controller.resolveServerRequest(request.id);
+    snapshot.resolve(Response.json({ requests: [request] }));
+    await refresh;
+    expect(controller.hasPendingApproval("session-1")).toBe(false);
+
+    snapshot = Promise.withResolvers<Response>();
+    await controller.onServerRequest(request);
+    const stale = controller.refreshPendingApprovals();
+    expect(controller.refreshPendingApprovals()).toBe(stale);
+    controller.clearApprovals();
+    snapshot.resolve(Response.json({ requests: [request] }));
+    await stale;
+    expect(controller.hasPendingApproval("session-1")).toBe(false);
+
+    snapshot = Promise.withResolvers<Response>();
+    await controller.onServerRequest(request);
+    const empty = controller.refreshPendingApprovals();
+    render = true;
+    controller.restorePendingApprovals();
+    expect(state.requestCards.has(request.id)).toBe(true);
+    snapshot.resolve(Response.json({ requests: [] }));
+    await empty;
+    expect(controller.hasPendingApproval("session-1")).toBe(false);
+    expect(state.requestCards.has(request.id)).toBe(false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("aborting a file preview unblocks a stalled download and releases its reader", async () => {
+  const started = Promise.withResolvers<void>();
+  const upstream = Promise.withResolvers<void>();
+  const originalFetch = globalThis.fetch;
+  let cancelled = 0;
+  globalThis.fetch = (async () =>
+    new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull() {
+            started.resolve();
+            return upstream.promise;
+          },
+          cancel() {
+            cancelled++;
+            return upstream.promise;
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    )) as typeof fetch;
+  const controller = new AbortController();
+  const reason = new Error("preview closed");
+  try {
+    const pending = readFilePreview("http://fixture.test/file", "file.txt", controller.signal).catch(
+      (error: unknown) => error,
+    );
+    await started.promise;
+    controller.abort(reason);
+    expect(await Promise.race([pending, Bun.sleep(125).then(() => null)])).toBe(reason);
+    expect(cancelled).toBe(1);
+  } finally {
+    upstream.resolve();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("permission policy accepts only available modes and exact managed profile IDs", () => {
+  const capabilities = {
+    autoReview: false,
+    fullAccess: false,
+    profiles: [
+      { id: "common.askForApproval", allowed: true },
+      { id: "managed-blocked", allowed: false },
+    ],
+  };
+  for (const mode of ["constructor", "__proto__", "guardian-approvals", "full-access", "profile:managed-blocked"]) {
+    const selected = normalizeSessionPermission(chooseSessionPermission(mode, capabilities));
+    expect(selected.mode).toBe("default");
+    expect(turnPermissionPolicy(selected, "/workspace")).toMatchObject({
+      approvalPolicy: "on-request",
+      sandboxPolicy: { type: "workspaceWrite", writableRoots: ["/workspace"] },
+    });
+  }
+  const profile = normalizeSessionPermission(chooseSessionPermission("profile:common.askForApproval", capabilities));
+  expect(profile.kind).toBe("profile");
+  expect(turnPermissionPolicy(profile, "/workspace")).toEqual({
+    permissions: "common.askForApproval",
+    approvalPolicy: null,
+    approvalsReviewer: null,
+  });
+});
+
+test("a queued native close does not cancel the reopened permission confirmation", () => {
+  const root = documentFixture();
+  const dialog = root.ownerDocument.createElement("dialog");
+  const button = root.ownerDocument.createElement("button");
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  let applied = 0;
+  let closed = 0;
+  const confirm = bindPermissionConfirmation(dialog, button, () => {
+    closed++;
+  });
+  confirm(() => {
+    applied += 10;
+  });
+  dialog.close();
+  confirm(() => {
+    applied++;
+  });
+  dialog.dispatchEvent(new root.ownerDocument.defaultView!.Event("close"));
+  button.click();
+  button.click();
+  expect(applied).toBe(1);
+  expect(closed).toBe(0);
+  dialog.dispatchEvent(new root.ownerDocument.defaultView!.Event("close"));
+  expect(closed).toBe(1);
 });

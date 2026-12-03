@@ -5,9 +5,8 @@ import { VectorSealStore } from "../providers/vector-seal.js";
 import { join, resolve } from "node:path";
 import type { RouteContext } from "../../http/router.js";
 import type { SearchSource, ApprovedKnowledgeSource } from "../ports.js";
-import type { SearchScope, SearchMode } from "../../../shared/search/contracts.js";
 import { SearchError } from "../../../shared/search/contracts.js";
-import { searchId, searchRecord, searchText, DEFAULT_SEARCH_SETTINGS } from "../../../shared/search/validation.js";
+import { searchId, searchRecord, searchText } from "../../../shared/search/validation.js";
 import { SearchAudits } from "../storage/audits.js";
 import { SearchAuditRunner } from "../audit/runner.js";
 import { SearchJobs } from "../storage/jobs.js";
@@ -19,7 +18,6 @@ import { ElasticsearchIndex } from "../providers/elasticsearch.js";
 import type { SearchTextProjector } from "../ports.js";
 import { SearchIndexer } from "../indexer.js";
 import { ContentSearch } from "../service.js";
-import { knowledgeReason, pathSelected } from "../snippets.js";
 import { searchConfiguration } from "./config.js";
 import { SearchConnections } from "./connections.js";
 import { searchRuntime } from "./runtime.js";
@@ -30,6 +28,7 @@ import { SearchProjectPolicies } from "../storage/project-policies.js";
 import { searchReadScope } from "../content-selection.js";
 import { SearchIndexResources } from "../storage/resources.js";
 import { createVectorMaintenance } from "./vector-maintenance.js";
+import { createSearchProjectCommands, createSearchProjectQueries } from "./project-controls.js";
 export async function createSearchFeature(options: {
   stateRoot: string;
   storage?: SearchPersistence;
@@ -97,7 +96,6 @@ export async function createSearchFeature(options: {
       indexedKnowledge = options.indexKnowledge ?? options.knowledge,
       indexer = new SearchIndexer(jobs, indexedContent, runtime, options.report, indexedKnowledge),
       content = new ContentSearch(jobs, options.content, runtime, () => indexer.kick(), options.knowledge),
-      inflight = new Map<string, number>(),
       audits = options.storage?.audits ?? new SearchAudits(db!),
       auditRunner = new SearchAuditRunner(
         { ledger: jobs, content: indexedContent, runtime, knowledge: indexedKnowledge },
@@ -120,74 +118,22 @@ export async function createSearchFeature(options: {
       admin,
       report: options.report,
     });
-    const scope = async (ctx: RouteContext, project: unknown, source?: unknown): Promise<SearchScope> => ({
-      owner: options.owner(ctx),
-      project: searchId(project),
-      source: source === undefined ? (await sources.binding()).source! : searchId(source),
+    const projectStorage = { sources, jobs, policies, audits, sourceContent: options.content, content };
+    const projectQueries = createSearchProjectQueries({
+      ...projectStorage,
+      usage: (owner) => embeddings.usageAsync(owner),
     });
-    const query = async (owner: string, input: unknown, test: boolean, signal: AbortSignal) => {
-      const p = searchRecord(
-          input,
-          test ? ["project", "source", "query", "mode", "cursor"] : ["project", "query", "mode", "cursor"],
-        ),
-        binding = await sources.binding(),
-        s: SearchScope = { owner, project: searchId(p.project), source: test ? searchId(p.source) : binding.source! },
-        count = inflight.get(s.owner) ?? 0;
-      if (count >= 2) throw new SearchError("limit", 429);
-      inflight.set(s.owner, count + 1);
-      try {
-        const result = await content.query(
-          s,
-          searchText(p.query),
-          p.mode === undefined ? "text" : (p.mode as SearchMode),
-          p.cursor === undefined ? undefined : searchText(p.cursor, 500),
-          signal,
-        );
-        if (!test && (await sources.binding()).revision !== binding.revision)
-          throw new SearchError("indexChanged", 409);
-        return result;
-      } finally {
-        const left = (inflight.get(s.owner) ?? 1) - 1;
-        if (left > 0) inflight.set(s.owner, left);
-        else inflight.delete(s.owner);
-      }
-    };
-    const readStatus = async (owner: string, project: unknown, source?: unknown) => {
-      const s: SearchScope = {
-        owner,
-        project: searchId(project),
-        source: source === undefined ? (await sources.binding()).source! : searchId(source),
-      };
-      await options.content.authorize(s);
-      const sourceDefinition = await sources.get(s.source);
-      return {
-        ...(await jobs.view(await jobs.get(s))),
-        projectPolicy: await policies.summary(s),
-        source: s.source,
-        audit: await audits.view(await jobs.get(s), sourceDefinition.revision),
-        ...(sourceDefinition.knowledge ? { embedding: await embeddings.usageAsync(owner) } : {}),
-      };
-    };
-    const rulePolicy = async (owner: string, project: string) => {
-      const view = await readStatus(owner, project);
-      return {
-        id: view.source,
-        revision: view.revision,
-        state: view.state,
-        enabled: view.settings.enabled && view.settings.vector,
-        rules: view.settings.knowledge,
-      };
-    };
+    const projectCommands = createSearchProjectCommands({
+      ...projectStorage,
+      admin,
+      owner: (ctx) => options.owner(ctx),
+      hasKnowledge: Boolean(options.knowledge),
+      requestAudit: (scope) => auditRunner.request(scope),
+      kick: () => indexer.kick(),
+    });
     const api = {
       ...maintenance.api,
-      async previousSettings(ctx: RouteContext, project: unknown, source: unknown, offset: unknown) {
-        admin(ctx);
-        const s = await scope(ctx, project, source);
-        await options.content.authorize(s);
-        const page = await policies.page(s, Number(offset));
-        await options.content.authorize(s);
-        return page;
-      },
+      ...projectCommands,
       async catalog(ctx: RouteContext) {
         const administrator = options.administrator(ctx, config.administrators);
         return {
@@ -201,99 +147,11 @@ export async function createSearchFeature(options: {
       },
       async query(ctx: RouteContext, input: unknown, test = false, signal = new AbortController().signal) {
         if (test) admin(ctx);
-        return query(options.owner(ctx), input, test, signal);
+        return projectQueries.query(options.owner(ctx), input, test, signal);
       },
       async status(ctx: RouteContext, project: unknown, source?: unknown) {
         if (source !== undefined) admin(ctx);
-        return readStatus(options.owner(ctx), project, source);
-      },
-      async audit(ctx: RouteContext, input: unknown) {
-        admin(ctx);
-        const p = searchRecord(input, ["project", "source"]),
-          s = await scope(ctx, p.project, p.source);
-        await options.content.authorize(s);
-        const row = await jobs.get(s);
-        if (!row) throw new SearchError("notFound", 404);
-        if (!(await jobs.settings(row)).enabled || !(await auditRunner.request(s)))
-          throw new SearchError("notReady", 409);
-        return await audits.view(await jobs.get(s), (await sources.get(s.source)).revision);
-      },
-      async configure(ctx: RouteContext, input: unknown) {
-        admin(ctx);
-        const p = searchRecord(input, ["project", "source", "settings", "revision"]);
-        if (!Number.isSafeInteger(p.revision)) throw new SearchError("invalidInput");
-        if (
-          p.settings &&
-          typeof p.settings === "object" &&
-          "vector" in p.settings &&
-          p.settings.vector &&
-          !options.knowledge
-        )
-          throw new SearchError("configuration", 409);
-        return await jobs.view(
-          await content.configure(await scope(ctx, p.project, p.source), p.settings, Number(p.revision)),
-        );
-      },
-      async retry(ctx: RouteContext, input: unknown) {
-        admin(ctx);
-        const p = searchRecord(input, ["project", "source"]),
-          s = await scope(ctx, p.project, p.source);
-        await options.content.authorize(s);
-        await jobs.rebuild(s);
-        indexer.kick();
-        return await jobs.view(await jobs.get(s));
-      },
-      async preview(ctx: RouteContext, input: unknown) {
-        admin(ctx);
-        const p = searchRecord(input, ["project", "source"]),
-          s = await scope(ctx, p.project, p.source),
-          row = await jobs.get(s),
-          settings = row ? await jobs.settings(row) : DEFAULT_SEARCH_SETTINGS,
-          selected = searchReadScope(s, settings),
-          snapshot = await (options.content.metadata
-            ? options.content.metadata(selected)
-            : options.content.snapshot(selected));
-        return {
-          commit: snapshot.commit,
-          total: snapshot.documents.length,
-          documents: snapshot.documents.slice(0, 1000).map((d) => ({
-            id: d.id,
-            title: d.title,
-            path: d.path,
-            kind: d.kind ?? "document",
-            selected: settings.enabled && settings.fulltext && pathSelected(d.path, settings.include, settings.exclude),
-            ancestors: d.ancestors,
-            reason: d.kind && d.kind !== "document" ? "manual" : knowledgeReason(d, settings.knowledge),
-            eligible:
-              (!d.kind || d.kind === "document") &&
-              settings.enabled &&
-              settings.vector &&
-              pathSelected(d.path, settings.include, settings.exclude),
-          })),
-          truncated: snapshot.documents.length > 1000,
-        };
-      },
-      async manual(ctx: RouteContext, input: unknown) {
-        admin(ctx);
-        if (!options.knowledge) throw new SearchError("configuration", 409);
-        const p = searchRecord(input, ["project", "source", "document", "enabled", "revision"]),
-          s = await scope(ctx, p.project, p.source),
-          id = searchId(p.document);
-        if (typeof p.enabled !== "boolean" || !Number.isSafeInteger(p.revision)) throw new SearchError("invalidInput");
-        if (!(await options.content.current(searchReadScope(s, DEFAULT_SEARCH_SETTINGS), [id])).length)
-          throw new SearchError("notFound", 404);
-        const row = await jobs.get(s),
-          settings = structuredClone(row ? await jobs.settings(row) : DEFAULT_SEARCH_SETTINGS);
-        settings.enabled = true;
-        settings.vector = true;
-        if (p.enabled) {
-          settings.knowledge.documents = [...new Set([...settings.knowledge.documents, id])];
-          settings.knowledge.exclude = settings.knowledge.exclude.filter((x) => x !== id);
-        } else {
-          settings.knowledge.documents = settings.knowledge.documents.filter((x) => x !== id);
-          settings.knowledge.exclude = [...new Set([...settings.knowledge.exclude, id])];
-        }
-        return await jobs.view(await content.configure(s, settings, Number(p.revision)));
+        return projectQueries.status(options.owner(ctx), project, source);
       },
       async saveSource(ctx: RouteContext, input: unknown) {
         admin(ctx);
@@ -357,38 +215,10 @@ export async function createSearchFeature(options: {
         if ((await connections.get(connection)).kind !== "elasticsearch") throw new SearchError("configuration", 409);
         return new ElasticsearchIndex(await connections.http(connection), instance, projector);
       },
-      query: (owner: string, input: unknown, signal: AbortSignal) => query(owner, input, false, signal),
-      status: (owner: string, project: unknown) => readStatus(owner, project),
-      rulePolicy,
-      async changeRulePolicy(
-        owner: string,
-        project: string,
-        id: string | undefined,
-        revision: number,
-        input: unknown,
-        signal: AbortSignal,
-      ) {
-        const binding = await sources.binding();
-        const source = binding.source;
-        if (!source) throw new SearchError("configuration", 409);
-        if (id !== undefined && id !== source) throw new SearchError("notFound", 404);
-        const s = { owner, project: searchId(project), source };
-        await options.content.authorize(s);
-        const row = await jobs.get(s);
-        const settings = structuredClone(row ? await jobs.settings(row) : DEFAULT_SEARCH_SETTINGS);
-        const fields = searchRecord(input, ["mode", "documents", "subtrees", "exclude"]);
-        settings.knowledge = { ...settings.knowledge, ...fields };
-        if ((await sources.binding()).revision !== binding.revision) throw new SearchError("indexChanged", 409);
-        signal.throwIfAborted();
-        const next = await jobs.view(await content.configure(s, settings, revision));
-        return {
-          id: source,
-          revision: next.revision,
-          state: next.state,
-          enabled: next.settings.enabled && next.settings.vector,
-          rules: next.settings.knowledge,
-        };
-      },
+      query: (owner: string, input: unknown, signal: AbortSignal) => projectQueries.query(owner, input, false, signal),
+      status: (owner: string, project: unknown) => projectQueries.status(owner, project),
+      rulePolicy: projectQueries.rulePolicy,
+      changeRulePolicy: projectQueries.changeRulePolicy,
       routes: searchRoutes(api),
       start: () => {
         maintenance.start();

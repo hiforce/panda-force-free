@@ -1,6 +1,6 @@
 import { migrateSQLiteModule, type MigrationTable } from "../database/data-migration.js";
 import { gadgetMySQLModels } from "../database/modules/gadgets.js";
-const tables: readonly MigrationTable[] = gadgetMySQLModels
+export const gadgetMigrationTables: readonly MigrationTable[] = gadgetMySQLModels
   .filter((m) => m.name !== "panda_force_gadget_workspace_controls")
   .map((m) => {
     const sequenced = m.columns.some((c) => c.name === "seq");
@@ -16,4 +16,4 @@ const tables: readonly MigrationTable[] = gadgetMySQLModels
   });
 export const migrateGadgetSnapshot = (
   options: Omit<Parameters<typeof migrateSQLiteModule>[0], "module" | "tables" | "converterVersion">,
-) => migrateSQLiteModule({ ...options, converterVersion: 1, module: "gadgets", tables });
+) => migrateSQLiteModule({ ...options, converterVersion: 1, module: "gadgets", tables: gadgetMigrationTables });

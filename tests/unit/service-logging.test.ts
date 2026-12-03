@@ -155,3 +155,11 @@ test("an unmanaged active log file is preserved instead of overwritten", () => {
   expect(() => createRotatingLog({ directory: path, maxFileBytes: 1024, maxFiles: 2 })).toThrow("managed log link");
   expect(readFileSync(other, "utf8")).toBe("Keep this file");
 });
+
+test("malformed log bytes cannot prevent rotation from making progress", () => {
+  const root = directory();
+  const writer = createRotatingLog({ directory: root, maxFileBytes: 4, maxFiles: 4 });
+  const bytes = Buffer.alloc(13, 0x80);
+  writer.write(bytes);
+  expect(segments(root).reduce((total, name) => total + statSync(join(root, name)).size, 0)).toBe(bytes.length);
+});

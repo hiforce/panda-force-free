@@ -1,17 +1,21 @@
-import { setMessageHtml, setOpaqueText } from "../i18n.js";
+// @ts-check
 
-import { codexIcon } from "../codex-icons.js";
+import { setMessageHtml, setOpaqueText } from "../i18n/index.js";
+
+import { codexIcon } from "../core/codex-icons.js";
 
 // Projects child-task activity and owns deferred side-task rendering.
-/** @param {import("./ports.js").FeatureOptions<"renderBatch" | "mutations" | "state" | "$" | "escapeHtml", "navigation", "sideTasks">} options */
-export function assembleSideTasks({ renderBatch, mutations, state, $, escapeHtml, navigationPort }) {
+/** @param {import("./ports.js").FeatureOptions<"renderBatch" | "mutations" | "state" | "$" | "escapeHtml", never, "sideTasks"> & {openThread: import("../contracts/features.js").NavigationPort["openThread"]}} options */
+export function assembleSideTasks({ renderBatch, mutations, state, $, escapeHtml, openThread }) {
   let pendingSideTasksRender = false;
+  /** @param {import("../../shared/data-view.js").DataView<import("../../shared/engine/types.js").EngineItem>} item @param {string} threadId */
   function sideTaskStatus(item, threadId) {
     const agent = item.agentsStates?.[threadId];
     if (agent?.status) return agent.status;
     if (item.type === "subAgentActivity") return item.kind === "interrupted" ? "interrupted" : "running";
     return item.status === "failed" ? "errored" : item.status === "completed" ? "completed" : "running";
   }
+  /** @type {import("../contracts/features.js").SideTasksPort["updateSideTasks"]} */
   function updateSideTasks(item) {
     if (item.type === "collabAgentToolCall") {
       for (const threadId of item.receiverThreadIds || []) {
@@ -26,7 +30,7 @@ export function assembleSideTasks({ renderBatch, mutations, state, $, escapeHtml
           message: item.agentsStates?.[threadId]?.message || previous?.message || "",
         });
       }
-    } else if (item.type === "subAgentActivity") {
+    } else if (item.type === "subAgentActivity" && item.agentThreadId) {
       const previous = state.sideTasks.get(item.agentThreadId);
       mutations.collection("sideTasks").set(item.agentThreadId, {
         ...previous,
@@ -57,7 +61,7 @@ export function assembleSideTasks({ renderBatch, mutations, state, $, escapeHtml
       button.onclick = async () => {
         button.disabled = true;
         button.setAttribute("aria-busy", "true");
-        await navigationPort.openThread(task.threadId, {
+        await openThread(task.threadId, {
           id: task.threadId,
           name: task.agentPath || task.model || "Side task",
           preview: task.prompt || task.message || "",

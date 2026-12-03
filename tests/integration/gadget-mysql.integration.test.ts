@@ -13,7 +13,7 @@ import { GadgetStore } from "../../src/server/gadget/store.js";
 import { MySQLGadgetStore } from "../../src/server/gadget/mysql-store.js";
 import { GadgetWorkspaceService } from "../../src/server/gadget/service.js";
 import { GadgetRegistry } from "../../src/server/gadget/registry.js";
-import { registerSystemGadgets } from "../../src/gadget/system/server.js";
+import { registerSystemGadgets } from "../../src/gadget/system/server/registry.js";
 import { migrateGadgetSnapshot } from "../../src/server/gadget/migrate.js";
 test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
   "gadget layouts migrate with receipts, private owners, concurrent revisions and registered MySQL indexes",

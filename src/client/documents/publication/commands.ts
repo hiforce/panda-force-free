@@ -1,6 +1,6 @@
 import { stableJson } from "../../../shared/stable-json.js";
 import { isRecord } from "../../../shared/records.js";
-import { documentRecoveryStorage, STORAGE_KEYS } from "../../storage.js";
+import { documentRecoveryStorage, STORAGE_KEYS } from "../../core/storage.js";
 import { DocumentApiError } from "../api.js";
 
 export interface PublicationCommand {
@@ -51,7 +51,6 @@ function definitive(error: unknown) {
 /** One frozen metadata mutation per account/project/tab survives a lost response and navigation. */
 export class PublicationCommands {
   private readonly key: string;
-  private saved: PendingPublicationCommand | null;
   private active: Promise<unknown> | null = null;
   constructor(
     identity: string,
@@ -61,7 +60,7 @@ export class PublicationCommands {
   ) {
     if (!identity || !uuid(projectId)) throw unavailable();
     this.key = STORAGE_KEYS.documentPublicationCommandFor(identity, projectId);
-    this.saved = this.read();
+    this.read();
   }
   private read(): PendingPublicationCommand | null {
     try {
@@ -104,17 +103,19 @@ export class PublicationCommands {
         if (bytes.length > 150000) throw unavailable();
         this.storage.setItem(this.key, bytes);
       } else this.storage.removeItem(this.key);
-      this.saved = value;
     } catch {
       throw unavailable();
     }
   }
   get pending() {
-    return this.saved !== null;
+    try {
+      return this.active !== null || this.read() !== null;
+    } catch {
+      return true;
+    }
   }
   execute<T>(command: PublicationCommand): Promise<T> {
     const previous = this.read();
-    this.saved = previous;
     if (previous && stableJson(previous.command) !== stableJson(command))
       return Promise.reject(new DocumentApiError(409, { messageId: "documents.pendingPublicationChange" }));
     if (this.active) return this.active as Promise<T>;
@@ -128,7 +129,6 @@ export class PublicationCommands {
   }
   retry() {
     const pending = this.read();
-    this.saved = pending;
     if (this.active) return this.active;
     if (!pending) return Promise.resolve(null);
     return this.perform(pending);

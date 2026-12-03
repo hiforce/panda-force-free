@@ -53,7 +53,10 @@ const app = await createAppFixture({
         command: new URL("../support/zcode-stdio-fixture.mjs", import.meta.url).pathname,
       };
     });
-    return { PANDA_FORCE_ZCODE_HARNESS_PROFILES: JSON.stringify(profiles) };
+    return {
+      PANDA_FORCE_CREATION_CALLBACK_MODE: "protocol",
+      PANDA_FORCE_ZCODE_HARNESS_PROFILES: JSON.stringify(profiles),
+    };
   },
 });
 const endpoint = "/api/personal/document-creations";

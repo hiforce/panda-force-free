@@ -14,8 +14,8 @@ import type { InstalledSkillPack } from "../../shared/skills/registry.js";
 import type { SkillCapability, SkillDefinition } from "../../shared/skills/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { creationApi } from "./api.js";
 import { canonicalData } from "../../shared/read-model.js";
 

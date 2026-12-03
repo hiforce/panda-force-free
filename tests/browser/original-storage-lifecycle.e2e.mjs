@@ -42,17 +42,40 @@ try {
       const page = await context.newPage();
       let writes = 0,
         held,
-        release;
+        release,
+        uncertain,
+        failRefresh = false;
+      const exerciseRecovery = locale === "en" || locale === "zh-TW";
       await page.route("**/api/system/storage", async (route) => {
         if (route.request().method() !== "GET") {
           writes++;
+          if (exerciseRecovery) {
+            uncertain = route.request().postDataJSON();
+            return route.fulfill({ status: 502, body: "Fixture gateway response" });
+          }
           return route.continue();
+        }
+        if (failRefresh) {
+          failRefresh = false;
+          return route.fulfill({ status: 503, body: "Fixture settings refresh failed" });
         }
         if (held) {
           const wait = held;
           await wait;
         }
         await route.continue().catch(() => {});
+      });
+      await page.route("**/api/system/storage/operations/*", (route) => {
+        assert.equal(new URL(route.request().url()).pathname.split("/").at(-1), uncertain.operationId);
+        failRefresh = true;
+        return route.fulfill({
+          json: {
+            id: uncertain.operationId,
+            state: "not-saved",
+            savedRevision: null,
+            currentRevision: uncertain.revision,
+          },
+        });
       });
       const switchPage = async (id) => {
         const back = page
@@ -84,7 +107,45 @@ try {
       assert.equal(writes, 0);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await page.screenshot({ path: `${out}/${locale}-${width}.png` });
-      results.push({ locale, width, draftRetained: true, credentialsAbsent: true, lateReadIgnored: true, writes });
+      if (exerciseRecovery) {
+        const idle = () =>
+          page.waitForFunction(
+            () =>
+              document.querySelector(".original-storage-settings")?.parentElement?.getAttribute("aria-busy") ===
+              "false",
+          );
+        await panel.locator("[data-storage-save]").click();
+        const recovery = panel.locator(".original-storage-recovery");
+        await recovery.waitFor({ state: "visible" });
+        await idle();
+        assert.equal(writes, 1);
+        await recovery.locator('[data-storage-action="check"]').click();
+        await recovery.waitFor({ state: "hidden" });
+        await idle();
+        assert.equal(writes, 1);
+        assert.equal(await field("profileId").inputValue(), id);
+        assert(await panel.locator('[data-storage-kind="slides"]').isChecked());
+        assert.equal(await panel.locator("[data-storage-save]").isEnabled(), true);
+        const feedback = await panel.locator("[data-storage-inline-notice]").textContent();
+        if (locale === "en") {
+          assert.match(feedback, /The previous request did not save/);
+          assert.match(feedback, /Original storage is temporarily unavailable/);
+          assert.equal(await page.locator(":focus").getAttribute("data-storage-save"), "");
+        } else {
+          assert.match(feedback, /上次要求未儲存/);
+          assert.match(feedback, /原始檔儲存暫時無法使用/);
+        }
+        await page.screenshot({ path: `${out}/${locale}-receipt-${width}.png` });
+      }
+      results.push({
+        locale,
+        width,
+        draftRetained: true,
+        credentialsAbsent: true,
+        lateReadIgnored: true,
+        writes,
+        confirmedNotSaved: exerciseRecovery,
+      });
     } finally {
       await browser.close();
     }

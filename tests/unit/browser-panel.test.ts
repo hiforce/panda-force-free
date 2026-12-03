@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { browserSandboxFor, normalizeBrowserUrl } from "../../src/client/browser-panel.js";
+import { browserSandboxFor, normalizeBrowserUrl } from "../../src/client/workspace-tools/browser-panel.js";
 
 describe("browser panel URLs", () => {
   test("normalizes host-like input to HTTPS", () => {

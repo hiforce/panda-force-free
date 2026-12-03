@@ -31,6 +31,14 @@ test("real uploads feed paged PDF and Office text into the creation tool while r
       expect(original.status).toBe(200);
       expect(original.headers.get("cache-control")).toBe("private, no-store");
       expect(new Uint8Array(await original.arrayBuffer())).toEqual(new Uint8Array(bytes));
+      const head = await f.files.raw(attachment.url, "HEAD");
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-length")).toBe(String(bytes.byteLength));
+      expect(head.headers.get("cache-control")).toBe("private, no-store");
+      expect((await head.arrayBuffer()).byteLength).toBe(0);
+      expect((await f.files.raw(attachment.url, "HEAD", undefined, { origin: "https://foreign.example" })).status).toBe(
+        403,
+      );
     }
     f.onRun(async (_input, callbacks, scope) => {
       const context = JSON.parse(

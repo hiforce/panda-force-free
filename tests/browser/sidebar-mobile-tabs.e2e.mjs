@@ -5,8 +5,30 @@ import { createAppFixture } from "../support/app-fixture.mjs";
 
 const out = process.env.PANDA_FORCE_SIDEBAR_TABS_PROOF || ".artifacts/sidebar-mobile-tabs";
 await mkdir(out, { recursive: true });
-const app = await createAppFixture({ historySessions: 40, startupTimeoutMs: 60000 }),
+const app = await createAppFixture({
+    historySessions: 40,
+    startupTimeoutMs: 60000,
+    extraEnvironment: ({ dir }) => ({
+      PANDA_FORCE_CWD: dir,
+      PANDA_FORCE_SESSION_DIRECTORY_ROOTS: dir,
+    }),
+  }),
   records = [];
+
+async function scrollDirectoryHistory(panel) {
+  await panel.locator('[data-session-browse-view="folders"]').click();
+  await panel.locator(`[data-session-directory="${app.dir}"]`).click();
+  await panel.locator(`[data-session-directory="${app.alpha}"]`).click();
+  const history = panel.locator(".sidebar-folder-sessions[aria-busy=false]");
+  await history.locator(".thread-item").first().waitFor();
+  const scroll = await panel.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  assert(scroll > 0, "The directory history must overflow before testing scroll restoration");
+  return scroll;
+}
+
 try {
   for (const [width, height] of [
     [390, 844],
@@ -50,11 +72,7 @@ try {
         assert((await search.boundingBox()).height >= 44);
         const row = page.locator('.sidebar-project-group[data-project="__tasks__"] .thread-item').first();
         assert((await row.boundingBox()).height >= 44);
-        await panel.evaluate((node) => {
-          node.scrollTop = node.scrollHeight;
-        });
-        const scroll = await panel.evaluate((node) => node.scrollTop);
-        assert(scroll > 0);
+        const scroll = await scrollDirectoryHistory(panel);
         const searchBox = await search.boundingBox(),
           panelBox = await panel.boundingBox();
         assert(searchBox.y >= panelBox.y - 1 && searchBox.y + searchBox.height <= panelBox.y + panelBox.height + 1);
@@ -139,10 +157,7 @@ try {
       assert.equal(await page.locator("#sidebarMenuPanel").isVisible(), false);
       assert((await panel.boundingBox()).height > 500);
       assert(await search.isVisible());
-      await panel.evaluate((n) => {
-        n.scrollTop = n.scrollHeight;
-      });
-      const scroll = await panel.evaluate((n) => n.scrollTop);
+      const scroll = await scrollDirectoryHistory(panel);
       await page.locator("#sidebarSessionsTab").press("ArrowLeft");
       await page.locator("#sidebarMenuTab").press("End");
       assert(Math.abs((await panel.evaluate((n) => n.scrollTop)) - scroll) < 2);

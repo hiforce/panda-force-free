@@ -1,312 +1,226 @@
-import { publicationFormatCapabilities } from "../../shared/publishing/format-capabilities.js";
-import { renderVariantPreview } from "./preview.js";
-import type { DocumentPublicationScope } from "../documents/publication/port.js";
+import type { DocumentRecord } from "../../shared/documents/contracts.js";
+import type { DocumentSourceActionResult } from "../../shared/editorial/document-action.js";
+import type { Translate } from "../../shared/i18n/messages.js";
 import type { ChannelTemplateDescriptor } from "../../shared/presentation/templates.js";
 import { templateReference } from "../../shared/presentation/templates.js";
-import { templateOptions, templateChoices } from "./templates.js";
-import type { Translate } from "../../shared/i18n/messages.js";
-import type { DocumentRecord } from "../../shared/documents/contracts.js";
-import type { DocumentSourceActionResult } from "../../shared/documents/action-result.js";
-import type { VariantDetail, VariantSummary } from "../../shared/publishing/variants.js";
-import type { PublicationFormat } from "../../shared/publishing/content.js";
-import { setMessageHtml, localizeText, errorText } from "../i18n.js";
-
+import {
+  type VariantDetail,
+  type VariantExport,
+  type VariantSummary,
+  variantSummary,
+} from "../../shared/publishing/variants.js";
+import type { DocumentPublicationScope } from "../documents/publication/port.js";
+import { errorText } from "../i18n/index.js";
 import { publishingApiFor, PublishingApiError } from "./api.js";
-import { publishingFrame, historyOptions, issueList, proofreadingView } from "./views.js";
 import { copyVariant, downloadVariant } from "./transfer.js";
+import { PublishingWorkspaceView } from "./workspace-view.js";
 
-/** This view owns selection and request lifetime; the server owns variants and reviews. */
-export function createPublishingWorkspace(
-  t: Translate,
-  social: { open(spaceId: string, variantId: string, title: string): void; close(): void },
-) {
-  const dialog = document.createElement("dialog");
-  dialog.id = "publishingDialog";
-  dialog.className = "publishing-dialog";
-  document.body.append(dialog);
-  let api = publishingApiFor();
-  let record: DocumentRecord | null = null,
-    detail: VariantDetail | null = null;
-  let templates: ChannelTemplateDescriptor[] = [];
-  let versions: VariantSummary[] = [],
-    epoch = 0,
-    busy = false,
-    richtext = false;
-  let finish: ((content: DocumentSourceActionResult | null) => void) | null = null,
-    previous: Element | null = null;
-  const get = <T extends Element>(selector: string) => dialog.querySelector<T>(selector)!;
-  function close(content: DocumentSourceActionResult | null = null) {
-    social.close();
-    epoch++;
-    dialog.close();
-    record = null;
-    detail = null;
-    busy = false;
-    const resolve = finish;
-    finish = null;
-    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-    resolve?.(content);
+interface PublishingOptions {
+  richtext?: boolean;
+  scope?: DocumentPublicationScope;
+}
+
+interface SocialPublishing {
+  open(spaceId: string, variantId: string, title: string): void;
+  close(): void;
+}
+
+interface PublishingSession {
+  source: DocumentRecord;
+  api: ReturnType<typeof publishingApiFor>;
+  richtext: boolean;
+  finish(content: DocumentSourceActionResult | null): void;
+  busy: boolean;
+  detail: VariantDetail | null;
+  versions: VariantSummary[];
+  templates: ChannelTemplateDescriptor[];
+}
+
+export function createPublishingWorkspace(t: Translate, social: SocialPublishing) {
+  return new PublishingWorkspace(t, social);
+}
+
+/** Each open owns its document, mutations and completion. Detached requests never render into a different session. */
+class PublishingWorkspace {
+  private readonly view: PublishingWorkspaceView;
+  private session?: PublishingSession;
+
+  constructor(
+    private readonly t: Translate,
+    private readonly social: SocialPublishing,
+  ) {
+    this.view = new PublishingWorkspaceView(t, {
+      close: () => this.close(),
+      selectionChanged: () => {
+        if (this.session) this.view.renderTemplates(this.session);
+      },
+      run: (action, postIndex) => void this.run(action, postIndex),
+    });
   }
-  function status(value: string, error = false) {
-    const target = get<HTMLElement>("#publicationStatus");
-    if (!target) return;
-    target.textContent = value;
-    target.dataset.error = String(error);
+
+  open(source: DocumentRecord, options: PublishingOptions = {}): Promise<DocumentSourceActionResult | null> {
+    this.close();
+    const completion = Promise.withResolvers<DocumentSourceActionResult | null>();
+    const session: PublishingSession = {
+      source,
+      api: publishingApiFor(options.scope?.storage === "files" ? options.scope.projectId : undefined),
+      richtext: Boolean(options.richtext),
+      finish: completion.resolve,
+      busy: false,
+      detail: null,
+      versions: [],
+      templates: [],
+    };
+    this.session = session;
+    this.view.open(source.title, session.richtext);
+    this.view.controls(session);
+    this.loadCatalog(session);
+    return completion.promise;
   }
-  function controls() {
-    for (const input of dialog.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button,select")) {
-      if (input.dataset.pubAction === "close") continue;
-      input.disabled = busy;
-    }
-    const prepare = get<HTMLButtonElement>('[data-pub-action="prepare"]');
-    if (prepare)
-      prepare.disabled =
-        busy ||
-        !templates.some(
-          (item) =>
-            templateReference(item) === get<HTMLSelectElement>("#publicationTemplate").value &&
-            item.formats.includes(get<HTMLSelectElement>("#publicationFormat").value as PublicationFormat),
-        );
-    const review = get<HTMLButtonElement>('[data-pub-action="review"]');
-    const publish = get<HTMLButtonElement>('[data-pub-action="publish"]');
-    if (publish) {
-      publish.hidden = !detail || !publicationFormatCapabilities(detail.variant.format)?.delivery;
-      publish.disabled =
-        busy || !detail?.review || detail.stale || detail.variant.issues.some((issue) => issue.severity === "blocking");
-    }
-    if (review) {
-      review.disabled =
-        busy ||
-        !detail ||
-        detail.stale ||
-        !!detail.review ||
-        detail.variant.issues.some((i) => i.severity === "blocking");
-      localizeText(review, detail?.review ? "publishing.reviewed" : "publishing.markReviewed", undefined, t);
-    }
+
+  close(content: DocumentSourceActionResult | null = null) {
+    const session = this.session;
+    this.session = undefined;
+    this.social.close();
+    this.view.close();
+    session?.finish(content);
   }
-  function templateSettings(selected?: string) {
-    const format = get<HTMLSelectElement>("#publicationFormat").value as PublicationFormat,
-      select = get<HTMLSelectElement>("#publicationTemplate");
-    const compatible = templates.filter((item) => item.formats.includes(format));
-    const reference =
-      selected ??
-      (compatible.some((item) => templateReference(item) === select.value)
-        ? select.value
-        : compatible[0]
-          ? templateReference(compatible[0])
-          : "");
-    setMessageHtml(select, templateOptions(t, compatible, reference));
-    templateChoices(dialog, t, compatible, reference);
-    get<HTMLElement>("#publicationTemplateHint").textContent = t(
-      publicationFormatCapabilities(format)?.representation === "text"
-        ? "publishing.templateTextOnly"
-        : "publishing.templateVersionHint",
+
+  private loadCatalog(session: PublishingSession) {
+    const failed = (error: unknown) => this.failure(session, error);
+    void session.api
+      .templates()
+      .then(({ templates }) => {
+        if (this.session !== session) return;
+        session.templates = templates;
+        this.view.renderTemplates(session, this.view.selectedTemplate().reference || undefined);
+      })
+      .catch(failed);
+    void session.api
+      .list(session.source.id)
+      .then(({ variants }) => {
+        if (this.session !== session) return;
+        const known = new Set(session.versions.map(({ id }) => id));
+        session.versions.push(...variants.filter(({ id }) => !known.has(id)));
+        this.view.renderHistory(session);
+      })
+      .catch(failed);
+  }
+
+  private failure(session: PublishingSession, error: unknown) {
+    if (this.session !== session) return;
+    this.view.status(
+      errorText(error instanceof PublishingApiError ? error.payload : null, this.t, "publishing.unavailable"),
+      true,
     );
-    controls();
   }
-  function history() {
-    setMessageHtml(get("#publicationHistory"), historyOptions(t, versions, detail?.variant.id || ""));
-  }
-  function collapseSettings(collapsed: boolean) {
-    get<HTMLElement>(".publishing-settings").dataset.collapsed = String(collapsed);
-    get<HTMLButtonElement>('[data-pub-action="settings"]').setAttribute("aria-expanded", String(!collapsed));
-  }
-  function show() {
-    if (!detail) return;
-    const variant = detail.variant;
-    get<HTMLElement>("#publicationProofread").hidden = true;
-    const preview = get<HTMLElement>("#publicationPreview");
-    preview.hidden = false;
-    get<HTMLSelectElement>("#publicationFormat").value = variant.format;
-    templateSettings(`${variant.templateId}@${variant.templateVersion}`);
-    localizeText(
-      get("#publicationVersionState"),
-      detail.stale ? "publishing.staleNotice" : detail.review ? "publishing.reviewed" : "publishing.draftNotice",
-      undefined,
-      t,
-    );
-    get<HTMLElement>("#publicationVersionState").dataset.stale = String(detail.stale);
-    setMessageHtml(get("#publicationIssues"), issueList(t, detail));
-    renderVariantPreview(preview, detail, t, api.imageUrl);
-    get<HTMLElement>("#publicationActions").hidden = false;
-    history();
-    if (window.matchMedia("(max-width: 700px)").matches) collapseSettings(true);
-    controls();
-  }
-  async function execute(action: string, trigger?: HTMLButtonElement) {
-    if (!record) return;
-    const current = record,
-      ports = api,
-      generation = epoch;
-    if (action === "prepare") {
-      const selectedTemplate = templates.find(
-        (item) => templateReference(item) === get<HTMLSelectElement>("#publicationTemplate").value,
-      );
-      if (!selectedTemplate) throw new PublishingApiError(400, { messageId: "publishing.unknownTemplate" });
-      const prepared = await ports.prepare(
-        current.id,
-        current.revisionId,
-        get<HTMLSelectElement>("#publicationFormat").value as PublicationFormat,
-        selectedTemplate.id,
-        selectedTemplate.version,
-      );
-      if (generation !== epoch) return;
-      detail = prepared;
-      versions = [
-        {
-          id: prepared.variant.id,
-          revisionId: prepared.variant.source.revisionId,
-          format: prepared.variant.format,
-          templateId: prepared.variant.templateId,
-          templateVersion: prepared.variant.templateVersion,
-          title: prepared.variant.title,
-          createdAt: prepared.variant.createdAt,
-        },
-        ...versions,
-      ];
-      show();
-    } else if (action === "history") {
-      const selected = get<HTMLSelectElement>("#publicationHistory").value;
-      if (!selected) return;
-      const loaded = await ports.detail(selected);
-      if (generation !== epoch) return;
-      detail = loaded;
-      show();
-    } else if (action === "proofread") {
-      if (richtext) throw new PublishingApiError(400, { messageId: "publishing.unsupportedMode" });
-      const { suggestions } = await ports.proofread(current.id, current.revisionId);
-      if (generation !== epoch) return;
-      get<HTMLElement>("#publicationPreview").hidden = true;
-      get<HTMLElement>("#publicationActions").hidden = true;
-      get<HTMLElement>("#publicationIssues").replaceChildren();
-      get<HTMLElement>("#publicationVersionState").replaceChildren();
-      const target = get<HTMLElement>("#publicationProofread");
-      target.hidden = false;
-      setMessageHtml(target, proofreadingView(t, suggestions));
-    } else if (action === "apply-suggestions") {
-      const selected = [...dialog.querySelectorAll<HTMLInputElement>("[data-suggestion]:checked")].map(
-        (i) => i.dataset.suggestion!,
-      );
-      const proposal = await ports.apply(current.id, current.revisionId, selected);
-      if (generation === epoch)
-        close({
-          kind: "markdown-draft",
-          base: {
-            documentId: current.id,
-            revisionId: current.revisionId,
-            sourceHash: current.contentHash,
-            version: current.revision,
-          },
-          content: proposal.content,
-        });
-    } else if (detail) {
-      if (action === "publish") {
-        social.open(current.spaceId, detail.variant.id, detail.variant.title);
-      } else if (action === "review") {
-        const accepted = [...dialog.querySelectorAll<HTMLInputElement>("[data-issue]:checked")].map(
-          (i) => i.dataset.issue!,
-        );
-        const reviewed = await ports.review(detail.variant.id, detail.digest, accepted);
-        if (generation !== epoch) return;
-        detail = reviewed;
-        show();
-      } else if (action.startsWith("export-")) {
-        const kind = action.slice(7);
-        if (kind === "html" || kind === "text" || kind === "bundle")
-          await downloadVariant(ports.exportUrl(detail.variant.id, kind));
-        if (generation === epoch) status(t("publishing.exported"));
-      } else if (action === "copy" || action === "copy-post") {
-        const variant = detail.variant,
-          post = action === "copy-post" ? variant.posts[Number(trigger?.dataset.index)] : null;
-        await copyVariant(
-          post?.text || (variant.posts.length ? variant.posts.map((p) => p.text).join("\n\n") : variant.text),
-          post || variant.posts.length || variant.format === "plain" ? undefined : variant.html,
-        );
-        if (generation === epoch) status(t("publishing.copied"));
-      }
-    }
-  }
-  async function run(action: string, trigger?: HTMLButtonElement) {
-    if (busy || !record) return;
-    const generation = epoch;
-    busy = true;
-    controls();
-    status(t("publishing.working"));
+
+  private async run(action: string, postIndex?: number) {
+    const session = this.session;
+    if (!session || session.busy) return;
+    const working = this.t("publishing.working");
+    session.busy = true;
+    this.view.controls(session);
+    this.view.status(working);
     try {
-      await execute(action, trigger);
-      if (generation === epoch && get<HTMLElement>("#publicationStatus").textContent === t("publishing.working"))
-        status("");
+      await this.execute(session, action, postIndex);
+      if (this.session === session) this.view.clearStatus(working);
     } catch (error) {
-      if (generation === epoch)
-        status(
-          errorText(error instanceof PublishingApiError ? error.payload : null, t, "publishing.unavailable"),
-          true,
-        );
+      this.failure(session, error);
     } finally {
-      if (generation === epoch) {
-        busy = false;
-        controls();
+      if (this.session === session) {
+        session.busy = false;
+        this.view.controls(session);
       }
     }
   }
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    close();
-  });
-  dialog.addEventListener("click", (event) => {
-    const button =
-      event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-pub-action]") : null;
-    if (!button || button.disabled) return;
-    if (button.dataset.pubAction === "settings")
-      collapseSettings(get<HTMLElement>(".publishing-settings").dataset.collapsed !== "true");
-    else if (button.dataset.pubAction === "close") close();
-    else void run(button.dataset.pubAction!, button);
-  });
-  dialog.addEventListener("change", (event) => {
-    if ((event.target as Element)?.id === "publicationHistory") void run("history");
-    if (["publicationFormat", "publicationTemplate"].includes((event.target as Element)?.id)) templateSettings();
-  });
-  return {
-    close: () => close(),
-    open(
-      document: DocumentRecord,
-      options: { richtext?: boolean; scope?: DocumentPublicationScope } = {},
-    ): Promise<DocumentSourceActionResult | null> {
-      close();
-      previous = window.document.activeElement;
-      record = document;
-      richtext = !!options.richtext;
-      api = publishingApiFor(options.scope?.storage === "files" ? options.scope.projectId : undefined);
-      versions = [];
-      templates = [];
-      detail = null;
-      setMessageHtml(dialog, publishingFrame(t, document.title));
-      get<HTMLElement>(".publishing-proofread-link").hidden = richtext;
-      dialog.showModal();
-      controls();
-      const generation = epoch;
-      void Promise.all([api.list(document.id), api.templates()])
-        .then(([result, catalog]) => {
-          if (generation === epoch) {
-            templates = catalog.templates;
-            templateSettings();
-            versions = [
-              ...versions,
-              ...result.variants.filter((item) => !versions.some((existing) => existing.id === item.id)),
-            ];
-            history();
-          }
-        })
-        .catch((error) => {
-          if (generation === epoch)
-            status(
-              errorText(error instanceof PublishingApiError ? error.payload : null, t, "publishing.unavailable"),
-              true,
-            );
-        });
-      return new Promise((resolve) => {
-        finish = resolve;
+
+  private execute(session: PublishingSession, action: string, postIndex?: number) {
+    switch (action) {
+      case "prepare":
+        return this.prepare(session);
+      case "history":
+        return this.loadVariant(session);
+      case "proofread":
+        return this.proofread(session);
+      case "apply-suggestions":
+        return this.applySuggestions(session);
+      case "publish":
+        if (session.detail)
+          this.social.open(session.source.spaceId, session.detail.variant.id, session.detail.variant.title);
+        return;
+      case "review":
+        return this.review(session);
+      case "export-html":
+      case "export-text":
+      case "export-bundle":
+        return this.exportVariant(session, action.slice(7) as VariantExport);
+      case "copy":
+      case "copy-post":
+        return this.copy(session, action === "copy-post" ? postIndex : undefined);
+    }
+  }
+
+  private async prepare(session: PublishingSession) {
+    const { reference, format } = this.view.selectedTemplate();
+    const template = session.templates.find((item) => templateReference(item) === reference);
+    if (!template) throw new PublishingApiError(400, { messageId: "publishing.unknownTemplate" });
+    const { id, revisionId } = session.source;
+    const detail = await session.api.prepare(id, revisionId, format, template.id, template.version);
+    if (this.session !== session) return;
+    const summary = variantSummary(detail.variant);
+    session.versions = [summary, ...session.versions.filter((item) => item.id !== summary.id)];
+    this.present(session, detail);
+  }
+
+  private async loadVariant(session: PublishingSession) {
+    const id = this.view.selectedVersion();
+    if (id) this.present(session, await session.api.detail(id));
+  }
+
+  private async review(session: PublishingSession) {
+    const detail = session.detail;
+    if (detail)
+      this.present(session, await session.api.review(detail.variant.id, detail.digest, this.view.acceptedIssues()));
+  }
+
+  private present(session: PublishingSession, detail: VariantDetail) {
+    if (this.session !== session) return;
+    session.detail = detail;
+    this.view.showPreview(session, session.api.imageUrl);
+  }
+
+  private async proofread(session: PublishingSession) {
+    if (session.richtext) throw new PublishingApiError(400, { messageId: "publishing.unsupportedMode" });
+    const { id, revisionId } = session.source;
+    const { suggestions } = await session.api.proofread(id, revisionId);
+    if (this.session === session) this.view.showSuggestions(suggestions);
+  }
+
+  private async applySuggestions(session: PublishingSession) {
+    const { id, revisionId, contentHash, revision } = session.source;
+    const proposal = await session.api.apply(id, revisionId, this.view.selectedSuggestions());
+    if (this.session === session)
+      this.close({
+        kind: "markdown-draft",
+        base: { documentId: id, revisionId, sourceHash: contentHash, version: revision },
+        content: proposal.content,
       });
-    },
-  };
+  }
+
+  private async exportVariant(session: PublishingSession, kind: VariantExport) {
+    if (!session.detail) return;
+    await downloadVariant(session.api.exportUrl(session.detail.variant.id, kind));
+    if (this.session === session) this.view.status(this.t("publishing.exported"));
+  }
+
+  private async copy(session: PublishingSession, postIndex?: number) {
+    const variant = session.detail?.variant;
+    if (!variant) return;
+    const post = postIndex === undefined ? undefined : variant.posts[postIndex];
+    const text =
+      post?.text || (variant.posts.length ? variant.posts.map((item) => item.text).join("\n\n") : variant.text);
+    await copyVariant(text, post || variant.posts.length || variant.format === "plain" ? undefined : variant.html);
+    if (this.session === session) this.view.status(this.t("publishing.copied"));
+  }
 }

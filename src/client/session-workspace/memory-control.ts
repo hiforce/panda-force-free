@@ -1,247 +1,211 @@
-import type { MessageId, Translate } from "../../shared/i18n/messages.js";
+import { harnessId } from "../../shared/engine/session-reference.js";
+import type { Translate } from "../../shared/i18n/messages.js";
 import {
   legacyMemoryPath,
   type MemoryLegacySessionView,
   type MemorySessionSummary,
   type MemorySourcePolicy,
 } from "../../shared/project-memory/contracts.js";
-import { codexIcon } from "../codex-icons.js";
-import { conversationsPath, harnessApi } from "../harness/api.js";
-import { localizeAttribute, localizeText, messageHtml, setMessageHtml } from "../i18n.js";
+import { conversationsPath } from "../harness/api.js";
+import type { SessionWorkspaceView } from "../contracts/session-workspace.js";
+import { runtimeRequest } from "../runtime-access/request.js";
+import { legacyMemoryControls, managedMemoryControls, SessionMemoryControlView } from "./memory-control-view.js";
 
 type MemoryScope = "managed" | "legacy" | "private" | "unbound";
+const requestSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+
+export function sessionMemoryTarget(
+  view: SessionWorkspaceView,
+  visible: boolean,
+): [string | null, MemoryScope?, string?, string?] {
+  if (!visible || !view.id || view.contextKind === "creation" || (view.projectReadMessage && !view.memoryPrivate))
+    return [null];
+
+  const id = harnessId(view.id);
+  const linked = view.project && view.project.id !== "personal";
+  const scope = view.memoryPrivate ? "private" : !linked ? "unbound" : id ? "managed" : "legacy";
+  return [id ?? view.id, scope, view.status?.state, view.project?.id];
+}
+
+/** A run transition during a read or a save calls for one fresh read as soon as the owner is idle. */
+class SessionMemoryFlight {
+  private reading = false;
+  private saving = false;
+  private queued = false;
+  private saveFailed = false;
+
+  beginRead(retry: boolean) {
+    if (retry) this.saveFailed = false;
+    if (this.saveFailed) return false;
+    if (this.reading || this.saving) {
+      this.queued = true;
+      return false;
+    }
+    this.queued = false;
+    this.reading = true;
+    return true;
+  }
+
+  beginSave() {
+    if (this.saving) return false;
+    this.saving = true;
+    return true;
+  }
+
+  finishRead() {
+    this.reading = false;
+    return this.queued && !this.saving;
+  }
+
+  finishSave(saved: boolean) {
+    this.saving = false;
+    this.saveFailed = !saved;
+    this.queued = saved;
+    return saved && !this.reading;
+  }
+
+  get acceptsRead() {
+    return !this.saving && !this.queued && !this.saveFailed;
+  }
+}
+
+type MemoryVisit = {
+  kind: "legacy" | "managed";
+  path: string;
+  life: AbortController;
+  flight: SessionMemoryFlight;
+};
 
 export function createSessionMemoryControl(host: HTMLElement, t: Translate) {
-  const request = harnessApi(t);
-  const status = host.querySelector<HTMLElement>("[data-memory-control-status]")!;
-  const hint = host.querySelector<HTMLElement>("[data-memory-control-hint]")!;
-  const counts = host.querySelector<HTMLElement>("[data-memory-control-counts]")!;
-  const contributed = host.querySelector<HTMLElement>("[data-memory-contributed]")!;
-  const recalled = host.querySelector<HTMLElement>("[data-memory-recalled]")!;
-  const manual = host.querySelector<HTMLElement>("[data-memory-manual-count]")!;
-  const settings = host.querySelector<HTMLButtonElement>("[data-memory-control-settings]")!;
-  const main = host.querySelector<HTMLButtonElement>("[data-memory-control-main]")!;
-  const secondary = host.querySelector<HTMLButtonElement>("[data-memory-control-button]")!;
+  const request = runtimeRequest(t);
+  const control = new SessionMemoryControlView(host, t);
   let id: string | null = null;
+  let project: string | undefined;
   let scope: MemoryScope | undefined;
   let runStatus = "";
-  let cancellation: AbortController | undefined;
+  let visit: MemoryVisit | undefined;
   let polling: number | undefined;
-  let reading = false;
-  let saving = false;
 
-  function button(element: HTMLButtonElement, label: MessageId, icon: string, action?: string) {
-    element.hidden = element.disabled = false;
-    if (action) element.dataset.sessionAction = action;
-    localizeAttribute(element, "aria-label", label, undefined, t);
-    localizeAttribute(element, "title", label, undefined, t);
-    setMessageHtml(
-      element,
-      codexIcon(icon) +
-        (element === settings ? '<span class="sr-only">' : "<span>") +
-        messageHtml(label, {}, t) +
-        "</span>",
-    );
+  function stopPolling() {
+    window.clearTimeout(polling);
+    polling = undefined;
   }
-  function paint(label: MessageId, description?: MessageId, tone?: "active" | "paused") {
-    localizeText(status, label, undefined, t);
-    status.dataset.tone = tone ?? "";
-    hint.hidden = !description;
-    if (description) localizeText(hint, description, undefined, t);
-    for (const control of [main, secondary, settings]) control.hidden = true;
-    for (const control of [main, secondary, settings]) {
-      control.onclick = null;
-      delete control.dataset.sessionAction;
-      control.removeAttribute("aria-busy");
-    }
-    counts.hidden = manual.hidden = true;
-  }
-  function showError(error: unknown) {
-    paint("harness.errorUnavailable");
-    if (error instanceof Error) status.textContent = error.message;
-    button(main, "common.retry", "refreshCw");
-    main.onclick = () => void refresh();
-  }
-  function perform(control: HTMLButtonElement, signal: AbortSignal, change: () => Promise<void>) {
-    control.onclick = async () => {
-      if (saving || signal.aborted) return;
-      saving = true;
-      control.disabled = true;
-      control.setAttribute("aria-busy", "true");
+
+  function bindSave(owner: MemoryVisit, button: HTMLButtonElement, change: () => Promise<void>) {
+    button.onclick = async () => {
+      if (owner.life.signal.aborted || !owner.flight.beginSave()) return;
+      stopPolling();
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      let saved = false;
       try {
         await change();
+        saved = true;
       } catch (error) {
-        if (!signal.aborted) showError(error);
-        return;
+        if (!owner.life.signal.aborted) control.error(error, () => void refresh(true));
       } finally {
-        if (!signal.aborted) saving = false;
+        if (!owner.life.signal.aborted && owner.flight.finishSave(saved)) void refresh();
       }
-      if (!signal.aborted) void refresh();
     };
   }
-  function showCounts(contributions: number, recalls?: number) {
-    counts.hidden = false;
-    const format = new Intl.NumberFormat(document.documentElement.lang);
-    contributed.textContent = format.format(contributions);
-    recalled.parentElement!.hidden = recalls === undefined;
-    recalled.textContent = recalls === undefined ? "" : format.format(recalls);
-  }
-  function renderLegacy(view: MemoryLegacySessionView, pathname: string, signal: AbortSignal) {
-    const { automatic, canSave, entries } = view;
-    const running = automatic.enabled && !automatic.paused;
-    const label = automatic.paused
-      ? "sessions.memoryInspectorPaused"
-      : running
-        ? automatic.organizerEnabled
-          ? "sessions.memoryInspectorOn"
-          : "sessions.memoryOrganizerOff"
-        : "sessions.memoryInspectorOff";
-    const description =
-      running && !automatic.organizerEnabled
-        ? "sessions.memoryOrganizerHint"
-        : automatic.paused
-          ? "sessions.memoryPausedHint"
-          : "sessions.memoryNativeStartsNow";
-    paint(label, description, running ? "active" : automatic.paused ? "paused" : undefined);
-    if (automatic.enabled) showCounts(automatic.contributed);
-    manual.hidden = false;
-    localizeText(manual, "sessions.memoryManualCount", { count: entries.length }, t);
-    if (entries.length) {
-      button(canSave ? settings : main, "sessions.memoryView", "list", "memory-legacy-details");
-    }
-    if (!canSave) return;
-    button(
-      main,
-      running ? "sessions.memoryPause" : automatic.paused ? "sessions.memoryResume" : "sessions.memoryEnableAction",
-      running ? "pause" : "play",
-    );
-    button(secondary, "sessions.memoryManualSave", "listChecks", "memory-legacy-save");
-    perform(main, signal, async () => {
+
+  function renderLegacy(owner: MemoryVisit, value: MemoryLegacySessionView) {
+    control.render(legacyMemoryControls(value));
+    if (!value.canSave) return;
+    const { automatic } = value;
+    const signal = owner.life.signal;
+    bindSave(owner, control.main, async () => {
       const next = await request<MemoryLegacySessionView>(
-        pathname,
+        owner.path,
         "PATCH",
-        { revision: automatic.revision, enabled: !running },
+        { revision: automatic.revision, enabled: !automatic.enabled || automatic.paused },
         requestSignal(signal),
       );
-      if (!signal.aborted) renderLegacy(next, pathname, signal);
+      if (!signal.aborted) renderLegacy(owner, next);
     });
   }
-  function renderManaged(view: MemorySessionSummary, pathname: string, signal: AbortSignal) {
-    const { policy, source, backfill } = view;
+
+  function renderManaged(owner: MemoryVisit, value: MemorySessionSummary) {
+    const { policy, source, backfill } = value;
     const write = source.write ?? policy.write;
-    const recall = source.recall ?? policy.recall;
     const pending = backfill.task?.state === "queued" || backfill.task?.state === "running";
-    const [label, description, tone]: [MessageId, MessageId?, ("active" | "paused")?] = source.paused
-      ? ["sessions.memoryInspectorPaused", "sessions.memoryPausedHint", "paused"]
-      : !write && !recall
-        ? ["sessions.memoryInspectorOff", "sessions.memoryInspectorOffHint"]
-        : !write
-          ? ["sessions.memoryInspectorRecallOnly", "sessions.memoryInspectorOffHint", "active"]
-          : pending
-            ? ["sessions.memoryInspectorPending", undefined, "active"]
-            : view.contributed
-              ? ["sessions.memoryInspectorOn", undefined, "active"]
-              : [
-                  "sessions.memoryInspectorEmpty",
-                  backfill.availability === "boundaryUnavailable" ? "sessions.memoryBackfillBoundary" : undefined,
-                  "active",
-                ];
-    const awaitingOrganizer = write && !source.paused && !policy.model?.enabled;
-    paint(
-      awaitingOrganizer ? "sessions.memoryOrganizerOff" : label,
-      awaitingOrganizer ? "sessions.memoryOrganizerHint" : description,
-      tone,
-    );
-    showCounts(view.contributed, view.recalled);
-    if (!source.paused && !write) {
-      button(main, "sessions.memoryEnableAction", "play");
-      perform(main, signal, async () => {
-        const next = await request<MemorySourcePolicy>(
-          pathname + "/memory-policy",
-          "PATCH",
-          { revision: source.revision, write: true },
-          requestSignal(signal),
-        );
-        if (!signal.aborted) renderManaged({ ...view, source: next }, pathname, signal);
-      });
-      if (view.contributed || view.recalled) button(secondary, "sessions.memoryView", "list", "memory-details");
-    } else {
-      const history = write && !source.paused && !pending && !view.contributed && backfill.availability === "available";
-      button(
-        main,
-        history ? "sessions.memoryBackfill" : "sessions.memoryView",
-        history ? "clock" : "list",
-        history ? "memory-history" : "memory-details",
+    const enabling = !source.paused && !write;
+    const signal = owner.life.signal;
+    control.render(managedMemoryControls(value, write, pending));
+    bindSave(owner, enabling ? control.main : control.secondary, async () => {
+      const next = await request<MemorySourcePolicy>(
+        owner.path + "/memory-policy",
+        "PATCH",
+        { revision: source.revision, ...(enabling ? { write: true } : { paused: !source.paused }) },
+        requestSignal(signal),
       );
-      button(
-        secondary,
-        source.paused ? "sessions.memoryResume" : "sessions.memoryPause",
-        source.paused ? "play" : "pause",
-      );
-      perform(secondary, signal, async () => {
-        const next = await request<MemorySourcePolicy>(
-          pathname + "/memory-policy",
-          "PATCH",
-          { revision: source.revision, paused: !source.paused },
-          requestSignal(signal),
-        );
-        if (!signal.aborted) renderManaged({ ...view, source: next }, pathname, signal);
-      });
-    }
-    button(settings, "sessions.memorySettings", "slidersHorizontal", "memory-settings");
-    if (!source.paused && pending) polling = window.setTimeout(refresh, 2000);
+      if (!signal.aborted) renderManaged(owner, { ...value, source: next });
+    });
+    stopPolling();
+    if (!source.paused && pending)
+      polling = window.setTimeout(() => {
+        if (!signal.aborted) void refresh();
+      }, 2000);
   }
-  const requestSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(15000)]);
-  async function refresh() {
-    if (!id || !cancellation || reading || saving || (scope !== "legacy" && scope !== "managed")) return;
-    window.clearTimeout(polling);
-    const { signal } = cancellation;
-    reading = true;
+
+  async function refresh(retry = false) {
+    const owner = visit;
+    if (!owner || !owner.flight.beginRead(retry)) return;
+    stopPolling();
+    const signal = owner.life.signal;
+    const current = () => !signal.aborted && owner.flight.acceptsRead;
     try {
-      if (scope === "legacy") {
-        const pathname = legacyMemoryPath + encodeURIComponent(id);
-        const view = await request<MemoryLegacySessionView>(pathname, "GET", undefined, requestSignal(signal));
-        if (!signal.aborted) renderLegacy(view, pathname, signal);
+      if (owner.kind === "legacy") {
+        const value = await request<MemoryLegacySessionView>(owner.path, "GET", undefined, requestSignal(signal));
+        if (current()) renderLegacy(owner, value);
       } else {
-        const pathname = conversationsPath + "/" + encodeURIComponent(id);
-        const view = await request<MemorySessionSummary>(
-          pathname + "/memory-summary",
+        const value = await request<MemorySessionSummary>(
+          owner.path + "/memory-summary",
           "GET",
           undefined,
           requestSignal(signal),
         );
-        if (!signal.aborted && !saving) renderManaged(view, pathname, signal);
+        if (current()) renderManaged(owner, value);
       }
     } catch (error) {
-      if (!signal.aborted && !saving) showError(error);
+      if (current()) control.error(error, () => void refresh(true));
     } finally {
-      if (!signal.aborted) reading = false;
+      if (!signal.aborted && owner.flight.finishRead()) void refresh();
     }
   }
 
-  function update(nextId: string | null, nextScope?: MemoryScope, nextRun = "") {
-    if (id === nextId && scope === nextScope) {
-      if (runStatus !== nextRun && (nextScope === "managed" || nextScope === "legacy")) void refresh();
+  function update(nextId: string | null, nextScope?: MemoryScope, nextRun = "", nextProject?: string) {
+    if (id === nextId && scope === nextScope && project === nextProject) {
+      const transitioned = runStatus !== nextRun;
       runStatus = nextRun;
+      if (transitioned) void refresh();
       return;
     }
     id = nextId;
     scope = nextScope;
+    project = nextProject;
     runStatus = nextRun;
-    cancellation?.abort();
-    cancellation = undefined;
-    window.clearTimeout(polling);
-    reading = saving = false;
-    host.hidden = !id;
+    visit?.life.abort();
+    visit = undefined;
+    stopPolling();
+    control.setVisible(Boolean(id));
     if (!id) return;
     if (scope === "private") {
-      paint("sessions.memoryModePrivate", "sessions.memoryPrivateHint");
+      control.render({ label: "sessions.memoryModePrivate", description: "sessions.memoryPrivateHint" });
     } else if (scope === "unbound") {
-      paint("sessions.memoryInspectorUnbound", "sessions.memoryInspectorUnboundHint");
-      button(main, "projects.linkSessionToProject", "link", "project");
-    } else {
-      paint("common.pageLoading");
-      cancellation = new AbortController();
+      control.render({
+        label: "sessions.memoryInspectorUnbound",
+        description: "sessions.memoryInspectorUnboundHint",
+        main: { label: "projects.linkSessionToProject", icon: "link", action: "project" },
+      });
+    } else if (scope === "legacy" || scope === "managed") {
+      control.render({ label: "common.pageLoading" });
+      visit = {
+        kind: scope,
+        path: (scope === "legacy" ? legacyMemoryPath : conversationsPath + "/") + encodeURIComponent(id),
+        life: new AbortController(),
+        flight: new SessionMemoryFlight(),
+      };
       void refresh();
     }
   }

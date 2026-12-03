@@ -5,7 +5,7 @@ import {
   type SkillWorkspaceMutation,
   type SkillWorkspaceCommand,
   type SkillPinInput,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 import { REQUIRED_LOCALE_CODES } from "../../shared/i18n/locale-policy.js";
 const fail = (): never => {
   throw new SkillWorkspaceError("invalidInput");

@@ -1,7 +1,7 @@
 import { respondPrivateDocumentAsset } from "./private-response.js";
 import type { Route, RouteContext } from "../http/router.js";
 import { respondJson } from "../http/respond.js";
-import { readRequestBytes } from "../request-bytes.js";
+import { readRequestBytes } from "../security/request-bytes.js";
 import { documentRouteProtection as protect } from "./protection.js";
 import { text } from "./validation.js";
 import { MAX_ASSET_BYTES } from "./image-decoder.js";

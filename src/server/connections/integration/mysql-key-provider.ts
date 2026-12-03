@@ -1,7 +1,7 @@
 import { access } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { CredentialError } from "../credentials/errors.js";
-import { FileCredentialKey, initializeCredentialKey } from "../credentials/file-key.js";
+import { CredentialError } from "../../security/crypto/errors.js";
+import { FileCredentialKey, initializeCredentialKey } from "../../security/crypto/file-key.js";
 import type { CredentialKeyProvider } from "../credentials/ports.js";
 import type { ConnectionPersistence } from "../persistence.js";
 /** Key initialization and the encrypted-record absence check share the publication fence. Existing ciphertext can never cause a replacement key. */

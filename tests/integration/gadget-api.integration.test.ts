@@ -5,7 +5,7 @@ import { GadgetStore } from "../../src/server/gadget/store.js";
 import { GadgetWorkspaceService } from "../../src/server/gadget/service.js";
 import { gadgetRoutes } from "../../src/server/gadget/routes.js";
 import { createRouter } from "../../src/server/http/router.js";
-import { registerSystemGadgets } from "../../src/gadget/system/server.js";
+import { registerSystemGadgets } from "../../src/gadget/system/server/registry.js";
 import { GadgetClient } from "../../src/gadget/sdk/client.js";
 import { randomUUID } from "node:crypto";
 test("the public gadget API and SDK preserve owner boundaries, revisions, replay and registered-service authorization", async () => {

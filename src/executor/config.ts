@@ -1,17 +1,10 @@
 import { BuildError } from "../shared/builds/validation.js";
-import type { BuildEngine } from "../shared/builds/contracts.js";
-export type PullPolicy = "always" | "if-not-present" | "never";
-export interface ImageSelection {
-  reference: string;
-  pullPolicy: PullPolicy;
-}
-export interface ExecutorConfig {
+import type { DockerWorkerConfig } from "./docker/driver.js";
+import type { PullPolicy } from "./docker/images.js";
+export type { ImageSelection, PullPolicy } from "./docker/images.js";
+export interface ExecutorConfig extends DockerWorkerConfig {
   stateRoot: string;
   tokenFile: string;
-  dockerSocket: string;
-  registryConfigFile?: string;
-  images: Record<BuildEngine, ImageSelection>;
-  timeoutMs: number;
   port: number;
 }
 export function imageReference(value: string): string {

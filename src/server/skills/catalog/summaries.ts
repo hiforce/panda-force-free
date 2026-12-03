@@ -1,3 +1,4 @@
+import { regionalBuiltinSkillCatalogs } from "../../../shared/i18n/builtin-skill-catalogs.js";
 import type { SkillCatalog } from "./service.js";
 import type { CreationSkillSelection } from "../../../shared/creation/contracts.js";
 import type { SessionSkillSummary } from "../../../shared/session-skills.js";
@@ -20,7 +21,9 @@ export function createSkillSummaryReader(catalog: Pick<SkillCatalog, "detail">) 
                 pack?.digest === selection.digest
                   ? pack.manifest.skills.find((entry) => entry.id === selection.id)
                   : undefined;
-              return pack && definition ? skillDisplayDefinition(pack, definition).name : { en: selection.id };
+              return pack && definition
+                ? skillDisplayDefinition(pack, definition, regionalBuiltinSkillCatalogs).name
+                : { en: selection.id };
             } catch {
               return { en: selection.id };
             }

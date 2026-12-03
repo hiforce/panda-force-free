@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { exampleThemePackage } from "../support/theme-package.mjs";
-import { freezeTrustedBuildTheme } from "../../src/shared/builds/trusted-theme.js";
+import { freezeTrustedBuildTheme } from "../../src/shared/build-theme-integration/trusted.js";
 
 const image = process.env.PANDA_FORCE_WORKER_TEST_IMAGE;
 if (!image) throw Error("Set PANDA_FORCE_WORKER_TEST_IMAGE to a verified local worker image.");

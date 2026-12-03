@@ -1,9 +1,17 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { setMessageHtml, messageHtml, messageAttributes } from "../../i18n.js";
-import { codexIcon } from "../../codex-icons.js";
-import { storage, STORAGE_KEYS } from "../../storage.js";
+import { setMessageHtml, messageHtml, messageAttributes } from "../../i18n/index.js";
+import { codexIcon } from "../../core/codex-icons.js";
+import { storage, STORAGE_KEYS } from "../../core/storage.js";
 import { DocumentTreeIndex } from "./tree-model.js";
+
+interface TreeCommands {
+  render(): void;
+  resetSearch(): void;
+  select(id: string): void;
+  openMenu(id: string, trigger: HTMLButtonElement): void;
+  move(id: string): void;
+}
 
 /** View preferences and focus are local. Metadata comes only from the navigation session. */
 export class DocumentTreeView {
@@ -54,6 +62,53 @@ export class DocumentTreeView {
   reveal(index: DocumentTreeIndex, id: string) {
     for (const node of index.ancestors(id).slice(0, -1)) this.expanded.add(node.documentId);
     this.persist();
+  }
+  handleClick(trigger: HTMLButtonElement, commands: TreeCommands): boolean {
+    const action = trigger.dataset.treeAction;
+    if (!action) return false;
+    const id = trigger.closest<HTMLElement>("[data-tree-id]")?.dataset.treeId;
+    if (action === "toggle" && id) {
+      this.expand(id, !this.expanded.has(id));
+      commands.render();
+    } else if (action === "root") {
+      this.query = "";
+      commands.resetSearch();
+      commands.render();
+    } else if (action === "select" && id) commands.select(id);
+    else if (action === "menu" && id) commands.openMenu(id, trigger);
+    else if (action === "move" && id) commands.move(id);
+    return true;
+  }
+  handleKey(event: KeyboardEvent, root: HTMLElement, index: DocumentTreeIndex, render: () => void) {
+    if (event.isComposing || !(event.target as Element).closest(".document-tree-title")) return;
+    const row = (event.target as Element).closest<HTMLElement>("[data-tree-id]"),
+      id = row?.dataset.treeId;
+    if (!id) return;
+    const rows = index.visible(this.expanded, this.query),
+      at = rows.findIndex((entry) => entry.node.documentId === id);
+    let next = "";
+    if (event.key === "ArrowDown") next = rows[at + 1]?.node.documentId || id;
+    if (event.key === "ArrowUp") next = rows[at - 1]?.node.documentId || id;
+    if (event.key === "Home") next = rows[0]?.node.documentId || id;
+    if (event.key === "End") next = rows.at(-1)?.node.documentId || id;
+    if (event.key === "ArrowRight") {
+      if (!this.expanded.has(id)) {
+        this.expand(id);
+        render();
+      } else next = index.children.get(id)?.[0]?.documentId || id;
+    }
+    if (event.key === "ArrowLeft") {
+      if (this.expanded.has(id)) {
+        this.expand(id, false);
+        render();
+      } else next = index.byId.get(id)?.parentId || id;
+    }
+    if (["ArrowDown", "ArrowUp", "Home", "End", "ArrowRight", "ArrowLeft"].includes(event.key)) event.preventDefault();
+    if (next)
+      [...root.querySelectorAll<HTMLElement>("[data-tree-id]")]
+        .find((node) => node.dataset.treeId === next)
+        ?.querySelector<HTMLButtonElement>(".document-tree-title")
+        ?.focus({ preventScroll: false });
   }
   private persist() {
     if (this.key) storage.setSessionJson(this.key, [...this.expanded].slice(0, 5000));

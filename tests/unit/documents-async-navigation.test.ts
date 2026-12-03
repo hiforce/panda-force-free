@@ -7,13 +7,13 @@ import type { DocumentTreePlacement } from "../../src/shared/documents/navigatio
 
 test("native document registration preserves sorted sibling positions when tombstone reads complete at different speeds", async () => {
   const inserted: DocumentTreePlacement[] = [],
-    space = { id: "space" },
+    space = { id: "space", projectId: "project" },
     documents = [
       { id: "first", path: "a.md" },
       { id: "second", path: "b.md" },
     ];
   const repository = {
-    transaction: async (work: () => Promise<unknown>) => work(),
+    reconcileTransaction: async (_projectId: string, work: () => Promise<unknown>) => work(),
     version: async () => 1,
     rows: async () => [],
     unregistered: async () => documents,

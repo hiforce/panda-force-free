@@ -107,6 +107,41 @@ test("selected portable installs retain file-backed identities, receipts and dis
   }
 });
 
+test("an immutable conflict rolls back earlier selections and the registry receipt", async () => {
+  const f = await fixture();
+  try {
+    const { store } = f.services();
+    const upload = await PortableTemplateSource.read(fixtureBytes(await portableFixture()), "templates.json");
+    const [existing, newcomer] = upload.library.templates;
+    store.install([existing!], upload.origin, {
+      actor: "owner",
+      operationId: randomUUID(),
+      request: "first",
+      expectedRevision: 0,
+      now: 1,
+    });
+    const before = store.snapshot();
+    const mutation = {
+      actor: "owner",
+      operationId: randomUUID(),
+      request: "mixed",
+      expectedRevision: before.revision,
+      now: 2,
+    };
+    const conflict = { ...existing!, digest: "f".repeat(64) };
+    expect(() => store.install([newcomer!, conflict], upload.origin, mutation)).toThrow("immutableVersion");
+    expect(store.snapshot()).toEqual(before);
+    expect(store.replay(mutation.actor, mutation.operationId, mutation.request)).toBeNull();
+    f.db
+      .query("INSERT INTO portable_template_operations VALUES(?,?,?,?,?)")
+      .run(mutation.actor, mutation.operationId, mutation.request, "false", mutation.now);
+    const stale = { ...mutation, expectedRevision: before.revision + 1 };
+    expect(() => store.install([newcomer!], upload.origin, stale)).toThrow("registryConflict");
+  } finally {
+    await f.dispose();
+  }
+});
+
 test("review binds the exact selection and immutable content, and updates cannot reactivate a retained version", async () => {
   const f = await fixture();
   try {

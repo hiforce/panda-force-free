@@ -17,8 +17,9 @@ import { SQLiteLocalUsers } from "../../src/server/auth/users/sqlite.js";
 import { MySQLLocalUsers } from "../../src/server/auth/users/mysql.js";
 import { LocalAccounts, localAdministratorIdentity } from "../../src/server/auth/users/service.js";
 import { MemberInvitations } from "../../src/server/auth/users/invitations.js";
-import { CredentialCipher } from "../../src/server/connections/credentials/cipher.js";
+import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 import { publicationOwner } from "../../src/server/connections/integration/identity.js";
+import { createRuntimeAuthority } from "../../src/server/application/runtime-authority.js";
 
 test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
   "local users migrate with pending delivery; CAS and credential revocation agree across MySQL instances",
@@ -80,6 +81,10 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       try {
         const session = (await accounts.login("member@example.com", "Member-password-123"))!;
         expect((await other.authenticate(session.token))!.id).toBe(user.id);
+        const authority = createRuntimeAuthority(auth, other, (context) => publicationOwner(auth, context));
+        const memberOwner = session.identity.owner;
+        expect(await authority.forStoredOwner(ownerId)).toEqual({ owner: ownerId, administrator: true });
+        expect(await authority.forStoredOwner(memberOwner)).toEqual({ owner: memberOwner, administrator: false });
         const challengeId = randomUUID();
         await delivery.reset((await repository.get(user.id))!, challengeId, "en", { verificationCode: true });
         expect((await second.findChallenge(challengeId))!.id).toBe(user.id);
@@ -96,6 +101,12 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         ]);
         expect(competing.filter((x) => x.status === "fulfilled")).toHaveLength(1);
         expect(await other.authenticate(session.token)).toBeNull();
+        const updated = (await repository.get(user.id))!;
+        if (updated.enabled) {
+          expect(await authority.forStoredOwner(memberOwner)).toEqual({ owner: memberOwner, administrator: true });
+          await accounts.update(user.id, { revision: updated.revision, enabled: false });
+        }
+        expect(await authority.forStoredOwner(memberOwner)).toBeNull();
         const settings = await repository.settings();
         await repository.saveSettings({ ...settings, revision: settings.revision + 1 }, settings.revision);
         await expect(

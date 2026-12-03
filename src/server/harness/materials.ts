@@ -5,11 +5,11 @@ import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { HarnessError, type HarnessAttachment, type HarnessConversation } from "../../shared/harness/contracts.js";
 import type { MemoryImagePreview } from "../../shared/project-memory/contracts.js";
 import sharp from "sharp";
-import type { CreationMaterialPort } from "../creation/materials.js";
 import type { HarnessPrompt } from "./ports.js";
 import type { HarnessPrincipal } from "./registry.js";
 import { ensureAttachmentWorkspace } from "../workspace/attachment-workspace.js";
-import { attachmentImageType, ATTACHMENT_MAX_BYTES } from "../workspace/attachments.js";
+import { rasterImageType } from "../security/raster-image.js";
+import { ATTACHMENT_MAX_BYTES } from "../workspace/attachments.js";
 const digest = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 /** Engine-neutral material resolution reuses owned upload authorization and stages only explicitly selected bytes. */
 export class HarnessMaterials {
@@ -17,7 +17,7 @@ export class HarnessMaterials {
     private readonly options: {
       roots: readonly string[];
       allows(path: string): boolean;
-      materials(): CreationMaterialPort;
+      owned(owner: string, id: string): Promise<{ id: string; name: string; bytes: Uint8Array } | undefined>;
       remote?(url: string): Promise<{ bytes: Uint8Array; canonicalUrl: string }>;
     },
   ) {}
@@ -31,10 +31,9 @@ export class HarnessMaterials {
     for (const id of ids) {
       let bytes: Uint8Array, name: string, url: string | undefined;
       if (id.startsWith("material:")) {
-        const port = this.options.materials(),
-          material = (await port.prepare(principal.owner, [{ materialId: id.slice(9) }]))[0];
-        if (!material || !port.readOriginal) throw new HarnessError("notFound", 404);
-        bytes = await port.readOriginal(principal.owner, material);
+        const material = await this.options.owned(principal.owner, id.slice(9));
+        if (!material) throw new HarnessError("notFound", 404);
+        bytes = material.bytes;
         name = material.name;
         url = `/api/chat-materials/original?id=${encodeURIComponent(material.id)}`;
       } else if (/^https:\/\//.test(id) && this.options.remote) {
@@ -94,7 +93,7 @@ export class HarnessMaterials {
           await existing.close();
         }
       }
-      const mimeType = attachmentImageType(Buffer.from(bytes)) || "application/octet-stream";
+      const mimeType = rasterImageType(Buffer.from(bytes)) || "application/octet-stream";
       result.push({
         id,
         name,
@@ -130,7 +129,7 @@ export class HarnessMaterials {
       if (!metadata.isFile() || metadata.size !== attachment.bytes) return;
       const buffer = await file.readFile();
       if (
-        !attachmentImageType(buffer) ||
+        !rasterImageType(buffer) ||
         buffer.length !== attachment.bytes ||
         !attachment.checksum ||
         attachment.checksum !== digest(buffer)

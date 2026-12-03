@@ -1,6 +1,6 @@
 import { errorCode, errorStatus } from "../../shared/errors.js";
-import type { HarnessMetadata } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { RecordStore } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import { memoryResolutionKey, resolvedConflictKind } from "./conflict-worker.js";
 import type { MemoryReader as Reader, ProjectMemoryEvidence } from "./evidence.js";
 import { describeMemory } from "./projection.js";
@@ -17,7 +17,7 @@ import type { MemorySourceAccess } from "./source-access.js";
 import { ProjectTeamMemory, type TeamProof } from "./team.js";
 
 export function createProjectTeamMemory(
-  metadata: HarnessMetadata,
+  metadata: RecordStore,
   evidence: ProjectMemoryEvidence,
   sources: MemorySourceAccess,
 ) {

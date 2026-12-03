@@ -1,6 +1,6 @@
-import { staticAssetUrl } from "../static-assets.js";
+import { staticAssetUrl } from "../core/static-assets.js";
 import { coverIllustration, skillCoverKinds, skillCoverVariants, type SkillCoverKind } from "./cover-artwork.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { localizedText } from "../../shared/presentation/localized.js";

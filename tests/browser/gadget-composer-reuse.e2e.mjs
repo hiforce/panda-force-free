@@ -52,10 +52,14 @@ try {
       let optionsReads = 0,
         submissions = 0;
       page.on("request", (request) => {
-        if (request.url().includes("/document-creations/options")) optionsReads++;
+        if (new URL(request.url()).pathname === "/api/document-creations/options") optionsReads++;
         if (request.method() === "POST" && /\/document-creations$/.test(new URL(request.url()).pathname)) submissions++;
       });
       const navigate = async (route) => {
+        if (width < 768 && new URL(page.url()).pathname === "/project") {
+          await page.locator(".project-breadcrumb a:visible").click();
+          await page.waitForURL("**/projects");
+        }
         const bottom = page.locator(`.workbench-mobile-nav [data-route="${route}"]`);
         if (await bottom.isVisible()) {
           await bottom.click();
@@ -78,6 +82,11 @@ try {
         await picker.locator("[data-skill-id=software-prd]").click();
         await picker.locator("footer [data-skill-browser-close]").click();
         await page.locator("[data-selected-skill=software-prd] .template-cover").waitFor();
+      };
+      const openProjectComposer = async () => {
+        await page.locator('[data-creative-grid][aria-busy="false"]:visible').waitFor();
+        await page.locator(".project-create-menu summary:visible").click();
+        await page.locator(".project-create-menu[open] [data-project-compose]:visible").click();
       };
       const shape = () =>
         root
@@ -143,6 +152,7 @@ try {
       await navigate("projects");
       await page.locator(`.project-directory-main[href="/project?id=${project.id}"]`).click();
       await page.waitForURL("**/project?id=" + project.id);
+      await openProjectComposer();
       await page.locator("[data-selected-skill=software-prd] .template-cover").waitFor();
       assert.equal(await page.locator("#conversationProjectPicker").isVisible(), false);
       assert.equal(await root.count(), 1);
@@ -158,6 +168,7 @@ try {
         await page.locator("#prompt").waitFor();
         await navigate("projects");
         await page.locator(`.project-directory-main[href="/project?id=${project.id}"]`).click();
+        await openProjectComposer();
         await prompt.waitFor();
         await page.waitForTimeout(100);
         assert.equal(new URL(page.url()).pathname, "/project");

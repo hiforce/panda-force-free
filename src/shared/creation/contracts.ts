@@ -1,5 +1,13 @@
 import type { EngineQuestion } from "../engine/questions.js";
-import type { SkillCapability } from "../skills/contracts.js";
+import type {
+  SkillCapability,
+  SkillSelection as CreationSkillSelection,
+  SkillSelectionSummary as CreationSkillSummary,
+} from "../skills/contracts.js";
+export type {
+  SkillSelection as CreationSkillSelection,
+  SkillSelectionSummary as CreationSkillSummary,
+} from "../skills/contracts.js";
 import type { ComposerAttachment } from "../data-contracts.js";
 import type { TokenUsage } from "../engine/types.js";
 
@@ -20,17 +28,6 @@ export interface CreationMaterial {
   name: string;
   kind: "image" | "file";
   digest: string;
-}
-export interface CreationSkillSelection {
-  packageId: string;
-  version: string;
-  digest: string;
-  id: string;
-  parameters: Readonly<Record<string, string | number | boolean>>;
-}
-export interface CreationSkillSummary {
-  selection: CreationSkillSelection;
-  name: Readonly<Record<string, string>>;
 }
 export interface CreationRequest {
   id: string;

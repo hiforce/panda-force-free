@@ -1,7 +1,12 @@
 import type { SQL } from "bun";
 import { Database } from "bun:sqlite";
 import { openSync, closeSync, unlinkSync } from "node:fs";
-import { migrateSQLiteModule, type MigrationProgress, type MigrationTable } from "../../database/data-migration.js";
+import {
+  migrateSQLiteModule,
+  type MigrationProgress,
+  type MigrationTable,
+  type MigrationValue,
+} from "../../database/data-migration.js";
 import { creationMySQLModels } from "../../database/modules/creation.js";
 import { creationLedgerNamespace } from "./mysql.js";
 
@@ -25,8 +30,8 @@ export const creationSQLiteMappings: readonly MigrationTable[] = [
       sourceKeys: keys,
       targetKeys: keys,
       numericColumns: model.columns.filter((c) => c.type === "bigint").map((c) => c.name),
-      project: (r: Record<string, any>) =>
-        columns.map((c) => (c === "pendingTaskId" ? (r.state === "pending" ? r.taskId : null) : r[c])),
+      project: (r: Record<string, MigrationValue>) =>
+        columns.map((c) => (c === "pendingTaskId" ? (r.state === "pending" ? r.taskId! : null) : r[c]!)),
     };
   }),
 ];
@@ -74,11 +79,11 @@ export function consolidateCreationSnapshots(
                   `INSERT INTO ${table}(namespace,${columns.map((c) => '"' + c + '"').join(",")}) VALUES(${["?", ...columns.map(() => "?")].join(",")})`,
                 );
               for (const row of source
-                .query<Record<string, any>, []>(
+                .query<Record<string, MigrationValue>, []>(
                   `SELECT ${columns.map((c) => '"' + c + '"').join(",")} FROM ${table} ORDER BY rowid`,
                 )
                 .iterate())
-                insert.run(ledger.namespace, ...columns.map((c) => row[c]));
+                insert.run(ledger.namespace, ...columns.map((c) => row[c]!));
             }
           })();
         } finally {

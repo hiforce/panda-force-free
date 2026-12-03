@@ -2165,6 +2165,7 @@ export interface MessageParameters {
   "database.migrationRecordTooLarge": {  };
   "database.migrationSourceChanged": {  };
   "database.migrationTargetAlreadyOwned": {  };
+  "database.migrationTargetChanged": {  };
   "database.migrationVerificationFailed": {  };
   "database.moduleBots": {  };
   "database.moduleBuilds": {  };
@@ -2741,6 +2742,7 @@ export interface MessageParameters {
   "errors.invalidProjectDetails": {  };
   "errors.invalidSessionSelection": {  };
   "errors.messageNotSentConnectionInterrupted": {  };
+  "errors.messageNotSentPreparationTimeout": {  };
   "errors.methodNotAllowed": {  };
   "errors.modelLoadTimedOut": {  };
   "errors.projectNotFound": {  };
@@ -2765,6 +2767,7 @@ export interface MessageParameters {
   "files.loading": {  };
   "files.moreFilesAreHiddenSearchToFindThem": {  };
   "files.onlyTheFirst20000LinesAreShown": {  };
+  "files.previewTimedOut": {  };
   "files.readOnly": {  };
   "files.syntaxHighlightingWasDisabledForThisLargeFileToKeep": {  };
   "files.thisFileIsTooLargeToPreview": {  };
@@ -2902,6 +2905,9 @@ export interface MessageParameters {
   "harness.checking": {  };
   "harness.connecting": {  };
   "harness.connectionHint": {  };
+  "harness.creationPending": {  };
+  "harness.creationRecoveryUnavailable": {  };
+  "harness.creationResultUnavailable": {  };
   "harness.default": {  };
   "harness.defaultHint": {  };
   "harness.effort": {  };
@@ -2912,6 +2918,8 @@ export interface MessageParameters {
   "harness.errorCapabilityUnavailable": {  };
   "harness.errorConflict": {  };
   "harness.errorContextTooLarge": {  };
+  "harness.errorCreationAccountChanged": {  };
+  "harness.errorCreationRequestConflict": {  };
   "harness.errorDeliveryUncertain": {  };
   "harness.errorForbidden": {  };
   "harness.errorHistoryCorrupt": {  };
@@ -2919,6 +2927,7 @@ export interface MessageParameters {
   "harness.errorInvalidProtocol": {  };
   "harness.errorLeaseLost": {  };
   "harness.errorNotFound": {  };
+  "harness.errorSwitchWorkspaceUnavailable": { "path": string; "runtime": string };
   "harness.errorTimeout": {  };
   "harness.errorUnavailable": {  };
   "harness.errorWorkspaceUnavailable": {  };
@@ -2965,6 +2974,7 @@ export interface MessageParameters {
   "harness.removed": {  };
   "harness.removeDefaultHint": {  };
   "harness.responding": {  };
+  "harness.retryCreation": {  };
   "harness.save": {  };
   "harness.saved": {  };
   "harness.select": {  };
@@ -4571,6 +4581,7 @@ export interface MessageParameters {
   "social.waiting": {  };
   "social.waitingHint": {  };
   "sources.acquiring": {  };
+  "sources.autoRefreshPaused": {  };
   "sources.cancel": {  };
   "sources.cancelled": {  };
   "sources.capturedOrigin": {  };

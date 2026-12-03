@@ -1,20 +1,20 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SourceSnapshotDescriptor } from "../../shared/packages/sources/snapshot.js";
 import type { TemplateSourceInspection } from "../../shared/templates/sources/contracts.js";
-import { setMessageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, errorText } from "../i18n/index.js";
 import { sourceInspection, sourceFileRows } from "./views.js";
-import { createCandidateImports } from "./candidate-imports.js";
-
-import { PluginApiError } from "../plugins/api.js";
+import type { CandidateImports, CandidateImportSource, MountCandidateImports } from "../contracts/source-import.js";
+import { requireElement } from "../core/dom.js";
+import { SourceApiError } from "./api.js";
 
 /** File pagination appends into its own list and preserves the surrounding dialog and inputs. */
-export function createSourceInspection(t: Translate, host: HTMLElement, changed: () => void) {
+export function createSourceInspection(t: Translate, host: HTMLElement, mountCandidates: MountCandidateImports) {
   let source: SourceSnapshotDescriptor | null = null,
     shown = 0,
-    reference: { id: string; sha256: string } | null = null,
+    reference: CandidateImportSource | null = null,
     candidates: TemplateSourceInspection["candidates"] = [],
     importable: TemplateSourceInspection["importableKinds"] = [],
-    imports: ReturnType<typeof createCandidateImports> | null = null;
+    imports: CandidateImports | null = null;
   function more() {
     if (!source) return;
     const rows = document.createElement("ul"),
@@ -36,12 +36,12 @@ export function createSourceInspection(t: Translate, host: HTMLElement, changed:
     const candidate = candidates[Number(button.dataset.sourceChoose)];
     if (!candidate || !importable.includes(candidate.kind)) return;
     const active = imports;
-    void Promise.resolve(active.choose(reference, candidate)).catch((error) => {
+    void active.choose(reference, candidate).catch((error) => {
       if (active !== imports) return;
       const node = document.createElement("p");
       node.dataset.error = "true";
       node.textContent = errorText(
-        error instanceof PluginApiError ? error.payload : null,
+        error instanceof SourceApiError ? error.payload : null,
         t,
         "sources.stageUnavailable",
       );
@@ -58,7 +58,11 @@ export function createSourceInspection(t: Translate, host: HTMLElement, changed:
       shown = 0;
       setMessageHtml(host, sourceInspection(t, value));
       host.hidden = false;
-      imports = createCandidateImports(t, host, changed);
+      imports = mountCandidates({
+        portable: requireElement("[data-source-template-review]", host),
+        native: requireElement("[data-source-native-review]", host),
+        office: requireElement("[data-source-office-review]", host),
+      });
       more();
     },
     loading() {

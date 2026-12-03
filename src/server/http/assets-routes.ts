@@ -1,5 +1,5 @@
 import { extname, resolve } from "node:path";
-import { resolveSafeRegularFile } from "../path-utils.js";
+import { resolveSafeRegularFile } from "../security/path-utils.js";
 import type { Route } from "./router.js";
 import { streamResponseFile } from "./file-stream.js";
 

@@ -1,29 +1,39 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createAppFixture } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 
 test("editorial HTTP protects source review, survives retries/restart and never authorizes publication", async () => {
   const app = await createAppFixture();
+  const http = authenticatedHttp(app.base);
   const call = async (path: string, method = "GET", body?: unknown, headers = {}) => {
     const response =
       path === "/api/projects" && method === "POST"
         ? Response.json(app.legacyProject(body), { status: 201 })
-        : await fetch(app.base + path, {
-            method,
-            headers: { ...app.headers, "content-type": "application/json", ...headers },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          });
+        : await http.request(path, body, method, { origin: app.base, ...headers });
     return { status: response.status, body: await response.json() };
   };
   try {
     expect((await fetch(app.base + "/api/document-editorial?document=missing")).status).toBe(401);
+    const login = await call("/api/auth/login", "POST", { username: "fixture-owner", password: "visibility-test" });
+    expect(login.status).toBeLessThan(300);
+    if (login.body.migrationRequired)
+      expect((await call("/api/auth/setup", "POST", { username: "fixture-owner" })).status).toBeLessThan(300);
+    const database = await http.json<{ initialChoiceRequired: boolean }>("/api/system/database");
+    if (database.initialChoiceRequired)
+      expect((await call("/api/system/database/selection", "POST", { driver: "sqlite" })).status).toBeLessThan(300);
     const catalog = (await call("/api/projects")).body;
     const project = (
       await call("/api/projects", "POST", { code: "editorial", name: "Editorial", revision: catalog.revision })
-    ).body.projects[0];
-    const source = (
-      await call("/api/project-documents", "POST", { projectId: project.id, title: "Original", locale: "en" })
-    ).body;
+    ).body.projects.find((item: { code: string }) => item.code === "editorial");
+    expect(project).toBeDefined();
+    const created = await call("/api/project-documents", "POST", {
+      projectId: project.id,
+      title: "Original",
+      locale: "en",
+    });
+    expect(created.status).toBe(201);
+    const source = created.body;
     const body = {
       schema: 1,
       format: "richtext",

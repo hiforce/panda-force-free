@@ -4,7 +4,7 @@ import {
   buildApprovalModel,
   normalizeApprovalRequest,
   approvalDecisionResponse,
-} from "../../src/shared/codex-surfaces.js";
+} from "../../src/shared/engine/codex-approval.js";
 
 test("asynchronous request authorization finishes before native dispatch and rejects without native side effects", async () => {
   const calls: string[] = [];

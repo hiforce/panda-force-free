@@ -5,7 +5,7 @@ import type { CreationInputs } from "../input.js";
 import type { CreationArtifactWriter, CreationOutputContent, CreationOutputTasks } from "../ports.js";
 import type { CreationWorkspaces } from "../workspaces.js";
 import { richDocumentInput } from "../../documents/rich-codec.js";
-import { attachmentImageType } from "../../workspace/attachments.js";
+import { rasterImageType } from "../../security/raster-image.js";
 import { CreationFileLocations, type CreationLocatedFile } from "./file-locations.js";
 import { CreationAuthoredFileVersions } from "./authored-file-versions.js";
 import { creationDocumentFilename, type CreationFileDirectory } from "./authored-files.js";
@@ -126,7 +126,7 @@ export class CreationWorkspaceOutput implements CreationOutputContent, CreationA
           target.target.document.documentId,
           id,
         ),
-        type = attachmentImageType(Buffer.from(bytes)),
+        type = rasterImageType(Buffer.from(bytes)),
         extension =
           type === "image/png" ? "png" : type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : null;
       if (!extension) throw new CreationError("invalidOutput");

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { createCodexBridge } from "../../src/server/bridge/codex-process.ts";
+import { createCodexBridge } from "../../src/server/engines/codex-process.ts";
 import { createOssAttachmentStorage } from "../../src/server/workspace/oss-attachments.js";
 
 async function waitFor(check: () => any) {

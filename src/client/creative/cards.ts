@@ -3,9 +3,9 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentRecord } from "../../shared/documents/contracts.js";
 import type { CreativeAsset } from "../../shared/creative/assets.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
 import { creativeAssetsApi } from "./assets-api.js";
-import { messageAttributes } from "../i18n.js";
+import { messageAttributes } from "../i18n/index.js";
 
 export type CreativeCard = { kind: "document"; value: DocumentRecord } | { kind: "asset"; value: CreativeAsset };
 export type CreativeFilter = "all" | "document" | "slides" | "web" | "image" | "video" | "file" | "trash";

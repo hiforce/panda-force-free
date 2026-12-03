@@ -17,6 +17,7 @@ test("publication preparation is authenticated, revision-bound and durable witho
   };
   try {
     expect((await fetch(fixture.base + "/api/publication-variants?document=unknown")).status).toBe(401);
+    expect((await call("/api/auth/setup", "POST", { username: "publication-owner" })).status).toBe(200);
     const catalog = (await call("/api/projects")).body;
     const project = (
       await call("/api/projects", "POST", { code: "writing", name: "Writing", revision: catalog.revision })

@@ -8,12 +8,13 @@ import {
   type StorageBrowserEntry,
   type StorageBrowserPage,
 } from "../../shared/workspace-tools/storage-browser.js";
-import { busyIndicator } from "../busy-indicator.js";
-import { codexIcon } from "../codex-icons.js";
-import { requireElement } from "../dom.js";
-import { request } from "../http-client.js";
-import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
-import { storageProviderIcon, storageProviderLabel } from "./storage-editor.js";
+import { busyIndicator } from "../ui/busy-indicator.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { requestJson } from "../core/http-json.js";
+import { isRecord } from "../../shared/records.js";
+import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { storageProviderIcon, storageProviderLabel } from "../storage-connections/providers.js";
 
 const errors = new Set<MessageId>([
   "storageConnections.administrator",
@@ -23,6 +24,10 @@ const errors = new Set<MessageId>([
   "storageBrowser.driveAuthorization",
 ]);
 const text = (value: string) => escapeHtml(value);
+function storageBrowserRequestError(_status: number, payload: unknown) {
+  const detail = isRecord(payload) && isRecord(payload.error) ? payload.error : {};
+  return new Error(typeof detail.messageId === "string" ? detail.messageId : "storageBrowser.unavailable");
+}
 
 export function mountStorageBrowser(root: HTMLElement, connection: string, t: Translate) {
   const msg = (id: MessageId) => messageHtml(id, undefined, t);
@@ -216,15 +221,13 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
     renderList();
     try {
       const search = new URLSearchParams({ connection, folder: id, cursor });
-      const response = await request(storageBrowserApiPath + "?" + search, {
+      const page = await requestJson<StorageBrowserPage>(storageBrowserApiPath, {
         cache: "no-store",
+        query: search,
         signal: AbortSignal.any([requestController.signal, AbortSignal.timeout(35000)]),
+        error: storageBrowserRequestError,
       });
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(errors.has(result.error?.messageId) ? result.error.messageId : "storageBrowser.unavailable");
       if (requestController.signal.aborted) return;
-      const page = result as StorageBrowserPage;
       if (page.provider === "google-drive" && id) page.path = knownPaths.get(id) ?? page.path;
       knownPaths.set(id, page.path);
       if (append && view) {

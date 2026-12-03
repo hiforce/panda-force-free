@@ -1,3 +1,5 @@
+// @ts-check
+
 /** Read a diagnostic field without assuming that a thrown value is an Error. */
 /** @param {unknown} error */
 export function errorMessage(error, fallback = "Unexpected error") {

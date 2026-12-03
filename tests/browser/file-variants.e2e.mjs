@@ -24,7 +24,7 @@ try {
       });
       await app.signIn(context);
       const api = async (path, data, method = data === undefined ? "get" : "post") => {
-        const response = await context.request[method](app.base + path, { data });
+        const response = await context.request[method](app.base + path, { data, headers: { Origin: app.base } });
         assert.ok(response.ok(), path + ": " + response.status() + " " + (await response.text()));
         return response.json();
       };
@@ -61,7 +61,7 @@ try {
             name: "Example.png",
             operationId: crypto.randomUUID(),
           }),
-        { headers: { "content-type": "application/octet-stream" }, data: image },
+        { headers: { Origin: app.base, "content-type": "application/octet-stream" }, data: image },
       );
       assert.ok(uploaded.ok());
       const asset = (await uploaded.json()).asset;

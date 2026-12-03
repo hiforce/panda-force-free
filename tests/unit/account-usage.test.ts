@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { codexRateLimits, quotaWindows, renderQuotaWindows, resetCountdown } from "../../src/client/account-usage.js";
+import {
+  codexRateLimits,
+  quotaWindows,
+  renderQuotaWindows,
+  resetCountdown,
+} from "../../src/client/model-accounts/account-usage.js";
 import { createI18nRuntime } from "../../src/shared/i18n/runtime.js";
 import { serverMessages } from "../../src/shared/i18n/server-catalogs.js";
 const chineseMessages = serverMessages["zh-CN"];
@@ -16,6 +21,8 @@ test("selects the Codex bucket rather than another model quota", () => {
   expect(codexRateLimits({ rateLimits: codex })).toBe(codex);
   expect(codexRateLimits({ rateLimits: { limitId: "other", primary: short } })).toBeNull();
   expect(codexRateLimits({ rateLimitsByLimitId: { other: codex } })).toBeNull();
+  expect(codexRateLimits({ rateLimitsByLimitId: { codex: "invalid" }, rateLimits: codex })).toBe(codex);
+  expect(codexRateLimits({ rateLimits: [] })).toBeNull();
 });
 
 test("matches quota duration even when primary and secondary are reversed", () => {

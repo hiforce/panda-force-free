@@ -1,12 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
+import { publicationDigest, publicationSummaryDigest } from "./variant-content.js";
 import type { ContentVariant } from "../../shared/publishing/content.js";
 import { PublicationError } from "./errors.js";
-import { variantSummary } from "./variant-summary.js";
+import { variantSummary } from "../../shared/publishing/variants.js";
 
-export const publicationDigest = (text: string) => createHash("sha256").update(text).digest("hex");
-export const publicationSummaryDigest = (summary: string, documentId: string, revisionId: string, projectId?: string) =>
-  publicationDigest(JSON.stringify([projectId ?? null, documentId, revisionId, summary]));
 export function migratePublicationVariants(db: Database) {
   db.transaction(() => {
     db.exec(

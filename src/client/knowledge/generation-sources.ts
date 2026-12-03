@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { KnowledgeGenerationSourcePage, KnowledgeGenerationSelection } from "../../shared/knowledge/generation.js";
 import { GENERATION_LIMITS } from "../../shared/knowledge/generation.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { knowledgeRequest, KnowledgeApiError } from "./api.js";
 import { knowledgeRuleSourcesHtml } from "./generation-view.js";
 

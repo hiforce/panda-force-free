@@ -26,6 +26,13 @@ export interface BuildRunArtifacts {
   put(id: string, output: BuildArtifact): Promise<BuildArtifact>;
 }
 
+export interface SiteBuildArtifactStore extends BuildRunArtifacts {
+  read(id: string): Promise<BuildArtifact>;
+  download(id: string): Promise<Uint8Array>;
+  remove(id: string): Promise<void>;
+  sweep(keep: ReadonlySet<string>): Promise<void>;
+}
+
 export interface BuildRunRetention {
   prune(reservedBytes?: number): Promise<void>;
   stop(): void;

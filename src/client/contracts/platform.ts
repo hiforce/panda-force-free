@@ -1,21 +1,12 @@
-import type { SelectedElement } from "../dom-elements.js";
+import type { SelectedElement } from "../core/dom-elements.js";
 import type { LocaleDescriptor } from "../../shared/i18n/contracts.js";
-import type { Translate } from "../../shared/i18n/messages.js";
+import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 
 export type DomLookup = <S extends string>(selector: S, root?: ParentNode | null) => SelectedElement<S>;
-export interface Formatters {
-  list(values: readonly string[], options?: Intl.ListFormatOptions): string;
-  number(value: number, options?: Intl.NumberFormatOptions): string;
-  percent(value: number, options?: Intl.NumberFormatOptions): string;
-  currency(value: number, currency: string, options?: Intl.NumberFormatOptions): string;
-  dateTime(value: number | string | Date, options?: Intl.DateTimeFormatOptions): string;
-  relativeTime(value: number, unit: Intl.RelativeTimeFormatUnit, options?: Intl.RelativeTimeFormatOptions): string;
-  compare(left: string, right: string): number;
-  duration(milliseconds: number): string;
-}
+export type { Formatters } from "../../shared/i18n/contracts.js";
 export interface I18nRuntime {
   readonly t: Translate;
-  readonly format: Formatters;
+  readonly format: import("../../shared/i18n/contracts.js").Formatters;
   readonly preference: string;
   readonly locale: string;
   readonly direction: string;
@@ -47,7 +38,14 @@ export interface RenderBatch {
 }
 export type PreparationStep =
   "interface" | "connection" | "configuration" | "projects" | "sessions" | "models" | "permissions";
+export type PreparationStepStatus = "waiting" | "loading" | "ready" | "error";
+export interface PreparationSnapshot {
+  finished: boolean;
+  dismissed: boolean;
+  steps: readonly { id: PreparationStep; label: MessageId; status: PreparationStepStatus }[];
+}
 export interface WorkspacePreparation {
+  subscribe(listener: (snapshot: PreparationSnapshot) => void): () => void;
   refresh(): void;
   begin(): void;
   start(step: PreparationStep): void;

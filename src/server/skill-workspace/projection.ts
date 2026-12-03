@@ -1,4 +1,4 @@
-import { builtinSkillCategories, isSkillCategory, type SkillWorkspaceSnapshot } from "../../shared/skill-workspace.js";
+import { builtinSkillCategories, isSkillCategory, type SkillWorkspaceSnapshot } from "../../shared/skill-workspace/model.js";
 import { isPublishingTemplate } from "../../shared/templates/domain.js";
 import type { TemplateCatalog } from "../templates/catalog.js";
 

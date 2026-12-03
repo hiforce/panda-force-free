@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { createSampleExecutorHttp } from "../support/site-sample-http.js";
 import { nativeSettings, nativeZipSource } from "../support/native-theme.js";
 import type { SourceStageView } from "../../src/shared/packages/stages/contracts.js";
@@ -18,35 +19,9 @@ test("native samples cross authenticated HTTP, resume after lost executor acknow
         return { PANDA_FORCE_BUILD_EXECUTOR_URL: executor.url, PANDA_FORCE_BUILD_EXECUTOR_TOKEN_FILE: token };
       },
     }),
-    cookies = new Map<string, string>(),
+    client = authenticatedHttp(app.base),
     prefix = "/api/templates/native/samples";
-  async function request(
-    path: string,
-    body?: unknown,
-    method = body === undefined ? "GET" : "POST",
-    headers: Record<string, string> = {},
-  ) {
-    const response = await fetch(app.base + path, {
-      method,
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        "content-type": body instanceof Uint8Array ? "application/octet-stream" : "application/json",
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body: body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body) }),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
-    return response;
-  }
-  async function json<T>(path: string, body?: unknown, method?: string) {
-    const response = await request(path, body, method),
-      data = await response.json();
-    expect(response.status).toBeLessThan(400);
-    return data as T;
-  }
+  const { request, json } = client;
   try {
     expect((await request(prefix)).status).toBe(401);
     await json("/api/auth/login", { username: "fixture-owner", password: "visibility-test" });

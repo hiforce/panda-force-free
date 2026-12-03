@@ -3,10 +3,11 @@ import type { PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
 import type { PluginPackage } from "../../shared/plugins/contracts.js";
 import type { PublicationFormat } from "../../shared/publishing/content.js";
 import { pluginApi, PluginApiError } from "../plugins/api.js";
-import { errorText, setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 
-import { stylePackage, copyChannelTemplate, copySiteTheme, nextPackageDraft, type PublishingStyle } from "./catalog.js";
-import { styleDetail } from "./views.js";
+import type { PublishingStyle } from "../ui/publishing-style-card.js";
+import { stylePackage, copyChannelTemplate, copySiteTheme, nextPackageDraft } from "./catalog.js";
+import { styleDetail, styleFailure, styleNotice } from "./views.js";
 import { channelSamplePreview, siteSamplePreview } from "./preview.js";
 import { styleSample } from "./api.js";
 import { createSiteSampleMonitor } from "../site-samples/controller.js";
@@ -39,26 +40,12 @@ export function createStyleDetail(
     if (previous?.isConnected) previous.focus({ preventScroll: true });
     previous = null;
   }
-  function notice(node: HTMLElement, value: string, failed = false) {
-    const target = node.querySelector<HTMLElement>("[data-style-notice]");
-    if (target) {
-      target.textContent = value;
-      target.dataset.error = String(failed);
-    }
-  }
-  function report(node: HTMLElement, error: unknown) {
-    notice(
-      node,
-      errorText(error instanceof PluginApiError ? error.payload : null, t, "plugins.packageUnavailable"),
-      true,
-    );
-  }
   async function previewSample() {
     if (!selected || !dialog.open) return;
     const style = selected,
       generation = ++previewEpoch;
     const output = dialog.querySelector<HTMLElement>("[data-style-preview]")!;
-    notice(dialog, t("plugins.working"));
+    styleNotice(dialog, t("plugins.working"));
     output.setAttribute("aria-busy", "true");
     try {
       if (style.kind === "site")
@@ -73,9 +60,9 @@ export function createStyleDetail(
         if (generation !== previewEpoch) return;
         channelSamplePreview(output, sample, t);
       }
-      if (generation === previewEpoch) notice(dialog, "");
+      if (generation === previewEpoch) styleNotice(dialog, "");
     } catch (error) {
-      if (generation === previewEpoch) report(dialog, error);
+      if (generation === previewEpoch) styleFailure(dialog, error, t);
     } finally {
       if (generation === previewEpoch) output.setAttribute("aria-busy", "false");
     }
@@ -94,7 +81,7 @@ export function createStyleDetail(
     const style = selected,
       generation = previewEpoch;
     const installed = stylePackage(style, registry());
-    notice(dialog, t("plugins.working"));
+    styleNotice(dialog, t("plugins.working"));
     try {
       const value = installed
         ? await pluginApi.export(installed.id, installed.version)
@@ -122,9 +109,9 @@ export function createStyleDetail(
       link.download = `${value.manifest.id}-${value.manifest.version}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notice(dialog, t("plugins.stylesExported"));
+      styleNotice(dialog, t("plugins.stylesExported"));
     } catch (error) {
-      if (generation === previewEpoch) report(dialog, error);
+      if (generation === previewEpoch) styleFailure(dialog, error, t);
     }
   }
   dialog.addEventListener("cancel", (event) => {

@@ -6,7 +6,7 @@ const dom = new JSDOM(
 );
 Object.assign(globalThis, { window: dom.window, document: dom.window.document });
 const { RichDocumentSurface } = await import("../../src/client/documents/rich-surface.ts");
-const { RuntimeLoadError } = await import("../../src/client/documents/runtime-loader.ts");
+const { RuntimeLoadError } = await import("../../src/client/core/lazy-runtime.ts");
 const { normalizeRichBody } = await import("../../src/shared/documents/rich-body.ts");
 const id = "12345678-1234-1234-1234-123456789abc",
   literal = "<script>window.compromised=true</script> {literal}";

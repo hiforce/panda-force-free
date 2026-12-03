@@ -24,6 +24,8 @@ try {
     await target.goto(fixture.base + "/task/" + id);
     await target.locator("#workspacePreparation").waitFor({ state: "hidden" });
     await target.waitForFunction(() => globalThis.__pandaForceDebug?.state.models.length > 0);
+    const inspector = target.locator("#sessionInspector");
+    if (!(await inspector.isVisible())) await target.locator("#sessionInfoButton").click();
     // Usage data can arrive while another preparation step still hides the workspace.
     await target.locator("#sessionUsageView .session-usage-total strong").waitFor({ state: "visible" });
   };

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { creationAppFixture } from "../support/creation-app.js";
+import { creationFileDocuments } from "../../src/server/creation/integration/file-document-revisions.js";
+import { creationAppFixture, creationAppWithDatabase } from "../support/creation-app.js";
 
 test("registered integrations add user-owned descriptions and links to the common inbox", async () => {
   const owner = "operator:test-user";
@@ -74,6 +75,42 @@ test("registered integrations add user-owned descriptions and links to the commo
     await f.close();
   }
 }, 60000);
+
+for (const backend of ["sqlite", "mysql"] as const)
+  test.skipIf(backend === "mysql" && !process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+    `${backend} a completion receipt can be acknowledged only while its current document project is accessible`,
+    async () => {
+      let projectId = "project-1";
+      const f = await creationAppWithDatabase(backend, {
+        content: (files) => ({
+          documents: { ...creationFileDocuments(files.application()), location: async () => ({ projectId }) },
+        }),
+      });
+      const notices = "/api/document-creations/notifications";
+      try {
+        const { request } = await f.create("Create the deliverable whose project may change");
+        const saved = await f.until(request.id, (task) => task.state === "succeeded");
+        expect(saved.artifact?.projectId).toBe("project-1");
+        const receipt = { taskId: request.id, generation: saved.generation };
+        projectId = "project-2";
+        f.files.grants.add(projectId);
+        expect((await f.files.call(notices)).body.items[0].artifact.projectId).toBe(projectId);
+        const inbox = await f.files.call("/api/notifications?view=history");
+        const id = inbox.body.items[0].id;
+        f.files.grants.delete(projectId);
+        expect((await f.files.call(notices)).body.items).toEqual([]);
+        expect((await f.files.call(notices + "/read", "POST", receipt)).status).toBe(404);
+        expect((await f.files.call("/api/notifications/read", "POST", { source: "creation", id })).status).toBe(404);
+        f.files.grants.add(projectId);
+        expect((await f.files.call(notices)).body.items[0].readAt).toBeNull();
+        expect((await f.files.call(notices + "/read", "POST", receipt)).status).toBe(200);
+        expect((await f.files.call(notices)).body.items[0].readAt).toBeGreaterThan(0);
+      } finally {
+        await f.close();
+      }
+    },
+    60000,
+  );
 
 test("completion messages survive restart, respect project/owner scope and acknowledge idempotently", async () => {
   const f = await creationAppFixture();

@@ -243,6 +243,34 @@ try {
         await send("ZCode restored approval fixture");
         await page.locator("#conversation").getByText("Fixture ZCode build active.", { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+        await page.evaluate((conversationId) => {
+          const fetchFromPage = window.fetch;
+          window.fetch = (input, options) => {
+            const url = new URL(typeof input === "string" ? input : input.url, location.href);
+            if (
+              url.pathname === "/api/personal/harness/conversations/" + conversationId &&
+              options?.method === "GET" &&
+              options.signal
+            ) {
+              window.__harnessPollingSignal = options.signal;
+              return new Promise((_, reject) => {
+                options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+              });
+            }
+            return fetchFromPage(input, options);
+          };
+        }, id);
+        await page.waitForFunction(() => window.__harnessPollingSignal instanceof AbortSignal);
+        assert.deepEqual(
+          await page.evaluate(() => {
+            const signal = window.__harnessPollingSignal;
+            window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+            const remainsAvailable = !signal.aborted;
+            window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+            return { remainsAvailable, released: signal.aborted };
+          }),
+          { remainsAvailable: true, released: true },
+        );
         assert.deepEqual(errors, []);
         records.push({
           width,

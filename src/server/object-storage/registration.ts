@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { registeredStorageId, type RegisteredStorageConnection } from "../../shared/workspace-tools/storage.js";
 import { stableJson } from "../../shared/stable-json.js";
-import { CredentialCipher } from "../connections/credentials/cipher.js";
-import type { SecretEnvelope } from "../connections/credentials/ports.js";
+import { CredentialCipher } from "../security/crypto/cipher.js";
+import type { SecretEnvelope } from "../security/crypto/contracts.js";
 import type { OriginalStorageConfiguration, RegisteredObjectTarget } from "./configuration.js";
 import { ObjectStorageError } from "./contracts.js";
 import type { PrivateStorageFiles } from "./private-files.js";

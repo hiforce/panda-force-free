@@ -2,18 +2,14 @@ import type { Translate } from "../../../shared/i18n/messages.js";
 import type { CreativeAsset } from "../../../shared/creative/assets.js";
 import { creativeFileExtension, creativeKindIcons, creativeKindMessages } from "../../../shared/creative/file-types.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { codexIcon } from "../../codex-icons.js";
-import { getBrowserI18n, setMessageHtml } from "../../i18n.js";
-import { creativeAssetsApi } from "../../creative/assets-api.js";
-import { CreativeCovers } from "../../creative/covers.js";
+import { codexIcon } from "../../core/codex-icons.js";
+import { getBrowserI18n, setMessageHtml } from "../../i18n/index.js";
 import { personalWorkCard } from "./personal-work-card.js";
-import { LazyCreativeAssetsPanel } from "../../creative/assets-lazy.js";
+import type { AuthoringAssetAccess } from "./integrations.js";
 
 /** File metadata has its own lifetime and never becomes a document tree mutation or an editor selection. */
 export class AuthoringAssetDirectory {
   readonly element = document.createElement("section");
-  private readonly reader: LazyCreativeAssetsPanel;
-  private readonly covers: CreativeCovers;
   private cardView = false;
   private project = "";
   private epoch = 0;
@@ -30,15 +26,14 @@ export class AuthoringAssetDirectory {
   private retryOpen: (() => Promise<void>) | null = null;
   constructor(
     private readonly t: Translate,
-    identity: string,
+    private readonly access: AuthoringAssetAccess,
     private readonly beforeOpen: () => void,
     private readonly openInline?: (asset: CreativeAsset) => void,
     private readonly showPersonalImport?: (available: boolean) => void,
   ) {
     this.element.className = "authoring-files";
     this.element.hidden = true;
-    this.reader = new LazyCreativeAssetsPanel(t, "authoringFileDialog", identity);
-    this.covers = new CreativeCovers(t);
+    const { reader } = access;
     getBrowserI18n().subscribe(() => {
       if (this.category && this.element.isConnected) this.render();
     });
@@ -58,7 +53,7 @@ export class AuthoringAssetDirectory {
       else if (action === "open") {
         const asset = this.assets.find((value) => value.id === trigger.dataset.fileId);
         if (asset?.state === "saved" && this.category && this.openInline) this.openInline(asset);
-        else if (asset) void this.openPanel(() => this.reader.open("read", asset.project, asset, () => this.refresh()));
+        else if (asset) void this.openPanel(() => reader.open("read", asset.project, asset, () => this.refresh()));
       }
     });
   }
@@ -75,8 +70,8 @@ export class AuthoringAssetDirectory {
     this.epoch++;
     this.lifetime++;
     this.read?.abort();
-    this.reader.close();
-    this.covers.close();
+    this.access.reader.close();
+    this.access.covers.close();
     this.project = "";
     this.assets = [];
     this.cursor = null;
@@ -105,12 +100,12 @@ export class AuthoringAssetDirectory {
   }
   async importFile() {
     if (!this.contribute || !this.project || (this.category && this.state !== "saved")) return;
-    await this.openPanel(() => this.reader.open("import", this.project, undefined, () => this.refresh()));
+    await this.openPanel(() => this.access.reader.open("import", this.project, undefined, () => this.refresh()));
   }
   async follow(project: string, id: string, version: string) {
     if (project !== this.project) return;
     void this.refresh();
-    await this.openPanel(() => this.reader.follow(project, id, () => this.refresh(), version));
+    await this.openPanel(() => this.access.reader.follow(project, id, () => this.refresh(), version));
   }
   private async openPanel(open: () => Promise<void>) {
     const lifetime = this.lifetime;
@@ -136,14 +131,14 @@ export class AuthoringAssetDirectory {
     this.render();
     try {
       const [page, capabilities] = await Promise.all([
-        creativeAssetsApi.list(
+        this.access.list(
           this.project,
           more ? this.cursor! : undefined,
           controller.signal,
           this.state,
           this.category?.kind,
         ),
-        creativeAssetsApi.capabilities(this.project, controller.signal),
+        this.access.capabilities(this.project, controller.signal),
       ]);
       if (epoch !== this.epoch || controller.signal.aborted) return;
       if (capabilities.originals === false) {
@@ -204,7 +199,7 @@ export class AuthoringAssetDirectory {
           metadata,
           icon,
           action,
-          cover: ["image", "slides", "video"].includes(asset.kind) ? creativeAssetsApi.cover(asset) : undefined,
+          cover: ["image", "slides", "video"].includes(asset.kind) ? this.access.cover(asset) : undefined,
         });
       return `<button type="button" class="authoring-files-item" ${action} title="${e(asset.title)}">${codexIcon(icon)}<span><strong data-i18n-ignore>${e(asset.title)}</strong><small>${e(metadata)}</small></span></button>`;
     });
@@ -217,7 +212,7 @@ export class AuthoringAssetDirectory {
       ${this.retryOpen ? `<p class="authoring-files-status" role="status">${e(t("creative.assetOpenFailed"))}</p>${button("retry-open", t("common.retry"))}` : ""}
       ${this.cursor ? `<p class="authoring-files-status">${e(t("creative.assetMoreAvailable"))}</p>${button("more", t("creative.assetLoadMore"), this.loading ? "disabled" : "")}` : ""}`,
     );
-    if (this.category) this.covers.render(this.element);
+    if (this.category) this.access.covers.render(this.element);
     if (host && top !== undefined) host.scrollTop = top;
     if (focus?.action)
       [...this.element.querySelectorAll<HTMLButtonElement>("[data-file-action]")]

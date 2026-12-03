@@ -3,14 +3,19 @@ import type { CreationSkillSelection } from "../../shared/creation/contracts.js"
 import { DOCUMENT_CREATION_CAPABILITIES } from "../../shared/creation/contracts.js";
 import type { BotContext } from "./ui.js";
 import type { BotChatSubmission } from "../../shared/bots/workspace.js";
-import { request } from "../http-client.js";
-import { createComposerAddMenu } from "../composer-add-menu.js";
-import { renderComposerAttachmentTray } from "../composer-attachment-view.js";
-import { createComposerContexts } from "../message-composer-contexts.js";
-import { composerSkillButton } from "../composer-skill-button.js";
+import { request } from "../core/http-client.js";
+import { createComposerAddMenu } from "../composer/add-menu.js";
+import { renderComposerAttachmentTray } from "../composer/attachment-view.js";
+import { createComposerContexts } from "../composer/message-composer-contexts.js";
+import { composerSkillButton } from "../composer/composer-skill-button.js";
 import { CreationSkills } from "../creation/skills.js";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT, filesFromClipboard } from "../composer-attachments.js";
-import { setMessageHtml } from "../i18n.js";
+import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_COUNT,
+  filesFromClipboard,
+  readAttachmentReceipt,
+} from "../composer/attachments.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { documentJson } from "../documents/api.js";
 
 export interface BotComposerDraft {
@@ -99,10 +104,9 @@ export function createBotComposerContext(
           body: file,
           signal: AbortSignal.timeout(120000),
         }),
-        value = await response.json();
-      if (!response.ok || !value.attachment?.materialId) throw new Error("upload");
+        receipt = await readAttachmentReceipt(response, true);
       if (!draft.attachments?.includes(attachment)) return;
-      Object.assign(attachment, value.attachment, { id: attachment.id });
+      Object.assign(attachment, receipt, { id: attachment.id });
       draft.sources?.delete(attachment.id);
     } catch {
       if (!draft.attachments?.includes(attachment)) return;

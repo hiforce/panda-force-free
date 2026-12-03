@@ -1,7 +1,10 @@
-import { errorText, localizeAttribute, localizeText, setMessageHtml, setOpaqueText } from "../i18n.js";
-import { createLifecycle } from "../lifecycle.js";
+// @ts-check
 
-import { codexIcon } from "../codex-icons.js";
+import { errorText, localizeText, setMessageHtml, setOpaqueText } from "../i18n/index.js";
+import { createLifecycle } from "../core/lifecycle.js";
+import { bindNoticeDismiss, renderNoticeBanner } from "../ui/notice-banner.js";
+
+import { codexIcon } from "../core/codex-icons.js";
 
 // Owns persistent notices and transient toast actions.
 /** @param {import("./ports.js").FeatureOptions<"mutations" | "$" | "state" | "t", never, "notices">} options */
@@ -31,21 +34,19 @@ export function assembleNotices({ mutations, $, state, t }) {
       const heading = document.createElement("strong");
       localizeText(heading, "workbench.error", undefined, t);
       const message = document.createElement("p");
-      setOpaqueText(message, error.message);
+      renderNoticeBanner(message, error.message);
       body.append(heading, message);
       const dismiss = document.createElement("button");
       dismiss.type = "button";
       dismiss.className = "persistent-error-dismiss";
-      localizeAttribute(dismiss, "aria-label", "workbench.dismissError", undefined, t);
-      localizeAttribute(dismiss, "title", "workbench.dismissError", undefined, t);
       setMessageHtml(dismiss, codexIcon("x"));
-      dismiss.onclick = () => {
+      bindNoticeDismiss(dismiss, t, () => {
         mutations.set(
           "persistentErrors",
           state.persistentErrors.filter((item) => item.id !== error.id),
         );
         renderPersistentErrors();
-      };
+      });
       card.append(icon, body, dismiss);
       root.append(card);
     }

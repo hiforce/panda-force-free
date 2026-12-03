@@ -1,22 +1,34 @@
 import type { MySQLEditorialSession } from "./mysql-session.js";
-import { createHash } from "node:crypto";
 import type {
   EditorialApplicationIntent,
   EditorialProposal,
   EditorialReceipt,
 } from "../../shared/editorial/contracts.js";
-import { stableJson } from "../../shared/stable-json.js";
 import { EditorialError } from "./errors.js";
 import { MySQLEditorialHistoryRepository } from "./history/mysql-repository.js";
-const digest = (payload: string) => createHash("sha256").update(payload).digest("hex");
+import type { AsyncEditorialProposalStore } from "./async-ports.js";
+import {
+  assertEditorialIntentReplay,
+  assertEditorialProposal,
+  editorialPayloadDigest,
+  readEditorialIntent,
+  readEditorialProposal,
+  type EditorialProposalRow,
+  type EditorialReceiptRow,
+  type EditorialStoredPayload,
+} from "./proposal-records.js";
+
 /** Immutable proposals and application intents do not pretend that native source storage shares their transaction. */
-export class MySQLEditorialRepository {
+export class MySQLEditorialRepository implements AsyncEditorialProposalStore {
   private history: MySQLEditorialHistoryRepository;
   constructor(private db: MySQLEditorialSession) {
     this.history = new MySQLEditorialHistoryRepository(db);
   }
   transaction<T>(work: () => T | Promise<T>): Promise<T> {
     return this.db.transaction(work);
+  }
+  proposalTransaction<T>(id: string, work: () => T | Promise<T>): Promise<T> {
+    return this.db.proposalTransaction(id, work);
   }
   async existing(owner: string, id: string, request: string) {
     const row = await this.db.one<{
@@ -41,7 +53,7 @@ export class MySQLEditorialRepository {
           owner,
           request,
           payload,
-          digest(payload),
+          editorialPayloadDigest(payload),
           proposal.createdAt,
           proposal.source.projectId ?? null,
         ],
@@ -55,54 +67,23 @@ export class MySQLEditorialRepository {
   }
   async get(owner: string, id: string) {
     return this.db.snapshot(async () => {
-      const row = await this.db.one<{
-        payload: string;
-        digest: string;
-        documentId: string;
-        sourceProjectId: string | null;
-      }>(
+      const row = await this.db.one<EditorialProposalRow>(
         "SELECT payload,digest,documentId,sourceProjectId FROM panda_force_editorial_proposals WHERE id=? AND owner=?",
         [id, owner],
       );
-      if (!row) throw new EditorialError("notFound", 404);
-      if (digest(row.payload) !== row.digest) throw new EditorialError("unavailable", 503);
-      const application = await this.db.one<{
-        payload: string;
-        digest: string;
-        selection: string;
-      }>("SELECT payload,digest,selection FROM panda_force_editorial_applications WHERE proposalId=?", [id]);
-      if (application && digest(application.payload) !== application.digest)
-        throw new EditorialError("unavailable", 503);
-      const proposal = JSON.parse(row.payload) as EditorialProposal,
-        receipt = application ? (JSON.parse(application.payload) as EditorialReceipt) : null;
-      if (
-        proposal?.id !== id ||
-        proposal.source?.documentId !== row.documentId ||
-        (proposal.source.projectId ?? null) !== row.sourceProjectId
-      )
-        throw new EditorialError("unavailable", 503);
-      if (
-        receipt &&
-        (receipt.proposalId !== id ||
-          receipt.digest !== row.digest ||
-          receipt.reviewer !== owner ||
-          stableJson(receipt.source) !== stableJson(proposal.source) ||
-          receipt.applied.documentId !== proposal.source.documentId ||
-          receipt.applied.projectId !== proposal.source.projectId ||
-          !Number.isSafeInteger(receipt.applied.version) ||
-          receipt.applied.version < proposal.source.version ||
-          (receipt.commit !== undefined && !/^[a-f0-9]{40}$/.test(receipt.commit)) ||
-          JSON.stringify(receipt.selected) !== application!.selection)
-      )
-        throw new EditorialError("unavailable", 503);
-      return { proposal, digest: row.digest, receipt, selection: application?.selection || null };
+      assertEditorialProposal(row);
+      const application = await this.db.one<EditorialReceiptRow>(
+        "SELECT payload,digest,selection FROM panda_force_editorial_applications WHERE proposalId=?",
+        [id],
+      );
+      return readEditorialProposal(row, application, owner, id);
     });
   }
   async apply(receipt: EditorialReceipt, selection: string) {
     const payload = JSON.stringify(receipt);
     await this.db.run(
       "INSERT INTO panda_force_editorial_applications(proposalId,selection,payload,digest) VALUES(?,?,?,?)",
-      [receipt.proposalId, selection, payload, digest(payload)],
+      [receipt.proposalId, selection, payload, editorialPayloadDigest(payload)],
     );
   }
   async list(owner: string, documentId: string, projectId?: string) {
@@ -118,43 +99,24 @@ export class MySQLEditorialRepository {
   async intent(owner: string, id: string): Promise<EditorialApplicationIntent | null> {
     return this.db.snapshot(async () => {
       const stored = await this.get(owner, id),
-        row = await this.db.one<{
-          payload: string;
-          digest: string;
-        }>("SELECT payload,digest FROM panda_force_editorial_application_intents WHERE proposalId=?", [id]);
-      if (!row) return null;
-      if (digest(row.payload) !== row.digest) throw new EditorialError("unavailable", 503);
-      const intent = JSON.parse(row.payload) as EditorialApplicationIntent;
-      if (
-        intent.proposalId !== id ||
-        intent.digest !== stored.digest ||
-        intent.reviewer !== owner ||
-        stableJson(intent.source) !== stableJson(stored.proposal.source) ||
-        !Number.isSafeInteger(intent.appliedAt) ||
-        intent.appliedAt < 0 ||
-        !Array.isArray(intent.selected) ||
-        !intent.selected.length ||
-        intent.selected.length > 500 ||
-        new Set(intent.selected).size !== intent.selected.length ||
-        intent.selected.some((id) => typeof id !== "string" || !stored.proposal.edits.some((edit) => edit.id === id)) ||
-        JSON.stringify(intent.selected) !== JSON.stringify(intent.selected.toSorted())
-      )
-        throw new EditorialError("unavailable", 503);
-      return intent;
+        row = await this.db.one<EditorialStoredPayload>(
+          "SELECT payload,digest FROM panda_force_editorial_application_intents WHERE proposalId=?",
+          [id],
+        );
+      return readEditorialIntent(row, stored, owner, id);
     });
   }
   async reserve(intent: EditorialApplicationIntent): Promise<EditorialApplicationIntent> {
-    return await this.transaction(async () => {
+    return await this.proposalTransaction(intent.proposalId, async () => {
       const previous = await this.intent(intent.reviewer, intent.proposalId);
       if (previous) {
-        if (previous.digest !== intent.digest || JSON.stringify(previous.selected) !== JSON.stringify(intent.selected))
-          throw new EditorialError("alreadyApplied", 409);
+        assertEditorialIntentReplay(previous, intent);
         return previous;
       }
       const payload = JSON.stringify(intent);
       await this.db.run(
         "INSERT INTO panda_force_editorial_application_intents(proposalId,payload,digest) VALUES(?,?,?)",
-        [intent.proposalId, payload, digest(payload)],
+        [intent.proposalId, payload, editorialPayloadDigest(payload)],
       );
       return (await this.intent(intent.reviewer, intent.proposalId))!;
     });

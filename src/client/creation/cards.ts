@@ -7,9 +7,9 @@ import type {
 import { creationProgressText } from "../../shared/creation/progress.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, errorText, messageHtml } from "../i18n.js";
+import { setMessageHtml, errorText, messageHtml } from "../i18n/index.js";
 
-import { createUserInputCard } from "../user-input.js";
+import { createUserInputCard } from "../ui/user-input.js";
 import { creationCanUpdate, creationStateMessage } from "./state.js";
 import { creationApi, CreationApiError } from "./api.js";
 import { appendCreationArtifact } from "./artifact-card.js";

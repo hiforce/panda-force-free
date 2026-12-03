@@ -5,18 +5,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isolatedMySQLDatabase } from "../support/mysql-database.js";
-import { createMySQLExtensionStores, mySQLExtensionPersistence } from "../../src/server/database/extension-stores.js";
+import {
+  createMySQLExtensionStores,
+  mySQLExtensionPersistence,
+} from "../../src/server/application/database/extension-stores.js";
 import { mysqlPluginsModule } from "../../src/server/database/modules/plugins.js";
 import { mysqlTemplatesModule } from "../../src/server/database/modules/templates.js";
 import { mysqlPackageSourcesModule } from "../../src/server/database/modules/package-sources.js";
 import { mysqlBuildsModule } from "../../src/server/database/modules/builds.js";
 import { mysqlPublishingModule } from "../../src/server/database/modules/publishing.js";
-import { createPluginFeature } from "../../src/server/plugins/integration/feature.js";
+import { createApplicationNativePluginFeature } from "../../src/server/application/plugin-runtime.js";
 import { createPortableTemplates } from "../../src/server/templates/integration/portable-feature.js";
 import { createNativeThemes } from "../../src/server/templates/integration/native-feature.js";
 import { createNativeSlidesTemplates } from "../../src/server/templates/integration/native-slides-feature.js";
 import { createNativeSampleFeature } from "../../src/server/templates/integration/native-build-feature.js";
 import { createSiteBuildFeature } from "../../src/server/builds/integration/feature.js";
+import { SiteBuildArtifacts } from "../../src/server/builds/artifacts.js";
+import { FileResourceBuildInputs } from "../../src/server/builds/resource-inputs.js";
 import { createPackageSourceFeature } from "../../src/server/package-sources/feature.js";
 import { createTemplateCatalogFeature } from "../../src/server/templates/integration/feature.js";
 import { createPublishingFeature } from "../../src/server/publishing/integration/feature.js";
@@ -109,7 +114,12 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         });
       closers.push(sources.close);
       sources.start();
-      const plugins = createPluginFeature({ stateRoot: root, owner, executor, persistence: storage.plugins });
+      const plugins = createApplicationNativePluginFeature({
+        stateRoot: root,
+        owner,
+        executor,
+        persistence: storage.plugins,
+      });
       closers.push(plugins.close);
       const portable = createPortableTemplates({ stateRoot: root, owner, persistence: storage.portable });
       closers.push(portable.close);
@@ -162,13 +172,13 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         assets: [],
       };
       const builds = createSiteBuildFeature({
-        stateRoot: root,
+        artifacts: new SiteBuildArtifacts(join(root, "data", "site-builds")),
+        resourceInputs: new FileResourceBuildInputs(join(root, "data", "site-build-inputs"), runtime),
         owner,
         executor,
         ...storage.siteBuilds,
         sources: { authorize: async () => {}, capture: async () => ({ input, sources: [] }) },
         nativeThemes: nativeBuildThemes(native.service),
-        inputBudget: runtime,
         authorizeInput: plugins.authorizeBuild,
       });
       closers.push(builds.close);
@@ -182,7 +192,7 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       });
       let allowed = true;
       const publishing = createPublishingFeature(
-        null,
+        storage.publishing,
         {
           authorize: async () => async () => {
             await Promise.resolve();
@@ -205,7 +215,6 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         },
         plugins.templates,
         new PublicationVariantFiles(join(root, "variant-files")),
-        storage.publishing,
       );
       const routes: Route[] = [
           ...sources.routes,

@@ -1,4 +1,6 @@
-import { localizeAttribute, localizeText, setOpaqueAttribute, setOpaqueText } from "../i18n.js";
+// @ts-check
+
+import { localizeAttribute, localizeText, setOpaqueAttribute, setOpaqueText } from "../i18n/index.js";
 
 import { threadInputErrorMessage } from "../../shared/bridge-errors.js";
 
@@ -16,6 +18,7 @@ export function assembleDetails({
   clipboardPort,
   noticesPort,
 }) {
+  /** @param {string | null | undefined} id */
   function sessionMarker(id) {
     return id ? `${id.slice(0, 12)}…` : t("workbench.noActiveSession");
   }

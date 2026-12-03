@@ -27,7 +27,7 @@ try {
       if (url.pathname !== "/api/rpc" && url.pathname !== "/api/engine/respond") return original(resource, options);
       const call = JSON.parse(options.body);
       window.calls.push(call);
-      if (url.pathname === "/api/engine/respond") return Response.json({ type: "ack" });
+      if (url.pathname === "/api/engine/respond") return Response.json({ type: "ack", id: call.id });
       const key = `${call.method}:${call.params.threadId || ""}`;
       if (window.hold.has(key))
         return new Promise((resolve) =>

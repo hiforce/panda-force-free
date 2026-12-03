@@ -1,4 +1,5 @@
 import { rpcErrorPayload } from "../../shared/bridge-errors.js";
+import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { splitBrowserRpcParams } from "../../shared/browser-rpc-compat.js";
 import { browserEnvelope, type BrowserParams } from "../protocol/browser.js";
 import type { EngineEnvelope as NativeEnvelope } from "../../shared/engine/contracts.js";
@@ -6,12 +7,26 @@ import type { EngineEnvelope as NativeEnvelope } from "../../shared/engine/contr
 export type DispatchContext = {
   method: string;
   params: BrowserParams;
+  operationId?: unknown;
+  receiptScope?: string;
+  steeringAcknowledged?: true;
   /** PandaForce-only hints stripped from the native RPC params. */
   flags: { pandaProjectless?: unknown; pandaPrepareInput?: unknown; pandaProjectId?: unknown };
   result?: unknown;
   /** Extra top-level fields merged into the rpc/result reply. */
   replyExtras: Record<string, unknown>;
 };
+
+type DispatchAfterHook = (ctx: DispatchContext) => void | Promise<void>;
+
+async function runAfterHooks(hooks: DispatchAfterHook[], context: DispatchContext) {
+  try {
+    for (const hook of hooks) await hook(context);
+  } catch (error) {
+    if (!context.steeringAcknowledged) throw error;
+    reportDiagnostic("bridge.steering.afterAcknowledgement", error);
+  }
+}
 
 /**
  * Browser bridge message dispatcher. The protocol (allow-list, reply
@@ -43,9 +58,9 @@ export function createBrowserDispatch({
   const terminals = new Map<string, (ctx: DispatchContext) => unknown>();
   const resolvers = new Map<string, Array<(ctx: DispatchContext) => unknown>>();
   const beforeHooks: Array<(ctx: DispatchContext) => void | Promise<void>> = [];
-  const afterHooks: Array<(ctx: DispatchContext) => void | Promise<void>> = [];
+  const afterHooks: DispatchAfterHook[] = [];
 
-  async function dispatch(input: unknown) {
+  async function dispatch(input: unknown, receiptScope?: string) {
     const message = browserEnvelope(input);
     const id = message?.id;
     if (message?.type === "rpc") {
@@ -55,6 +70,8 @@ export function createBrowserDispatch({
         const { params, flags } = splitBrowserRpcParams(message.params);
         const ctx: DispatchContext = {
           method: message.method,
+          operationId: message.operationId,
+          receiptScope,
           params,
           flags,
           replyExtras: {},
@@ -72,7 +89,7 @@ export function createBrowserDispatch({
         }
         if (result === undefined) result = await request(ctx.method, ctx.params);
         ctx.result = result;
-        for (const hook of afterHooks) await hook(ctx);
+        await runAfterHooks(afterHooks, ctx);
         return { type: "rpc/result", id, result, ...ctx.replyExtras };
       } catch (error) {
         return rpcErrorPayload(id, error);
@@ -115,7 +132,7 @@ export function createBrowserDispatch({
     before(hook: (ctx: DispatchContext) => void | Promise<void>) {
       beforeHooks.push(hook);
     },
-    after(hook: (ctx: DispatchContext) => void | Promise<void>) {
+    after(hook: DispatchAfterHook) {
       afterHooks.push(hook);
     },
   };

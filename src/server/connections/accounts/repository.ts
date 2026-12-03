@@ -2,17 +2,9 @@ import type { Database } from "bun:sqlite";
 import type { SocialAccount } from "../../../shared/connections/accounts.js";
 import type { AccountTokenTarget } from "./token-port.js";
 import type { OAuthTokens } from "../oauth/ports.js";
-import type { SecretEnvelope } from "../credentials/ports.js";
 import { ConnectionError } from "../errors.js";
 
-export interface StoredSocialAccount {
-  ownerId: string;
-  configurationId: string;
-  configuration: string;
-  secret: SecretEnvelope;
-  connection: SocialAccount;
-  credentialRevision: number;
-}
+import type { SocialAccountRecords, StoredSocialAccount } from "./ports.js";
 interface Row {
   ownerId: string;
   configurationId: string;
@@ -23,7 +15,7 @@ interface Row {
 }
 
 /** Account identity and project scope never inherit the exclusive directory semantics of site connections. */
-export class SocialAccountRepository {
+export class SocialAccountRepository implements SocialAccountRecords {
   constructor(private db: Database) {
     db.exec(
       "CREATE TABLE IF NOT EXISTS publication_account_schema(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL)",

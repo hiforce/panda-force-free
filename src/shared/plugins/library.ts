@@ -1,5 +1,5 @@
 import type { PluginPackage, PluginManifest } from "./contracts.js";
-import type { PublicationFormat } from "../publishing/content.js";
+import type { PublicationFormat } from "../publication-protocol/formats.js";
 
 export interface TemplateArchive {
   author: string;
@@ -47,7 +47,7 @@ export interface TemplateFixtureResult {
     inputHash: string;
     runnerVersion: string;
     engineVersion: string;
-    image: import("../builds/run.js").BuildRun["image"];
+    image: import("../build-protocol/execution.js").BuildRun["image"];
   };
 }
 export interface TemplateValidation {

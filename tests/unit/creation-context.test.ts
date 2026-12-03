@@ -52,16 +52,16 @@ test("large context and escaped message pages stay deliverable and do not releas
   };
   let page = await call({}),
     text = page.text;
-  expect(tools.version()).toBeUndefined();
-  expect(tools.goalVersion()).toBeUndefined();
+  expect(tools.receipt().contextVersion).toBeUndefined();
+  expect(tools.receipt().goalVersion).toBeUndefined();
   expect(seen.flat()).toEqual([]);
   while (page.nextOffset !== null) {
     page = await call({ contextOffset: page.nextOffset });
     text += page.text;
   }
   expect(JSON.parse(text).latestSkillGuidance[0].instructions).toBe(instructions);
-  expect(tools.goalVersion()).toBe(1);
-  expect(tools.version()).toBeUndefined();
+  expect(tools.receipt().goalVersion).toBe(1);
+  expect(tools.receipt().contextVersion).toBeUndefined();
   let offset: number | null = 280,
     read = prompt.slice(0, 280);
   while (offset !== null) {
@@ -70,7 +70,7 @@ test("large context and escaped message pages stay deliverable and do not releas
     offset = page.nextOffset;
   }
   expect(read).toBe(prompt);
-  expect(tools.version()).toBe(id);
+  expect(tools.receipt().contextVersion).toBe(id);
   expect(seen.flat()).toContain(id);
   at = 2;
   objective = '"'.repeat(16000);
@@ -84,5 +84,10 @@ test("large context and escaped message pages stay deliverable and do not releas
   expect(JSON.parse(goalRead.text).goalId).toBe(goalId);
   page = await call({});
   expect(page.nextOffset).not.toBeNull();
-  expect(tools.goalVersion()).toBe(1);
+  expect(tools.receipt().goalVersion).toBe(1);
+  expect(tools.receipt().ready).toBe(false);
+  at = 3;
+  objective = 'A changed large goal. "'.repeat(2000);
+  expect(await call({ contextOffset: page.nextOffset })).toMatchObject({ contextChanged: true, nextOffset: 0 });
+  expect(tools.receipt().ready).toBe(false);
 });

@@ -209,7 +209,61 @@
     "browser/harness-permission-settings.e2e.mjs",
     "browser/harness-cold-restore.e2e.mjs",
     "browser/sidebar-mobile-tabs.e2e.mjs",
-    "browser/original-storage-lifecycle.e2e.mjs"
+    "browser/original-storage-lifecycle.e2e.mjs",
+    "browser/harness-catalog-refresh.e2e.mjs",
+    "browser/creation-inspector-tabs.e2e.mjs",
+    "browser/creative-catalog-recovery.e2e.mjs",
+    "browser/shared-modal-dialog.e2e.mjs",
+    "browser/session-page-recovery.e2e.mjs",
+    "browser/session-model-receipts.e2e.mjs",
+    "browser/settings-shell-runtime.e2e.mjs",
+    "browser/bot-bulk-delete.e2e.mjs",
+    "browser/bot-bulk-retry.e2e.mjs",
+    "browser/bot-chat-composer.e2e.mjs",
+    "browser/bot-chat-content.e2e.mjs",
+    "browser/bot-human-workspace.e2e.mjs",
+    "browser/bot-integrations.e2e.mjs",
+    "browser/bot-profile-delete.e2e.mjs",
+    "browser/bot-sidebar-navigation.e2e.mjs",
+    "browser/creation-document-archive.e2e.mjs",
+    "browser/creation-document-revisions.e2e.mjs",
+    "browser/creation-goals.e2e.mjs",
+    "browser/creation-history.e2e.mjs",
+    "browser/creation-lineage.e2e.mjs",
+    "browser/creation-materials.e2e.mjs",
+    "browser/creation-notifications.e2e.mjs",
+    "browser/creation-reading.e2e.mjs",
+    "browser/creation-saved-artifacts.e2e.mjs",
+    "browser/creation-workspace-output.e2e.mjs",
+    "browser/harness-zcode-progress.e2e.mjs",
+    "browser/mobile-menu-viewport.e2e.mjs",
+    "browser/notification-center.e2e.mjs",
+    "browser/project-document-files-recovery.e2e.mjs",
+    "browser/project-document-files.e2e.mjs",
+    "browser/remote-workspace.e2e.mjs",
+    "browser/session-inspector-default.e2e.mjs",
+    "browser/session-open-entrypoints.e2e.mjs",
+    "browser/users-settings-recovery.e2e.mjs",
+    "browser/bot-chat-runtime-recovery.e2e.mjs",
+    "browser/cli-catalog.e2e.mjs",
+    "browser/creation-active-update.e2e.mjs",
+    "browser/creation-media-controls.e2e.mjs",
+    "browser/encryption-keys.e2e.mjs",
+    "browser/harness-consecutive-sends.e2e.mjs",
+    "browser/project-creation-workspace.e2e.mjs",
+    "browser/project-members.e2e.mjs",
+    "browser/project-memory-atlas.e2e.mjs",
+    "browser/project-memory-backfill.e2e.mjs",
+    "browser/project-memory-citation-authoring.e2e.mjs",
+    "browser/project-memory-map-language.e2e.mjs",
+    "browser/project-memory-map-views.e2e.mjs",
+    "browser/project-memory-material-reader.e2e.mjs",
+    "browser/project-memory-natural-recall.e2e.mjs",
+    "browser/project-memory-organization.e2e.mjs",
+    "browser/project-memory-privacy.e2e.mjs",
+    "browser/project-memory-team.e2e.mjs",
+    "browser/project-memory.e2e.mjs",
+    "browser/session-memory-inspector.e2e.mjs"
   ],
   "groups": {
     "runtime": [
@@ -220,14 +274,17 @@
       "browser/message-queue.e2e.mjs",
       "browser/composer-click-refresh.e2e.mjs"
     ],
-    "failure-paths": ["browser/refactor-failure-paths.e2e.mjs"],
+    "failure-paths": [
+      "browser/refactor-failure-paths.e2e.mjs"
+    ],
     "workbench": [
       "browser/panda-workbench.e2e.mjs",
       "browser/native-dialogs.e2e.mjs",
       "browser/workspace-footer.e2e.mjs",
       "browser/composer-menu-overlay.e2e.mjs",
       "browser/reasoning-slider.e2e.mjs",
-      "browser/workbench-return.e2e.mjs"
+      "browser/workbench-return.e2e.mjs",
+      "browser/shared-modal-dialog.e2e.mjs"
     ],
     "projects": [
       "browser/product-projects.e2e.mjs",
@@ -251,7 +308,8 @@
       "browser/async-questions.e2e.mjs",
       "browser/approval-menu.e2e.mjs",
       "browser/composer-focus-paste.e2e.mjs",
-      "browser/session-status.e2e.mjs"
+      "browser/session-status.e2e.mjs",
+      "browser/session-page-recovery.e2e.mjs"
     ],
     "documents": [
       "browser/document-spaces.e2e.mjs",
@@ -349,6 +407,46 @@
     {
       "file": "tooling/cli-offline-package.e2e.mjs",
       "requires": "Node.js 22 or later; creates a disposable offline package and isolated CLI home.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "browser/creation-original-storage.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "browser/creative-cover-gallery.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "browser/direct-originals.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "browser/original-storage.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "browser/project-memory-materials.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "browser/project-memory-s3.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "browser/storage-browser.e2e.mjs",
+      "requires": "A local Docker daemon and a pinned disposable MinIO image selected by PANDA_FORCE_TEST_MINIO_IMAGE. Uses generated credentials, loopback S3 and isolated application state.",
+      "timeoutMs": 360000
+    },
+    {
+      "file": "tooling/harness-native-sessions.e2e.mjs",
+      "requires": "An explicitly installed Codex CLI. Uses disposable Codex and Panda homes and a deterministic loopback provider to verify native session persistence and isolation.",
       "timeoutMs": 120000
     }
   ]

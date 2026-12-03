@@ -4,8 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import sharp from "sharp";
+import { AuthoringFeaturePanels } from "../../src/client/documents/authoring/feature-panels.js";
+import type { AuthoringIntegrations } from "../../src/client/documents/authoring/integrations.js";
+import { DocumentTreeIndex } from "../../src/client/documents/authoring/tree-model.js";
+import { RevisionEditorSession } from "../../src/client/documents/revision-session.js";
+import { createI18nRuntime } from "../../src/shared/i18n/runtime.js";
+import { DocumentDrafts } from "../../src/client/documents/drafts.js";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
+import {
+  folderAncestorsToEnsure,
+  relocateFolderDocuments,
+  relocateFolders,
+  requireFolderVersion,
+} from "../../src/server/documents/folder-paths.js";
 import { emptyRichBody, type RichDocumentBody } from "../../src/shared/documents/rich-body.js";
 import { richDocumentInput } from "../../src/server/documents/rich-codec.js";
 
@@ -224,6 +236,34 @@ test("logical folder changes, trash and restore preserve content, identity and r
     await f.close();
   }
 });
+test("SQLite rolls back each nested trash mark if one folder deletion fails", async () => {
+  const f = await fixture();
+  try {
+    const { library, service, persistence } = f.feature;
+    library.createFolder("project", "Notes/Private");
+    const a = library.create("project", { title: "Keep both", folder: "Notes", locale: "en" });
+    const b = library.create("project", { title: "Keep this too", folder: "Notes/Private", locale: "en" });
+    const folders = library.overview("project").folders;
+    const version = folders.find((entry) => entry.path === "Notes")!.version;
+    persistence.exec(`CREATE TRIGGER reject_nested_folder BEFORE DELETE ON document_folders
+      WHEN OLD.path='Notes/Private' BEGIN SELECT RAISE(ABORT, 'nested deletion rejected'); END;`);
+    expect(() => library.removeFolder("project", { path: "Notes", version })).toThrow("nested deletion rejected");
+    expect(library.overview("project").folders).toEqual(folders);
+    expect(library.trashList("project")).toEqual([]);
+    expect(service.detail(a.document.id).document).toEqual(a.document);
+    expect(service.detail(b.document.id).document).toEqual(b.document);
+    persistence.exec("DROP TRIGGER reject_nested_folder");
+    expect(library.removeFolder("project", { path: "Notes", version })).toEqual({ documents: 2 });
+    expect(
+      library
+        .trashList("project")
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([a.document.id, b.document.id].sort());
+  } finally {
+    await f.close();
+  }
+});
 test("the authoring migration preserves existing Markdown revisions and source configurations", async () => {
   const f = await fixture();
   try {
@@ -295,4 +335,159 @@ test("save acknowledgements converge normalized fields without replacing in-flig
   } finally {
     await f.close();
   }
+});
+
+test("revision editor recovery keeps newer typing through acknowledgements and ignores writes from a closed selection", async () => {
+  const f = await fixture();
+  try {
+    const detail = f.feature.library.create("project", { title: "Start", locale: "en" });
+    const recovery = new DocumentDrafts("");
+    const session = new RevisionEditorSession(detail, recovery);
+    let release!: () => void;
+    const service = f.feature.service;
+    const api = {
+      detail: async (id: string) => service.detail(id),
+      save: async (id: string, input: Parameters<typeof service.saveDocument>[1]) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return service.saveDocument(id, input);
+      },
+    };
+    const onSaved: number[] = [];
+    const lifecycle = {
+      changed: () => {},
+      settled: () => {},
+      saved: (value: typeof detail) => {
+        onSaved.push(value.document.revision);
+        session.persist();
+      },
+      error: (error: unknown) => {
+        throw error;
+      },
+    };
+    session.update({ title: "First change" });
+    const pending = session.save(api, undefined, lifecycle);
+    session.update({ title: "Newer typing" });
+    release();
+    await pending;
+    expect(onSaved).toEqual([2]);
+    expect(session.draft).toMatchObject({ title: "Newer typing", revision: 2 });
+    expect(recovery.read(session.id)).toMatchObject({ title: "Newer typing", revision: 2 });
+    const afterSwitch = session.save(api, undefined, lifecycle);
+    session.update({ title: "Typing before navigation" });
+    session.persist();
+    session.close();
+    release();
+    await afterSwitch;
+    expect(onSaved).toEqual([2]);
+    const reopened = new RevisionEditorSession(service.detail(session.id), recovery);
+    expect(reopened.draft).toMatchObject({ title: "Typing before navigation", revision: 2 });
+    expect(reopened.conflict).toBe(true);
+    expect(reopened.detail.document.revision).toBe(3);
+  } finally {
+    await f.close();
+  }
+});
+
+test("folder path plans preserve ancestry and reject normalized collisions and stale versions", () => {
+  const folder = (id: string, path: string) => ({
+    id,
+    path,
+    spaceId: "space",
+    version: 3,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const root = folder("source", "notes");
+  const child = folder("child", "notes/café");
+  expect(folderAncestorsToEnsure([root], "notes/drafts/today")).toEqual([
+    "notes",
+    "notes/drafts",
+    "notes/drafts/today",
+  ]);
+  expect(() => folderAncestorsToEnsure([root, child], "Notes/other")).toThrow(DocumentError);
+  expect(() => requireFolderVersion([root], root.path, 2)).toThrow(DocumentError);
+  expect(() => relocateFolders([root, child], "notes", "notes/drafts")).toThrow(DocumentError);
+  expect(() => relocateFolders([root, child, folder("other", "archive/cafe\u0301")], "notes", "archive")).toThrow(
+    DocumentError,
+  );
+  expect(relocateFolders([root, child, folder("other", "notes-next")], "notes", "archive")).toEqual([
+    { id: root.id, path: "archive" },
+    { id: child.id, path: "archive/café" },
+  ]);
+  expect(
+    relocateFolderDocuments(
+      [
+        { id: "inside", path: "notes/draft.md" },
+        { id: "adjacent", path: "notes-next/draft.md" },
+      ],
+      "notes",
+      "archive",
+    ),
+  ).toEqual([{ id: "inside", path: "archive/draft.md" }]);
+  expect(() =>
+    relocateFolderDocuments(
+      [
+        { id: "inside", path: "notes/café.md" },
+        { id: "taken", path: "ARCHIVE/cafe\u0301.md" },
+      ],
+      "notes",
+      "archive",
+    ),
+  ).toThrow(DocumentError);
+});
+
+test("returning from creation refreshes and opens the document only in the originating workspace", async () => {
+  const opens: Parameters<AuthoringIntegrations["creation"]["open"]>[0][] = [];
+  const panels = new AuthoringFeaturePanels(
+    createI18nRuntime({ preference: "en" }).t,
+    {
+      creation: {
+        async open(input) {
+          opens.push(input);
+        },
+        close() {},
+      },
+      knowledge: { async open() {}, close() {} },
+      knowledgeRecord: () => ({ async open() {}, close() {} }),
+    },
+    () => "project",
+  );
+  const index = new DocumentTreeIndex({ projectId: "project", version: 3, nodes: [] });
+  const refresh = Promise.withResolvers<void>();
+  const selected: string[] = [];
+  let current = true,
+    refreshes = 0;
+  const createdParents: Array<string | null> = [];
+  const create = async (parent: string | null) => {
+    createdParents.push(parent);
+  };
+  await panels.openCreation("project", index, false, {
+    current: () => current,
+    treeVersion: () => index.tree.version,
+    refresh() {
+      refreshes++;
+      return refresh.promise;
+    },
+    async select(id) {
+      selected.push(id);
+    },
+    async openArtifact() {},
+    create,
+  });
+  const options = opens[0]!;
+  expect(options.treeVersion()).toBe(3);
+  await options.manual("original-parent");
+  expect(createdParents).toEqual(["original-parent"]);
+  const pending = options.open("created-before-navigation");
+  expect(refreshes).toBe(1);
+  current = false;
+  refresh.resolve();
+  await pending;
+  await options.open("created-after-navigation");
+  await options.manual("another-project");
+  expect(createdParents).toEqual(["original-parent"]);
+  expect(refreshes).toBe(1);
+  expect(selected).toEqual([]);
 });

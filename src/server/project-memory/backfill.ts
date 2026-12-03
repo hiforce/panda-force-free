@@ -1,13 +1,14 @@
 import { HarnessError, type HarnessMessage } from "../../shared/harness/contracts.js";
 import type { MemoryBackfillTask, MemoryBackfillView } from "../../shared/project-memory/contracts.js";
-import type { HarnessHistory, HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
-import type { ProjectSessionCheckpoint } from "../projects/session-membership.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
+import type { ProjectSessionCheckpoint } from "../conversation-history/session-membership.js";
 import type { MemoryJob, PausedMemoryRange } from "./records.js";
 import type { MemoryClaim } from "./rules.js";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 
-type Reader = Pick<HarnessMetadataTransaction, "get" | "list">;
+type Reader = Pick<RecordTransaction, "get" | "list">;
 type Destination = { id: string; owner: string; projectId: string };
 type Available = {
   availability: "available";
@@ -97,8 +98,8 @@ function current(work: Work, scope: Scope): boolean {
   );
 }
 
-async function persist(tx: HarnessMetadataTransaction, work: Work, before: HarnessRecord | null, due: number) {
-  const row: HarnessRecord = {
+async function persist(tx: RecordTransaction, work: Work, before: StoredRecord | null, due: number) {
+  const row: StoredRecord = {
     id: key(work.id),
     kind: work.state === "queued" || work.state === "running" ? pendingKind : receiptKind,
     owner: work.owner,
@@ -112,12 +113,12 @@ async function persist(tx: HarnessMetadataTransaction, work: Work, before: Harne
 
 export class MemoryBackfills {
   constructor(
-    private readonly metadata: HarnessMetadata,
-    private readonly history: HarnessHistory,
+    private readonly metadata: RecordStore,
+    private readonly history: ConversationHistory,
     private readonly now: () => number,
     private readonly scope: (destination: Destination, reader: Reader) => Promise<Scope>,
     private readonly record: (
-      tx: HarnessMetadataTransaction,
+      tx: RecordTransaction,
       destination: Destination,
       turns: readonly RecordedMemoryTurn[],
     ) => Promise<number>,

@@ -1,3 +1,4 @@
+import type { NormalizeTrustedBuildTheme } from "../build-protocol/theme.js";
 import { BuildError } from "./errors.js";
 import { safeBuildPath, buildBinaryFile } from "./files.js";
 import { buildProject } from "./project.js";
@@ -30,7 +31,7 @@ function uniquePaths(paths: string[]) {
   if (new Set(paths.map((path) => path.toLowerCase())).size !== paths.length) throw new BuildError("duplicatePath");
 }
 /** Reconstruct a closed shape: input cannot pass Docker options, commands or environment variables. */
-export function buildInput(value: unknown): BuildInput {
+export function buildInput(value: unknown, normalizeTrusted?: NormalizeTrustedBuildTheme): BuildInput {
   const input = record(value),
     site = record(input.site);
   if (
@@ -100,7 +101,7 @@ export function buildInput(value: unknown): BuildInput {
   }
   if (input.theme !== undefined) {
     try {
-      result.theme = validateBuildTheme(input.theme, engine);
+      result.theme = validateBuildTheme(input.theme, engine, normalizeTrusted);
     } catch (error) {
       if (error instanceof BuildThemeError) throw new BuildError(error.message);
       throw error;

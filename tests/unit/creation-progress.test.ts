@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { creationToolActivity } from "../../src/server/creation/runtime/activity.js";
+import { CreationRunProgress } from "../../src/server/creation/runtime/progress.js";
 import { creationProgress } from "../../src/server/creation/validation.js";
 import type { CreationProgress } from "../../src/shared/creation/contracts.js";
 import type { CreationLease } from "../../src/server/creation/contracts.js";
@@ -88,4 +89,44 @@ test("progress persistence failure cannot replay a tool and operation failures r
   expect(() =>
     creationProgress({ at: 1, generation: 1, stage: "activity", operation: "raw_command" as never, status: "running" }),
   ).toThrow();
+});
+
+test("visible snapshots keep event identity and drain in order behind an in-flight progress write", async () => {
+  const events: CreationProgress[] = [];
+  let unblock!: () => void;
+  let entered!: () => void;
+  let now = 100;
+  const started = new Promise<void>((ready) => (entered = ready));
+  const barrier = new Promise<void>((resolve) => (unblock = resolve));
+  const progress = new CreationRunProgress(
+    lease,
+    {
+      record: async (actual, event) => {
+        expect(actual).toBe(lease);
+        events.push(event);
+        if (events.length === 1) {
+          entered();
+          await barrier;
+        }
+      },
+    },
+    () => now,
+    (error) => {
+      throw error;
+    },
+  );
+  const event = { kind: "message", id: "native-visible-1", text: "Draft", complete: false } as const;
+  progress.visible(event, () => false);
+  void progress.flush();
+  await started;
+  now = 200;
+  progress.visible({ ...event, text: "Final", complete: true }, () => false);
+  expect(progress.message("Duplicated final message", () => false)).toBeUndefined();
+  progress.visible({ ...event, id: "not-shown", text: "Private", complete: true }, () => true);
+  expect(events).toHaveLength(1);
+  unblock();
+  await progress.drain();
+  expect(events).toHaveLength(2);
+  expect(events[0]).toMatchObject({ at: 100, text: "Draft", streaming: true });
+  expect(events[1]).toEqual({ ...events[0], text: "Final", streaming: false });
 });

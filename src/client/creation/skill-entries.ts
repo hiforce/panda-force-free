@@ -1,3 +1,4 @@
+import { regionalBuiltinSkillCatalogs } from "../../shared/i18n/builtin-skill-catalogs.js";
 import type { InstalledSkillPack } from "../../shared/skills/registry.js";
 import type { SkillCapability } from "../../shared/skills/contracts.js";
 import { skillDisplayDefinition, skillDisplayPackName } from "../../shared/presentation/skill-display.js";
@@ -15,7 +16,7 @@ export function creationSkillEntries(
     output === "document" || capabilities.includes(`generate.${output}`);
   return pack.manifest.skills
     .map((original) => {
-      const definition = skillDisplayDefinition(pack, original);
+      const definition = skillDisplayDefinition(pack, original, regionalBuiltinSkillCatalogs);
       return {
         reference: {
           packageId: pack.id,
@@ -25,7 +26,7 @@ export function creationSkillEntries(
           parameters: {},
         },
         definition,
-        name: skillDisplayPackName(pack),
+        name: skillDisplayPackName(pack, regionalBuiltinSkillCatalogs),
         origin: pack.origin,
         publisher: pack.manifest.publisher.name,
         license: pack.manifest.license.expression,

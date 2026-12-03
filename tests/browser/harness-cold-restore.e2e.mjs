@@ -57,7 +57,13 @@ for (const [width, locale] of [
       page.setDefaultTimeout(15000);
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("request", (request) => {
-        if (request.url().endsWith("/" + runtimeId + "/probe")) probes.push(request.url());
+        const url = new URL(request.url());
+        if (
+          url.pathname === "/api/model-catalog" &&
+          url.searchParams.get("runtimeId") === runtimeId &&
+          url.searchParams.get("scope") === "conversation"
+        )
+          probes.push(request.url());
       });
       await page.goto(app.base + "/task/" + encodeURIComponent("harness:" + id));
       await page.locator("#composerSettingsButton").click();
@@ -66,6 +72,7 @@ for (const [width, locale] of [
         const n = document.querySelector('[data-composer-setting="permissions"]');
         return n && !n.disabled;
       });
+      await waitFor(async () => probes.length > 0);
       assert.equal(probes.length, 1);
       const after = await (await context.request.get(app.base + "/api/harness-runtimes")).json(),
         runtime = after.runtimes.find((r) => r.id === runtimeId);

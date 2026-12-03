@@ -132,16 +132,19 @@ export class TemplateAuthoringSession {
       this.busy = false;
     }
   }
-  async reload() {
-    if (this.busy) return;
+  async reload(current = () => true) {
+    if (this.busy || !current()) return false;
     if (this.pending) await this.save();
-    const current = await this.api.detail(this.saved.draft.id);
-    this.saved = current;
-    this.working = structuredClone(current.definition);
-    this.savedJson = this.workingJson = stableJson(current.definition);
+    if (!current()) return false;
+    const detail = await this.api.detail(this.saved.draft.id);
+    if (!current()) return false;
+    this.saved = detail;
+    this.working = structuredClone(detail.definition);
+    this.savedJson = this.workingJson = stableJson(detail.definition);
     this.pending = null;
     this.conflict = false;
     this.removed = false;
     this.persist();
+    return true;
   }
 }

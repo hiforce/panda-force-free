@@ -6,10 +6,10 @@ import type { BuildRunStore, LegacyBuildRunInputs } from "../../src/server/build
 import { legacyBuildRunDispatcher } from "../../src/server/builds/runtime/legacy-dispatch.js";
 import { BuildRunReconciler } from "../../src/server/builds/runtime/reconciler.js";
 import { SiteBuildError } from "../../src/server/builds/errors.js";
-import { freezeTrustedBuildTheme } from "../../src/shared/builds/trusted-theme.js";
+import { freezeTrustedBuildTheme } from "../../src/shared/build-theme-integration/trusted.js";
 import { exampleThemePackage } from "../support/theme-package.mjs";
 import { profileThemePackage } from "../support/profile-theme-package.js";
-import { freezePackageProfile } from "../../src/shared/builds/profile-theme.js";
+import { freezePackageProfile } from "../../src/server/plugins/integration/package-profile.js";
 import type { BuildThemeSnapshot } from "../../src/shared/builds/theme.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");

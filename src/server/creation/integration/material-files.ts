@@ -4,7 +4,8 @@ import { join, basename, extname } from "node:path";
 import type { CreationMaterial } from "../../../shared/creation/contracts.js";
 import type { Route, RouteContext } from "../../http/router.js";
 import type { ApplicationToolResult } from "../../../shared/engine/application-tools.js";
-import { creationProtection } from "./protect.js";
+import { withCreationRoutePolicy } from "./protect.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import { CreationError } from "../contracts.js";
 import { creationDigest, creationRecord, creationText, creationUuid } from "../validation.js";
 import { saveAttachment } from "../../workspace/attachments.js";
@@ -77,8 +78,8 @@ export class FileCreationMaterials implements CreationMaterialPort {
     if (!Number.isSafeInteger(offset) || offset < 0) throw new CreationError("invalidInput");
     const bytes = await this.original(owner, material);
     if (material.kind === "image") {
-      const { attachmentImageType } = await import("../../workspace/attachments.js"),
-        mime = attachmentImageType(bytes);
+      const { rasterImageType } = await import("../../security/raster-image.js"),
+        mime = rasterImageType(bytes);
       if (!mime) throw new CreationError("invalidInput");
       return {
         success: true,
@@ -134,12 +135,11 @@ export class FileCreationMaterials implements CreationMaterialPort {
     return new Uint8Array(await this.original(owner, material));
   }
   routes(owner: (context: RouteContext) => string, prefix = "/api/creation-materials"): Route[] {
-    const protect = creationProtection(owner);
-    return [
+    const routes: OwnedRoute[] = [
       {
         path: prefix,
         method: "POST",
-        handler: protect(async ({ req, url, res }, actor) => {
+        handler: async ({ req, url, res }, actor) => {
           if ([...url.searchParams.keys()].some((key) => key !== "name")) throw new CreationError("invalidInput");
           const root = this.ownerRoot(actor),
             attachment = await saveAttachment(req, join(root, "data"), url.searchParams.get("name"));
@@ -165,12 +165,12 @@ export class FileCreationMaterials implements CreationMaterialPort {
               url: prefix + "/original?id=" + material.id,
             },
           });
-        }),
+        },
       },
       {
         path: prefix + "/original",
         method: ["GET", "HEAD"],
-        handler: protect(async ({ req, url, res }, actor) => {
+        handler: async ({ req, url, res }, actor) => {
           if (url.searchParams.getAll("id").length !== 1 || [...url.searchParams.keys()].some((key) => key !== "id"))
             throw new CreationError("invalidInput");
           let material: CreationMaterial, bytes: Buffer;
@@ -180,11 +180,11 @@ export class FileCreationMaterials implements CreationMaterialPort {
           } catch {
             throw new CreationError("notFound");
           }
-          const { attachmentImageType } = await import("../../workspace/attachments.js");
+          const { rasterImageType } = await import("../../security/raster-image.js");
           res.writeHead(200, {
             "content-type":
               material.kind === "image"
-                ? attachmentImageType(bytes) || "application/octet-stream"
+                ? rasterImageType(bytes) || "application/octet-stream"
                 : "application/octet-stream",
             "content-length": bytes.length,
             "cache-control": "private, no-store",
@@ -192,8 +192,9 @@ export class FileCreationMaterials implements CreationMaterialPort {
             "content-disposition": `${material.kind === "image" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(material.name)}`,
           });
           res.end(req.method === "HEAD" ? undefined : bytes);
-        }),
+        },
       },
     ];
+    return withCreationRoutePolicy(routes, owner);
   }
 }

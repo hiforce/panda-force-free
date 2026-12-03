@@ -1,3 +1,4 @@
+import type { MySQLReader } from "../../database/mysql-transaction-session.js";
 import type { DocumentOwnershipRecord } from "../../../shared/documents/ownership.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import type { MySQLDocumentSession } from "../mysql-session.js";
@@ -13,10 +14,11 @@ export class MySQLDocumentOwnershipRepository {
     );
     return row ? sqlOwnershipRecord(row.record, documentId, row.projectId) : null;
   }
-  async forDocument(documentId: string) {
+  async forDocument(documentId: string, reader?: MySQLReader) {
     const row = await this.db.one<{ record: string; projectId: string }>(
       "SELECT o.record,s.projectId FROM panda_force_document_ownership_records o JOIN panda_force_documents d ON d.id=o.documentId AND d.spaceId=o.spaceId JOIN panda_force_document_spaces s ON s.id=o.spaceId WHERE d.id=?",
       [documentId],
+      reader,
     );
     return row ? sqlOwnershipRecord(row.record, documentId, row.projectId) : null;
   }

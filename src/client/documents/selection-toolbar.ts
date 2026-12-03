@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { setMessageHtml, localizeAttribute } from "../i18n.js";
+import { setMessageHtml, localizeAttribute } from "../i18n/index.js";
 import { richActionButton, richHeadingSelect } from "./rich-actions.js";
 import { placeDocumentPopover, documentOverlayHost } from "./rich-popover.js";
 

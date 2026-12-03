@@ -122,6 +122,14 @@ export interface MemoryRemovalImpact {
   pauses: number;
 }
 
+export interface MemorySourceConfiguration {
+  revision: number;
+  write?: boolean | null;
+  recall?: boolean | null;
+  paused?: boolean;
+  revoke: boolean;
+  impactToken?: string;
+}
 export interface MemorySourcePolicy {
   revision: number;
   write: boolean | null;

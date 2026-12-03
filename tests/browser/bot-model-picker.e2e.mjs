@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { chromium, webkit } from "playwright";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+import { runtimeCreationPath } from "../../src/shared/harness/runtime-creation.js";
 
 const models = [
   { id: "model-catalog-one", model: "model-catalog-one", displayName: "Catalog One", isDefault: true },
@@ -338,12 +339,12 @@ try {
         await page.locator('select[name="profileId"]').selectOption(fixtureZCode);
         assert.equal(await allowBots.isChecked(), true);
         const extraSaved = page.waitForResponse(
-          (response) => response.url().endsWith("/api/harness-runtimes") && response.request().method() === "POST",
+          (response) => response.url().endsWith(runtimeCreationPath) && response.request().method() === "POST",
         );
         await allowBots.locator("xpath=ancestor::form").locator('button[type="submit"]').click();
         const createdRuntime = await extraSaved;
         assert.equal(createdRuntime.status(), 201);
-        const extraId = (await createdRuntime.json()).runtimes.find(({ name }) => name === extraName).id;
+        const extraId = (await createdRuntime.json()).catalog.runtimes.find(({ name }) => name === extraName).id;
         const extraRow = page.locator(`[data-runtime-id="${extraId}"]`);
         await extraRow.waitFor();
         await page.waitForLoadState("networkidle");

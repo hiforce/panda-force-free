@@ -98,6 +98,22 @@ try {
       await page.goto(fixture.base + "/");
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       await page.locator('[data-wb="route"][data-route="projects"]:visible').first().waitFor();
+      if (width < 700) await page.locator("#workspaceNavigationToggle").click();
+      await page.locator("#sidebarSessionsTab").click();
+      await page.locator("#sessionWorkspaceSearch").click();
+      const command = page.locator("#wbCommandQuery");
+      const firstCommand = page.locator("#wbCommandResults button").first();
+      await command.waitFor();
+      assert.equal(await command.evaluate((input) => input === document.activeElement), true);
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await firstCommand.evaluate((button) => button === document.activeElement), true);
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await command.evaluate((input) => input === document.activeElement), true);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        (opener) => document.activeElement?.id === opener,
+        width < 700 ? "workspaceNavigationToggle" : "sessionWorkspaceSearch",
+      );
       await page.keyboard.press("ControlOrMeta+k");
       try {
         await page.locator("[data-search-tab=content]").click();
@@ -155,6 +171,18 @@ try {
       assert.equal(queries.length, 4, "Closing a pending metadata poll must never restart a search");
       assert.equal(await pane.isVisible(), false);
       hold = false;
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.locator("#wbCommandQuery").waitFor();
+      await page.evaluate(() => {
+        document.querySelector('#workbenchDialog [data-wb="close"]').click();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+        document.querySelector('[data-search-tab="content"]').click();
+      });
+      await mode.selectOption("hybrid");
+      await input.fill("search after immediate reopen");
+      await submit.click();
+      await pane.locator(".content-search-hit").waitFor();
+      assert.equal(queries.length, 5, "A delayed close event must leave the reopened search active");
       await page.goto(fixture.base + "/settings/search-settings");
       const settings = page.locator('[data-settings-view="search-settings"]'),
         form = settings.locator("[data-test-form]");

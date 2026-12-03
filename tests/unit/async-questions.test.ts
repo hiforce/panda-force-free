@@ -3,13 +3,12 @@ const english = createI18nRuntime().t;
 import { expect, test, afterEach } from "bun:test";
 import { JSDOM } from "jsdom";
 import {
-  readAsyncQuestions,
   createAsyncQuestionCard,
   closeEarlierAsyncQuestions,
-} from "../../src/client/async-questions.js";
+} from "../../src/client/conversation-interactions/async-questions.js";
 import { parseRollout } from "../../src/server/conversation/live-session.js";
-import { retireAnsweredAsyncQuestions } from "../../src/shared/engine/async-questions.js";
-import { mergeConversationHistory } from "../../src/client/ui-core.js";
+import { readAsyncQuestions, retireAnsweredAsyncQuestions } from "../../src/shared/engine/async-questions.js";
+import { mergeConversationHistory } from "../../src/client/conversation-history/merge.js";
 const previous = globalThis.document;
 let dom: JSDOM;
 afterEach(() => {
@@ -51,6 +50,7 @@ test("async tools normalize their own questions without treating ordinary tool o
     { ...item, arguments: "{" },
     { ...item, arguments: { questions: [null] } },
     { ...item, arguments: { questions: [{ title: "Question", options: {} }] } },
+    { ...item, arguments: { questions: [{ title: "Question", options: [{ label: null }] }] } },
   ])
     expect(readAsyncQuestions(bad)).toBeNull();
 });
@@ -155,7 +155,7 @@ test("same-turn and later-turn user replies retire host questions without resolv
 });
 
 test("answered host supplements stay before their reply and restore as collapsed history", async () => {
-  const { mergeConversationHistory } = await import("../../src/client/ui-core.js");
+  const { mergeConversationHistory } = await import("../../src/client/conversation-history/merge.js");
   dom = new JSDOM("<body></body>");
   globalThis.document = dom.window.document;
   const question = {

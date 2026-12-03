@@ -1,3 +1,5 @@
+// @ts-check
+
 import { isRecord } from "../../shared/records.js";
 
 /** Validate records before the reducer mutates its journal-derived state.

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, rename, rm, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { syncPath } from "../../fs/durability.js";
 import { zip } from "fflate";
 import { HarnessError } from "../../../shared/harness/contracts.js";
 import { readSourceZip } from "../../packages/zip/read.js";
@@ -183,14 +184,6 @@ async function durable(path: string, bytes: Uint8Array) {
     await file.close();
   }
 }
-async function syncDirectory(path: string) {
-  const directory = await open(dirname(path), constants.O_RDONLY);
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
-}
 
 export async function prepareHistoryRotation(
   path: string,
@@ -299,11 +292,11 @@ export async function prepareHistoryRotation(
           await live.close();
         }
         for (const { staged, name } of stagedVolumes) await rename(staged, join(dirname(path), name));
-        await syncDirectory(path);
+        await syncPath(dirname(path), constants.O_RDONLY);
         await rename(stagedIndex, marker(path));
-        await syncDirectory(path);
+        await syncPath(dirname(path), constants.O_RDONLY);
         await rename(tail, path);
-        await syncDirectory(path);
+        await syncPath(dirname(path), constants.O_RDONLY);
         return true;
       },
       discard: removeStaging,

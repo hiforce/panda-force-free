@@ -1,6 +1,6 @@
-import type { BuildEngine, BuildInput } from "../builds/contracts.js";
-import type { BuildRun } from "../builds/run.js";
-import type { BuildThemeMetadata } from "../builds/theme.js";
+import type { BuildEngine } from "../build-protocol/engines.js";
+import type { BuildRun, BuildSite } from "../build-protocol/execution.js";
+import type { BuildThemeMetadata } from "../build-protocol/theme.js";
 import { packageRecord, packageText } from "./validation.js";
 import { PluginPackageError } from "./contracts.js";
 
@@ -25,7 +25,7 @@ export interface SiteSampleBuild extends BuildRun {
   key: string;
   context: SiteSampleContext;
   theme: BuildThemeMetadata;
-  site: BuildInput["site"];
+  site: BuildSite;
 }
 const uuid = (value: unknown) => {
   if (typeof value !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value))

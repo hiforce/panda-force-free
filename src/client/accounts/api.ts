@@ -1,4 +1,4 @@
-import { request } from "../http-client.js";
+import { requestJson } from "../core/http-json.js";
 import type {
   AccountAuthorization,
   SocialAccount,
@@ -11,18 +11,18 @@ export class AccountApiError extends Error {
     super("Account connection request failed");
   }
 }
-async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await request("/api/publication-accounts" + path, {
+function json<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+  return requestJson("/api/publication-accounts" + path, {
     method,
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    body,
+    signal,
+    error: (_, payload) => new AccountApiError(payload),
   });
-  const value: unknown = await response.json();
-  if (!response.ok) throw new AccountApiError(value);
-  return value as T;
 }
 const query = (key: string, value: string) => "?" + new URLSearchParams({ [key]: value });
 export const accountsApi = {
-  list: (project: string) => json<{ accounts: SocialAccount[] }>(query("project", project)),
+  list: (project: string, signal?: AbortSignal) =>
+    json<{ accounts: SocialAccount[] }>(query("project", project), "GET", undefined, signal),
   detail: (id: string) => json<{ account: SocialAccount }>("/detail" + query("id", id)),
   create: (input: SocialAccountInput) => json<{ account: SocialAccount }>("", "POST", input),
   update: (id: string, input: SocialAccountUpdate) =>

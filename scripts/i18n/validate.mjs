@@ -82,7 +82,7 @@ function visit(node, path) {
     else if (value?.type) visit(value, path);
   }
 }
-for (const path of [...files("src/client"), "src/shared/codex-surfaces.js"].filter((path) => path.endsWith(".js")))
+for (const path of files("src/client").filter((path) => path.endsWith(".js")))
   visit(parseJavaScript(readFileSync(path, "utf8"), { ecmaVersion: "latest", sourceType: "module" }), path);
 for (const match of readFileSync("public/index.html", "utf8").matchAll(
   /data-pf-(?:message|title|placeholder|aria-label)="([^"]+)"/g,

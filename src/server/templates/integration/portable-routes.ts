@@ -1,4 +1,5 @@
-import { templateManagementProtection } from "./protect.js";
+import { withTemplateManagementPolicy } from "./protect.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import type { Route, RouteContext } from "../../http/router.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
@@ -15,7 +16,6 @@ export function portableTemplateRoutes(
   owner: (context: RouteContext) => string,
   covers = new RasterCoverRenderer(),
 ): Route[] {
-  const protect = templateManagementProtection(owner);
   const identity = (context: RouteContext): [string, string, string] => {
     const params = context.url.searchParams;
     if ([...params.keys()].some((key) => !["id", "version", "digest"].includes(key) || params.getAll(key).length !== 1))
@@ -27,54 +27,51 @@ export function portableTemplateRoutes(
       throw new PortableRegistryError("invalidInput");
     return PortableTemplateSource.read(new TextEncoder().encode(content), name);
   };
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/templates/cover",
       method: "GET",
-      handler: protect(async (context) => {
+      handler: async (context) => {
         const bytes = await inspection.artwork(...identity(context));
         respondRasterCover(context.req, context.res, await covers.render(bytes));
-      }),
+      },
     },
     {
       path: "/api/templates/detail",
       method: "GET",
-      handler: protect(async (context) => respondJson(context.res, 200, await inspection.detail(...identity(context)))),
+      handler: async (context) => respondJson(context.res, 200, await inspection.detail(...identity(context))),
     },
     {
       path: "/api/templates/preview",
       method: "GET",
-      handler: protect(async (context) =>
-        respondJson(context.res, 200, await inspection.preview(...identity(context))),
-      ),
+      handler: async (context) => respondJson(context.res, 200, await inspection.preview(...identity(context))),
     },
     {
       path: "/api/templates/export",
       method: "GET",
-      handler: protect(async (context) =>
+      handler: async (context) =>
         respondJson(
           context.res,
           200,
           JSON.parse(new TextDecoder().decode(await inspection.export(...identity(context)))),
         ),
-      ),
     },
     {
       path: "/api/templates/review",
       method: "POST",
-      handler: protect(async ({ req, res }) => {
+      handler: async ({ req, res }) => {
         const input = templateObject(await readJsonBody(req, 2 * PORTABLE_TEMPLATE_JSON_BYTES + 8192), [
           "content",
           "name",
           "selected",
         ]);
         respondJson(res, 200, await installation.review(await upload(input.content, input.name), input.selected));
-      }),
+      },
     },
     {
       path: "/api/templates/install",
       method: "POST",
-      handler: protect(async ({ req, res }, actor) => {
+      handler: async ({ req, res }, actor) => {
         const input = templateObject(await readJsonBody(req, 2 * PORTABLE_TEMPLATE_JSON_BYTES + 65536), [
           "content",
           "name",
@@ -85,12 +82,12 @@ export function portableTemplateRoutes(
           201,
           await installation.install(await upload(input.content, input.name), input.approval, actor),
         );
-      }),
+      },
     },
     {
       path: "/api/templates/state",
       method: "PUT",
-      handler: protect(async ({ req, res }, actor) => {
+      handler: async ({ req, res }, actor) => {
         const input = templateObject(await readJsonBody(req, 4096), [
           "id",
           "version",
@@ -110,7 +107,8 @@ export function portableTemplateRoutes(
             actor,
           ),
         );
-      }),
+      },
     },
   ];
+  return withTemplateManagementPolicy(routes, owner);
 }

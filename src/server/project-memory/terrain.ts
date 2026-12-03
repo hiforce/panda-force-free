@@ -1,6 +1,6 @@
 import type { MemoryEntry, MemoryTerrain, MemoryTerrainLink } from "../../shared/project-memory/contracts.js";
-import type { HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
+import type { RecordTransaction } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
 import { digest, type MemoryEvidence } from "./records.js";
 import { memoryFocusPages } from "./focus-terrain.js";
 import { memoryTerrainRelations } from "./relations.js";
@@ -12,7 +12,7 @@ const topicId = (key: string) => digest(["topic", key]);
 const overviewId = digest(["overview"]);
 const plateId = (topic: string, index: number) => digest(["plate", topic, index]);
 
-async function terrainSlots(tx: HarnessMetadataTransaction, bucket: string, topic: string, ids: string[]) {
+async function terrainSlots(tx: RecordTransaction, bucket: string, topic: string, ids: string[]) {
   const key = "memory-terrain:" + digest([bucket, topic]);
   const slots = decode<Record<string, number>>(await tx.get(key)) ?? {};
   let next = Object.keys(slots).length;
@@ -24,7 +24,7 @@ async function terrainSlots(tx: HarnessMetadataTransaction, bucket: string, topi
   return slots;
 }
 
-export async function reserveMemoryPlaces(tx: HarnessMetadataTransaction, bucket: string, places: Iterable<Place>) {
+export async function reserveMemoryPlaces(tx: RecordTransaction, bucket: string, places: Iterable<Place>) {
   const topics = new Map<string, string[]>();
   const all: string[] = [];
   for (const { id, key } of places) {
@@ -39,7 +39,7 @@ export async function reserveMemoryPlaces(tx: HarnessMetadataTransaction, bucket
 }
 
 export async function readMemoryTerrain(
-  tx: HarnessMetadataTransaction,
+  tx: RecordTransaction,
   bucket: string,
   entries: MemoryEntry[],
   groups: ReadonlyMap<string, MemoryEvidence[]>,

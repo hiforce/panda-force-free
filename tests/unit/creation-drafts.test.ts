@@ -1,9 +1,13 @@
 import { CreationSubmission } from "../../src/client/creation/submission.js";
-import { CreationDrafts } from "../../src/client/creation/drafts.js";
+import { CreationDrafts } from "../../src/client/creation-drafts/store.js";
 import { creationApi } from "../../src/client/creation/api.js";
 import type { CreationTaskView, CreationRequest } from "../../src/shared/creation/contracts.js";
 import { expect, test } from "bun:test";
-import { restoreCreationDraft, selectCreationSkill, type CreationDraft } from "../../src/client/creation/drafts.js";
+import {
+  restoreCreationDraft,
+  selectCreationSkill,
+  type CreationDraft,
+} from "../../src/client/creation-drafts/store.js";
 import type { CreationSkillSelection } from "../../src/shared/creation/contracts.js";
 const base: CreationSkillSelection = {
   packageId: "panda-force.document-creation",

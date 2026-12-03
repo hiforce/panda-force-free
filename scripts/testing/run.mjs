@@ -8,7 +8,8 @@ import manifest from "./suites.json" with { type: "json" };
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const args = process.argv.slice(2),
   group = args[0] || "verify",
-  requested = args.slice(1);
+  requested = args.slice(1),
+  catalogOnly = group === "--check-catalog";
 const directory = resolve(
   root,
   ".artifacts/verification",
@@ -50,7 +51,7 @@ if (group === "tooling" && process.env.PANDA_FORCE_TOOLING_TESTS !== "1")
   throw Error("Tooling diagnostics require PANDA_FORCE_TOOLING_TESTS=1 and modify disposable development files.");
 if (group === "live" && process.env.PANDA_FORCE_LIVE_TESTS !== "1")
   throw Error("Live diagnostics require PANDA_FORCE_LIVE_TESTS=1 and the configuration described in suites.json.");
-if (!["verify", ...Object.keys(entries)].includes(group)) throw Error("Unknown test group: " + group);
+if (!catalogOnly && !["verify", ...Object.keys(entries)].includes(group)) throw Error("Unknown test group: " + group);
 if (requested.some((name) => !entries[group]?.some((entry) => entry.name === name)))
   throw Error("Unknown suite selection");
 const eligible = ["tests/browser", "tests/live", "tests/tooling"]
@@ -70,6 +71,13 @@ for (const [name, members] of Object.entries(manifest.groups)) {
     throw Error("Invalid browser group: " + name);
 }
 if (new Set(classified).size !== classified.length) throw Error("Duplicate suite classification");
+if (catalogOnly) {
+  console.log(
+    `Verified ${manifest.browser.length} browser suites and ${manifest.live.length + manifest.tooling.length} opt-in diagnostics`,
+  );
+  process.exit(0);
+}
+
 mkdirSync(directory, { recursive: true });
 const planned =
   group === "verify"
@@ -158,11 +166,10 @@ if (group === "verify") {
       passed = outcomes.every(Boolean) && passed;
     }
 } else {
-  // Every browser entry builds its assets once, before any suite starts.
-  if (["browser", ...Object.keys(manifest.groups)].includes(group)) passed = await run(entries.build[0]);
-  if (passed)
-    for (const entry of entries[group].filter((entry) => !requested.length || requested.includes(entry.name)))
-      passed = (await run(entry)) && passed;
+  const selected = entries[group].filter((entry) => !requested.length || requested.includes(entry.name));
+  const needsClient = selected.some((entry) => entry.command[0].startsWith("tests/browser/"));
+  if (needsClient) passed = await run(entries.build[0]);
+  if (passed) for (const entry of selected) passed = (await run(entry)) && passed;
 }
 result.finishedAt = new Date().toISOString();
 result.passed = passed;

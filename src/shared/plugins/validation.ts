@@ -1,15 +1,9 @@
+import { isExtensionId, isExtensionRecord, isExtensionVersion } from "../packages/extension-identity.js";
 import { PluginPackageError } from "./contracts.js";
 
 export function packageRecord(value: unknown, fields: readonly string[]): Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-    Object.keys(value).some((key) => !fields.includes(key))
-  )
-    throw new PluginPackageError("invalidPackage");
-  return value as Record<string, unknown>;
+  if (!isExtensionRecord(value, fields)) throw new PluginPackageError("invalidPackage");
+  return value;
 }
 export function packageText(value: unknown, max: number, allowEmpty = false): string {
   if (
@@ -22,21 +16,11 @@ export function packageText(value: unknown, max: number, allowEmpty = false): st
   return value;
 }
 export function packageId(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(value) ||
-    value.length < 3 ||
-    value.length > 40 ||
-    value === "panda" ||
-    value.startsWith("panda.") ||
-    value.startsWith("panda-")
-  )
-    throw new PluginPackageError("invalidPackage");
+  if (!isExtensionId(value)) throw new PluginPackageError("invalidPackage");
   return value;
 }
 export function packageVersion(value: unknown): string {
-  if (typeof value !== "string" || !/^(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})$/.test(value))
-    throw new PluginPackageError("invalidPackage");
+  if (!isExtensionVersion(value)) throw new PluginPackageError("invalidPackage");
   return value;
 }
 export function packageExportId(value: unknown, prefix: string): string {

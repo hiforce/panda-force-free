@@ -3,7 +3,7 @@ import { test, expect } from "bun:test";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Route } from "../../src/server/http/router.js";
-import { PersonalContent } from "../../src/server/creative/personal.js";
+import { PersonalContent } from "../../src/server/application/personal-content.js";
 import { personalCopyRoute } from "../../src/server/creative/copy.js";
 import { richDocumentFromMarkdown } from "../../src/server/documents/rich-codec.js";
 import { projectFileApiFixture } from "../support/project-file-api-fixture.js";
@@ -18,7 +18,14 @@ test("personal documents are isolated by authenticated owner; project copies are
     stateRoot: join(app.assetRoot, "state"),
     owner: () => owner,
   });
-  routes.push(personalCopyRoute({ personal, projects: app.application(), owner: () => owner }), ...personal.routes());
+  routes.push(
+    personalCopyRoute({
+      readPersonalDocuments: async (owner) => (await personal.forOwner(owner)).documents,
+      projects: app.application(),
+      owner: () => owner,
+    }),
+    ...personal.routes(),
+  );
   try {
     const alice = await personal.forOwner(owner);
     const imageId = randomUUID(),

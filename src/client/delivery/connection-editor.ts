@@ -1,6 +1,6 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { ConnectionInput, PublicationConnection, PublicationRoot } from "../../shared/connections/contracts.js";
-import { setMessageHtml, messageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, messageHtml, errorText } from "../i18n/index.js";
 
 import { deliveryApi, DeliveryApiError } from "./api.js";
 import { connectionOptions } from "./views.js";

@@ -1,11 +1,11 @@
-import { isModuleNetworkError } from "../../src/client/documents/module-network-error.js";
+import { isModuleNetworkError } from "../../src/client/core/module-network-error.js";
 import { expect, test } from "bun:test";
-import { DocumentRuntimeLoader } from "../../src/client/documents/runtime-loader.js";
+import { LazyRuntime } from "../../src/client/core/lazy-runtime.js";
 
 test("route warmup transfers once without evaluating, and concurrent edits share one evaluated module", async () => {
   const calls: string[] = [],
     value = { ready: true };
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async (entry) => {
       calls.push("prime" + entry);
     },
@@ -26,7 +26,7 @@ test("route warmup transfers once without evaluating, and concurrent edits share
 
 test("a failed unexecuted transfer can select one distinct retry entry and then cache its success", async () => {
   const calls: string[] = [];
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async (entry) => {
       calls.push("prime" + entry);
       if (!entry) throw Error("network");
@@ -46,7 +46,7 @@ test("repeated transfer failures remain recoverable after the network returns wi
   const calls: number[] = [];
   let evaluations = 0,
     available = false;
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: (entry) => {
       calls.push(entry);
       if (!available) throw Error("network");
@@ -72,7 +72,7 @@ test("repeated transfer failures remain recoverable after the network returns wi
 test("speculative warmup failures cannot consume future editing opportunities", async () => {
   let available = false,
     evaluations = 0;
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async () => {
       if (!available) throw Error("offline");
     },
@@ -89,7 +89,7 @@ test("speculative warmup failures cannot consume future editing opportunities", 
 
 test("initialization failures never reexecute a partially evaluated module or change its URL", async () => {
   const calls: string[] = [];
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async (entry) => {
       calls.push("prime" + entry);
     },
@@ -109,7 +109,7 @@ test("slow initialization becomes recoverable and retries observe the same modul
   const evaluation = new Promise<string>((done) => {
     resolve = done;
   });
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async (entry) => {
       calls.push("prime" + entry);
     },
@@ -133,7 +133,7 @@ test("an initialization failure after a timeout remains fatal and never starts a
   const evaluation = new Promise<string>((_, fail) => {
     reject = fail;
   });
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async () => {},
     evaluate: async () => {
       evaluations++;
@@ -150,7 +150,7 @@ test("an initialization failure after a timeout remains fatal and never starts a
 
 test("native module fetch failures after preparation can retry one fresh URL without repeating initialized code", async () => {
   const calls: string[] = [];
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async (entry) => {
       calls.push("prime" + entry);
     },
@@ -169,7 +169,7 @@ test("native module fetch failures after preparation can retry one fresh URL wit
 test("native module retry is bounded and unrelated TypeError initialization is never executed twice", async () => {
   for (const message of ["Importing a module script failed.", "Cannot read properties of undefined"]) {
     let count = 0;
-    const loader = new DocumentRuntimeLoader({
+    const loader = new LazyRuntime({
       prime: async () => {},
       evaluate: async () => {
         count++;
@@ -185,7 +185,7 @@ test("native module retry is bounded and unrelated TypeError initialization is n
 });
 test("an opted-in entry recovers after two cached browser import failures using distinct URLs", async () => {
   const entries: number[] = [];
-  const loader = new DocumentRuntimeLoader({
+  const loader = new LazyRuntime({
     prime: async () => {},
     maxTransferRetries: 3,
     isTransferFailure: isModuleNetworkError,

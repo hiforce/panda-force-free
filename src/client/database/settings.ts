@@ -1,231 +1,156 @@
-import { SettingsPageLifetime } from "../settings-pages/lifetime.js";
-import { captureDatabaseFocus, restoreDatabaseFocus } from "./focus.js";
+import { SettingsPageLifetime } from "../ui/settings-page-lifetime.js";
 import type {
   DatabaseOverview,
-  DatabaseOperation,
   DatabaseMigrationPlan,
   DatabaseConnectionTest,
-  DatabaseIssue,
 } from "../../shared/database/contracts.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
-import { getBrowserI18n, setMessageHtml } from "../i18n.js";
+import { getBrowserI18n } from "../i18n/index.js";
 import { databaseRequest, DatabaseRequestError } from "./api.js";
-import { databaseSettingsHtml, databasePlanHtml, databaseOperationHtml, databaseIssues } from "./view.js";
-import { emptyDatabaseForm, readDatabaseForm, fillDatabaseForm, databaseConnectionInput } from "./form.js";
+import { bindDatabaseSettings, DatabaseSettingsView, type DatabaseSettingsNotice } from "./view.js";
 import {
-  readDatabaseRecovery,
-  rememberDatabaseRecovery,
-  clearDatabaseRecovery,
-  type DatabaseRecovery,
-} from "./recovery.js";
-import { databaseIssueMessage } from "./messages.js";
+  DatabaseMigrationOperation,
+  databaseOperationPending,
+  type DatabaseOperationAction,
+} from "./migration-operation.js";
 
-/** A page lifetime owns reads and password memory. A persisted capability owns uncertain submissions across restarts. */
+/** Coordinates the settings mount, form, and migration commands. */
 export function createDatabaseSettings(t: Translate) {
   const page = new SettingsPageLifetime();
-  let host: HTMLElement | null = null,
-    overview: DatabaseOverview | null = null,
-    operation: DatabaseOperation | null = null,
+  const migration = new DatabaseMigrationOperation();
+  const screen = new DatabaseSettingsView(t);
+  let overview: DatabaseOverview | null = null,
     plan: DatabaseMigrationPlan | null = null,
-    form = emptyDatabaseForm(),
-    recovery: DatabaseRecovery | null = null,
     busy = false,
-    uncertainAction = false,
     poll: ReturnType<typeof setTimeout> | undefined,
     expiry: ReturnType<typeof setTimeout> | undefined,
-    dismissed = "",
-    scrollPosition = 0,
-    noticeId: MessageId | null = null,
-    noticeCode: string | null = null,
-    noticeIssues: DatabaseIssue[] | null = null;
-  const get = <T extends HTMLElement>(q: string) => host?.querySelector<T>(q) ?? null;
-  function paintNotice() {
-    const target = get("[data-database-notice]");
-    if (!target) return;
-    if (noticeIssues) setMessageHtml(target, databaseIssues(t, noticeIssues));
-    else target.textContent = noticeCode ? databaseIssueMessage(t, noticeCode) : noticeId ? t(noticeId) : "";
-  }
-  const notice = (id: MessageId | null) => {
-    noticeId = id;
-    noticeCode = null;
-    noticeIssues = null;
-    paintNotice();
+    overviewRevision = 0,
+    operationRevision = 0;
+  const get = <T extends HTMLElement>(q: string) => screen.element?.querySelector<T>(q) ?? null;
+  const trackOperation = () => {
+    const revision = ++operationRevision;
+    const { signal } = page;
+    return { signal, current: () => revision === operationRevision && !signal.aborted };
   };
-  const active = () =>
-    (!!recovery && !operation) || (!!operation && !["complete", "canceled"].includes(operation.status));
-  function controls() {
-    if (!host) return;
-    get<HTMLFieldSetElement>("[data-database-fields]")?.toggleAttribute("disabled", busy);
-    for (const button of host.querySelectorAll<HTMLButtonElement>(
-      "[data-database-refresh],[data-database-retry],[data-database-cancel],[data-database-recover],[data-database-edit],[data-database-done]",
-    ))
-      button.disabled =
-        busy ||
-        ((button.hasAttribute("data-database-retry") || button.hasAttribute("data-database-cancel")) &&
-          (uncertainAction || recovery?.id !== operation?.id));
-    const review = get<HTMLButtonElement>("[data-database-review]");
-    if (review) review.disabled = busy || !overview?.readiness.ready;
-    const start = get<HTMLButtonElement>("[data-database-migrate]");
-    if (start) start.disabled = busy || !plan?.ready || plan.expiresAt <= Date.now() || !overview?.readiness.ready;
-    const configuration = get("[data-database-configuration]");
-    if (configuration) configuration.hidden = active();
-    host.setAttribute("aria-busy", String(busy));
-  }
-  function renderOperation() {
-    const target = get("[data-database-operation]");
-    if (!target) return;
-    const focus = captureDatabaseFocus(target);
-    const diagnosticsOpen = target.querySelector<HTMLDetailsElement>(".database-diagnostics")?.open;
-    setMessageHtml(
-      target,
-      operation
-        ? databaseOperationHtml(t, operation, recovery?.id === operation.id)
-        : recovery
-          ? `<section class="database-operation"><h3 tabindex="-1" data-database-operation-title>${t("database.operation")}</h3><p>${t("database.unknown")}</p><button type="button" class="wb-button" data-database-recover>${t("database.checkStatus")}</button></section>`
-          : "",
-    );
-    if (diagnosticsOpen) {
-      const details = target.querySelector<HTMLDetailsElement>(".database-diagnostics");
-      if (details) details.open = true;
-    }
-    controls();
-    restoreDatabaseFocus(target, focus);
-  }
-  function renderPlan() {
-    const target = get("[data-database-plan]");
-    if (!target) return;
-    setMessageHtml(target, plan ? databasePlanHtml(t, plan) : "");
-    const fields = get<HTMLFormElement>("[data-database-form]");
-    if (fields) fields.hidden = !!plan;
+  const displayState = () => ({
+    busy,
+    ready: Boolean(overview?.readiness.ready),
+    canStart: migration.canStart(overview, plan),
+    operation: migration.status,
+    hasReceipt: migration.hasReceipt,
+    ownsOperation: migration.ownsOperation,
+    canControl: migration.canControl,
+    active: migration.active,
+  });
+  const notice = (value: DatabaseSettingsNotice) => screen.setNotice(value);
+  const controls = () => screen.updateControls(displayState());
+  const renderOperation = () => screen.showOperation(displayState());
+  function schedulePlanExpiry() {
     clearTimeout(expiry);
     if (plan)
       expiry = page.timeout(
         () => {
-          notice("database.migrationPlanExpired");
+          notice({ message: "database.migrationPlanExpired" });
           controls();
         },
         Math.max(0, Math.min(2147483647, plan.expiresAt - Date.now())),
       );
-    controls();
+  }
+  function renderPlan() {
+    if (screen.showPlan(plan, displayState())) schedulePlanExpiry();
   }
   function render() {
-    if (!host) return;
-    form = readDatabaseForm(host, form);
-    const focus = captureDatabaseFocus(host),
-      scroll = host.closest<HTMLElement>(".settings-content"),
-      position = scroll?.scrollTop ?? 0;
-    setMessageHtml(host, databaseSettingsHtml(t, overview));
-    fillDatabaseForm(host, form);
-    renderPlan();
-    renderOperation();
-    paintNotice();
-    if (scroll) scroll.scrollTop = position;
-    restoreDatabaseFocus(host, focus);
+    if (screen.render(overview, plan, displayState())) schedulePlanExpiry();
   }
   function schedule(work: () => Promise<void>, delay = 2000) {
     clearTimeout(poll);
-    if (host) poll = page.timeout(() => void work(), delay);
+    if (screen.element) poll = page.timeout(() => void work(), delay);
   }
   function error(value: unknown) {
     const code = value instanceof DatabaseRequestError ? value.code : "databaseUnavailable";
     if (code === "administratorRequired" && overview) {
       overview.administrator = false;
-      form.password = "";
+      screen.forgetPassword();
       render();
     }
-    noticeId = null;
-    noticeCode = code;
-    noticeIssues = null;
-    paintNotice();
+    notice({ code });
   }
   async function recover() {
-    if (!host || !recovery || busy) return;
-    const ticket = page.epoch,
-      ctx = recovery;
-    try {
-      const result = await databaseRequest<DatabaseOperation>(
-        "/operations/" + encodeURIComponent(ctx.id),
-        "GET",
-        undefined,
-        page.signal,
-        ctx.statusToken,
-      );
-      if (!host || page.epoch !== ticket) return;
-      operation = result;
-      uncertainAction = false;
+    if (busy || !migration.hasReceipt) return;
+    clearTimeout(poll);
+    const scope = trackOperation();
+    const result = await migration.recover(scope);
+    if (!result || !scope.current()) return;
+    operationRevision++;
+    if (result.kind === "observed") {
       notice(null);
       renderOperation();
-      if (result.status === "running" || result.status === "waiting-restart") schedule(recover);
-      else if (result.status === "complete") void refresh(false);
-    } catch (value) {
-      if (!host || page.epoch !== ticket || page.signal.aborted) return;
-      if (value instanceof DatabaseRequestError && [401, 403].includes(value.status)) {
-        uncertainAction = true;
-        error(value);
-        controls();
-        return;
-      }
-      notice(
-        value instanceof DatabaseRequestError && value.code === "operationNotFound"
-          ? "database.noReceipt"
-          : "database.unknown",
-      );
-      if (!(value instanceof DatabaseRequestError && [401, 403].includes(value.status))) schedule(recover, 4000);
+      if (databaseOperationPending(result.operation)) schedule(recover);
+      else if (result.operation.status === "complete") void refresh(false);
+    } else if (result.kind === "denied") {
+      error(result.error);
+      controls();
+    } else {
+      notice({ message: result.kind === "missing" ? "database.noReceipt" : "database.unknown" });
+      schedule(recover, 4000);
     }
   }
   async function refresh(recoverSaved = true) {
-    if (!host || busy) return;
-    const ticket = page.epoch;
+    if (!screen.element || busy) return;
+    const revision = ++overviewRevision;
+    const { signal } = page;
+    const current = () => revision === overviewRevision && !signal.aborted;
+    // A failed overview must leave the existing receipt poll free to recover.
+    const observedOperation = operationRevision;
     try {
-      const result = await databaseRequest<DatabaseOverview>("", "GET", undefined, page.signal);
-      if (!host || ticket !== page.epoch) return;
-      overview = result;
-      const candidate = result.operation?.id === dismissed ? null : result.operation;
-      operation = candidate ?? operation;
-      recovery = readDatabaseRecovery();
-      if (candidate && !["complete", "canceled", "failed"].includes(candidate.status) && recovery?.id !== candidate.id)
-        recovery = null;
+      const result = await databaseRequest<DatabaseOverview>("", "GET", undefined, signal);
+      if (!current()) return;
+      rememberOverview(result);
+      const ownsOperation = observedOperation === operationRevision;
+      if (ownsOperation) {
+        operationRevision++;
+        migration.mergeOverview(result);
+      }
       render();
-      if (recoverSaved && recovery) await recover();
-      else if (operation && ["running", "waiting-restart"].includes(operation.status)) schedule(() => refresh(false));
+      if (!ownsOperation) return;
+      if (recoverSaved && migration.hasReceipt) await recover();
+      else if (databaseOperationPending(migration.status)) schedule(() => refresh(false));
     } catch (value) {
-      if (host && ticket === page.epoch && !page.signal.aborted) error(value);
+      if (current()) error(value);
     }
   }
-  async function run(id: MessageId, work: () => Promise<void>) {
-    if (!host || busy) return;
+  function rememberOverview(result: DatabaseOverview) {
+    overview = result;
+    if (!result.administrator) screen.forgetPassword();
+  }
+  async function run(id: MessageId, work: (scope: ReturnType<typeof trackOperation>) => Promise<void>) {
+    if (!screen.element || busy) return;
     busy = true;
-    const ticket = page.epoch;
-    notice(id);
+    const scope = trackOperation();
+    notice({ message: id });
     controls();
     try {
-      await work();
+      await work(scope);
     } catch (value) {
-      if (host && ticket === page.epoch && !page.signal.aborted) error(value);
+      if (scope.current()) error(value);
     } finally {
-      if (host && ticket === page.epoch) {
+      if (scope.current()) {
         busy = false;
         controls();
       }
     }
   }
-  async function submitConnection(action: string) {
-    form = readDatabaseForm(host!, form);
-    const input = databaseConnectionInput(form),
-      ticket = page.epoch;
-    await run(action === "test" ? "database.testing" : "database.planning", async () => {
+  async function submitConnection(action: "test" | "plan") {
+    const input = screen.connectionInput();
+    await run(action === "test" ? "database.testing" : "database.planning", async (scope) => {
       if (action === "test") {
-        const result = await databaseRequest<DatabaseConnectionTest>("/test", "POST", input, page.signal);
-        if (ticket !== page.epoch) return;
-        if (result.ok) notice("database.testPassed");
-        else {
-          notice(null);
-          noticeIssues = result.issues.length ? result.issues : [{ code: "connectionFailed" }];
-          paintNotice();
-        }
+        const result = await databaseRequest<DatabaseConnectionTest>("/test", "POST", input, scope.signal);
+        if (!scope.current()) return;
+        if (result.ok) notice({ message: "database.testPassed" });
+        else notice({ issues: result.issues.length ? result.issues : [{ code: "connectionFailed" }] });
       } else {
-        const result = await databaseRequest<DatabaseMigrationPlan>("/plan", "POST", input, page.signal);
-        if (ticket !== page.epoch) return;
+        const result = await databaseRequest<DatabaseMigrationPlan>("/plan", "POST", input, scope.signal);
+        if (!scope.current()) return;
         plan = result;
         notice(null);
         renderPlan();
@@ -235,114 +160,58 @@ export function createDatabaseSettings(t: Translate) {
     });
   }
   async function migrate() {
-    if (
-      !plan?.ready ||
-      !overview?.administrator ||
-      !overview.readiness.ready ||
-      plan.expiresAt <= Date.now() ||
-      busy ||
-      (recovery && (!operation || !["complete", "canceled"].includes(operation.status)))
-    )
-      return;
-    const accepted = plan,
-      ticket = page.epoch;
-    await run("database.starting", async () => {
-      try {
-        recovery = rememberDatabaseRecovery();
-      } catch {
-        notice("database.recoveryUnavailable");
-        return;
-      }
-      const ctx = recovery;
-      operation = null;
-      renderOperation();
-      get<HTMLElement>("[data-database-operation-title]")?.focus({ preventScroll: true });
-      get("[data-database-operation]")?.scrollIntoView({ block: "nearest" });
-      try {
-        const result = await databaseRequest<DatabaseOperation>(
-          "/migrate",
-          "POST",
-          { planId: accepted.id, requestId: ctx.id, statusToken: ctx.statusToken },
-          page.signal,
-        );
-        if (ticket !== page.epoch) return;
-        operation = result;
-        plan = null;
-        notice(null);
-        renderPlan();
+    if (!migration.canStart(overview, plan)) return;
+    const accepted = plan;
+    await run("database.starting", async (scope) => {
+      const result = await migration.start(accepted.id, scope, () => {
         renderOperation();
         get<HTMLElement>("[data-database-operation-title]")?.focus({ preventScroll: true });
-        schedule(recover, 1000);
-      } catch (value) {
-        if (ticket !== page.epoch) return;
-        if (
-          value instanceof DatabaseRequestError &&
-          value.status >= 400 &&
-          value.status < 500 &&
-          [
-            "migrationPlanExpired",
-            "administratorRequired",
-            "invalidDatabaseConfiguration",
-            "incompleteDatabaseBackend",
-            "migrationTargetAlreadyOwned",
-            "botDatabaseTargetMismatch",
-            "migrationAlreadyRunning",
-          ].includes(value.code)
-        ) {
-          try {
-            const fresh = await databaseRequest<DatabaseOverview>("", "GET", undefined, page.signal);
-            if (ticket !== page.epoch) return;
-            overview = fresh;
-            if (fresh.operation?.id === ctx.id) {
-              operation = fresh.operation;
-              renderOperation();
-            } else {
-              clearDatabaseRecovery();
-              recovery = null;
-              plan = null;
-              operation = fresh.operation ?? null;
-              render();
-              error(value);
-            }
-            return;
-          } catch {}
-        }
-        notice("database.unknown");
-        schedule(recover, 0);
+        get("[data-database-operation]")?.scrollIntoView({ block: "nearest" });
+      });
+      if (!result || !scope.current()) return;
+      switch (result.kind) {
+        case "accepted":
+          plan = null;
+          notice(null);
+          renderPlan();
+          renderOperation();
+          get<HTMLElement>("[data-database-operation-title]")?.focus({ preventScroll: true });
+          schedule(recover, 1000);
+          break;
+        case "recovered":
+          overviewRevision++;
+          rememberOverview(result.overview);
+          if (result.overview.administrator) renderOperation();
+          else render();
+          break;
+        case "rejected":
+          overviewRevision++;
+          rememberOverview(result.overview);
+          plan = null;
+          render();
+          error(result.error);
+          break;
+        case "storage-unavailable":
+          notice({ message: "database.recoveryUnavailable" });
+          break;
+        case "unknown":
+          notice({ message: "database.unknown" });
+          schedule(recover, 0);
+          break;
       }
     });
   }
-  async function operationAction(action: "retry" | "cancel") {
-    if (
-      busy ||
-      uncertainAction ||
-      !operation ||
-      !recovery ||
-      operation.id !== recovery.id ||
-      !(action === "retry" ? operation.canRetry : operation.canCancel)
-    )
-      return;
-    const ctx = recovery,
-      ticket = page.epoch;
-    uncertainAction = true;
-    await run("database.updating", async () => {
-      try {
-        const result = await databaseRequest<DatabaseOperation>(
-          "/operations/" + encodeURIComponent(ctx.id) + "/" + action,
-          "POST",
-          {},
-          page.signal,
-          ctx.statusToken,
-        );
-        if (ticket !== page.epoch) return;
-        operation = result;
-        uncertainAction = false;
+  async function operationAction(action: DatabaseOperationAction) {
+    if (!migration.canUpdate(action)) return;
+    await run("database.updating", async (scope) => {
+      const result = await migration.update(action, scope);
+      if (!result || !scope.current()) return;
+      if (result.kind === "observed") {
         notice(null);
         renderOperation();
-        if (result.status === "running" || result.status === "waiting-restart") schedule(recover, 1000);
-      } catch (value) {
-        if (ticket !== page.epoch) return;
-        notice("database.unknown");
+        if (databaseOperationPending(result.operation)) schedule(recover, 1000);
+      } else {
+        notice({ message: "database.unknown" });
         schedule(recover, 0);
       }
     });
@@ -351,81 +220,50 @@ export function createDatabaseSettings(t: Translate) {
     page.invalidate();
     clearTimeout(poll);
     clearTimeout(expiry);
-
-    if (host) {
-      scrollPosition = host.closest<HTMLElement>(".settings-content")?.scrollTop ?? 0;
-      form = readDatabaseForm(host, form);
-      const password = get<HTMLInputElement>('[data-database-field="password"]');
-      if (password) password.value = "";
-    }
-    form.password = "";
-    host = null;
+    screen.detach();
     busy = false;
   }
   function show(element: HTMLElement) {
-    if (host === element) return;
+    if (screen.element === element) return;
     hide();
     page.renew();
-    host = element;
-    recovery = readDatabaseRecovery();
-    uncertainAction = !!recovery;
+    migration.mount();
+    screen.attach(element);
     render();
-    requestAnimationFrame(() => {
-      if (host === element) {
-        const scroll = element.closest<HTMLElement>(".settings-content");
-        if (scroll) scroll.scrollTop = scrollPosition;
-      }
-    });
-    element.addEventListener(
-      "submit",
-      (event) => {
-        if (!(event.target instanceof HTMLFormElement) || !event.target.hasAttribute("data-database-form")) return;
-        event.preventDefault();
-        const button = (event as SubmitEvent).submitter as HTMLButtonElement | null;
-        if (!busy) void submitConnection(button?.value === "plan" ? "plan" : "test");
-      },
-      { signal: page.signal },
-    );
-    element.addEventListener(
-      "input",
-      () => {
-        form = readDatabaseForm(element, form);
-        if (plan) {
+    bindDatabaseSettings(
+      element,
+      {
+        busy: () => busy,
+        submit: (action) => void submitConnection(action),
+        change() {
+          screen.captureForm();
+          if (!plan) return;
           plan = null;
           renderPlan();
-        }
+        },
+        activate: {
+          refresh: () => void refresh(),
+          recover: () => void (migration.hasReceipt ? recover() : refresh()),
+          migrate: () => void migrate(),
+          retry: () => void operationAction("retry"),
+          cancel: () => void operationAction("cancel"),
+          edit() {
+            plan = null;
+            renderPlan();
+            get<HTMLInputElement>('[data-database-field="hostname"]')?.focus();
+          },
+          done() {
+            operationRevision++;
+            migration.dismiss();
+            renderOperation();
+            void refresh(false);
+          },
+        },
       },
-      { signal: page.signal },
-    );
-    element.addEventListener(
-      "click",
-      (event) => {
-        const target = (event.target as Element).closest<HTMLButtonElement>("button");
-        if (!target || busy) return;
-        if (target.hasAttribute("data-database-refresh")) void refresh();
-        else if (target.hasAttribute("data-database-recover")) void (recovery ? recover() : refresh());
-        else if (target.hasAttribute("data-database-migrate")) void migrate();
-        else if (target.hasAttribute("data-database-retry")) void operationAction("retry");
-        else if (target.hasAttribute("data-database-cancel")) void operationAction("cancel");
-        else if (target.hasAttribute("data-database-edit")) {
-          plan = null;
-          renderPlan();
-          get<HTMLInputElement>('[data-database-field="hostname"]')?.focus();
-        } else if (target.hasAttribute("data-database-done")) {
-          dismissed = operation?.id ?? "";
-          operation = null;
-          recovery = null;
-          clearDatabaseRecovery();
-          renderOperation();
-          void refresh(false);
-        }
-      },
-      { signal: page.signal },
+      page.signal,
     );
     void refresh();
   }
-  getBrowserI18n().subscribe(() => {
-    if (host) render();
-  });
+  getBrowserI18n().subscribe(render);
   return { show, hide };
 }

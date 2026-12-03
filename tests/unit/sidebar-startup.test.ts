@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { createSidebarCache } from "../../src/client/sidebar-cache.js";
-import { startStartupReads, takeStartupRead } from "../../src/client/startup-reads.js";
+import type { SessionSummary } from "../../src/shared/engine/types.js";
+import { createSidebarCache } from "../../src/client/sidebar/cache.js";
+import { startStartupReads, takeStartupRead } from "../../src/client/startup/reads.js";
 
 afterEach(() => {
   delete globalThis.__pandaForceStartupReads;
@@ -99,6 +100,27 @@ test("expired, corrupt and oversized sidebar snapshots fall back to fresh reads"
     "/home",
   );
   expect(f.data.has(key)).toBe(false);
+});
+
+test("legacy sidebar records keep summaries and ignore cached bodies or invalid visibility revisions", () => {
+  const f = fixture();
+  const cache = createSidebarCache({ ...f, key });
+  cache.saveVisibility({ revision: 0, hiddenProjects: {} });
+  const incomplete = { id: "incomplete", name: "Older engine session", preview: {} } as unknown as SessionSummary;
+  cache.saveThreads([incomplete]);
+  expect(cache.read()?.threads).toEqual([{ id: "incomplete", name: "Older engine session" }]);
+  const saved = {
+    version: 1,
+    updatedAt: f.now(),
+    home: "/home",
+    visibility: { revision: 5, hiddenProjects: { "/home/hidden": { hiddenAt: 4 } } },
+    threads: [{ id: "legacy", name: "Saved session", turns: [{ id: "private" }], path: "/private/history.jsonl" }],
+  };
+  f.data.set(key, JSON.stringify(saved));
+  expect(createSidebarCache({ ...f, key }).read()?.threads).toEqual([{ id: "legacy", name: "Saved session" }]);
+  saved.visibility.hiddenProjects["/home/hidden"].hiddenAt = 6;
+  f.data.set(key, JSON.stringify(saved));
+  expect(createSidebarCache({ ...f, key }).read()).toBeNull();
 });
 
 test("authenticated startup reads run in parallel and are consumed once", async () => {

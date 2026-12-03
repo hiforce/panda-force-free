@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { validAdministratorPassword } from "../../../shared/password-policy.js";
-import type { CredentialEncryption } from "../../connections/credentials/ports.js";
+import type { CredentialEncryption } from "../../security/crypto/contracts.js";
 import type { StoredPassword } from "../password-store.js";
 import { createStoredPassword } from "../security.js";
 import { AccountError, type LocalUserRecord, type LocalUserRepository } from "./contracts.js";

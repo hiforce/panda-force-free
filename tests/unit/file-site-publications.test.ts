@@ -356,3 +356,75 @@ test("a project revoked between asynchronous authorization and the queue transac
     f.dispose();
   }
 });
+
+test("site preparation rechecks SQLite access before persisting, and replay reuses the original plan", async () => {
+  const f = await fixture();
+  try {
+    const input = f.request();
+    const fences: boolean[] = [];
+    const service = f.createService({
+      ...f.sources,
+      async authorize(space, project) {
+        const access = await f.sources.authorize(space, project);
+        return {
+          ...access,
+          assertCurrent() {
+            fences.push(f.db.inTransaction);
+            access.assertCurrent();
+            if (fences.length === 2) throw new DocumentError("notFound", 404);
+          },
+        };
+      },
+    });
+    await expect(service.prepare("owner", input)).rejects.toMatchObject({ status: 404 });
+    expect(fences).toEqual([false, false]);
+    expect(() => f.store.owned("owner", input.id)).toThrow("notFound");
+    expect(f.db.query("SELECT hash FROM publication_snapshots").all()).toEqual([]);
+    const prepared = await f.service.prepare("owner", input);
+    expect(await f.service.prepare("owner", input)).toEqual(prepared);
+    expect(f.state.captured).toBe(2);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("SQLite refuses a Promise from authorization at the publication queue fence", async () => {
+  const f = await fixture();
+  try {
+    const { plan } = await f.service.prepare("owner", f.request());
+    const service = f.createService({
+      ...f.sources,
+      async authorize(space, project) {
+        const access = await f.sources.authorize(space, project);
+        return {
+          ...access,
+          assertCurrent() {
+            access.assertCurrent();
+            if (f.db.inTransaction) return Promise.resolve();
+          },
+        };
+      },
+    });
+    await expect(service.publish("owner", plan.id, plan.fingerprint)).rejects.toMatchObject({ status: 503 });
+    expect(f.store.owned("owner", plan.id).job.phase).toBe("prepared");
+    expect(readdirSync(f.targetRoot)).toEqual([]);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("failed SQLite connection checks release preparation capacity before starting a capture", async () => {
+  const f = await fixture();
+  try {
+    const results = await Promise.allSettled(
+      Array.from({ length: 3 }, () =>
+        f.service.prepare("owner", { ...f.request(), connectionVersion: f.connection.version + 1 }),
+      ),
+    );
+    for (const result of results)
+      expect(result).toMatchObject({ status: "rejected", reason: { code: "connectionChanged", status: 409 } });
+    expect(f.state.captured).toBe(0);
+  } finally {
+    f.dispose();
+  }
+});

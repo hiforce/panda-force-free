@@ -3,7 +3,7 @@ import type { PluginPackage } from "../../shared/plugins/contracts.js";
 import { pluginExports } from "../../shared/plugins/exports.js";
 import { pluginApi } from "../plugins/api.js";
 import { packageReview } from "../plugins/views.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 import { skillManagerApi as skills } from "./api.js";
 import { skillApproval } from "./import-views.js";
 import type { TemplateImportCandidate } from "./import-ports.js";

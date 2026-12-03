@@ -19,9 +19,9 @@
   height: 52px;
   padding: 5px;
   border-radius: 14px;
-  background: #fff;
-  border: 1px solid color-mix(in srgb, var(--pf-accent) 14%, #fff);
-  box-shadow: 0 4px 12px #00000005;
+  background: var(--pf-brand-mark-surface);
+  border: 1px solid color-mix(in srgb, var(--pf-accent) 14%, var(--pf-brand-mark-surface));
+  box-shadow: 0 4px 12px var(--pf-brand-mark-shadow-color);
 }
 .workspace-preparation-brand-copy {
   min-width: 0;

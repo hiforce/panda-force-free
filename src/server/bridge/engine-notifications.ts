@@ -2,7 +2,11 @@ import type { EngineEnvelope, EngineEventParameters } from "../../shared/engine/
 import { isRecord } from "../../shared/records.js";
 import { notifyNtfyTurnCompleted } from "../misc/ntfy.js";
 import { publishCatalogUpdate } from "../projects/publish.js";
-import type { RuntimeServices } from "./../services.js";
+import type { RpcRequest } from "../../shared/rpc-types.js";
+import type { SessionHistory } from "../conversation-history/ports.js";
+import type { ProjectRepository } from "../projects/catalog-port.js";
+import type { ReviewDiffStore } from "../review/state.js";
+import type { createAutoContinueRecovery } from "./auto-continue.js";
 import { createNotificationRegistry } from "./notifications.js";
 type NativeItem = NonNullable<EngineEventParameters["item"]>;
 
@@ -18,19 +22,21 @@ export function createEngineNotifications({
   accountLoader,
   request,
   broadcast,
-}: Pick<
-  RuntimeServices,
-  | "presentBrowserData"
-  | "projectCatalog"
-  | "pendingEngineRequests"
-  | "autoContinueRecovery"
-  | "reviewDiffs"
-  | "recoverMessageQueue"
-  | "threadHub"
-  | "accountLoader"
-  | "request"
-  | "broadcast"
->) {
+}: {
+  presentBrowserData<T>(value: T): T;
+  projectCatalog: Pick<ProjectRepository, "refreshSessions">;
+  pendingEngineRequests: Map<number | string, EngineEnvelope>;
+  autoContinueRecovery: Pick<ReturnType<typeof createAutoContinueRecovery>, "onNotification">;
+  reviewDiffs: Pick<ReviewDiffStore, "record">;
+  recoverMessageQueue(id: unknown): Promise<unknown>;
+  threadHub: Pick<
+    SessionHistory,
+    "invalidateHistory" | "dropSubscription" | "recordThreadStatus" | "recordFileChangeDiff"
+  >;
+  accountLoader: { invalidate(): void };
+  request: RpcRequest;
+  broadcast(message: object): void;
+}) {
   function userMessageText(item: NativeItem | undefined): string {
     if (item?.type !== "userMessage" || !Array.isArray(item.content)) return "";
     return item.content
@@ -76,7 +82,7 @@ export function createEngineNotifications({
   notifications.on("thread/name/updated", (params) => {
     const threadId = params.threadId;
     if (!threadId) return;
-    void publishCatalogUpdate(projectCatalog, broadcast, () => {
+    void publishCatalogUpdate(broadcast, () => {
       const snapshot = projectCatalog.refreshSessions([{ id: threadId, name: params.threadName || params.name }]);
       return snapshot;
     });

@@ -53,11 +53,11 @@ for (const interrupted of [false, true])
         });
         child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
       });
-    const recoveryErrors: Error[] = [];
-    const recover = createQueueRecovery(rpc, (error: Error) => recoveryErrors.push(error));
-    const wait = async (check: () => boolean) => {
+    const recoveryErrors: unknown[] = [];
+    const recover = createQueueRecovery(rpc, (error) => recoveryErrors.push(error));
+    const wait = async (check: () => boolean | Promise<boolean>) => {
       const end = Date.now() + 8000;
-      while (!check()) {
+      while (!(await check())) {
         if (Date.now() > end) throw new Error("Timed out waiting for native queue");
         await Bun.sleep(20);
       }
@@ -140,6 +140,8 @@ for (const interrupted of [false, true])
       );
       expect(recoveryErrors).toEqual([]);
       expect(events.filter((event) => event.method === "turn/started").length).toBe(2);
+      // The client input can be echoed before the native queue removes its accepted row.
+      await wait(async () => (await rpc("thread/queue/list", { threadId: thread.id })).data.length === 0);
       expect((await rpc("thread/queue/list", { threadId: thread.id })).data).toEqual([]);
       const echo = events.find(
         (event) => event.method === "item/started" && event.params?.item?.clientId === "queued-next",

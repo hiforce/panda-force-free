@@ -5,22 +5,12 @@ import type { ApplicationRunScope } from "../../../shared/engine/application-too
 import { KnowledgeTaskError } from "../tasks/contracts.js";
 import type { KnowledgeTaskReads } from "../tasks/contracts.js";
 import type { KnowledgeReviewLease } from "../review/contracts.js";
+import { currentReviewValues, knowledgeReviewDecisionStatements } from "./review-decision-persistence.js";
+
+const { current: currentReview } = knowledgeReviewDecisionStatements("mysql");
+
 export async function mysqlCurrentAutomaticReview(db: MySQLMetadataContext, review: KnowledgeReviewLease) {
-  return !!(await db.one(
-    `SELECT 1 FROM panda_force_knowledge_tasks t JOIN panda_force_knowledge_review_policies p
-    ON p.owner=t.owner AND p.project=t.project WHERE t.id=? AND t.owner=? AND t.state='review'
-    AND t.autoEligible=1 AND t.reviewRevision=? AND t.inputDigest=? AND t.dialogueDigest=? AND t.draftDigest=?
-    AND p.automatic=1 AND p.revision=?`,
-    [
-      review.taskId,
-      review.owner,
-      review.taskRevision,
-      review.inputDigest,
-      review.dialogueDigest,
-      review.draftDigest,
-      review.policyRevision,
-    ],
-  ));
+  return !!(await db.one(currentReview, currentReviewValues(review)));
 }
 /** An expired or interrupted review falls back to manual review instead of silently calling a model again. */
 export class MySQLKnowledgeReviewExecutionsStore {

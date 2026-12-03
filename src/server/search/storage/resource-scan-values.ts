@@ -1,7 +1,7 @@
-import type { Database } from "bun:sqlite";
 import type { SearchResourceInventoryView, SearchResourceSummary } from "../../../shared/search/resource-inventory.js";
 import type { IndexResourceCursor } from "../resources/inventory.js";
 import { SearchError } from "../../../shared/search/contracts.js";
+import { searchId } from "../../../shared/search/validation.js";
 import type { IndexResourceObservation } from "../resources/inventory.js";
 
 export interface ResourceScanRow {
@@ -94,16 +94,44 @@ export function updateResourceSummary(
   if (observation.status === "removed") summary.removed += delta;
   if (observation.missing && observation.status !== "removed") summary.missing += delta;
 }
-/** Unique observations prevent double-counting resources reached through both physical and allocation inventories. */
-export function resourceScanSummary(db: Database, row: ResourceScanRow): SearchResourceSummary {
-  const summary = readResourceSummary(row.summary);
-  if (row.startedAt !== null) {
-    const removed = db
-      .query<{ n: number }, [string, number, number]>(
-        "SELECT count(*) n FROM search_resources WHERE storage=? AND state='deleted' AND updatedAt>=? AND updatedAt<=?",
-      )
-      .get(row.storage, row.startedAt, row.completedAt ?? Number.MAX_SAFE_INTEGER)!.n;
-    summary.removed = Math.max(summary.removed, removed);
+/** Both SQL adapters count deleted rows within the scan's persisted time window. */
+export function includeRemovedResources(summary: SearchResourceSummary, removed: number): SearchResourceSummary {
+  return { ...summary, removed: Math.max(summary.removed, removed) };
+}
+
+export const initialResourceCursor = JSON.stringify({ physical: "", allocations: "" });
+
+export function recoverResourceScanPrevious(row: ResourceScanRow): string | null {
+  let previous: string | null = null;
+  try {
+    if (resourceScanPrevious(row.previous)) previous = row.previous;
+    if (Number.isSafeInteger(row.completedAt) && row.completedAt! >= 0 && row.completedAt! <= 8640000000000000)
+      previous = JSON.stringify({ completedAt: row.completedAt, summary: readResourceSummary(row.summary) });
+  } catch {
+    // Unreadable history is derived metadata, never a cleanup authorization.
   }
-  return summary;
+  return previous;
+}
+
+export const resourceScanConnectionKey = (storage: string) => "resource-scan-connection:" + storage;
+
+export function encodeScanConnection(epoch: number, connection: string) {
+  return JSON.stringify({ epoch, connection: searchId(connection) });
+}
+
+export function readScanConnection(value: unknown, epoch: number) {
+  try {
+    if (typeof value !== "string" || value.length > 512) throw Error();
+    const pin = JSON.parse(value);
+    if (
+      !pin ||
+      Object.keys(pin).sort().join() !== "connection,epoch" ||
+      !Number.isSafeInteger(pin.epoch) ||
+      pin.epoch < 1
+    )
+      throw Error();
+    return pin.epoch === epoch ? searchId(pin.connection) : null;
+  } catch {
+    throw new SearchError("configuration", 409);
+  }
 }

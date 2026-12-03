@@ -1,19 +1,19 @@
 import type { Route, RouteContext } from "../../http/router.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { templateObject, templateChoice } from "../../../shared/templates/portable/validation.js";
 import { NativeThemeError } from "../../../shared/templates/native/contracts.js";
-import { templateManagementProtection } from "./protect.js";
+import { withTemplateManagementPolicy } from "./protect.js";
 import type { NativeThemeServicePort } from "../native/service.js";
 import { respondBinaryDownload } from "../../http/binary-download.js";
 /** Only the established principal can read original-source metadata or approve executable themes. */
 export function nativeThemeRoutes(service: NativeThemeServicePort, owner: (context: RouteContext) => string): Route[] {
-  const protect = templateManagementProtection(owner);
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/templates/native",
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         if (url.search) throw new NativeThemeError("invalidInput");
         const snapshot = await service.snapshot(actor);
         respondJson(res, 200, {
@@ -27,12 +27,12 @@ export function nativeThemeRoutes(service: NativeThemeServicePort, owner: (conte
             bytes: descriptor.projection.files.reduce((sum, file) => sum + file.bytes, 0),
           })),
         });
-      }),
+      },
     },
-    ...["detail", "content", "export"].map((action) => ({
+    ...["detail", "content", "export"].map((action): OwnedRoute => ({
       path: `/api/templates/native/${action}`,
       method: "GET",
-      handler: protect(async ({ url, res }, actor) => {
+      handler: async ({ url, res }, actor) => {
         const params = url.searchParams;
         if (
           [...params.keys()].some(
@@ -58,12 +58,12 @@ export function nativeThemeRoutes(service: NativeThemeServicePort, owner: (conte
                 };
               }),
         );
-      }),
+      },
     })),
-    ...["prepare", "review", "install"].map((action) => ({
+    ...["prepare", "review", "install"].map((action): OwnedRoute => ({
       path: `/api/templates/native/${action}`,
       method: "POST",
-      handler: protect(async ({ req, res }, actor) => {
+      handler: async ({ req, res }, actor) => {
         const input = await readJsonBody(req, 128 * 1024);
         respondJson(
           res,
@@ -74,12 +74,12 @@ export function nativeThemeRoutes(service: NativeThemeServicePort, owner: (conte
               ? await service.prepare(actor, input)
               : await service.review(actor, input)),
         );
-      }),
+      },
     })),
     {
       path: "/api/templates/native/state",
       method: "PUT",
-      handler: protect(async ({ req, res }, actor) => {
+      handler: async ({ req, res }, actor) => {
         const input = templateObject(await readJsonBody(req, 4096), ["reference", "action", "expectedRevision"]);
         respondJson(res, 200, {
           theme: await service.state(
@@ -90,7 +90,8 @@ export function nativeThemeRoutes(service: NativeThemeServicePort, owner: (conte
           ),
           revision: (await service.snapshot(actor)).revision,
         });
-      }),
+      },
     },
   ];
+  return withTemplateManagementPolicy(routes, owner);
 }

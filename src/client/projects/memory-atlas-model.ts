@@ -28,6 +28,9 @@ export const defaultAtlasFilters: AtlasFilters = {
   focus: false,
 };
 
+export type MemoryAtlasState = { group: AtlasGroup; filters: AtlasFilters };
+export const initialAtlasState = (): MemoryAtlasState => ({ group: "topic", filters: { ...defaultAtlasFilters } });
+
 export type AtlasPlace = MemoryTerrainPlace & { atlas: NonNullable<MemoryTerrainPlace["atlas"]> };
 export type AtlasKind = AtlasPlace["atlas"]["kind"];
 export type AtlasNode = AtlasPlace & {

@@ -1,5 +1,5 @@
 import type { BuildInput } from "./contracts.js";
-import { trustedThemeExport } from "./trusted-theme.js";
+import { trustedThemeExport } from "./trusted-selection.js";
 import type { BuildEngine } from "./engines.js";
 
 export const HEXO_STYLUS_PROTOCOL = "hexo-stylus/v1";

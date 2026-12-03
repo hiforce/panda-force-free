@@ -165,7 +165,7 @@ try {
         await page.locator('[data-doc-action="publishing"]').click();
         await manager.locator('[data-placement-action="spacing"]:not([disabled])').click();
         await review.locator('[data-editorial-action="prepare"]:not([disabled])').waitFor();
-        await review.locator("#editorialProcessor option").waitFor({ state: "attached" });
+        await review.locator('#editorialProcessor option[value="review"]').waitFor({ state: "attached" });
       };
       await openOriginal();
       await openReview();
@@ -210,6 +210,7 @@ try {
       assert.deepEqual(spacing.revision.body.document.content[1], body.document.content[1]);
       await openReview();
       await review.locator(".editorial-model-controls summary").click();
+      await review.locator("#editorialProcessor").selectOption("review");
       hold = true;
       const count = requests.length;
       await review.locator('[data-editorial-action="model-submit"]').click();

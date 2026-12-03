@@ -1,6 +1,7 @@
 import { open, link, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { syncPath } from "../../fs/durability.js";
 import { SourceError } from "../../../shared/packages/sources/contracts.js";
 import { errorCode } from "../../../shared/errors.js";
 import { awaitSourceResult } from "../source-deadline.js";
@@ -22,14 +23,6 @@ function identity(value: SourceUploadIdentity): SourceUploadIdentity {
 }
 function active(signal: AbortSignal) {
   if (signal.aborted) throw new SourceError("sourceCancelled");
-}
-async function syncDirectory(path: string) {
-  const directory = await open(path, "r");
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
 }
 async function removeTemporary(path: string) {
   try {
@@ -86,7 +79,7 @@ export async function writeSourceUpload(
       if (errorCode(error) !== "EEXIST") throw error;
       await verifySourceUpload(directory, expected, signal);
     }
-    await syncDirectory(directory);
+    await syncPath(directory);
     active(signal);
     complete = true;
   } finally {
@@ -117,7 +110,7 @@ export async function recoverSourceUpload(
   signal: AbortSignal,
 ): Promise<void> {
   await verifySourceUpload(directory, expected, signal);
-  await syncDirectory(directory);
+  await syncPath(directory);
 }
 async function verifySourceUpload(directory: string, value: SourceUploadIdentity, signal: AbortSignal) {
   const expected = identity(value);
@@ -137,5 +130,5 @@ export async function dropSourceUpload(directory: string): Promise<void> {
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error;
   }
-  await syncDirectory(directory);
+  await syncPath(directory);
 }

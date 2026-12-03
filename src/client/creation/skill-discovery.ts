@@ -7,8 +7,8 @@ import { creationDiscoverySkill, creationSkillKey, skillText, type CreationSkill
 import { CreationSkillCategories } from "./skill-categories.js";
 import { openCreationSkillDetails } from "./skill-details.js";
 import { coverFailed } from "../templates/covers.js";
-import { getBrowserI18n, localizeText, messageHtml, messageAttributes, setMessageHtml } from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+import { getBrowserI18n, localizeText, messageHtml, messageAttributes, setMessageHtml } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 
 /** The entry page discovers real available skills and adds them to the shared composer without starting a task. */
 export class CreationSkillDiscovery {

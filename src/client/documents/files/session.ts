@@ -13,6 +13,7 @@ const source = (snapshot: DocumentEditorSnapshot): DocumentWorkingContent => {
   const { title, locale, content, body, resources } = snapshot.saved.revision;
   return { title, locale, content, ...(body ? { body } : {}), resources: resources ?? [] };
 };
+const MAX_SNAPSHOT_READS = 4;
 const same = (a: DocumentWorkingContent, b: DocumentWorkingContent) => stableJson(a) === stableJson(b);
 
 /** One document owns a serial command stream. Exact pending requests survive reload; acknowledgements never replace newer typing. */
@@ -21,6 +22,7 @@ export class FileEditorSession {
   working: DocumentWorkingContent;
   private acknowledged: DocumentWorkingContent;
   private pending: FileEditorCommand | null = null;
+  private retired = false;
   busy = false;
   conflict = false;
   private constructor(
@@ -34,26 +36,45 @@ export class FileEditorSession {
     this.acknowledged = structuredClone(snapshot.working);
     this.conflict = snapshot.draft.stale;
   }
-  static async open(api: FileEditorApi, recovery: FileRecoveryPort, changed: () => void) {
-    const local = recovery.read(),
-      snapshot = await api.open(),
-      session = new FileEditorSession(api, recovery, snapshot, changed);
-    if (local) {
-      session.working = local.working;
-      session.acknowledged = local.acknowledged;
-      session.pending = local.pending;
-      if (local.pending) {
-        session.snapshot = {
-          ...snapshot,
-          draft: { ...snapshot.draft, version: local.version, baseRevisionId: local.baseRevisionId },
-        };
-      } else if (local.baseRevisionId !== snapshot.saved.revision.id || local.version !== snapshot.draft.version) {
-        if (same(local.working, snapshot.working)) session.acknowledged = structuredClone(snapshot.working);
-        else session.conflict = true;
+  static async open(api: FileEditorApi, recovery: FileRecoveryPort, changed: () => void, current?: () => boolean) {
+    try {
+      // An already-sent command can settle after navigation. Retry the read within a fixed budget.
+      for (let attempt = 0; attempt < MAX_SNAPSHOT_READS; attempt++) {
+        const revision = recovery.revision?.();
+        const local = recovery.read();
+        const snapshot = await api.open();
+        if (current && !current()) throw new DOMException("Document selection changed", "AbortError");
+        if (revision !== recovery.revision?.()) continue;
+        const session = new FileEditorSession(api, recovery, snapshot, changed);
+        if (local) {
+          session.working = local.working;
+          session.acknowledged = local.acknowledged;
+          session.pending = local.pending;
+          if (local.pending) {
+            session.snapshot = {
+              ...snapshot,
+              draft: { ...snapshot.draft, version: local.version, baseRevisionId: local.baseRevisionId },
+            };
+          } else if (local.baseRevisionId !== snapshot.saved.revision.id || local.version !== snapshot.draft.version) {
+            if (same(local.working, snapshot.working)) session.acknowledged = structuredClone(snapshot.working);
+            else session.conflict = true;
+          }
+        }
+        recovery.claim?.();
+        return session;
       }
+      throw new DocumentApiError(409, { messageId: "documents.conflict" });
+    } catch (error) {
+      recovery.release?.();
+      throw error;
     }
-    return session;
   }
+
+  retire() {
+    this.retired = true;
+    if (!this.busy) this.recovery.release?.();
+  }
+
   get uncertain() {
     return this.pending !== null;
   }
@@ -69,13 +90,15 @@ export class FileEditorSession {
     this.changed();
   }
   async refreshSaved(minimumVersion: number) {
+    if (this.retired) return;
     const blocked = () => this.busy || this.uncertain || this.unsent || this.dirty || this.conflict;
     if (blocked()) throw new DocumentApiError(409, { messageId: "documents.conflict" });
     const fresh = await this.api.open();
+    if (this.retired) return;
     if (
       blocked() ||
       fresh.saved.document.id !== this.snapshot.saved.document.id ||
-      fresh.saved.document.revision < minimumVersion
+      fresh.saved.document.revision < Math.max(minimumVersion, this.snapshot.saved.document.revision)
     )
       throw new DocumentApiError(409, { messageId: "documents.conflict" });
     this.snapshot = fresh;
@@ -85,7 +108,7 @@ export class FileEditorSession {
     this.persist();
     this.changed();
   }
-  persist() {
+  persist(requireRecovery = false) {
     const value: FileEditorRecovery = {
       baseRevisionId: this.snapshot.draft.baseRevisionId,
       version: this.snapshot.draft.version,
@@ -93,11 +116,12 @@ export class FileEditorSession {
       acknowledged: this.acknowledged,
       pending: this.pending,
     };
-    this.recovery.write(this.pending || this.unsent || this.conflict ? value : null);
+    const written = this.recovery.write(this.pending || this.unsent || this.conflict ? value : null);
+    if (requireRecovery && written === false) throw new DocumentApiError(409, { messageId: "documents.conflict" });
   }
   private async send(command: FileEditorCommand) {
     this.pending = structuredClone(command);
-    this.persist();
+    this.persist(true);
     this.changed();
     const submitted = structuredClone(this.working);
     const result = await this.api.execute(command);
@@ -158,6 +182,7 @@ export class FileEditorSession {
       throw error;
     } finally {
       this.busy = false;
+      if (this.retired) this.recovery.release?.();
       this.changed();
     }
   }

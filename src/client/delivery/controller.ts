@@ -5,7 +5,7 @@ import type { SiteBuild } from "../../shared/builds/jobs.js";
 import type { SitePublication, SitePublicationRequest } from "../../shared/delivery/contracts.js";
 import type { PublicationConnection } from "../../shared/connections/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, messageHtml as m, errorText } from "../i18n.js";
+import { setMessageHtml, messageHtml as m, errorText } from "../i18n/index.js";
 
 import { deliveryApi, DeliveryApiError } from "./api.js";
 import { ConnectionEditor } from "./connection-editor.js";

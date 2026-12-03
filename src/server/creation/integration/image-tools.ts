@@ -1,43 +1,21 @@
-import sharp from "sharp";
-import { NativePresentation } from "../../slides/office/package.js";
-import type { NativeSlideShape } from "../../../shared/slides/contracts.js";
-import { MediaExecutorError } from "../media-executors/contracts.js";
-import type { CreationMediaJobs } from "./media-executors/jobs.js";
-import { creativeKindMatchesName } from "../../../shared/creative/file-types.js";
-import { isRecord } from "../../../shared/records.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import type { ApplicationToolDefinition } from "../../../shared/engine/application-tools.js";
 import type { CreationRendering } from "../runtime/rendering.js";
 import type { CreationOutputs } from "../outputs.js";
-import type { CreationMessages } from "../messages/service.js";
-import type { CreationMaterialPort } from "../materials.js";
 import type { CreationOutputTasks } from "../ports.js";
-import { CreationError, CreationWriteError } from "../contracts.js";
-import { DocumentError } from "../../documents/errors.js";
-import { creationDigest, creationInteger, creationRecord, creationText, creationUuid } from "../validation.js";
-import { creationPrompt } from "../input-values.js";
-import type { CreationAssetAccess } from "./media-output.js";
-import { renderedCreationOutput } from "./typed-output.js";
-import { ImageRenderJournal, imageRenderIntent } from "./rendering/image-journal.js";
-import { ImageRenderError, type ImageRenderIntent, type ImageRenderRequest } from "./rendering/image-contracts.js";
-import { decodedImage, imageDigest } from "./rendering/image-result.js";
+import { CreationError } from "../contracts.js";
+import { creationDigest, creationRecord } from "../validation.js";
+import { writeCreationArtifact, nativeArtifactKinds } from "./rendering/artifact-write.js";
+import { renderCreationImage, type ImageCommandPorts } from "./rendering/image-command.js";
 import type { ApplicationImageRenderer, ApplicationRuntimePort } from "../../engines/application-tools/runtime-port.js";
 import type { HarnessRuntimeView } from "../../../shared/harness/contracts.js";
 import { harnessCreationCapabilities } from "../../harness/creation-capabilities.js";
-import {
-  CreationCandidateChanged,
-  type CreationGeneratedOriginals,
-  type GeneratedKind,
-} from "./rendering/generated-originals.js";
+import type { CreationGeneratedOriginals } from "./rendering/generated-originals.js";
 import type { CreationArtifactGenerator } from "./rendering/generators.js";
-import { creationRenderSlots, RenderingBusyError } from "./rendering/slots.js";
-import {
-  CreationOriginalSources,
-  CreationOriginalError,
-  originalReadDefinition,
-  ORIGINAL_READ_TOOL,
-} from "./rendering/original-source.js";
-import { OfficePresentationError } from "../../../shared/slides/contracts.js";
+import { creationRenderSlots } from "./rendering/slots.js";
+import { CreationOriginalSources, originalReadDefinition, ORIGINAL_READ_TOOL } from "./rendering/original-source.js";
+import { renderCreationArtifact } from "./rendering/artifact-command.js";
+import { creationToolFailure } from "./rendering/tool-failure.js";
 
 export const RENDER_IMAGE_TOOL = "panda_images_render";
 export const SAVE_ARTIFACT_TOOL = "panda_artifacts_save";
@@ -54,7 +32,6 @@ const mediaJobStatusDefinition: ApplicationToolDefinition = {
     properties: { jobId: { type: "string", pattern: "^[a-f0-9]{64}$" } },
   },
 };
-const nativeArtifactKinds = ["image", "slides", "video", "web"] as const;
 const importDefinition: ApplicationToolDefinition = {
   name: IMPORT_ARTIFACT_TOOL,
   description:
@@ -107,72 +84,46 @@ const definitions: ApplicationToolDefinition[] = [
     },
   },
 ];
-async function renderApplicationImage(
-  journal: ImageRenderJournal,
-  renderer: ApplicationImageRenderer,
-  intent: ImageRenderIntent,
-  images: readonly Uint8Array[],
-  signal: AbortSignal,
-  authorize: () => Promise<void>,
+function definitionsForImageSource(
+  definitions: readonly ApplicationToolDefinition[],
+  {
+    primary,
+    application,
+    external,
+    explicitNative,
+  }: {
+    primary: boolean;
+    application?: Pick<ApplicationImageRenderer, "maxReferences" | "maxReferenceBytes">;
+    external: boolean;
+    explicitNative: boolean;
+  },
 ) {
-  if (images.some((bytes) => bytes.length > renderer.maxReferenceBytes)) throw new ImageRenderError("invalidInput");
-  await journal.insert(intent, "intent", intent);
-  const saved = await journal.receipt(intent);
-  if (saved) return saved;
-  await authorize();
-  signal.throwIfAborted();
-  if (!(await journal.insert(intent, "dispatch", { provider: renderer.provider }))) {
-    const existing = await journal.receipt(intent);
-    if (existing) return existing;
-    throw new ImageRenderError("uncertain");
+  const hasImageTool = primary || application || external || explicitNative;
+  const exposed = structuredClone(definitions.filter((tool) => tool.name !== RENDER_IMAGE_TOOL || hasImageTool));
+  if (application || external) {
+    const render = exposed.find((tool) => tool.name === RENDER_IMAGE_TOOL)!;
+    const properties = render.inputSchema.properties as { materialIds: { maxItems: number } };
+    properties.materialIds.maxItems = application?.maxReferences ?? 0;
+    const maxMiB = (application?.maxReferenceBytes ?? 0) / (1024 * 1024);
+    render.description += application?.maxReferences
+      ? ` Reference image limit: ${application.maxReferences} total, each up to ${maxMiB} MiB.`
+      : " This renderer generates from text. Omit materialIds and previousImage.";
+    if (external) render.description += " If this call returns a jobId, panda_media_job_status can query it.";
   }
-  await authorize();
-  signal.throwIfAborted();
-  const output = await renderer
-    .render(
-      intent.prompt,
-      images.map((bytes, i) => ({ bytes, mime: intent.inputs[i]!.mime })),
-      signal,
-    )
-    .catch(() => {
-      throw new ImageRenderError("unavailable");
-    });
-  await authorize();
-  signal.throwIfAborted();
-  return journal.save(intent, output.bytes, {
-    provider: renderer.provider,
-    ...(output.invocationId ? { invocationId: output.invocationId } : {}),
-    size: output.bytes.length,
-    digest: imageDigest(output.bytes),
-    ...(await decodedImage(output.bytes)),
-  });
-}
-
-function hasIllustration(shapes: readonly NativeSlideShape[]): boolean {
-  return shapes.some((shape) => shape.kind === "picture" || hasIllustration(shape.children));
+  return exposed;
 }
 
 /** The main model receives only task-scoped render handles; provider identities and private paths stay server-side. */
-export function creationImageTools(options: {
-  journal: ImageRenderJournal;
-  renderer: {
-    render: (
-      request: ImageRenderRequest,
-      callbacks: { signal: AbortSignal; authorize(): Promise<void> },
-    ) => Promise<{ bytes: Buffer; width: number; height: number; mime: string }>;
-  };
-  outputs: Pick<CreationOutputs, "invoke">;
-  tasks: Pick<CreationOutputTasks, "get">;
-  available(): Promise<boolean>;
-  applicationImages?: Pick<ApplicationRuntimePort, "creationImage" | "hasCreationImage"> &
-    Partial<Pick<ApplicationRuntimePort, "discover">>;
-  mediaJobs?: CreationMediaJobs;
-  materials?: CreationMaterialPort;
-  messages?: Pick<CreationMessages, "context">;
-  assets: CreationAssetAccess;
-  generated?: CreationGeneratedOriginals;
-  generators?: readonly CreationArtifactGenerator[];
-}): CreationRendering {
+export function creationImageTools(
+  options: ImageCommandPorts & {
+    outputs: Pick<CreationOutputs, "invoke">;
+    tasks: Pick<CreationOutputTasks, "get">;
+    applicationImages?: Pick<ApplicationRuntimePort, "creationImage" | "hasCreationImage"> &
+      Partial<Pick<ApplicationRuntimePort, "discover">>;
+    generated?: CreationGeneratedOriginals;
+    generators?: readonly CreationArtifactGenerator[];
+  },
+): CreationRendering {
   const installedGenerators = options.generators ?? [],
     kinds = [...new Set(["image", ...installedGenerators.map((g) => g.kind), ...(options.mediaJobs ? ["video"] : [])])];
   const primaryDefinitions = structuredClone(definitions);
@@ -241,26 +192,12 @@ export function creationImageTools(options: {
             ? await options.applicationImages?.creationImage?.(task.owner, profile.runtimeId).catch(() => undefined)
             : undefined;
       const explicitNative = media?.kind === "image" && media.source === "harness";
-      const renderDefinitions = structuredClone(
-        primaryDefinitions.filter(
-          (tool) =>
-            tool.name !== RENDER_IMAGE_TOOL ||
-            usesPrimaryRenderer ||
-            applicationImage ||
-            externalImage ||
-            explicitNative,
-        ),
-      );
-      if (applicationImage || externalImage) {
-        const render = renderDefinitions.find((tool) => tool.name === RENDER_IMAGE_TOOL)!;
-        const properties = render.inputSchema.properties as { materialIds: { maxItems: number } };
-        properties.materialIds.maxItems = applicationImage?.maxReferences ?? 0;
-        const maxMiB = (applicationImage?.maxReferenceBytes ?? 0) / (1024 * 1024);
-        render.description += applicationImage?.maxReferences
-          ? ` Reference image limit: ${applicationImage.maxReferences} total, each up to ${maxMiB} MiB.`
-          : " This renderer generates from text. Omit materialIds and previousImage.";
-        if (externalImage) render.description += " If this call returns a jobId, panda_media_job_status can query it.";
-      }
+      const renderDefinitions = definitionsForImageSource(primaryDefinitions, {
+        primary: usesPrimaryRenderer,
+        application: applicationImage,
+        external: Boolean(externalImage),
+        explicitNative,
+      });
       const generators = externalVideo
         ? [
             ...installedGenerators.filter((generator) => generator.kind !== "video"),
@@ -324,92 +261,19 @@ export function creationImageTools(options: {
               await context.active(call);
               return { success: true, text: stableJson({ jobId, state }) };
             }
-            if (call.name === SAVE_ARTIFACT_TOOL || call.name === IMPORT_ARTIFACT_TOOL) {
-              const current = await options.tasks.get(task.owner, task.id);
-              if (current.generation !== bound.generation) throw new CreationError("leaseLost");
-              if (current.artifact) return { success: true, text: stableJson(current.artifact) };
-              const execution = await context.assert(call),
-                importing = call.name === IMPORT_ARTIFACT_TOOL,
-                args = creationRecord(call.arguments, ["kind", importing ? "filename" : "handle", "title"]),
-                title = creationText(args.title, 200),
-                kind = args.kind as "image" | GeneratedKind;
-              if (task.kind !== "auto" && task.kind !== kind) throw new CreationError("invalidOutput");
-              if (context.input.mediaPolicy && !media && (kind === "slides" || kind === "image"))
-                return {
-                  success: false,
-                  text: stableJson({
-                    error: "unavailable",
-                    saved: false,
-                    action:
-                      "Ask the user to select the image or presentation output and an image executor before continuing.",
-                  }),
-                };
-              let handle: string;
-              if (importing) {
-                if (
-                  (media?.kind === "image" && (kind === "image" || kind === "slides")) ||
-                  (externalVideo && kind === "video")
-                )
-                  throw new CreationError("invalidOutput");
-                const name = creationText(args.filename, 200);
-                if (
-                  !options.generated ||
-                  !context.readNativeFile ||
-                  !nativeArtifactKinds.includes(kind) ||
-                  !creativeKindMatchesName(kind, name)
-                )
-                  throw new CreationError("invalidInput");
-                const bytes = await context.readNativeFile(name).catch(() => {
-                  throw new CreationError("invalidOutput");
-                });
-                const signature = imageDigest(stableJson({ name, digest: imageDigest(bytes) }));
-                handle = await options.generated.render(
-                  {
-                    owner: task.owner,
-                    taskId: task.id,
-                    kind,
-                    slot: 1,
-                    signature,
-                    contextDigest: imageDigest(
-                      stableJson({ purpose: "native-creation-output", input: task.inputDigest, signature }),
-                    ),
-                  },
-                  async () => ({ kind, name, bytes }),
-                  () => context.active(call),
-                );
-              } else {
-                if (!kinds.includes(String(kind))) throw new CreationError("invalidOutput");
-                handle = creationDigest(args.handle);
-              }
-              if (needsIllustrations) {
-                if (importing && !context.input.previousAsset) throw new CreationError("invalidOutput");
-                const original = await options.generated?.resolve(task.owner, task.id, "slides", handle);
-                if (!original) throw new CreationError("invalidOutput");
-                const presentation = await NativePresentation.open(original.bytes, original.source.name);
-                if (!presentation.index.slides.some((entry) => hasIllustration(presentation.part(entry.path).shapes)))
-                  return {
-                    success: false,
-                    text: stableJson({
-                      error: "invalidOutput",
-                      saved: false,
-                      action: "Generate and embed a picture before saving the presentation.",
-                    }),
-                  };
-              }
-              const saved = await options.outputs.invoke(
-                execution,
-                renderedCreationOutput({
-                  owner: task.owner,
-                  taskId: task.id,
-                  kind,
-                  handle,
-                  title,
-                  ...(importing ? { origin: "native" } : {}),
-                }),
+            if (call.name === SAVE_ARTIFACT_TOOL || call.name === IMPORT_ARTIFACT_TOOL)
+              return await writeCreationArtifact(
+                context,
+                call,
+                bound.generation,
+                call.name === IMPORT_ARTIFACT_TOOL,
+                {
+                  kinds,
+                  externalVideo: !!externalVideo,
+                  needsIllustrations,
+                },
+                options,
               );
-              if (!saved.artifact) throw new CreationError("unavailable");
-              return { success: true, text: stableJson(saved.artifact) };
-            }
             return await creationRenderSlots.run(context.signal, async () => {
               if (call.name === ORIGINAL_READ_TOOL) {
                 await context.assert(call);
@@ -418,325 +282,41 @@ export function creationImageTools(options: {
                 return result;
               }
               const generator = generators.find((g) => g.definition.name === call.name);
-              if (generator) {
-                const execution = await context.assert(call);
-                if (
-                  !options.generated ||
-                  ("available" in generator && generator.available && !(await generator.available()))
-                )
-                  throw new CreationError("unavailable");
-                const args = creationRecord(
-                  call.arguments,
-                  Object.keys(generator.definition.inputSchema.properties as object),
-                );
-                if (
-                  needsIllustrations &&
-                  generator.definition.name === "panda_slides_render" &&
-                  (!Array.isArray(args.pages) ||
-                    !args.pages.some((page) => isRecord(page) && page.layout === "picture"))
-                )
-                  throw new CreationError("invalidOutput");
-                const videoRequest =
-                  externalVideo && generator.definition.name === "panda_videos_generate"
-                    ? {
-                        scope: { ...mediaScope, binding: externalVideo },
-                        callId: imageDigest(stableJson({ task: task.id, input: task.inputDigest, slot: args.slot })),
-                        prompt: creationPrompt(args.prompt),
-                      }
-                    : undefined;
-                const key = await options.generated.render(
+              if (generator)
+                return renderCreationArtifact(
+                  context,
+                  call,
+                  generator,
                   {
-                    owner: task.owner,
-                    taskId: task.id,
-                    kind: generator.kind,
-                    contextDigest: imageDigest(
-                      stableJson({
-                        input: task.inputDigest,
-                        context: execution.contextVersion ?? null,
-                        goal: execution.goalVersion ?? null,
-                      }),
-                    ),
-                    slot: creationInteger(args.slot),
-                    signature: imageDigest(stableJson(args)),
+                    externalVideo: externalVideo && { ...mediaScope, binding: externalVideo },
+                    needsIllustrations,
+                    sources,
+                    reportJob: (jobId) => {
+                      mediaJobId = jobId;
+                    },
                   },
-                  async () => {
-                    if (videoRequest) {
-                      if (!options.mediaJobs) throw new MediaExecutorError("unavailable");
-                      const video = await options.mediaJobs.run(
-                        videoRequest.scope,
-                        videoRequest.callId,
-                        videoRequest.prompt,
-                        context.signal,
-                        () => context.active(call),
-                        (jobId) => (mediaJobId = jobId),
-                      );
-                      return { kind: "video", name: "generated.mp4", bytes: video.bytes };
-                    }
-                    if (!("render" in generator)) throw new CreationError("unavailable");
-                    return generator.render(args, {
-                      signal: context.signal,
-                      sources,
-                      authorize: () => context.active(call),
-                      image: async (handle) =>
-                        (await options.journal.resolve(task.owner, task.id, handle)).receipt.bytes,
-                    });
-                  },
-                  () => context.active(call),
+                  options,
                 );
-                if (videoRequest && !mediaJobId)
-                  mediaJobId = await options.mediaJobs?.existingId(
-                    videoRequest.scope,
-                    videoRequest.callId,
-                    videoRequest.prompt,
-                  );
-                await context.active(call);
-                return {
-                  success: true,
-                  text: stableJson({
-                    handle: key,
-                    kind: generator.kind,
-                    ...("mode" in generator && generator.mode ? { renderingMode: generator.mode } : {}),
-                    ...(mediaJobId ? { jobId: mediaJobId } : {}),
-                    saved: false,
-                  }),
-                };
-              }
               if (call.name !== RENDER_IMAGE_TOOL) throw new CreationError("invalidInput");
-              const execution = await context.assert(call);
-              if (
-                !explicitNative &&
-                !applicationImage &&
-                !externalImage &&
-                (!usesPrimaryRenderer || !(await options.available()))
-              )
-                throw new CreationError("unavailable");
-              const args = creationRecord(call.arguments, ["slot", "prompt", "materialIds", "previousImage"]),
-                updates = (await options.messages?.context(task.owner, task.id)) ?? [],
-                materials = new Map((context.input.materials ?? []).map((m) => [m.id, m]));
-              for (const update of updates)
-                for (const material of update.payload.materials) materials.set(material.id, material);
-              const rawIds = args.materialIds ?? [];
-              if (
-                !Array.isArray(rawIds) ||
-                rawIds.length > 2 ||
-                (args.previousImage !== undefined && typeof args.previousImage !== "boolean") ||
-                rawIds.length + (args.previousImage ? 1 : 0) >
-                  (externalImage ? 0 : (applicationImage?.maxReferences ?? 2))
-              )
-                throw new CreationError("invalidInput");
-              const ids = rawIds.map(creationUuid);
-              if (new Set(ids).size !== ids.length) throw new CreationError("invalidInput");
-              const images: Uint8Array[] = [];
-              if (args.previousImage) {
-                const previous = context.input.previousAsset?.artifact;
-                if (!previous || previous.kind !== "image") throw new CreationError("notFound");
-                const source = await (
-                  await options.assets(task.owner, previous.projectId)
-                )
-                  .original(previous.projectId, previous.assetId)
-                  .catch((error) => {
-                    throw new CreationWriteError(
-                      error instanceof DocumentError && error.code === "notFound"
-                        ? "targetChanged"
-                        : "writeUnavailable",
-                      error,
-                    );
-                  });
-                if (source.asset.version !== previous.version || source.asset.source.digest !== previous.source.digest)
-                  throw new CreationWriteError("targetChanged", new CreationError("conflict"));
-                images.push(
-                  source.bytes.length <= 8 * 1024 * 1024
-                    ? source.bytes
-                    : await sharp(source.bytes, { limitInputPixels: 40_000_000 })
-                        .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
-                        .png()
-                        .toBuffer(),
-                );
-              }
-              for (const id of ids) {
-                const material = materials.get(id);
-                if (!options.materials || !material || material.kind !== "image") throw new CreationError("notFound");
-                const source = await options.materials.read(task.owner, material, 0, task.target.locale),
-                  data = source.images?.[0],
-                  match = data?.match(/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]*={0,2})$/);
-                if (!source.success || source.images?.length !== 1 || !match || match[1]!.length > 12000000)
-                  throw new CreationError("invalidInput");
-                images.push(Buffer.from(match[1]!, "base64"));
-              }
-              const request: ImageRenderRequest = {
-                  owner: task.owner,
-                  taskId: task.id,
-                  contextDigest: imageDigest(
-                    stableJson({
-                      input: task.inputDigest,
-                      context: execution.contextVersion ?? null,
-                      goal: execution.goalVersion ?? null,
-                    }),
-                  ),
-                  slot: creationInteger(args.slot),
-                  prompt: creationPrompt(args.prompt),
-                  profile:
-                    usesPrimaryRenderer && profile.media
-                      ? { id: "codex", engineId: "codex", ...profile.media }
-                      : profile,
-                  images,
+              return renderCreationImage(
+                context,
+                call,
+                {
+                  primary: usesPrimaryRenderer,
+                  explicitNative,
+                  application: applicationImage,
+                  executor: externalImage && { ...mediaScope, binding: externalImage },
+                  nativeImage,
+                  reportJob: (jobId) => (mediaJobId = jobId),
                 },
-                intent = await imageRenderIntent(request);
-              await context.assert(call);
-              const nativeReceipt = explicitNative ? await options.journal.receipt(intent) : null;
-              if (
-                explicitNative &&
-                !nativeReceipt &&
-                (!profile.model ||
-                  (!usesPrimaryRenderer && !applicationImage) ||
-                  !(await nativeImage(task.owner, profile.runtimeId ?? "codex", profile.model)))
-              )
-                throw new ImageRenderError("unavailable");
-              const result =
-                nativeReceipt ??
-                (externalImage
-                  ? await (async () => {
-                      await options.journal.insert(intent, "intent", intent);
-                      const existing = await options.journal.receipt(intent);
-                      if (existing) {
-                        mediaJobId = await options.mediaJobs?.existingId(
-                          { ...mediaScope, binding: externalImage },
-                          intent.key,
-                          intent.prompt,
-                        );
-                        return existing;
-                      }
-                      if (!options.mediaJobs) throw new MediaExecutorError("unavailable");
-                      const output = await options.mediaJobs.run(
-                        { ...mediaScope, binding: externalImage },
-                        intent.key,
-                        intent.prompt,
-                        context.signal,
-                        () => context.active(call),
-                        (jobId) => (mediaJobId = jobId),
-                      );
-                      return options.journal.save(intent, output.bytes, {
-                        provider: "media-executor",
-                        ...(output.invocationId ? { invocationId: output.invocationId } : {}),
-                        size: output.bytes.length,
-                        digest: imageDigest(output.bytes),
-                        ...(await decodedImage(output.bytes)),
-                      });
-                    })()
-                  : applicationImage
-                    ? await renderApplicationImage(
-                        options.journal,
-                        applicationImage,
-                        intent,
-                        images,
-                        context.signal,
-                        () => context.active(call),
-                      )
-                    : await options.renderer.render(request, {
-                        signal: context.signal,
-                        authorize: () => context.active(call),
-                      }));
-              await context.active(call);
-              const preview = await sharp(result.bytes, { limitInputPixels: 40_000_000 })
-                .resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true })
-                .webp({ quality: 88 })
-                .toBuffer();
-              return {
-                success: true,
-                text: stableJson({
-                  handle: intent.key,
-                  kind: "image",
-                  width: result.width,
-                  height: result.height,
-                  ...(mediaJobId ? { jobId: mediaJobId } : {}),
-                  saved: false,
-                }),
-                images: ["data:image/webp;base64," + preview.toString("base64")],
-              };
+                options,
+              );
             });
           } catch (error) {
-            if (error instanceof MediaExecutorError)
-              return {
-                success: false,
-                text: stableJson({ error: error.code, saved: false, ...(mediaJobId ? { jobId: mediaJobId } : {}) }),
-              };
-            if (error instanceof OfficePresentationError)
-              return {
-                success: false,
-                text: stableJson({
-                  error: "unsupportedSource",
-                  saved: false,
-                  action:
-                    "The supplied presentation or native edit cannot be processed safely by this renderer. Explain the actual limitation; request a supported original or explicit permission to redesign it instead. Do not claim the edit was saved.",
-                }),
-              };
-            if (error instanceof CreationCandidateChanged)
-              return {
-                success: false,
-                text: stableJson({
-                  error: "candidateChanged",
-                  saved: false,
-                  action:
-                    "This slot already belongs to different rendering input. Reconcile it with the original unchanged arguments, or choose an unused slot for the corrected or revised candidate.",
-                }),
-              };
-            if (error instanceof CreationOriginalError)
-              return {
-                success: false,
-                text: stableJson({
-                  error: error.code,
-                  saved: false,
-                  action:
-                    error.code === "originalNotRead"
-                      ? "Read the authorized original using panda_creation_original_read, following every nextOffset for each page to edit. Use only returned sourceId and slot references, then retry the same rendering input."
-                      : "This original type cannot be edited by this tool. Do not claim a finished edit or substitute a planning document.",
-                }),
-              };
-            if (error instanceof RenderingBusyError)
-              return {
-                success: false,
-                text: stableJson({
-                  error: "busy",
-                  retryable: true,
-                  action:
-                    "Retry the same slot and unchanged input after the active render finishes. No primary artifact has been saved.",
-                }),
-              };
-            if (error instanceof DocumentError && call.name === IMPORT_ARTIFACT_TOOL)
-              return {
-                success: false,
-                text: stableJson({
-                  error: "invalidOutput",
-                  saved: false,
-                  action:
-                    "Use a valid finished file with the expected format. Only an original file in this run's workspace can be saved.",
-                }),
-              };
-            if (error instanceof CreationError && error.code === "conflict")
-              return {
-                success: false,
-                text: stableJson({
-                  error: "contextChanged",
-                  retryable: true,
-                  action:
-                    "Read all panda_creation_context pages, apply current updates and goal, then retry the chosen output.",
-                }),
-              };
-            if (
-              error instanceof ImageRenderError ||
-              (error instanceof CreationError &&
-                ["invalidInput", "invalidOutput", "notFound", "unavailable"].includes(error.code))
-            )
-              return {
-                success: false,
-                text: stableJson({
-                  error: error.code,
-                  saved: false,
-                  action:
-                    "No artifact has been saved. Follow the renderer schema and reduce dense slide or scene text after invalidInput. Use an unused slot for corrected rendering input. For an uncertain result keep the original slot and unchanged arguments to reconcile it. Never substitute a planning document for the requested finished artifact.",
-                }),
-              };
-            throw error;
+            return creationToolFailure(error, {
+              importing: call.name === IMPORT_ARTIFACT_TOOL,
+              mediaJobId,
+            });
           }
         },
       };

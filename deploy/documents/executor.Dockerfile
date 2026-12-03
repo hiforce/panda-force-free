@@ -2,7 +2,10 @@ ARG BUN_IMAGE=oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bc
 FROM ${BUN_IMAGE} AS build
 WORKDIR /source
 COPY src/shared/builds ./src/shared/builds
+COPY src/shared/build-protocol ./src/shared/build-protocol
+COPY src/shared/build-theme-integration ./src/shared/build-theme-integration
 COPY src/shared/plugins ./src/shared/plugins
+COPY src/shared/publication-protocol ./src/shared/publication-protocol
 COPY src/shared/packages ./src/shared/packages
 COPY src/shared/sites ./src/shared/sites
 COPY src/shared/presentation/template-snapshot.ts ./src/shared/presentation/template-snapshot.ts

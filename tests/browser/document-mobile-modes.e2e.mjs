@@ -76,7 +76,9 @@ try {
       assert.equal(await floating.locator("button").count(), 2);
       await page.screenshot({ path: `${out}/${locale}-reading.png` });
 
-      await page.locator('[data-authoring-action="reader-directory"]').click();
+      await page
+        .locator('[data-authoring-action="reader-directory"]:visible, [data-authoring-action="directory"]:visible')
+        .click();
       const directory = page.locator("#authoringDirectory");
       await directory.waitFor();
       assert.equal(await directory.getAttribute("aria-modal"), "true");

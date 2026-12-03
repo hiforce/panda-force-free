@@ -1,4 +1,4 @@
-import type { ReadQueries } from "../../../shared/storage/read-queries.js";
+import type { ReadQueries } from "../../database/read-queries.js";
 import type { WorkflowResolution } from "../../../shared/delivery/workflow.js";
 
 /** Shared read model keeps recovery audit separate from transport receipts. */

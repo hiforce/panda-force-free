@@ -1,13 +1,10 @@
 import { NativeSlidesTemplateError } from "../../../shared/slides/templates.js";
 import { OfficePresentationError } from "../../../shared/slides/contracts.js";
 import type { MessageId } from "../../../shared/i18n/messages.js";
-import type { ServerResponse } from "node:http";
-import { respondJson } from "../../http/respond.js";
-import { errorPayload } from "../../i18n/error-payload.js";
 
 /** Format diagnostics use closed localized messages; raw XML and source bytes never enter error responses. */
-export function respondNativeSlidesError(res: ServerResponse, error: unknown): boolean {
-  if (!(error instanceof NativeSlidesTemplateError || error instanceof OfficePresentationError)) return false;
+export function classifyNativeSlidesError(error: unknown) {
+  if (!(error instanceof NativeSlidesTemplateError || error instanceof OfficePresentationError)) return;
   const status =
     error.code === "limitExceeded"
       ? 413
@@ -39,9 +36,5 @@ export function respondNativeSlidesError(res: ServerResponse, error: unknown): b
     disabled: "plugins.packageDisabled",
     licenseNotAcknowledged: "templates.officeLicenseRequired",
   };
-  respondJson(res, status, {
-    ...errorPayload(labels[error.code] || "templates.officeInvalidPackage"),
-    code: error.code,
-  });
-  return true;
+  return { status, messageId: labels[error.code] || "templates.officeInvalidPackage", code: error.code };
 }

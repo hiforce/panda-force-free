@@ -1,3 +1,4 @@
+import { EditorialRepository } from "../../src/server/editorial/repository.js";
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { randomUUID, createHash } from "node:crypto";
@@ -62,7 +63,13 @@ async function fixture() {
   const clock = () => now;
   const make = () => {
     const sources = documentEditorialSources(documents.service, documents.persistence),
-      editorial = createEditorialFeature(documents.persistence, sources).service,
+      editorial = createEditorialFeature(
+        {
+          proposals: new EditorialRepository(documents.persistence),
+          jobs: new EditorialJobRepository(documents.persistence),
+        },
+        sources,
+      ).service,
       repository = new EditorialJobRepository(documents.persistence),
       jobs = new EditorialJobs(repository, sources, models, clock),
       worker = new EditorialWorker(repository, editorial, sources, models, clock);
@@ -313,6 +320,29 @@ test("proposal and task completion commit together; invalid output and failed co
   }
 });
 
+test("SQLite worker rejects an asynchronous proposal guard without committing a partial review", async () => {
+  const f = await fixture();
+  try {
+    const job = await f.submit();
+    const sources = f.feature.sources;
+    const authorize = sources.authorize;
+    sources.authorize = async (...args) => {
+      const verify = await authorize(...args);
+      return () => {
+        verify();
+        return Promise.resolve();
+      };
+    };
+    expect(await f.feature.worker.runOne()).toBe(true);
+    sources.authorize = authorize;
+    expect((await f.feature.jobs.detail("owner", job.id)).state).toBe("failed");
+    expect(await f.feature.editorial.list("owner", job.source.documentId)).toEqual([]);
+    expect(f.documents.service.detail(job.source.documentId)).toEqual(f.saved);
+  } finally {
+    await f.close();
+  }
+});
+
 test("model computation holds no SQLite write lock and revoked source access prevents a provider call", async () => {
   const f = await fixture();
   try {
@@ -467,6 +497,21 @@ test("editorial schema1 upgrades without modifying existing source versions or r
     expect(db.query("SELECT * FROM editorial_applications").all()).toEqual(receipts);
     expect(db.query("SELECT COUNT(*) AS count FROM editorial_jobs").get()).toEqual({ count: 0 });
     expect(db.query("SELECT COUNT(*) AS count FROM editorial_history").get()).toEqual({ count: 1 });
+    const history = new EditorialRepository(db);
+    expect(history.historyPage("owner", "doc", null)).toEqual({
+      reviews: [
+        {
+          id: proposal.id,
+          source: proposal.source,
+          mode: proposal.mode,
+          producer: proposal.producer,
+          createdAt: 1,
+          applied: true,
+        },
+      ],
+      nextCursor: null,
+    });
+    expect(history.historyPage("owner", "doc", null, "project")).toEqual({ reviews: [], nextCursor: null });
     db.exec("UPDATE editorial_schema SET version=5");
     expect(() => migrateEditorial(db)).toThrow("unavailable");
   } finally {

@@ -7,9 +7,9 @@ import { DocumentModal } from "../documents/modal.js";
 import { createBuildSampleMonitor } from "../site-samples/monitor.js";
 import { createSiteSampleMonitor } from "../site-samples/controller.js";
 import { nativeSampleApi } from "../templates/native-sample-api.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 
 /** The picker owns selection and preview lifetime, while the build form owns execution settings and intent. */
 export function createBuildThemeSelection(t: Translate) {

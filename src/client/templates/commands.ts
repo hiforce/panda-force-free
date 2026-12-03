@@ -5,7 +5,7 @@ import type { WritingSkillAuthoring } from "./authoring-port.js";
 import { createManagedTemplateDetail } from "./detail.js";
 import { templateDetailAdapters } from "./detail-adapters.js";
 import { PluginApiError } from "../plugins/api.js";
-import { errorText } from "../i18n.js";
+import { errorText } from "../i18n/index.js";
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import type { TemplateCommandCallbacks } from "./command-port.js";
 import type { Translate } from "../../shared/i18n/messages.js";
@@ -13,6 +13,9 @@ import type { PluginPackage } from "../../shared/plugins/contracts.js";
 import { createTemplateLibrary } from "../plugins/library/controller.js";
 import { createNativeTemplateImport } from "./native-import.js";
 import { createSourceImport } from "../source-import/controller.js";
+import { createCandidateImports } from "./source-candidates.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
+import { renderNoticeBanner } from "../ui/notice-banner.js";
 
 export function createTemplateCommands(
   t: Translate,
@@ -20,7 +23,11 @@ export function createTemplateCommands(
   callbacks: TemplateCommandCallbacks,
 ) {
   const library = createTemplateLibrary(t, callbacks.refresh, "managedPublishingDrafts");
-  const sourceImporter = createSourceImport(t, callbacks.refresh);
+  const sourceImporter = createSourceImport(t, {
+    mountCandidates: (hosts) => createCandidateImports(t, hosts, callbacks.refresh),
+    modal: new ModalDialog("package-dialog source-import-dialog", { id: "sourceTemplateImport" }),
+    renderNotice: renderNoticeBanner,
+  });
   const importer = createNativeTemplateImport(t, callbacks.refresh, (file) => sourceImporter.open(file));
   // Keep actions understood by already-open application versions usable during a rolling release.
   let authoring: WritingSkillAuthoring | null = null,

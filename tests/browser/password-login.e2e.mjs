@@ -23,12 +23,39 @@ try {
       await page.locator("#passwordLoginButton").click();
       await page.getByRole("alert").filter({ hasText: "Incorrect password" }).waitFor();
       await page.locator("#passwordInput").fill(password);
+      let loginRequests = 0;
+      let statusRequests = 0;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/api/auth/login")) loginRequests++;
+        if (request.method() === "GET" && request.url().endsWith("/api/auth/status")) statusRequests++;
+      });
+      if (kind === "managed") {
+        await page.route(
+          "**/api/auth/login",
+          async (route) => {
+            const response = await route.fetch();
+            assert.ok(response.ok(), await response.text());
+            await route.fulfill({ response, status: 503 });
+          },
+          { times: 1 },
+        );
+      }
       await page.locator("#passwordLoginButton").click();
       await page.getByRole("heading", { name: "Complete your administrator account", exact: true }).waitFor();
+      assert.equal(loginRequests, 1);
+      assert.equal(statusRequests, 1);
       assert.equal(await page.locator("#passwordField").isVisible(), false);
       assert.equal(await page.locator("#app").isVisible(), false);
       await page.screenshot({ path: artifact(`administrator-migration-${kind}.png`) });
       await page.locator("#usernameInput").fill("existing-owner");
+      if (kind === "managed") {
+        await page.route("**/api/auth/setup", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+        await page.locator("#passwordLoginButton").click();
+        await page.getByRole("alert").filter({ hasText: "Unable to log in" }).waitFor();
+        assert.equal(await page.locator("#usernameInput").inputValue(), "existing-owner");
+        assert.equal(await page.locator("#app").isVisible(), false);
+        assert.equal(statusRequests, 2);
+      }
       await page.locator("#passwordLoginButton").click();
       await page.locator("#pandaLogout").waitFor({ state: "attached" });
       assert.equal(

@@ -8,18 +8,18 @@ import { sessionSkillContext } from "../../../shared/session-skills.js";
 import { DOCUMENT_CREATION_CAPABILITIES } from "../../../shared/creation/contracts.js";
 import type { SkillCatalog } from "../catalog/service.js";
 import { SkillRegistryError } from "../errors.js";
-import { skillManagementProtection } from "./protect.js";
+import { withSkillManagementPolicy } from "./protect.js";
+import type { OwnedRoute } from "../../http/route-policy.js";
 import { createSkillSummaryReader } from "../catalog/summaries.js";
 
 /** Capturing instructions grants no tools, filesystem access or project membership. */
 export function conversationSkillRoutes(catalog: SkillCatalog, owner: (context: RouteContext) => string): Route[] {
-  const protect = skillManagementProtection(owner),
-    describe = createSkillSummaryReader(catalog);
-  return [
+  const describe = createSkillSummaryReader(catalog);
+  const routes: OwnedRoute[] = [
     {
       path: "/api/conversation-skills/capture",
       method: "POST",
-      handler: protect(async ({ req, res }, actor) => {
+      handler: async ({ req, res }, actor) => {
         const input = record(await readJsonBody(req, 128 * 1024), ["id", "scope", "input", "selections"]);
         if (
           typeof input.scope !== "string" ||
@@ -68,7 +68,8 @@ export function conversationSkillRoutes(catalog: SkillCatalog, owner: (context: 
           ),
         ].join("\n\n");
         respondJson(res, 200, { id: capture.id, context: sessionSkillContext(summary, guidance) });
-      }),
+      },
     },
   ];
+  return withSkillManagementPolicy(routes, owner);
 }

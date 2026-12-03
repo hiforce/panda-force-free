@@ -20,12 +20,9 @@ import { stableJson } from "../../shared/stable-json.js";
 import { richBodyImageIds } from "../../shared/documents/rich-body.js";
 import { assetContentUrl } from "../../shared/documents/syntax/images.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
-import type { FileCreativeAssetReader } from "../creative/assets/reader.js";
-import type { FileDocumentQueries } from "../documents/files/queries.js";
-import type { FileDocumentAssets } from "../documents/files/assets.js";
-import { storeDocumentBlob } from "../documents/blob-store.js";
+import type { MemoryMaterialSources } from "./material-source-port.js";
 import { namespace } from "./records.js";
-import type { MemoryMaterialPreviewSource } from "./material-previews.js";
+import type { MemoryMaterialPreviewSource } from "./material-preview-port.js";
 import type { OpenMemoryMaterials } from "./pmf-materials.js";
 
 export const memoryMaterialLimit = 128;
@@ -34,11 +31,6 @@ const digestId = /^[a-f0-9]{64}$/u;
 const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 export const materialDigest = (materials: MemoryPackageMaterial[]) => sha(stableJson(materials));
 
-type NativeSources = {
-  creations: FileCreativeAssetReader;
-  queries: Pick<FileDocumentQueries, "record" | "detail" | "savedRecords">;
-  assets: Pick<FileDocumentAssets, "content" | "metadata">;
-};
 type Readable = { material: MemoryPackageMaterial; read(digest: string): Promise<Uint8Array> };
 
 const conflict = (): never => {
@@ -101,13 +93,14 @@ export function materialSelection(input: unknown): MemoryMaterialExportSelection
 export class MemoryMaterialStore {
   constructor(
     private readonly root: string,
-    private readonly source: (owner: string) => NativeSources,
+    private readonly source: (owner: string) => MemoryMaterialSources,
+    private readonly putBlob: (directory: string, digest: string, bytes: Buffer) => Promise<void>,
   ) {}
 
   async catalog(owner: string, project: string, type: "document" | "files", cursor?: string) {
     const native = this.source(owner);
     if (type === "files") {
-      const page = await native.creations.list(project, cursor);
+      const page = await native.listCreations(project, cursor);
       return {
         items: page.assets.flatMap((asset) =>
           asset.kind === "web" ? [] : [catalogItem({ ...asset, kind: asset.kind, source: asset.source.name })],
@@ -117,7 +110,7 @@ export class MemoryMaterialStore {
     }
     const offset = cursor === undefined ? 0 : Number(cursor);
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) throw new HarnessError("invalidInput");
-    const page = await native.queries.savedRecords(project, offset);
+    const page = await native.listDocuments(project, offset);
     return {
       items: page.documents.map((doc) =>
         catalogItem({ ...doc, kind: "document", version: doc.revisionId, source: documentFileName(doc.title) }),
@@ -129,7 +122,7 @@ export class MemoryMaterialStore {
   private async resolve(owner: string, project: string, selected: MemoryMaterialSelection): Promise<Readable> {
     const native = this.source(owner);
     if (selected.kind === "document") {
-      const { document, revision } = await native.queries.detail(project, selected.id);
+      const { document, revision } = await native.document(project, selected.id);
       if (revision.id !== selected.version) return conflict();
       const text = Buffer.from(revision.content);
       const original = { name: documentFileName(document.title), digest: sha(text), size: text.length };
@@ -144,7 +137,7 @@ export class MemoryMaterialStore {
         }
       }
       for (const { source, sourcePath, assetId, digest: expected } of revisionImages.values()) {
-        const asset = await native.assets.metadata(project, assetId);
+        const asset = await native.documentAsset(project, assetId);
         const { digest } = asset;
         if (asset.documentId !== document.id || (expected && expected !== digest)) return conflict();
         if (digest === original.digest) continue;
@@ -175,30 +168,29 @@ export class MemoryMaterialStore {
         async read(digest) {
           if (body && digest === richBody) return body;
           if (digest === original.digest) {
-            const current = await native.queries.detail(project, selected.id);
+            const current = await native.document(project, selected.id);
             if (current.revision.id !== selected.version) return conflict();
             return Buffer.from(current.revision.content);
           }
           const id = attachments.get(digest);
           if (!id) return unavailable();
-          return (await native.assets.content(project, id)).bytes;
+          return native.readDocumentAsset(project, id);
         },
       };
     }
-    const { asset } = await native.creations.resource(project, selected.id, {
-      version: selected.version,
-      select: () => ({ head: true }),
-    });
+    const asset = await native.creation(project, selected.id, selected.version);
     if (asset.kind !== selected.kind) return conflict();
     return {
       material: { ...descriptor(asset), locale: asset.locale, files: [asset.source, ...asset.resources] },
       async read(digest) {
         const resource = [asset.source, ...asset.resources].find((item) => item.digest === digest);
         if (!resource) return unavailable();
-        const { bytes } = await native.creations.resource(project, asset.id, {
-          version: asset.version,
-          name: resource === asset.source ? undefined : resource.name,
-        });
+        const bytes = await native.readCreation(
+          project,
+          asset.id,
+          asset.version,
+          resource === asset.source ? undefined : resource.name,
+        );
         return bytes ?? unavailable();
       },
     };
@@ -254,13 +246,10 @@ export class MemoryMaterialStore {
   async assertCurrent(owner: string, project: string, material: MemoryMaterialSelection) {
     const native = this.source(owner);
     if (material.kind === "document") {
-      const record = await native.queries.record(project, material.id);
-      if (record.revisionId !== material.version) return conflict();
+      const revisionId = await native.documentRevisionId(project, material.id);
+      if (revisionId !== material.version) return conflict();
     } else {
-      await native.creations.resource(project, material.id, {
-        version: material.version,
-        select: () => ({ head: true }),
-      });
+      await native.creation(project, material.id, material.version);
     }
   }
 
@@ -279,7 +268,7 @@ export class MemoryMaterialStore {
         offset += chunk.length;
       }
       if (offset !== size) return unavailable();
-      await storeDocumentBlob(directory, digest, collected);
+      await this.putBlob(directory, digest, collected);
     }
   }
 

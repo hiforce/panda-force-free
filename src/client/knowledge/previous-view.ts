@@ -1,7 +1,8 @@
 import type { KnowledgePreviousSummary } from "../../shared/knowledge/tasks.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { renderPanelStatus } from "../ui/panel-status.js";
 import { knowledgeRequest, KnowledgeApiError } from "./api.js";
 
 export function knowledgePreviousHtml(previous: KnowledgePreviousSummary | undefined, t: Translate) {
@@ -37,10 +38,10 @@ export class KnowledgePreviousView {
     if (checkbox) checkbox.disabled = busy || !this.ready;
   }
   private async load() {
-    if (this.ready || this.loading || this.signal.aborted) return;
+    if (this.ready || this.loading || this.signal.aborted || !this.host.isConnected) return;
     this.loading = true;
     const target = this.host.querySelector<HTMLElement>("[data-knowledge-previous-content]")!;
-    target.textContent = this.t("knowledge.loading");
+    renderPanelStatus(target, "knowledge.loading", this.t);
     try {
       const parts: string[] = [];
       let offset = 0,
@@ -81,11 +82,10 @@ export class KnowledgePreviousView {
       this.changed();
     } catch {
       if (!this.signal.aborted && this.host.isConnected) {
-        setMessageHtml(
-          target,
-          `<p role="alert">${e(this.t("knowledge.previousFailed"))}</p><button class="wb-button" type="button">${e(this.t("knowledge.retry"))}</button>`,
-        );
-        target.querySelector<HTMLButtonElement>("button")!.onclick = () => void this.load();
+        renderPanelStatus(target, "knowledge.previousFailed", this.t, {
+          role: "alert",
+          action: { label: "knowledge.retry", run: () => void this.load() },
+        });
       }
     } finally {
       this.loading = false;

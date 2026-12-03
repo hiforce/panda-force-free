@@ -84,7 +84,7 @@ try {
       await app.signIn(context);
       const api = async (path, data, method = "get") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined) return app.legacyProject(data);
-        const response = await context.request[method](app.base + path, { data });
+        const response = await context.request[method](app.base + path, { data, headers: { Origin: app.base } });
         assert.ok(response.ok(), method + " " + path + ": " + response.status() + " " + (await response.text()));
         return response.json();
       };
@@ -139,6 +139,8 @@ try {
         await manager.locator('[data-placement-action="spacing"]:not([disabled])').click();
         await review.locator('[data-editorial-action="prepare"]:not([disabled])').waitFor();
         if (waitForModels) {
+          const controls = review.locator(".editorial-model-controls");
+          if ((await controls.getAttribute("open")) === null) await controls.locator("summary").click();
           await review.locator('#editorialProcessor option[value="review"]').waitFor({ state: "attached" });
           await review.locator("#editorialProcessor").selectOption("review");
         }
@@ -147,7 +149,6 @@ try {
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       await page.locator(".document-rich-content").waitFor();
       await openReview();
-      await review.locator(".editorial-model-controls summary").click();
       let lost = false;
       await page.route("**/api/document-editorial/jobs", async (route) => {
         if (route.request().method() === "POST" && !lost) {
@@ -164,7 +165,13 @@ try {
       assert.equal(await review.locator("#editorialMode").isDisabled(), true);
       await review.locator('[data-editorial-action="model-submit"]:not([disabled])').click();
       await review.locator('[data-editorial-state="queued"], [data-editorial-state="running"]').waitFor();
-      await waitFor(() => requests.length === before + 1);
+      await waitFor(() => requests.length === before + 1).catch(async (error) => {
+        const { jobs } = await api("/api/document-editorial/jobs?document=" + source.document.id);
+        throw new Error(
+          `Lost submission response recovery. Expected one provider call, received ${requests.length - before}. Jobs ${JSON.stringify(jobs.map(({ state, failure }) => ({ state, failure })))}`,
+          { cause: error },
+        );
+      });
       const jobs = await api("/api/document-editorial/jobs?document=" + source.document.id);
       assert.equal(jobs.jobs.length, 1);
       assert.equal((await api("/api/documents/detail?id=" + source.document.id)).document.revision, 2);
@@ -215,10 +222,24 @@ try {
       await review.locator('[data-editorial-action="model-reload"]').click();
       await review.locator("#editorialMode:not([disabled])").waitFor();
       await review.locator("#editorialMode").selectOption("rewrite");
+      await review.locator('#editorialProcessor option[value="review"]').waitFor({ state: "attached" });
+      await review.locator("#editorialProcessor").selectOption("review");
       behavior = "hold";
       const next = requests.length;
+      const submitted = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/document-editorial/jobs" && response.request().method() === "POST",
+      );
       await review.locator('[data-editorial-action="model-submit"]').click();
-      await waitFor(() => requests.length === next + 1);
+      const response = await submitted;
+      assert.equal(response.status(), 202, await response.text());
+      await waitFor(() => requests.length === next + 1).catch(async (error) => {
+        const { jobs } = await api("/api/document-editorial/jobs?document=" + source.document.id);
+        throw new Error(
+          `Reopened model controls. Expected one provider call, received ${requests.length - next}. Jobs ${JSON.stringify(jobs.map(({ state, failure }) => ({ state, failure })))}`,
+          { cause: error },
+        );
+      });
       await review.locator('[data-editorial-action="model-cancel"]:not([disabled])').click();
       await review.locator('[data-editorial-state="cancelled"]').waitFor();
       release();

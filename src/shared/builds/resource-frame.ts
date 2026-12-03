@@ -1,3 +1,4 @@
+import type { NormalizeTrustedBuildTheme } from "../build-protocol/theme.js";
 import { BuildError, BUILD_LIMITS } from "./validation.js";
 import { ResourceBuildRequest, RESOURCE_BUILD_LIMITS } from "./resources.js";
 import { ImmutableSourceTree } from "../packages/sources/tree.js";
@@ -38,7 +39,10 @@ export function resourceFrameSize(bytes: Uint8Array): number {
     throw new BuildError("resourceBuildTooLarge", 413);
   return RESOURCE_FRAME_HEADER + index + payload;
 }
-export async function decodeResourceBuild(input: Uint8Array): Promise<ResourceBuildRequest> {
+export async function decodeResourceBuild(
+  input: Uint8Array,
+  normalizeTrusted?: NormalizeTrustedBuildTheme,
+): Promise<ResourceBuildRequest> {
   if (!(input instanceof Uint8Array) || input.length > RESOURCE_FRAME_MAX)
     throw new BuildError("resourceBuildTooLarge", 413);
   const bytes = new Uint8Array(input);
@@ -83,7 +87,7 @@ export async function decodeResourceBuild(input: Uint8Array): Promise<ResourceBu
   if (offset !== bytes.length) throw new BuildError("invalidResourceBuild");
   try {
     const tree = await ImmutableSourceTree.create(resources, RESOURCE_BUILD_LIMITS),
-      request = await ResourceBuildRequest.create(index.input, index.theme, tree);
+      request = await ResourceBuildRequest.create(index.input, index.theme, tree, normalizeTrusted);
     if (JSON.stringify(request.descriptor) !== JSON.stringify(index)) throw new BuildError("inputDigestMismatch");
     return request;
   } catch (error) {

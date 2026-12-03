@@ -1,10 +1,10 @@
-import { getBrowserI18n, setMessageHtml, errorText } from "../i18n.js";
+import { getBrowserI18n, setMessageHtml, errorText } from "../i18n/index.js";
 import type { TemplatePreviewJob, TemplatePreviewView } from "../../shared/template-previews/contracts.js";
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 
-import { PluginApiError } from "../plugins/api.js";
+import { HttpJsonError } from "../core/http-json.js";
 import { includedTemplatePreview } from "./builtins.js";
 import { templatePreviewApi as api } from "./api.js";
 
@@ -80,7 +80,7 @@ export function createTemplateScreenshotPanel(t: Translate, template: ManagedTem
   function failed(error: unknown) {
     if (host)
       host.querySelector<HTMLElement>("[data-preview-error]")!.textContent = errorText(
-        error instanceof PluginApiError ? error.payload : null,
+        error instanceof HttpJsonError && error.reason === "http" ? error.payload : null,
         t,
         "previews.unavailable",
       );

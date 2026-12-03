@@ -1,21 +1,31 @@
 import { randomUUID } from "node:crypto";
 import { stableJson } from "../../../shared/stable-json.js";
+import type { EditorialJob } from "../../../shared/editorial/jobs.js";
 import { EditorialError } from "../errors.js";
+import type { MetadataStore } from "../../../shared/async-value.js";
+import { StorageSession, type StorageMode } from "../../../shared/storage/session.js";
 import type { EditorialSources } from "../ports.js";
+import type { EditorialSourceGuard } from "../workflow-ports.js";
 import type { EditorialModel } from "../model/contracts.js";
-import type { EditorialJobRepository } from "./repository.js";
+import type { EditorialJobRecords, EditorialJobStore } from "./contracts.js";
 import { editorialValue as field, editorialUuid as uuid, editorialProject } from "../input.js";
 
+type JobRecords = Pick<EditorialJobRecords, "get" | "existing" | "create" | "list" | "cancel" | "retried" | "retry">;
+interface JobSources extends Pick<EditorialSources, "revision" | "current"> {
+  authorize(documentId: string, projectId?: string): EditorialSourceGuard | Promise<EditorialSourceGuard>;
+}
+
 /** Submission freezes source identity before queueing; file IO is never part of the queue transaction. */
-export class EditorialJobs {
+export class EditorialJobWorkflow<M extends StorageMode> {
   constructor(
-    private repository: EditorialJobRepository,
-    private sources: EditorialSources,
+    private repository: MetadataStore<JobRecords>,
+    private session: StorageSession<M>,
+    private sources: JobSources,
     private models: ReadonlyMap<string, EditorialModel>,
     private now: () => number = Date.now,
     private readonly runtimes?: import("../model/runtime.js").EditorialRuntimePort,
   ) {}
-  async submit(owner: string, input: Record<string, unknown>) {
+  async submit(owner: string, input: Record<string, unknown>): Promise<EditorialJob> {
     if (
       Object.keys(input).some(
         (key) =>
@@ -52,11 +62,8 @@ export class EditorialJobs {
           : { runtimeId: input.runtimeId, model: input.model, effort: input.effort }),
         ...(projectId === undefined ? {} : { projectId }),
       });
-    const existing = this.repository.existing(owner, id, request);
-    if (existing) {
-      assertCurrent();
-      return existing.job;
-    }
+    const existing = await this.repository.existing(owner, id, request);
+    if (existing) return this.session.step(assertCurrent(), () => existing.job);
     const model =
       input.runtimeId !== undefined && this.runtimes
         ? {
@@ -71,63 +78,69 @@ export class EditorialJobs {
     const source = await this.sources.revision(documentId, revisionId, projectId);
     if (stableJson(await this.sources.current(documentId, projectId)) !== stableJson(source.ref))
       throw new EditorialError("staleSource", 409);
-    return this.repository.transaction(() => {
-      assertCurrent();
-      const previous = this.repository.existing(owner, id, request);
-      if (previous) return previous.job;
-      return this.repository.create(
-        owner,
-        request,
-        {
-          schema: 1,
-          id,
-          proposalId: randomUUID(),
-          source: { ref: structuredClone(source.ref) },
-          mode,
-          profile: structuredClone(model.profile),
-        },
-        this.now(),
-      ).job;
-    });
+    const { session, repository } = this;
+    return await session.transaction(() =>
+      session.step(assertCurrent(), () =>
+        session.step(repository.existing(owner, id, request), (previous) => {
+          if (previous) return previous.job;
+          return session.step(
+            repository.create(
+              owner,
+              request,
+              {
+                schema: 1,
+                id,
+                proposalId: randomUUID(),
+                source: { ref: structuredClone(source.ref) },
+                mode,
+                profile: structuredClone(model.profile),
+              },
+              this.now(),
+            ),
+            ({ job }) => job,
+          );
+        }),
+      ),
+    );
   }
-  async detail(owner: string, id: string) {
+  async detail(owner: string, id: string): Promise<EditorialJob> {
     owner = field(owner, 200);
     id = field(id);
-    const record = this.repository.get(field(owner, 200), field(id)),
+    const record = await this.repository.get(owner, id),
       ref = record.job.source,
       assertCurrent = await this.sources.authorize(ref.documentId, ref.projectId);
-    assertCurrent();
-    return this.repository.get(owner, id).job;
+    return this.session.step(assertCurrent(), () =>
+      this.session.step(this.repository.get(owner, id), ({ job }) => job),
+    );
   }
-  async list(owner: string, documentId: string, projectId?: string) {
+  async list(owner: string, documentId: string, projectId?: string): Promise<EditorialJob[]> {
     owner = field(owner, 200);
     documentId = field(documentId);
     projectId = editorialProject(projectId);
     const assertCurrent = await this.sources.authorize(documentId, projectId);
-    assertCurrent();
-    return this.repository.list(owner, documentId, projectId);
+    return this.session.step(assertCurrent(), () => this.repository.list(owner, documentId, projectId));
   }
-  async cancel(owner: string, id: string) {
+  async cancel(owner: string, id: string): Promise<EditorialJob> {
     owner = field(owner, 200);
     id = field(id);
-    const record = this.repository.get(field(owner, 200), field(id)),
+    const record = await this.repository.get(owner, id),
       ref = record.job.source,
       assertCurrent = await this.sources.authorize(ref.documentId, ref.projectId);
-    return this.repository.transaction(() => {
-      assertCurrent();
-      return this.repository.cancel(owner, id, this.now());
-    });
+    return await this.session.transaction(() =>
+      this.session.step(assertCurrent(), () => this.repository.cancel(owner, id, this.now())),
+    );
   }
-  async retry(owner: string, id: string, retryId: string) {
+  async retry(owner: string, id: string, retryId: string): Promise<EditorialJob> {
     owner = field(owner, 200);
     id = field(id);
     retryId = uuid(retryId);
-    const { job } = this.repository.get(owner, id),
+    const { job } = await this.repository.get(owner, id),
       ref = job.source,
       assertCurrent = await this.sources.authorize(ref.documentId, ref.projectId);
-    if (this.repository.retried(owner, id, retryId)) {
-      assertCurrent();
-      return this.repository.get(owner, id).job;
+    if (await this.repository.retried(owner, id, retryId)) {
+      return this.session.step(assertCurrent(), () =>
+        this.session.step(this.repository.get(owner, id), ({ job }) => job),
+      );
     }
     const model =
       job.profile.runtimeId && this.runtimes
@@ -136,9 +149,20 @@ export class EditorialJobs {
     if (!model || stableJson(model.profile) !== stableJson(job.profile)) throw new EditorialError("unavailable", 503);
     if (stableJson(await this.sources.current(ref.documentId, ref.projectId)) !== stableJson(ref))
       throw new EditorialError("staleSource", 409);
-    return this.repository.transaction(() => {
-      assertCurrent();
-      return this.repository.retry(owner, id, retryId, this.now());
-    });
+    return await this.session.transaction(() =>
+      this.session.step(assertCurrent(), () => this.repository.retry(owner, id, retryId, this.now())),
+    );
+  }
+}
+
+export class EditorialJobs extends EditorialJobWorkflow<"sync"> {
+  constructor(
+    repository: EditorialJobStore,
+    sources: EditorialSources,
+    models: ReadonlyMap<string, EditorialModel>,
+    now: () => number = Date.now,
+    runtimes?: import("../model/runtime.js").EditorialRuntimePort,
+  ) {
+    super(repository, new StorageSession("sync", repository, "editorial jobs"), sources, models, now, runtimes);
   }
 }

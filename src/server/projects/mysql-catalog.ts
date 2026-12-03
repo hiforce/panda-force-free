@@ -1,21 +1,25 @@
 import { ContentAccessError } from "../content-access/contracts.js";
 import type { SQL } from "bun";
-import { validSessionReference } from "../../shared/engine/session-reference.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID, createHash } from "node:crypto";
 import { join } from "node:path";
 import type { ProductProject } from "../../shared/data-contracts.js";
-import type { ProjectSnapshot } from "../../shared/engine/types.js";
-import { ProjectError, projectFields } from "./catalog.js";
+import type { ProjectSnapshot, SessionSummary } from "../../shared/engine/types.js";
+import { ProjectError, projectFields } from "./catalog-values.js";
+import { ProjectCatalogMutations } from "./catalog-mutations.js";
+import { mysqlCatalogWrites } from "./mysql-catalog-writes.js";
+import type { ProjectRepository } from "./catalog-port.js";
 import { mysqlInteger } from "../database/mysql-model.js";
 import { consistentMySQLRead } from "../database/consistent-read.js";
 import type { ProjectWorkspaceBinding } from "./workspaces/repository.js";
 import type { ProjectWorkspaceMetadata } from "./workspaces/metadata.js";
 
-import type { ProjectSessionBinding, ProjectSessionMembership } from "./session-membership.js";
+import type { ProjectSessionBinding, ProjectSessionMembership } from "../conversation-history/session-membership.js";
 type Row = Record<string, unknown>;
 export const projectPathHash = (path: string) => createHash("sha256").update(path).digest("hex");
 const projectProjection = `SELECT p.id,p.code,p.name,p.description,p.created_at createdAt,p.updated_at updatedAt,w.path,w.state FROM panda_force_projects p LEFT JOIN panda_force_project_workspaces w ON w.projectId=p.id`;
+const fileStorageLookup =
+  "SELECT project_id FROM panda_force_project_document_storage WHERE project_id=? AND storage='files'";
 function projectRow(row: Row): ProductProject {
   return {
     id: String(row.id),
@@ -29,8 +33,19 @@ function projectRow(row: Row): ProductProject {
 }
 
 /** Nested metadata operations share one native MySQL transaction; filesystem preparation runs after commit. */
-export class MySQLProjectCatalog {
+export class MySQLProjectCatalog implements ProjectRepository {
   private readonly context = new AsyncLocalStorage<SQL>();
+  private readonly mutations = new ProjectCatalogMutations(
+    "async",
+    { transaction: (work) => this.atomic(async () => work()) },
+    {
+      ...mysqlCatalogWrites(() => this.sql),
+      revision: () => this.revision(),
+      snapshot: () => this.snapshot(),
+      project: (id) => this.project(id),
+      sessionProject: (id) => this.sessionProject(id),
+    },
+  );
   constructor(private readonly pool: SQL) {}
   get sql() {
     return this.context.getStore() ?? this.pool;
@@ -67,9 +82,9 @@ export class MySQLProjectCatalog {
     const rows = await this.sql`SELECT revision FROM panda_force_catalog_meta WHERE id=1`;
     return rows[0] ? mysqlInteger(rows[0].revision) : 0;
   }
-  async project(id: string): Promise<ProductProject> {
+  async project(id: string, reader: Pick<SQL, "unsafe"> = this.sql): Promise<ProductProject> {
     return this.protect(async () => {
-      const rows = await this.sql.unsafe(projectProjection + " WHERE p.id=?", [id]);
+      const rows = await reader.unsafe(projectProjection + " WHERE p.id=?", [id]);
       if (!rows[0]) throw new ProjectError(404, "projects.errorProjectNotFound");
       return projectRow(rows[0]);
     });
@@ -90,40 +105,8 @@ export class MySQLProjectCatalog {
       })),
     }));
   }
-  private async mutate(revision: unknown, work: () => Promise<void>) {
-    return this.atomic(async () => {
-      if (!Number.isSafeInteger(revision) || revision !== (await this.revision()))
-        throw new ProjectError(
-          409,
-          "projects.errorProjectsChangedInAnotherWindowReviewTheLatestInformationAndTryAgain",
-        );
-      await work();
-      await this.sql`UPDATE panda_force_catalog_meta SET revision=revision+1 WHERE id=1`;
-      return this.snapshot();
-    });
-  }
-  async save(input: unknown, revision: unknown): Promise<ProjectSnapshot> {
-    const fields = projectFields(input);
-    const requested = (input as { id?: unknown }).id;
-    if (requested !== undefined && (typeof requested !== "string" || !/^[a-z0-9_-]{1,128}$/i.test(requested)))
-      throw new ProjectError(400, "projects.errorInvalidProjectDetails");
-    const id = typeof requested === "string" ? requested : randomUUID();
-    return this.mutate(revision, async () => {
-      if (requested) {
-        const previous = await this.project(id);
-        if (previous.workspace && previous.code !== fields.code)
-          throw new ProjectError(409, "projects.errorWorkspaceCodeImmutable");
-      }
-      if ((await this.sql`SELECT id FROM panda_force_projects WHERE code=${fields.code} AND id<>${id}`).length)
-        throw new ProjectError(409, "projects.errorAProjectWithThisCodeAlreadyExists");
-      const now = Date.now();
-      if (requested)
-        await this
-          .sql`UPDATE panda_force_projects SET code=${fields.code},name=${fields.name},description=${fields.description},updated_at=${now} WHERE id=${id}`;
-      else
-        await this
-          .sql`INSERT INTO panda_force_projects(id,code,name,description,created_at,updated_at) VALUES(${id},${fields.code},${fields.name},${fields.description},${now},${now})`;
-    });
+  async save(input: unknown, revision: unknown) {
+    return this.mutations.save(input, revision);
   }
   async sessionProject(id: string): Promise<string | null> {
     const [row] = await this.sql`SELECT project_id FROM panda_force_session_projects WHERE session_id=${id}`;
@@ -144,112 +127,19 @@ export class MySQLProjectCatalog {
       : null;
   }
   async bindSession(projectId: string, session: ProjectSessionBinding) {
-    return this.atomic(async () => {
-      if ((await this.sessionProject(session.id)) === projectId) return this.snapshot();
-      return this.assign(projectId, [session], await this.revision());
-    });
+    return this.mutations.bindSession(projectId, session);
   }
   async assign(projectId: string | null, sessions: readonly ProjectSessionBinding[], revision: unknown) {
-    if (
-      !Array.isArray(sessions) ||
-      !sessions.length ||
-      sessions.length > 100 ||
-      sessions.some((s) => !validSessionReference(s?.id)) ||
-      new Set(sessions.map((s) => s.id)).size !== sessions.length
-    )
-      throw new ProjectError(400, "projects.errorInvalidSessionSelection");
-    return this.mutate(revision, async () => {
-      if (projectId !== null) await this.project(projectId);
-      const existing = await this.sql.unsafe(
-        `SELECT session_id,project_id FROM panda_force_session_projects WHERE session_id IN (${sessions.map(() => "?").join(",")})`,
-        sessions.map((session) => session.id),
-      );
-      if (existing.some((row: Row) => row.project_id !== projectId))
-        throw new ProjectError(409, "projects.sessionProjectLocked");
-      if (projectId !== null) {
-        await this.sql.unsafe(
-          `INSERT INTO panda_force_session_projects(session_id,project_id,name,cwd,updated_at) VALUES ${sessions.map(() => "(?,?,?,?,?)").join(",")} ON DUPLICATE KEY UPDATE name=VALUES(name),cwd=VALUES(cwd),updated_at=VALUES(updated_at)`,
-          sessions.flatMap((s) => [
-            s.id,
-            projectId,
-            String(s.name || s.preview || "").slice(0, 500),
-            String(s.cwd || "").slice(0, 4096),
-            Number.isFinite(s.updatedAt) ? Math.floor(s.updatedAt!) : 0,
-          ]),
-        );
-        const bound = new Set(existing.map((row: Row) => String(row.session_id)));
-        const checkpoints = sessions.filter(({ id, checkpoint }) => checkpoint && !bound.has(id));
-        if (checkpoints.length)
-          await this.sql.unsafe(
-            `INSERT INTO panda_force_session_project_checkpoints(session_id,through_bytes,through_seq) VALUES ${checkpoints.map(() => "(?,?,?)").join(",")}`,
-            checkpoints.flatMap(({ id, checkpoint }) => [id, checkpoint!.throughBytes, checkpoint!.throughSeq]),
-          );
-      }
-    });
+    return this.mutations.assign(projectId, sessions, revision);
   }
-  async refreshSessions(sessions: readonly { id: string; name?: string; preview?: string; cwd?: string }[]) {
-    return this.atomic(async () => {
-      let changed = false;
-      const valid = (sessions || []).filter((session) => session?.id);
-      for (let offset = 0; offset < valid.length; offset += 128) {
-        const batch = valid.slice(offset, offset + 128),
-          ids = [...new Set(batch.map((session) => session.id))];
-        const rows = await this.sql.unsafe(
-          `SELECT session_id,name,cwd FROM panda_force_session_projects WHERE session_id IN (${ids.map(() => "?").join(",")})`,
-          ids,
-        );
-        const existing = new Map<string, Row>(rows.map((row: Row) => [String(row.session_id), row])),
-          updates = new Map<string, { name: string; cwd: string }>();
-        for (const s of batch) {
-          const row = existing.get(s.id);
-          if (!row) continue;
-          const name = String(s.name || s.preview || row.name).slice(0, 500),
-            cwd = typeof s.cwd === "string" ? s.cwd.slice(0, 4096) : String(row.cwd);
-          if (name === row.name && cwd === row.cwd) continue;
-          updates.set(s.id, { name, cwd });
-          row.name = name;
-          row.cwd = cwd;
-        }
-        if (!updates.size) continue;
-        const values = [...updates];
-        await this.sql.unsafe(
-          `UPDATE panda_force_session_projects SET name=CASE session_id ${values.map(() => "WHEN ? THEN ?").join(" ")} ELSE name END,cwd=CASE session_id ${values.map(() => "WHEN ? THEN ?").join(" ")} ELSE cwd END WHERE session_id IN (${values.map(() => "?").join(",")})`,
-          [
-            ...values.flatMap(([id, value]) => [id, value.name]),
-            ...values.flatMap(([id, value]) => [id, value.cwd]),
-            ...values.map(([id]) => id),
-          ],
-        );
-        changed = true;
-      }
-      if (!changed) return null;
-      await this.sql`UPDATE panda_force_catalog_meta SET revision=revision+1 WHERE id=1`;
-      return this.snapshot();
-    });
+  async refreshSessions(sessions: readonly SessionSummary[]) {
+    return this.mutations.refreshSessions(sessions);
   }
   async forgetSession(id: string, expected?: { projectId: string; revision: number }) {
-    return this.atomic(async () => {
-      const current = await this.sessionProject(id);
-      if (expected) {
-        if (current !== expected.projectId) throw new ProjectError(404, "projects.errorProjectNotFound");
-        if ((await this.revision()) !== expected.revision)
-          throw new ProjectError(
-            409,
-            "projects.errorProjectsChangedInAnotherWindowReviewTheLatestInformationAndTryAgain",
-          );
-      }
-      if (!current) return null;
-      await this.sql`DELETE FROM panda_force_session_project_checkpoints WHERE session_id=${id}`;
-      await this.sql`DELETE FROM panda_force_session_projects WHERE session_id=${id}`;
-      await this.sql`UPDATE panda_force_catalog_meta SET revision=revision+1 WHERE id=1`;
-      return this.snapshot();
-    });
+    return this.mutations.forgetSession(id, expected);
   }
-  async files(projectId: string): Promise<boolean> {
-    return !!(
-      await this
-        .sql`SELECT project_id FROM panda_force_project_document_storage WHERE project_id=${projectId} AND storage='files'`
-    ).length;
+  async files(projectId: string, reader: Pick<SQL, "unsafe"> = this.sql): Promise<boolean> {
+    return (await reader.unsafe(fileStorageLookup, [projectId])).length > 0;
   }
   async bindFiles(projectId: string): Promise<void> {
     await this.project(projectId);

@@ -1,7 +1,9 @@
-import { setMessageHtml } from "../i18n.js";
-import { setConversationContent } from "./content.js";
-import { requireElement } from "../dom.js";
-import { agentMessageText, renderAssistantMarkdown, renderItemImages } from "../rendering.js";
+// @ts-check
+
+import { setMessageHtml } from "../i18n/index.js";
+import { setConversationContent } from "../conversation-presentation/content.js";
+import { requireElement } from "../core/dom.js";
+import { agentMessageText, renderAssistantMarkdown, renderItemImages } from "../conversation-presentation/markdown.js";
 
 // Owns this element type; identity, transactions and lifecycle belong to the caller.
 /** @param {Pick<import("./types.js").ConversationRendererServices, "turnFramesPort" | "identityPort" | "timingPort">} services */

@@ -1,7 +1,5 @@
-import { KnowledgeTaskError } from "../tasks/contracts.js";
-import { GENERATION_LIMITS } from "../../../shared/knowledge/generation.js";
 import type { Database } from "bun:sqlite";
-import type { GenerationLease, GenerationSourceIdentity, GenerationSnapshot } from "../generation/contracts.js";
+import type { GenerationLease, GenerationSourceIdentity } from "../generation/contracts.js";
 import type { KnowledgeTaskStore } from "../tasks/contracts.js";
 
 export function generationLeaseCurrent(db: Database, lease: GenerationLease, now: number) {
@@ -70,15 +68,4 @@ export function cancelGeneratedTasks(
     ).run(now, taskId);
   }
   return rows.map((row) => row.taskId);
-}
-
-/** Convert only a caller-validated complete metadata set; persistence acquires no workflow/source-reading authority. */
-export function generationSnapshotSources(snapshot: GenerationSnapshot): GenerationSourceIdentity[] {
-  const rows = [
-    ...snapshot.documents.map(({ id, version }) => ({ id, version, kind: "document" as const })),
-    ...(snapshot.originals ?? []),
-  ];
-  if (rows.length > GENERATION_LIMITS.documents) throw new KnowledgeTaskError("budget");
-  if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new KnowledgeTaskError("conflict");
-  return rows;
 }

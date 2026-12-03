@@ -63,7 +63,9 @@ try {
         assert.equal(await page.locator(".gadget-resize").count(), 0);
         await page.locator("[data-gw=preview]:visible").click();
       } else {
-        while (await recent.locator("[data-gw=up]").isEnabled()) await recent.locator("[data-gw=up]").click();
+        const rows = await page.locator(".gadget-instance").count();
+        for (let index = 0; index < rows && (await recent.locator("[data-gw=up]").isEnabled()); index++)
+          await recent.locator("[data-gw=up]").click();
         assert.equal(await page.locator(".gadget-instance").first().getAttribute("data-gadget-instance"), id);
         const target = await recent.locator("[data-gw=config]").boundingBox();
         assert(target.width >= 44 && target.height >= 44);
@@ -73,12 +75,19 @@ try {
       const operations = [];
       const saveRoute = async (route) => {
         if (route.request().method() !== "PUT") return route.continue();
-        operations.push(route.request().postDataJSON().operationId);
+        operations.push({
+          body: route.request().postData(),
+          revision: route.request().headers()["if-match"],
+        });
         if (lost) {
           lost = false;
           const response = await route.fetch();
           assert.equal(response.status(), 200);
-          await route.abort();
+          if (width >= 768) await route.abort();
+          else {
+            const saved = await response.json();
+            await route.fulfill({ status: 200, json: { ...saved, items: [null] } });
+          }
         } else await route.continue();
       };
       await page.route("**/api/gadgets/layout", saveRoute);
@@ -89,7 +98,7 @@ try {
       await page.locator("[data-gw=customize]:enabled").waitFor();
       await page.unroute("**/api/gadgets/layout", saveRoute);
       assert.equal(operations.length, 2);
-      assert.equal(operations[0], operations[1]);
+      assert.deepEqual(operations[0], operations[1]);
       const saved = await (await context.request.get(app.base + "/api/gadgets/layout")).json();
       assert.equal(saved.revision, before.revision + 1);
       if (width < 768) {
@@ -113,10 +122,55 @@ try {
       await page.locator("[data-gw=save]").click();
       await page.locator("[data-gw=reload-saved]").waitFor();
       assert.equal(await recent.locator("h2").innerText(), "My layout draft");
-      await page.locator("[data-gw=reload-saved]").click();
-      await page.locator(".gadget-confirm [data-confirm-yes]").click();
+      const reload = page.locator("[data-gw=reload-saved]");
+      const confirm = page.locator(".gadget-confirm");
+      await reload.click();
+      await page.keyboard.press("Escape");
+      await confirm.waitFor({ state: "hidden" });
+      assert.equal(await recent.locator("h2").innerText(), "My layout draft");
+
+      const held = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const finished = Promise.withResolvers();
+      await page.route(
+        "**/api/gadgets/layout",
+        async (route) => {
+          try {
+            const response = await route.fetch();
+            held.resolve();
+            await release.promise;
+            await route.fulfill({ response }).catch(() => {});
+          } finally {
+            finished.resolve();
+          }
+        },
+        { times: 1 },
+      );
+      await reload.click();
+      await confirm.locator("[data-confirm-yes]").click();
+      try {
+        await Promise.race([
+          held.promise,
+          Bun.sleep(5000).then(() => {
+            throw new Error("Layout reload did not reach the server");
+          }),
+        ]);
+        await recent.locator("[data-gw=config]").click();
+        await panel.locator("#gadgetTitle").fill("Newer layout draft");
+        await panel.locator("#gadgetTitle").blur();
+        if (width < 1050) await panel.locator("[data-ge=close]").click();
+      } finally {
+        release.resolve();
+      }
+      await finished.promise;
+      await page.waitForTimeout(300);
+      assert.equal(await recent.locator("h2").innerText(), "Newer layout draft");
+      await page.locator("[data-gw=save]").click();
+      await reload.click();
+      await confirm.locator("[data-confirm-yes]").click();
       await page.locator("[data-gw=customize]:enabled").waitFor();
       await page.locator("[data-gw=customize]").click();
+      assert(await page.locator("[data-gw=undo]").isDisabled(), "A confirmed reload clears the discarded undo history");
       const composer = page.locator('[data-gadget-type-id="system.composer"]');
       await composer.locator("[data-gw=remove]").click();
       await page.locator("[data-gw=library]:visible").first().click();
@@ -133,7 +187,13 @@ try {
       await page.locator("[data-gw=cancel]").click();
       await page.locator(".gadget-confirm [data-confirm-yes]").click();
       await page.locator("[data-gw=customize]:enabled").waitFor();
-      await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("zh-HK"));
+      for (const locale of ["en", "zh-CN", "zh-TW", "zh-HK"]) {
+        const label = await page.evaluate((locale) => {
+          globalThis.__pandaForceI18n.setPreference(locale);
+          return globalThis.__pandaForceI18n.t("gadget.addedToast");
+        }, locale);
+        await page.waitForFunction((text) => document.querySelector(".gadget-feedback")?.textContent === text, label);
+      }
       await page.locator('[data-gw=customize][aria-label="自訂工作台"]').waitFor();
       assert.equal(
         await page.locator("#gadgetDocumentPrompt").inputValue(),
@@ -147,6 +207,8 @@ try {
         slowLoad: true,
         uncertainSave: true,
         conflict: true,
+        lateReloadPreservedNewerEdits: true,
+        confirmedReloadClearedOldUndoHistory: true,
         nativeDraft: true,
         mobileOrder: width < 768,
         errors,

@@ -1,15 +1,14 @@
 import { createHash } from "node:crypto";
-import type { DocumentTreeTarget } from "../../../shared/documents/navigation.js";
+import type { DocumentTreeReceipt, DocumentTreeTarget } from "../../../shared/documents/navigation.js";
 import { DocumentTreeError } from "../../../shared/documents/navigation.js";
+import { metadataFailure } from "../../../shared/async-value.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import { DocumentError } from "../errors.js";
 import { text } from "../validation.js";
 import { isRecord } from "../../../shared/records.js";
 
 export function navigationGuard<T>(work: () => T): T {
-  try {
-    return work();
-  } catch (error) {
+  return metadataFailure(work, (error) => {
     if (error instanceof DocumentTreeError)
       throw new DocumentError(
         error.code === "limit"
@@ -22,7 +21,7 @@ export function navigationGuard<T>(work: () => T): T {
         error.code === "missing" ? 404 : error.code === "limit" ? 409 : 400,
       );
     throw error;
-  }
+  });
 }
 export function navigationVersion(value: unknown): number {
   if (!Number.isSafeInteger(value) || Number(value) < 0) throw new DocumentError("invalidInput");
@@ -57,3 +56,29 @@ export function navigationTarget(value: unknown): DocumentTreeTarget {
 }
 /** Large bodies participate in identity without being duplicated in the operation journal. */
 export const navigationRequest = (value: unknown) => createHash("sha256").update(stableJson(value)).digest("hex");
+
+export function decodeNavigationReceipt(id: string, documentId: string, result: string | null): DocumentTreeReceipt {
+  // Legacy metadata proves identity only; it cannot reconstruct a complete application receipt.
+  if (!result) throw new DocumentError("navigationConflict", 409);
+  try {
+    const receipt = JSON.parse(result) as DocumentTreeReceipt;
+    if (
+      !receipt ||
+      receipt.id !== id ||
+      receipt.documentId !== documentId ||
+      !Array.isArray(receipt.affectedDocumentIds) ||
+      !receipt.affectedDocumentIds.length ||
+      receipt.affectedDocumentIds.length > 5000 ||
+      receipt.affectedDocumentIds.some((value) => typeof value !== "string" || !value || value.length > 128) ||
+      new Set(receipt.affectedDocumentIds).size !== receipt.affectedDocumentIds.length ||
+      !receipt.affectedDocumentIds.includes(documentId) ||
+      !Number.isSafeInteger(receipt.treeVersion) ||
+      receipt.treeVersion < 0 ||
+      typeof receipt.restoredToRoot !== "boolean"
+    )
+      throw new Error("Invalid navigation receipt");
+    return receipt;
+  } catch {
+    throw new DocumentError("sourceUnavailable", 503);
+  }
+}

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { creationAppFixture } from "../support/creation-app.js";
+import { creationFileDocuments } from "../../src/server/creation/integration/file-document-revisions.js";
+import { creationAppFixture, creationAppWithDatabase } from "../support/creation-app.js";
+import { CreationMessages } from "../../src/server/creation/messages/service.js";
 
 test("real HTTP creation, durable questions and saving use scoped engine callbacks; a waiting task releases inference capacity", async () => {
   const f = await creationAppFixture();
@@ -83,6 +85,44 @@ test("a question survives application restart and resumes the same task with its
     await f.close();
   }
 }, 60000);
+
+for (const backend of ["sqlite", "mysql"] as const)
+  test.skipIf(backend === "mysql" && !process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+    `${backend} a completion returned during shutdown requeues an unsaved run for recovery`,
+    async () => {
+      const f = await creationAppWithDatabase(backend);
+      const firstStarted = Promise.withResolvers<void>();
+      try {
+        f.onRun(async (_input, callbacks, scope) => {
+          if (f.runs() > 1) {
+            await f.save(callbacks, scope);
+            return;
+          }
+          firstStarted.resolve();
+          if (!callbacks.signal.aborted)
+            await new Promise<void>((resolve) =>
+              callbacks.signal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+        });
+        const first = await f.create("Create one file after recovery.");
+        expect(first.response.status).toBe(202);
+        await firstStarted.promise;
+        f.changeProfile("changed-model");
+        await f.restart();
+        const completed = await f.until(
+          first.request.id,
+          (task) => task.state === "failed" || task.state === "succeeded",
+        );
+        expect(completed.state).toBe("succeeded");
+        expect(completed.generation).toBe(2);
+        expect(f.scopes.map((value) => value.profileModel)).toEqual(["original-model", "original-model"]);
+        expect((await f.files.application().navigation.tree("project-1")).nodes).toHaveLength(1);
+      } finally {
+        await f.close();
+      }
+    },
+    60000,
+  );
 
 test("an unsaved text-only run fails explicitly; stable retry and origin checks cannot launch duplicates or grant extra tools", async () => {
   const f = await creationAppFixture();
@@ -223,3 +263,167 @@ test("a creation can clarify, answer a follow-up without saving, then revise the
     await f.close();
   }
 }, 150000);
+
+test("closing the feature drains a slow list projection when a sibling fails", async () => {
+  const slowStarted = Promise.withResolvers<void>();
+  const failureReturned = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let slowDocument: string | undefined;
+  let failingDocument: string | undefined;
+  let stopped = false;
+  const f = await creationAppFixture({
+    content: (files) => {
+      const documents = creationFileDocuments(files.application());
+      return {
+        documents: {
+          ...documents,
+          async location(_owner, projectId, id) {
+            if (id === slowDocument) {
+              slowStarted.resolve();
+              await release.promise;
+            }
+            if (id === failingDocument) {
+              await slowStarted.promise;
+              failureReturned.resolve();
+              throw new Error("one document lookup failed");
+            }
+            return { projectId };
+          },
+        },
+      };
+    },
+  });
+  const create = async (prompt: string) => {
+    const { request } = await f.create(prompt);
+    const task = await f.until(request.id, (value) => value.state === "succeeded");
+    if (task.artifact?.kind !== "document") throw new Error("Missing test document");
+    return task.artifact.documentId;
+  };
+  try {
+    const first = await create("First document"),
+      second = await create("Second document");
+    failingDocument = first;
+    slowDocument = second;
+    const pending = f.files.call("/api/document-creations?project=project-1");
+    await failureReturned.promise;
+    const closing = f.stopFeature().then(() => {
+      stopped = true;
+    });
+    expect((await f.files.call("/api/document-creations/options")).status).toBe(503);
+    expect(stopped).toBe(false);
+    release.resolve();
+    expect((await pending).status).toBe(503);
+    await closing;
+    expect(stopped).toBe(true);
+  } finally {
+    release.resolve();
+    await f.close();
+  }
+}, 60000);
+
+for (const backend of ["sqlite", "mysql"] as const) {
+  for (const condition of [
+    "accepts a reply while delivery is pending",
+    "rejects a reply with unread newer input",
+    "rejects a reply followed by a newer read",
+  ]) {
+    const stale = condition.startsWith("rejects");
+    const readAfterReply = condition === "rejects a reply followed by a newer read";
+    test.skipIf(backend === "mysql" && !process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+      `${backend} ${condition}`,
+      async () => {
+        const f = await creationAppWithDatabase(backend);
+        const running = Promise.withResolvers<void>();
+        const accepted = Promise.withResolvers<void>();
+        const writing = Promise.withResolvers<void>();
+        const conclude = Promise.withResolvers<void>();
+        const answered = Promise.withResolvers<void>();
+        const acknowledgement = Promise.withResolvers<void>();
+        const initial = randomUUID();
+        const update = randomUUID();
+        const originalSeen = CreationMessages.prototype.seen;
+        CreationMessages.prototype.seen = function (lease, ids, now) {
+          if (!ids.includes(update)) return originalSeen.call(this, lease, ids, now);
+          writing.resolve();
+          return acknowledgement.promise;
+        };
+        try {
+          f.onRun(async (_input, callbacks, scope) => {
+            running.resolve();
+            await accepted.promise;
+            expect(
+              (
+                await callbacks.call({
+                  ...scope,
+                  callId: randomUUID(),
+                  name: "panda_creation_context",
+                  arguments: {},
+                })
+              ).success,
+            ).toBe(true);
+            if (!readAfterReply) await conclude.promise;
+            expect(
+              (
+                await callbacks.call({
+                  ...scope,
+                  callId: randomUUID(),
+                  name: "panda_creation_turn",
+                  arguments: { action: "reply", text: "The updated answer." },
+                })
+              ).success,
+            ).toBe(true);
+            if (readAfterReply) {
+              answered.resolve();
+              await conclude.promise;
+              expect(
+                (
+                  await callbacks.call({
+                    ...scope,
+                    callId: randomUUID(),
+                    name: "panda_creation_context",
+                    arguments: {},
+                  })
+                ).success,
+              ).toBe(true);
+            }
+          });
+          const { body } = await f.files.call("/api/document-creations/options");
+          expect(
+            (
+              await f.files.call("/api/document-creations", "POST", {
+                id: initial,
+                projectId: "project-1",
+                treeVersion: 0,
+                parentId: null,
+                locale: "en",
+                prompt: "Explain the plan.",
+                profileId: "codex",
+                selections: [body.defaultWorkflow],
+                dialogue: true,
+              })
+            ).status,
+          ).toBe(202);
+          await running.promise;
+          const add = (id: string, prompt: string) =>
+            f.files.call("/api/document-creations/message", "POST", { taskId: initial, id, prompt });
+          expect((await add(update, "Use the updated plan.")).status).toBe(202);
+          accepted.resolve();
+          await writing.promise;
+          if (readAfterReply) await answered.promise;
+          if (stale) expect((await add(randomUUID(), "One more change you have not answered.")).status).toBe(202);
+          conclude.resolve();
+          const result = await f.until(initial, (task) => ["replied", "failed"].includes(task.state));
+          expect(result.state).toBe(stale ? "failed" : "replied");
+          expect(result.progress.some((event) => event.stage === "reply")).toBe(!stale);
+        } finally {
+          CreationMessages.prototype.seen = originalSeen;
+          accepted.resolve();
+          conclude.resolve();
+          acknowledgement.resolve();
+          await f.close();
+        }
+      },
+      16000,
+    );
+  }
+}

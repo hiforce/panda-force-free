@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { errorCode, errorStatus } from "../../shared/errors.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import {
@@ -8,11 +8,12 @@ import {
   type MemoryPackageTransferState,
 } from "../../shared/project-memory/archive.js";
 import { isPmf, pmfHeaderBytes, pmfMinimumBytes, pmfVersion } from "../../shared/project-memory/pmf-envelope.js";
-import type { HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import type { OriginalStorageConfiguration } from "../object-storage/configuration.js";
-import { ObjectStorageError } from "../object-storage/contracts.js";
-import { s3MultipartPartBytes, type S3MultipartObject } from "../object-storage/multipart.js";
-import { storageSha256 } from "../object-storage/sigv4.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import {
+  memoryPackagePartBytes,
+  type MemoryPackageObject,
+  type MemoryPackageStorage,
+} from "./package-transport-port.js";
 import { decodeMemoryPackage, MemoryPackageError, structuredMemoryPackageMaxBytes } from "./pmf.js";
 import { openMemoryMaterials, type OpenMemoryMaterials } from "./pmf-materials.js";
 import type { MemoryArchiveAuthorize } from "./portability.js";
@@ -23,6 +24,8 @@ const rowId = (id: string) => kind + ":" + id;
 const uploadTtl = 24 * 60 * 60_000;
 const leaseMs = 120_000;
 const maxAttempts = 5;
+
+class PackageStorageIntegrityError extends Error {}
 
 interface Chunk {
   size: number;
@@ -43,7 +46,7 @@ interface Upload {
   profile: string;
   profileDigest: string;
   uploadId?: string;
-  object?: S3MultipartObject;
+  object?: MemoryPackageObject;
   chunks: Chunk[];
   pendingDigest?: string;
   leaseUntil?: number;
@@ -53,7 +56,7 @@ interface Upload {
   attempts: number;
 }
 
-function upload(row: HarnessRecord) {
+function upload(row: StoredRecord) {
   return JSON.parse(row.data) as Upload;
 }
 
@@ -64,9 +67,9 @@ function view(item: Upload): MemoryPackageTransfer {
     name: item.name,
     size: item.size,
     remote: true,
-    chunkBytes: s3MultipartPartBytes,
+    chunkBytes: memoryPackagePartBytes,
     offset: item.offset,
-    checkedBytes: Math.min(item.checked * s3MultipartPartBytes, item.size),
+    checkedBytes: Math.min(item.checked * memoryPackagePartBytes, item.size),
     state: item.state,
     ...(item.envelope && ["awaiting-key", "uploading"].includes(item.state) ? { envelope: item.envelope } : {}),
     ...(item.state === "failed" ? { retryable: item.retryable, unsupported: item.unsupported } : {}),
@@ -82,16 +85,13 @@ export class RemoteMemoryPackages {
   private stopping = new AbortController();
 
   constructor(
-    private readonly metadata: HarnessMetadata,
-    private readonly storage: Pick<
-      OriginalStorageConfiguration,
-      "memoryPackageTarget" | "memoryPackagesEnabled" | "client"
-    >,
+    private readonly metadata: RecordStore,
+    private readonly storage: MemoryPackageStorage,
     private readonly authorize: MemoryArchiveAuthorize,
     private readonly now = Date.now,
   ) {}
 
-  private async store(tx: HarnessMetadataTransaction, data: Upload, current: HarnessRecord | null, due: number) {
+  private async store(tx: RecordTransaction, data: Upload, current: StoredRecord | null, due: number) {
     const row = {
       id: rowId(data.id),
       kind,
@@ -104,7 +104,7 @@ export class RemoteMemoryPackages {
     return row;
   }
 
-  private owned(row: HarnessRecord | null, owner: string, project: string) {
+  private owned(row: StoredRecord | null, owner: string, project: string) {
     if (!row || row.owner !== namespace(owner, project)) return null;
     const item = upload(row);
     if (item.owner !== owner || item.project !== project) throw notFound();
@@ -112,11 +112,11 @@ export class RemoteMemoryPackages {
   }
 
   private async multipart(item: Upload) {
-    return (await this.storage.client(item.profile, item.profileDigest)).client.multipart();
+    return this.storage.multipart(item.profile, item.profileDigest);
   }
 
   async startUpload(owner: string, project: string, name: unknown, size: unknown) {
-    const target = await this.storage.memoryPackageTarget();
+    const target = await this.storage.target();
     if (!target) return null;
     if (
       typeof name !== "string" ||
@@ -137,10 +137,10 @@ export class RemoteMemoryPackages {
       size,
       offset: 0,
       checked: 0,
-      objectKey: [target.profile.prefix, "panda-memory-packages", target.installation, id + memoryPackageExtension]
+      objectKey: [target.prefix, "panda-memory-packages", target.installation, id + memoryPackageExtension]
         .filter(Boolean)
         .join("/"),
-      profile: target.profile.id,
+      profile: target.profileId,
       profileDigest: target.digest,
       state: "uploading",
       attempts: 0,
@@ -155,7 +155,7 @@ export class RemoteMemoryPackages {
   }
 
   async available() {
-    return this.storage.memoryPackagesEnabled();
+    return this.storage.available();
   }
 
   async list(owner: string, project: string) {
@@ -172,14 +172,14 @@ export class RemoteMemoryPackages {
   }
 
   async append(owner: string, project: string, id: string, offset: number, bytes: Buffer) {
-    const digest = storageSha256(bytes);
+    const digest = createHash("sha256").update(bytes).digest("hex");
     let { row, item } = await this.metadata.transaction(async (tx) => {
       const found = this.owned(await tx.get(rowId(id)), owner, project);
       if (!found) throw notFound();
       const { item } = found;
       if (item.state !== "uploading" || item.offset !== offset || (item.leaseUntil ?? 0) > this.now()) throw conflict();
       if (item.pendingDigest && item.pendingDigest !== digest) throw conflict();
-      const expected = Math.min(item.size - item.offset, s3MultipartPartBytes);
+      const expected = Math.min(item.size - item.offset, memoryPackagePartBytes);
       if (!expected || bytes.length !== expected) throw new HarnessError("invalidInput");
       if (!offset && !isPmf(bytes)) throw new MemoryPackageError("projects.memoryPackageInvalid");
       item.pendingDigest = digest;
@@ -188,18 +188,18 @@ export class RemoteMemoryPackages {
     });
     const signal = this.stopping.signal;
     try {
-      const s3 = await this.multipart(item);
+      const remote = await this.multipart(item);
       if (!item.uploadId) {
-        const [recovered, ...strays] = await s3.list(item.objectKey, signal);
-        for (const stray of strays) await s3.abort(item.objectKey, stray, signal);
-        const uploadId = recovered ?? (await s3.start(item.objectKey, item.id, signal));
+        const [recovered, ...strays] = await remote.list(item.objectKey, signal);
+        for (const stray of strays) await remote.abort(item.objectKey, stray, signal);
+        const uploadId = recovered ?? (await remote.start(item.objectKey, item.id, signal));
         item = { ...item, uploadId };
         row = await this.metadata.transaction(async (tx) => {
           if ((await tx.get(row.id))?.revision !== row.revision) throw conflict();
           return this.store(tx, item, row, this.now() + uploadTtl);
         });
       }
-      const etag = await s3.put(item.objectKey, item.uploadId!, item.chunks.length + 1, bytes, signal);
+      const etag = await remote.put(item.objectKey, item.uploadId!, item.chunks.length + 1, bytes, signal);
       const next: Upload = {
         ...item,
         offset: offset + bytes.length,
@@ -252,7 +252,7 @@ export class RemoteMemoryPackages {
     });
   }
 
-  private async claim(candidate: HarnessRecord) {
+  private async claim(candidate: StoredRecord) {
     return this.metadata.transaction(async (tx) => {
       const current = await tx.get(candidate.id);
       if (!current || current.revision !== candidate.revision || current.updatedAt > this.now()) return null;
@@ -274,15 +274,15 @@ export class RemoteMemoryPackages {
         throw error;
       }
     }
-    const s3 = await this.multipart(item);
+    const remote = await this.multipart(item);
     if (item.state === "cleanup") {
-      const uploads = item.uploadId ? [item.uploadId] : await s3.list(item.objectKey, signal);
-      for (const uploadId of uploads) await s3.abort(item.objectKey, uploadId, signal);
-      await s3.remove(item.objectKey, item.id, item.object?.versionId, signal);
+      const uploads = item.uploadId ? [item.uploadId] : await remote.list(item.objectKey, signal);
+      for (const uploadId of uploads) await remote.abort(item.objectKey, uploadId, signal);
+      await remote.remove(item.objectKey, item.id, item.object?.versionId, signal);
       return null;
     }
     if (item.state === "queued") {
-      const object = await s3.complete(
+      const object = await remote.complete(
         item.objectKey,
         item.uploadId!,
         item.chunks.map((part) => part.etag),
@@ -293,16 +293,16 @@ export class RemoteMemoryPackages {
       return { ...item, object, state: "checking" as const };
     }
     const part = item.chunks[item.checked];
-    if (!part || !item.object) throw new ObjectStorageError("storageIntegrity");
-    const bytes = await s3.read(
+    if (!part || !item.object) throw new PackageStorageIntegrityError("storageIntegrity");
+    const bytes = await remote.read(
       item.objectKey,
       item.object,
-      item.checked * s3MultipartPartBytes,
+      item.checked * memoryPackagePartBytes,
       part.size,
       part.digest,
       signal,
     );
-    if (item.checked === 0 && !isPmf(bytes)) throw new ObjectStorageError("storageIntegrity");
+    if (item.checked === 0 && !isPmf(bytes)) throw new PackageStorageIntegrityError("storageIntegrity");
     const complete = item.checked + 1 === item.chunks.length;
     const envelope = item.envelope ?? Buffer.from(bytes.subarray(0, pmfHeaderBytes)).toString("base64url");
     const version = pmfVersion(Buffer.from(envelope, "base64url"));
@@ -341,13 +341,16 @@ export class RemoteMemoryPackages {
           });
           return;
         }
-        const retryable = !(error instanceof ObjectStorageError) || error.retryable;
+        const retry =
+          error instanceof PackageStorageIntegrityError
+            ? { automatic: false, manual: false }
+            : (this.storage.failure(error) ?? { automatic: true, manual: true });
         const attempts = item.attempts + 1;
         next = { ...item, attempts };
         due = this.now() + Math.min(300_000, 1000 * 2 ** Math.min(attempts, 8));
-        if (item.state !== "cleanup" && (!retryable || attempts >= maxAttempts)) {
+        if (item.state !== "cleanup" && (!retry.automatic || attempts >= maxAttempts)) {
           next.state = "failed";
-          next.retryable = retryable || (error instanceof ObjectStorageError && error.code === "storageDenied");
+          next.retryable = retry.manual;
           due = this.now() + uploadTtl;
         }
       }
@@ -367,8 +370,8 @@ export class RemoteMemoryPackages {
     if (item.state !== "awaiting-key" || !item.object) throw conflict();
     if (!key || key.length !== 32) throw new MemoryPackageError("projects.memoryPackageUnlockFailed");
     if (item.size > structuredMemoryPackageMaxBytes) throw new MemoryPackageError("projects.memoryPackageUnsupported");
-    const s3 = await this.multipart(item);
-    const encrypted = await s3.read(
+    const remote = await this.multipart(item);
+    const encrypted = await remote.read(
       item.objectKey,
       item.object,
       0,
@@ -384,7 +387,7 @@ export class RemoteMemoryPackages {
     if ((await this.metadata.read(found.row.id))?.revision !== found.row.revision) throw conflict();
     return {
       manifest,
-      async assertCurrent(tx: HarnessMetadataTransaction) {
+      async assertCurrent(tx: RecordTransaction) {
         if ((await tx.get(found.row.id))?.revision !== found.row.revision) throw conflict();
       },
     };
@@ -398,7 +401,7 @@ export class RemoteMemoryPackages {
     work: (
       memory: unknown,
       materials?: OpenMemoryMaterials,
-      assertCurrent?: (tx: HarnessMetadataTransaction) => Promise<void>,
+      assertCurrent?: (tx: RecordTransaction) => Promise<void>,
     ) => Promise<T>,
   ) {
     const found = this.owned(await this.metadata.read(rowId(id)), owner, project);
@@ -411,8 +414,8 @@ export class RemoteMemoryPackages {
     if (item.state !== "awaiting-key" || !item.object) throw conflict();
     if (!key || key.length !== 32) throw new MemoryPackageError("projects.memoryPackageUnlockFailed");
     const object = item.object;
-    const s3 = await this.multipart(item);
-    const assertCurrent = async (tx: HarnessMetadataTransaction) => {
+    const remote = await this.multipart(item);
+    const assertCurrent = async (tx: RecordTransaction) => {
       if ((await tx.get(row.id))?.revision !== row.revision) throw conflict();
     };
     let index = -1;
@@ -422,21 +425,21 @@ export class RemoteMemoryPackages {
       let filled = 0;
       while (filled < length) {
         const position = offset + filled;
-        const partNumber = Math.floor(position / s3MultipartPartBytes);
+        const partNumber = Math.floor(position / memoryPackagePartBytes);
         if (index !== partNumber || !cache) {
           const part = item.chunks[partNumber];
           if (!part) throw conflict();
-          cache = await s3.read(
+          cache = await remote.read(
             item.objectKey,
             object,
-            partNumber * s3MultipartPartBytes,
+            partNumber * memoryPackagePartBytes,
             part.size,
             part.digest,
             this.stopping.signal,
           );
           index = partNumber;
         }
-        const from = position - partNumber * s3MultipartPartBytes;
+        const from = position - partNumber * memoryPackagePartBytes;
         const count = Math.min(cache.length - from, length - filled);
         if (count <= 0) throw conflict();
         bytes.set(cache.subarray(from, from + count), filled);

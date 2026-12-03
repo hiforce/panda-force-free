@@ -1,13 +1,14 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SavedSourceKind } from "../../shared/content-sources/contracts.js";
-import type { SavedSourcePage } from "../../shared/content-sources/catalog.js";
 import { SAVED_SOURCE_KINDS } from "../../shared/content-sources/selection.js";
-import { documentJson, DocumentApiError } from "../documents/api.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { SearchResults } from "../ui/search-results.js";
+import { renderPanelStatus } from "../ui/panel-status.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import type { KnowledgePanelContext, KnowledgeSourceChoice } from "./source-types.js";
 import type { KnowledgePendingSubmission } from "./submission.js";
 import { knowledgeSourcesHtml, sourceKindMessage } from "./source-view.js";
+import { readKnowledgeSources, sourceCatalogFailure, sourceCatalogRange } from "./source-catalog.js";
 
 /** Selection survives filters and pages; only read-only metadata is loaded and late requests cannot replace a newer page. */
 export class KnowledgeSourcePicker {
@@ -24,17 +25,25 @@ export class KnowledgeSourcePicker {
   private disabled = true;
   private busy = false;
   private loaded = false;
-  private sequence = 0;
-  private read: AbortController | null = null;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly results: SearchResults;
   constructor(
     private readonly host: HTMLElement,
     private readonly context: KnowledgePanelContext,
     private readonly t: Translate,
-    private readonly signal: AbortSignal,
+    signal: AbortSignal,
     pending: KnowledgePendingSubmission | null,
     private readonly changed: () => void,
   ) {
+    this.results = new SearchResults(
+      {
+        list: this.get("[data-knowledge-sources]"),
+        status: this.get("[data-source-notice]"),
+        more: this.get<HTMLButtonElement>("[data-source-next]"),
+      },
+      () => !signal.aborted,
+      t,
+      signal,
+    );
     const known: KnowledgeSourceChoice[] = [
       ...(context.documents ?? []).map((row) => ({ ...row, kind: "document" as const })),
       ...(context.sources ?? []),
@@ -53,14 +62,11 @@ export class KnowledgeSourcePicker {
     this.get<HTMLInputElement>("[data-knowledge-filter]").oninput = (event) => {
       this.query = (event.target as HTMLInputElement).value;
       this.head = undefined;
-      this.read?.abort();
-      this.sequence++;
       this.loaded = false;
       this.busy = true;
       this.controls();
       this.changed();
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => void this.load(0), 200);
+      this.results.schedule(() => void this.load(0), 200, "knowledge.loading", false);
     };
     this.get("[data-knowledge-sources]").onchange = (event) => {
       const input = event.target as HTMLInputElement,
@@ -68,7 +74,7 @@ export class KnowledgeSourcePicker {
       if (!row || this.disabled || this.busy) return;
       if (!input.checked) this.selected.delete(row.id);
       else if (this.selected.size < 32) this.selected.set(row.id, { ...row });
-      else this.notice(t("knowledge.selectionLimit"));
+      else this.results.status("knowledge.selectionLimit");
       this.render();
       this.changed();
     };
@@ -93,14 +99,7 @@ export class KnowledgeSourcePicker {
     this.get("[data-source-next]").onclick = () => {
       if (this.next !== null) void this.load(this.next);
     };
-    signal.addEventListener(
-      "abort",
-      () => {
-        this.read?.abort();
-        clearTimeout(this.timer);
-      },
-      { once: true },
-    );
+    signal.addEventListener("abort", () => this.results.cancel(), { once: true });
     this.render();
   }
   get ready() {
@@ -121,9 +120,6 @@ export class KnowledgeSourcePicker {
   private get<T extends HTMLElement = HTMLElement>(selector: string) {
     return this.host.querySelector<T>(selector)!;
   }
-  private notice(text: string) {
-    if (!this.signal.aborted) this.get("[data-source-notice]").textContent = text;
-  }
   private controls() {
     this.get<HTMLFieldSetElement>("[data-source-fields]").disabled = this.disabled;
     for (const input of this.get("[data-knowledge-sources]").querySelectorAll<HTMLInputElement>("input"))
@@ -136,12 +132,9 @@ export class KnowledgeSourcePicker {
     this.get<HTMLButtonElement>("[data-source-next]").hidden = !paged;
   }
   private render() {
-    setMessageHtml(
-      this.get("[data-knowledge-sources]"),
-      this.rows.length
-        ? knowledgeSourcesHtml(this.rows, new Set(this.selected.keys()), this.t)
-        : `<p>${e(this.t(this.busy ? "knowledge.loading" : "knowledge.sourceEmpty"))}</p>`,
-    );
+    const list = this.get("[data-knowledge-sources]");
+    if (this.rows.length) setMessageHtml(list, knowledgeSourcesHtml(this.rows, new Set(this.selected.keys()), this.t));
+    else renderPanelStatus(list, this.busy ? "knowledge.loading" : "knowledge.sourceEmpty", this.t);
     this.get("[data-source-summary]").textContent = this.t("knowledge.sourceSelected", { count: this.selected.size });
     this.get("[data-source-selected]").hidden = !this.selected.size;
     setMessageHtml(
@@ -156,33 +149,23 @@ export class KnowledgeSourcePicker {
     this.controls();
   }
   async load(offset = 0) {
-    this.read?.abort();
-    clearTimeout(this.timer);
-    const sequence = ++this.sequence,
-      read = new AbortController();
-    this.read = read;
+    const read = this.results.start("knowledge.loading");
     this.busy = true;
     this.loaded = false;
     this.controls();
     this.changed();
-    this.notice(this.t("knowledge.loading"));
-    const kind = this.kind,
-      query = this.query;
     try {
-      const page = await documentJson<SavedSourcePage>(
-        "/api/content-sources?" +
-          new URLSearchParams({
-            project: this.context.project,
-            contentKinds: kind,
-            search: query,
-            offset: String(offset),
-            ...(this.head ? { head: this.head } : {}),
-          }),
-        "GET",
-        undefined,
-        AbortSignal.any([this.signal, read.signal, AbortSignal.timeout(30000)]),
+      const page = await readKnowledgeSources(
+        {
+          project: this.context.project,
+          kind: this.kind,
+          search: this.query,
+          offset,
+          head: this.head,
+        },
+        read.signal,
       );
-      if (this.signal.aborted || read.signal.aborted || sequence !== this.sequence) return;
+      if (!read.current()) return;
       this.rows = page.sources;
       this.head = page.head;
       this.offset = offset;
@@ -190,27 +173,18 @@ export class KnowledgeSourcePicker {
       this.loaded = true;
       for (const row of this.rows)
         if (this.selected.has(row.id)) this.selected.set(row.id, { id: row.id, title: row.title, kind: row.kind });
-      this.get("[data-source-page]").textContent = this.t("knowledge.sourcePage", {
-        start: page.total ? offset + 1 : 0,
-        end: offset + page.sources.length,
-        total: page.total,
-      });
-      this.notice("");
+      this.get("[data-source-page]").textContent = this.t("knowledge.sourcePage", sourceCatalogRange(page, offset));
+      this.results.status(null);
     } catch (error) {
-      if (!this.signal.aborted && !read.signal.aborted && sequence === this.sequence) {
+      if (read.current()) {
         this.rows = [];
         this.next = null;
-        this.notice(
-          this.t(
-            error instanceof DocumentApiError && error.status === 409
-              ? "knowledge.rulesSourcesChanged"
-              : "knowledge.sourceUnavailable",
-          ),
-        );
+        this.results.status(sourceCatalogFailure(error));
       }
     } finally {
-      if (!this.signal.aborted && sequence === this.sequence) {
+      if (read.current()) {
         this.busy = false;
+        this.results.settled();
         this.render();
         this.changed();
       }

@@ -1,4 +1,4 @@
-import type { Route, RouteContext } from "../http/router.js";
+import type { Route, RouteContext, RouteGuard } from "../http/router.js";
 import { readJsonBody, RequestBodyError } from "../http/body.js";
 import { respondJson } from "../http/respond.js";
 import { matchesCookieMutationOrigin } from "../auth/origin.js";
@@ -44,33 +44,33 @@ export function originalStorageRoutes(options: {
       ownedHeaders,
     );
   };
+  const authorizeAdministrator: RouteGuard = (context) => {
+    if (!options.authenticationConfigured()) throw new ObjectStorageError("storageAuthenticationRequired");
+    if (!options.administrator(context)) throw new ObjectStorageError("storageAdministratorRequired");
+  };
   return [
     {
       path: (path) => path === root || path.startsWith(root + "/"),
       method: ["GET", "POST"],
-      handler: async (context) => {
-        try {
-          if (!options.authenticationConfigured()) throw new ObjectStorageError("storageAuthenticationRequired");
-          if (!options.administrator(context)) throw new ObjectStorageError("storageAdministratorRequired");
-          if (context.req.method === "GET") {
-            if (context.url.pathname === root)
-              return respondJson(context.res, 200, await options.configuration.read(), ownedHeaders);
-            const operation = /^\/api\/system\/storage\/operations\/([a-f0-9-]{36})$/.exec(context.url.pathname);
-            if (operation)
-              return respondJson(context.res, 200, await options.configuration.operation(operation[1]!), ownedHeaders);
-            throw new ObjectStorageError("storageInvalidConfiguration", false, 404);
-          }
-          if (!matchesCookieMutationOrigin(context.req)) throw new ObjectStorageError("storageAdministratorRequired");
-          if (context.url.pathname !== root) throw new ObjectStorageError("storageInvalidConfiguration", false, 404);
-          respondJson(
-            context.res,
-            200,
-            await options.configuration.save(await readJsonBody(context.req, 65536)),
-            ownedHeaders,
-          );
-        } catch (error) {
-          failure(context, error);
+      guards: [authorizeAdministrator],
+      onError: failure,
+      async handler(context) {
+        if (context.req.method === "GET") {
+          if (context.url.pathname === root)
+            return respondJson(context.res, 200, await options.configuration.read(), ownedHeaders);
+          const operation = /^\/api\/system\/storage\/operations\/([a-f0-9-]{36})$/.exec(context.url.pathname);
+          if (operation)
+            return respondJson(context.res, 200, await options.configuration.operation(operation[1]!), ownedHeaders);
+          throw new ObjectStorageError("storageInvalidConfiguration", false, 404);
         }
+        if (!matchesCookieMutationOrigin(context.req)) throw new ObjectStorageError("storageAdministratorRequired");
+        if (context.url.pathname !== root) throw new ObjectStorageError("storageInvalidConfiguration", false, 404);
+        respondJson(
+          context.res,
+          200,
+          await options.configuration.save(await readJsonBody(context.req, 65536)),
+          ownedHeaders,
+        );
       },
     },
   ];

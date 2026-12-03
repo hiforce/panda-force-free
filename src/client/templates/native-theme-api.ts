@@ -8,7 +8,8 @@ import type {
   NativeThemeList,
 } from "../../shared/templates/native/contracts.js";
 import type { BuildEngine } from "../../shared/builds/engines.js";
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
+import { requireOkResponse } from "../core/http-json.js";
 import { PluginApiError } from "../plugins/api.js";
 
 export const nativeThemeApi = {
@@ -33,7 +34,7 @@ export const nativeThemeApi = {
     ),
   async export(reference: { id: string; version: string; digest: string }) {
     const response = await request("/api/templates/native/export?" + new URLSearchParams(reference));
-    if (!response.ok) throw new PluginApiError(response.status, await response.json());
+    await requireOkResponse(response, (status, payload) => new PluginApiError(status, payload));
     return response.blob();
   },
   state: (

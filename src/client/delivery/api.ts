@@ -1,21 +1,17 @@
-import { request } from "../http-client.js";
+import { requestJson } from "../core/http-json.js";
 import type { ConnectionInput, PublicationConnection, PublicationRoot } from "../../shared/connections/contracts.js";
 import type { SitePublication, SitePublicationRequest } from "../../shared/delivery/contracts.js";
 
 export class DeliveryApiError extends Error {
-  constructor(readonly payload: unknown) {
+  constructor(
+    readonly payload: unknown,
+    readonly status = 0,
+  ) {
     super("Publication request failed");
   }
 }
-async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await request(path, {
-    method,
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new DeliveryApiError(payload);
-  return payload as T;
-}
+const json = <T>(path: string, method = "GET", body?: unknown) =>
+  requestJson<T>(path, { method, body, error: (status, payload) => new DeliveryApiError(payload, status) });
 const query = (name: string, value: string) => "?" + new URLSearchParams({ [name]: value });
 export const deliveryApi = {
   roots: () => json<{ roots: PublicationRoot[] }>("/api/publication-connections/roots"),

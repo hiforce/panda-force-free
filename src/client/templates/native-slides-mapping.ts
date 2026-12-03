@@ -2,7 +2,7 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { NativeSlidesSourceReference } from "../../shared/slides/registry.js";
 import type { NativePresentationIndex, NativeSlidePart } from "../../shared/slides/contracts.js";
 import type { NativeContentMapping } from "../../shared/slides/mapping.js";
-import { setMessageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, errorText } from "../i18n/index.js";
 import { escapeHtml as e } from "../../shared/html.js";
 
 import { PluginApiError } from "../plugins/api.js";

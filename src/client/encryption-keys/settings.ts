@@ -1,7 +1,7 @@
 import { escapeHtml } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { codexIcon } from "../codex-icons.js";
-import { localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import {
   createEncryptionKey,
   downloadKeyBackup,

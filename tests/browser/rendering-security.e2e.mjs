@@ -4,7 +4,7 @@ import { launchOptions, root } from "../support/browser-runtime.mjs";
 
 // Build the production renderer and its real DOMPurify dependency, without a global sanitizer.
 const build = await Bun.build({
-  entrypoints: [`${root}/src/client/rendering.js`],
+  entrypoints: [`${root}/src/client/conversation-presentation/markdown.js`],
   target: "browser",
   format: "esm",
   minify: true,

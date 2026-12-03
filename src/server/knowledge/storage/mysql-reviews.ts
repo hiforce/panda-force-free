@@ -48,7 +48,7 @@ export class MySQLKnowledgeTaskReviews {
         );
         if (!changed.changes) throw new KnowledgeTaskError("conflict");
         await this.db.execute(
-          "UPDATE panda_force_knowledge_generation_origins SET manual=1 WHERE taskId=? AND owner=?",
+          "UPDATE panda_force_knowledge_generation_origins SET `manual`=1 WHERE taskId=? AND owner=?",
           [id, owner],
         );
         return await this.reads.get(owner, id);
@@ -64,7 +64,7 @@ export class MySQLKnowledgeTaskReviews {
         );
         if (!changed.changes) throw new KnowledgeTaskError("conflict");
         await this.db.execute(
-          "UPDATE panda_force_knowledge_generation_origins SET manual=1 WHERE taskId=? AND owner=?",
+          "UPDATE panda_force_knowledge_generation_origins SET `manual`=1 WHERE taskId=? AND owner=?",
           [id, owner],
         );
         return await this.reads.get(owner, id);

@@ -2,8 +2,8 @@ import type { Translate, MessageId } from "../../../shared/i18n/messages.js";
 import type { DocumentRecord, DocumentSpace } from "../../../shared/documents/contracts.js";
 import type { DocumentPlacement } from "../../../shared/documents/placements.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { messageHtml as m } from "../../i18n.js";
-import { codexIcon } from "../../codex-icons.js";
+import { messageHtml as m } from "../../i18n/index.js";
+import { codexIcon } from "../../core/codex-icons.js";
 
 export const publicationButton = (
   t: Translate,

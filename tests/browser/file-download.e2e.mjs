@@ -64,7 +64,15 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("download", (download) => downloads.push(download));
   await page.route("**/api/git/status?**", (route) =>
-    route.fulfill({ json: { root: fixtureRoot, entries: [{ path: "source.ts", status: " M" }] } }),
+    route.fulfill({
+      json: {
+        root: fixtureRoot,
+        entries: [
+          { path: "source.ts", status: " M" },
+          { path: "notes.md", status: "??" },
+        ],
+      },
+    }),
   );
   await page.goto(base, { waitUntil: "networkidle" });
   await page.waitForFunction(() => globalThis.__pandaForceDebug);
@@ -101,8 +109,12 @@ try {
         document.querySelector("#filePreview")?.open &&
         document.querySelector("#filePreviewContent")?.getAttribute("aria-busy") === "false",
     );
-  if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
-  await page.locator('#sessionToolShortcuts [data-session-tool="files"]').click();
+  const openFiles = async () => {
+    if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
+    await page.locator("#sessionToolsTab").click();
+    await page.locator('#sessionToolsList [data-session-tool="files"]').click();
+  };
+  await openFiles();
   await page.waitForFunction(() => document.querySelectorAll(".files-tree-row").length > 0);
   assert.ok(await page.locator('.files-tree-row[data-path="source.ts"]').count());
   const gitBadge = page.locator('.files-tree-row[data-path="source.ts"] .files-tree-git');
@@ -111,15 +123,101 @@ try {
   await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("zh-CN"));
   assert.equal(await gitBadge.getAttribute("title"), "Git 状态： M");
   await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("en"));
+  assert.equal(await page.locator("#filesSearchClear").isVisible(), false);
+  const gitTab = page.locator('[data-files-view="git"]');
+  await gitTab.click();
+  assert.equal(await gitTab.getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator("#filesSearch").isVisible(), false);
+  await page.locator('.files-git-section-changes [data-path="source.ts"]').waitFor();
+  await page.locator('.files-git-section-unversioned [data-path="notes.md"]').waitFor();
+  const changes = page.locator(".files-git-section-changes .files-git-section-header");
+  await changes.click();
+  assert.equal(await changes.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator('.files-git-section-changes [data-path="source.ts"]').count(), 0);
+  await changes.click();
+  await page.locator('.files-git-section-changes [data-path="source.ts"]').waitFor();
+  await page.locator('[data-files-view="files"]').click();
+  assert.equal(await page.locator("#filesSearch").isVisible(), true);
   assert.equal(await page.locator('.files-tree-row[data-path="large.txt"] .files-tree-button').isDisabled(), true);
+  const search = (url) => url.pathname === "/api/files/search";
+  const found = page.waitForResponse(
+    (response) => search(new URL(response.url())) && new URL(response.url()).searchParams.get("query") === "source.ts",
+  );
   await page.fill("#filesSearch", "source.ts");
-  await page.waitForFunction(() => document.querySelectorAll('.files-tree-row[data-path="source.ts"]').length === 1);
+  assert.equal((await found).status(), 200);
+  await page.waitForFunction(() => {
+    const rows = document.querySelectorAll(".files-tree-row");
+    return rows.length === 1 && rows[0].dataset.path === "source.ts";
+  });
+  let releaseSearch;
+  const waitingSearch = new Promise((resolve) => (releaseSearch = resolve));
+  const late = (url) => search(url) && url.searchParams.get("query") === "late-failure";
+  await page.route(late, async (route) => {
+    await waitingSearch;
+    await route.fulfill({ status: 503, json: { messageId: "errors.couldNotLoadFiles" } });
+  });
+  const requested = page.waitForRequest((request) => late(new URL(request.url())));
+  await page.fill("#filesSearch", "late-failure");
+  await requested;
+  await page.click("#filesSearchClear");
+  const expired = page.waitForResponse((response) => late(new URL(response.url())));
+  releaseSearch();
+  await (await expired).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  await page.locator('.files-tree-row[data-path="notes.md"]').waitFor();
+  await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("zh-CN"));
+  await page.fill("#filesSearch", "no-matching-filename");
+  await page.locator("#filesPanelStatus").getByText("未找到文件", { exact: true }).waitFor();
+  await page.evaluate(() => globalThis.__pandaForceI18n.setPreference("en"));
   await page.click("#filesSearchClear");
   await page.locator('.files-tree-row[data-path="source.ts"] .files-tree-button').click();
   await ready();
   assert.equal(await page.locator(".cm-content").getAttribute("contenteditable"), "false");
   assert.equal(await page.locator(".cm-content").getAttribute("aria-readonly"), "true");
   await page.click("#closeFilePreview");
+  await page.click("#closeFilesDialog");
+  await page.locator("#filesDialog").waitFor({ state: "hidden" });
+  let releasePreviousGit;
+  let releaseCurrentGit;
+  const previousGit = new Promise((resolve) => (releasePreviousGit = resolve));
+  const currentGit = new Promise((resolve) => (releaseCurrentGit = resolve));
+  const pendingGit = [previousGit, currentGit];
+  const gitStatus = (url) => url.pathname === "/api/git/status";
+  await page.route(
+    gitStatus,
+    async (route) => {
+      await pendingGit.shift();
+      await route.fulfill({ json: { root: fixtureRoot, entries: [] } });
+    },
+    { times: 2 },
+  );
+  const oldGit = page.waitForRequest((request) => gitStatus(new URL(request.url())));
+  await openFiles();
+  const previous = await oldGit;
+  await page.click("#closeFilesDialog");
+  await page.locator("#filesDialog").waitFor({ state: "hidden" });
+  const isRootListing = (request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/workspace/tree" && url.searchParams.get("path") === "";
+  };
+  const rootRequests = [];
+  const countRootListing = (request) => {
+    if (isRootListing(request)) rootRequests.push(request);
+  };
+  page.on("request", countRootListing);
+  const reopened = page.waitForRequest((request) => gitStatus(new URL(request.url())));
+  await openFiles();
+  await reopened;
+  const oldResponse = page.waitForResponse((response) => response.request() === previous);
+  releasePreviousGit();
+  await (await oldResponse).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(rootRequests.length, 0);
+  const listing = page.waitForResponse((response) => isRootListing(response.request()));
+  releaseCurrentGit();
+  assert.equal((await listing).status(), 200);
+  assert.equal(rootRequests.length, 1);
+  page.off("request", countRootListing);
   await page.click("#closeFilesDialog");
   await page.evaluate(() => {
     globalThis.__pandaForceDebug.mutations.edit("active", (draft) => (draft.cwd = "/"));

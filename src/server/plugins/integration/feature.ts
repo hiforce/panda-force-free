@@ -1,21 +1,17 @@
 import type { SiteExecutor } from "../../builds/executor-port.js";
 import type { Route } from "../../http/router.js";
 import type { MetadataStore } from "../../../shared/async-value.js";
-import type { PluginRegistryStore, SiteSampleStore } from "../ports.js";
+import type { PluginBundleStore, PluginRegistryStore, SiteSampleStore, TemplateLibraryStore } from "../ports.js";
 import type { PluginRegistryServicePort } from "../service.js";
 import type { TemplateLibraryMetadata, TemplateLibraryServicePort } from "../library-service.js";
 import type { SiteSampleService, SiteSampleServicePort } from "../site-sample-service.js";
 import type { InstalledPresentation, SynchronousInstalledPresentation } from "./presentation.js";
 import type { SiteBuildPreview } from "../../builds/preview.js";
-import { join } from "node:path";
+import type { SiteBuildArtifactStore } from "../../builds/runtime/ports.js";
 import type { RouteContext } from "../../http/router.js";
-import { openPluginDatabase } from "../storage/database.js";
-import { SqlitePluginRegistry } from "../storage/repository.js";
-import { FilePluginBundles } from "../storage/bundles.js";
 import { PluginRegistryService } from "../service.js";
 import { installedPresentation } from "./presentation.js";
 import { pluginRoutes } from "./routes.js";
-import { SqliteTemplateLibrary } from "../storage/library.js";
 import { TemplateLibraryService } from "../library-service.js";
 import { templateFixtureRunner } from "./library-fixtures.js";
 import { templateLibraryRoutes } from "./library-routes.js";
@@ -23,17 +19,22 @@ import { publishingStyleRoutes } from "./style-routes.js";
 import { createSiteSampleFeature } from "./site-sample-feature.js";
 import { siteSampleRoutes } from "./site-sample-routes.js";
 
+interface PluginPersistence {
+  registry: MetadataStore<PluginRegistryStore>;
+  library: TemplateLibraryMetadata;
+  samples: MetadataStore<SiteSampleStore>;
+}
+interface SynchronousPluginPersistence extends PluginPersistence {
+  registry: PluginRegistryStore;
+  library: TemplateLibraryStore;
+  samples: SiteSampleStore;
+}
 interface PluginOptions {
-  stateRoot: string;
   owner(context: RouteContext): string;
-  executor?: SiteExecutor | null;
-  executorUrl?: string;
-  tokenFile?: string;
-  persistence?: {
-    registry: MetadataStore<PluginRegistryStore>;
-    library: TemplateLibraryMetadata;
-    samples: MetadataStore<SiteSampleStore>;
-  };
+  persistence: PluginPersistence;
+  bundles: PluginBundleStore;
+  sampleArtifacts: SiteBuildArtifactStore;
+  createSampleExecutor(): SiteExecutor | null;
 }
 type PluginFeature<S, L, J, P> = P & {
   service: S;
@@ -45,42 +46,26 @@ type PluginFeature<S, L, J, P> = P & {
   close(): Promise<void>;
 };
 export function createPluginFeature(
-  options: PluginOptions & { persistence: NonNullable<PluginOptions["persistence"]> },
-): PluginFeature<PluginRegistryServicePort, TemplateLibraryServicePort, SiteSampleServicePort, InstalledPresentation>;
-export function createPluginFeature(
-  options: PluginOptions & { persistence?: undefined },
+  options: PluginOptions & { persistence: SynchronousPluginPersistence },
 ): PluginFeature<PluginRegistryService, TemplateLibraryService, SiteSampleService, SynchronousInstalledPresentation>;
 export function createPluginFeature(
   options: PluginOptions,
 ): PluginFeature<PluginRegistryServicePort, TemplateLibraryServicePort, SiteSampleServicePort, InstalledPresentation>;
 export function createPluginFeature(options: PluginOptions) {
-  if (
-    options.persistence !== undefined &&
-    (!options.persistence ||
-      !options.persistence.registry ||
-      !options.persistence.library ||
-      !options.persistence.samples)
-  )
-    throw new Error("pluginStorageRequired");
-  const db = options.persistence ? null : openPluginDatabase(join(options.stateRoot, "data", "plugins.sqlite"));
-  const service = new PluginRegistryService(
-    options.persistence?.registry ?? new SqlitePluginRegistry(db!),
-    new FilePluginBundles(join(options.stateRoot, "plugins", "bundles")),
-  );
+  const { persistence, bundles, sampleArtifacts, createSampleExecutor } = options;
+  if (!persistence?.registry || !persistence.library || !persistence.samples) throw new Error("pluginStorageRequired");
+  const service = new PluginRegistryService(persistence.registry, bundles);
   const presentation = installedPresentation(service);
-  const drafts = options.persistence?.library ?? new SqliteTemplateLibrary(db!);
-  const sampleOptions = {
-    ...options,
-    db,
-    jobs: options.persistence?.samples,
+  const drafts = persistence.library;
+  const samples = createSiteSampleFeature({
+    jobs: persistence.samples,
+    artifacts: sampleArtifacts,
+    executor: createSampleExecutor(),
     drafts,
     themes: presentation.themes,
     captureTheme: presentation.captureTheme,
     authorize: presentation.authorizeBuild,
-  };
-  const samples = options.persistence
-    ? createSiteSampleFeature({ ...sampleOptions, jobs: options.persistence.samples })
-    : createSiteSampleFeature({ ...sampleOptions, jobs: undefined, db: db! });
+  });
   const library = new TemplateLibraryService(drafts, templateFixtureRunner(samples.previewFixture), service);
   return {
     service,
@@ -95,9 +80,6 @@ export function createPluginFeature(options: PluginOptions) {
       ...siteSampleRoutes(samples.service, samples.artifacts, options.owner),
     ],
     stop: () => samples.stop(),
-    close: async () => {
-      await samples.close();
-      db?.close();
-    },
+    close: () => samples.close(),
   };
 }

@@ -1,11 +1,13 @@
+import type { MemoryOrganizationBoundary } from "../conversation-history/memory.js";
 import { randomUUID } from "node:crypto";
 import type { HarnessAttachment, HarnessRun, HarnessMessage } from "../../shared/harness/contracts.js";
 import type { MemoryImagePreview } from "../../shared/project-memory/contracts.js";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 import { memoryLanguageLabel } from "../../shared/project-memory/language.js";
 import type { MemoryOrganizationEntry } from "../../shared/project-memory/organization.js";
-import type { HarnessHistory, HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import { MemoryOrganizationIncomplete, type RecordedMemoryTurn } from "./backfill.js";
 import type { ModelReviewPort } from "./model-review.js";
 import { modelExcerpt, organizationEvidenceExcerpt, organizationSourceExcerpts } from "./model-review.js";
@@ -13,16 +15,6 @@ import { digest, entryId, namespace, type MemoryJob } from "./records.js";
 import { expressedAffect, imageMemoryScore, memoryEpisodes } from "./association.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 import { extractMemoryClaims } from "./rules.js";
-
-export interface MemoryOrganizationBoundary {
-  owner: string;
-  projectId: string;
-  conversationId: string;
-  fromBytes: number;
-  sourceRevision: number;
-  policyRevision: number;
-  generation: number;
-}
 
 interface MemoryOrganizationWork extends MemoryOrganizationBoundary {
   throughBytes: number;
@@ -46,13 +38,13 @@ export const sameOrganizationBoundary = (left: MemoryOrganizationBoundary, right
   left.policyRevision === right.policyRevision &&
   left.generation === right.generation;
 
-type Reader = Pick<HarnessMetadataTransaction, "get" | "list">;
+type Reader = Pick<RecordTransaction, "get" | "list">;
 type ScanScope = RuntimeSelection | null;
 type ScanItem = { message: HarnessMessage; throughBytes: number };
 
 export class MemoryOrganizations {
   constructor(
-    private readonly metadata: HarnessMetadata,
+    private readonly metadata: RecordStore,
     private readonly now: () => number,
     private readonly scope: (work: MemoryOrganizationWork, reader: Reader) => Promise<ScanScope>,
     private readonly page: (
@@ -61,18 +53,13 @@ export class MemoryOrganizations {
       signal: AbortSignal,
     ) => Promise<{ nextBytes: number; turns: RecordedMemoryTurn[] }>,
     private readonly record: (
-      tx: HarnessMetadataTransaction,
+      tx: RecordTransaction,
       work: MemoryOrganizationWork,
       turns: RecordedMemoryTurn[],
     ) => Promise<number>,
   ) {}
 
-  async enqueue(
-    tx: HarnessMetadataTransaction,
-    boundary: MemoryOrganizationBoundary,
-    throughBytes: number,
-    seq: number,
-  ) {
+  async enqueue(tx: RecordTransaction, boundary: MemoryOrganizationBoundary, throughBytes: number, seq: number) {
     const id = key(boundary.conversationId),
       prior = await tx.get(id);
     const previous = decode<MemoryOrganizationWork>(prior);
@@ -116,7 +103,7 @@ export class MemoryOrganizations {
     return { pending: row?.kind === pendingKind ? 1 : 0, failed: row?.kind === failedKind ? 1 : 0 };
   }
 
-  async retry(tx: HarnessMetadataTransaction, id: string) {
+  async retry(tx: RecordTransaction, id: string) {
     const prior = await tx.get(key(id));
     if (!prior || prior.kind !== failedKind) return 0;
     const work = decode<MemoryOrganizationWork>(prior)!;
@@ -217,7 +204,7 @@ export async function organizeHistoryPage(input: {
   selection: RuntimeSelection;
   projectionOnly?: true;
   graphOnly?: true;
-  history: HarnessHistory;
+  history: ConversationHistory;
   reader: Reader;
   models?: ModelReviewPort;
   entries: () => Promise<MemoryOrganizationEntry[]>;
@@ -396,3 +383,5 @@ export async function organizeHistoryPage(input: {
     }),
   ];
 }
+
+export type { MemoryOrganizationBoundary } from "../conversation-history/memory.js";

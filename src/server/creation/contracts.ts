@@ -54,6 +54,9 @@ export interface CreationExecution extends CreationLease {
   contextVersion?: string;
   goalVersion?: number;
 }
+export type CreationContextReceipt = Readonly<
+  Pick<CreationExecution, "contextVersion" | "goalVersion"> & { ready: boolean }
+>;
 export class CreationError extends Error {
   constructor(
     readonly code:

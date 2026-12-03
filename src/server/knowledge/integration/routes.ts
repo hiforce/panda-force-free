@@ -1,11 +1,12 @@
 import type { Route, RouteContext } from "../../http/router.js";
+import { withRouteOwner, type OwnedRoute } from "../../http/route-policy.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { knowledgeId, knowledgeObject } from "../../../shared/knowledge/task-validation.js";
 import { KnowledgeTaskError } from "../tasks/contracts.js";
 import type { KnowledgeTasks } from "../tasks/service.js";
 import type { KnowledgeReviewSettings } from "../review/service.js";
-import { knowledgeHttp } from "./http.js";
+import { knowledgeQuery, knowledgeRoutePolicy } from "./http.js";
 
 export function knowledgeRoutes(
   service: Pick<
@@ -29,12 +30,11 @@ export function knowledgeRoutes(
     review?: Pick<KnowledgeReviewSettings, "policy" | "configure" | "detail">;
   },
 ): Route[] {
-  const { protect, query } = knowledgeHttp(options);
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/knowledge/options",
       method: "GET",
-      handler: protect(async ({ url, res }) => {
+      handler: async ({ url, res }) => {
         if (url.search) throw new KnowledgeTaskError("invalidInput");
         respondJson(res, 200, {
           available: options.available(),
@@ -42,15 +42,15 @@ export function knowledgeRoutes(
           reviewRequired: true,
           automaticReviewAvailable: !!options.review,
         });
-      }),
+      },
     },
     {
       path: "/api/knowledge/review-policy",
       method: ["GET", "PUT"],
-      handler: protect(async ({ req, url, res }, owner) => {
+      handler: async ({ req, url, res }, owner) => {
         if (!options.review) throw new KnowledgeTaskError("unavailable");
         if (req.method === "GET")
-          return respondJson(res, 200, { policy: await options.review.policy(owner, query(url, "project")) });
+          return respondJson(res, 200, { policy: await options.review.policy(owner, knowledgeQuery(url, "project")) });
         if (url.search) throw new KnowledgeTaskError("invalidInput");
         const p = knowledgeObject(await readJsonBody(req, 4096), ["project", "automatic", "revision"]);
         respondJson(res, 200, {
@@ -59,20 +59,20 @@ export function knowledgeRoutes(
             revision: p.revision,
           }),
         });
-      }),
+      },
     },
     {
       path: "/api/knowledge/tasks/review",
       method: "GET",
-      handler: protect(async ({ url, res }, owner) => {
+      handler: async ({ url, res }, owner) => {
         if (!options.review) throw new KnowledgeTaskError("unavailable");
-        respondJson(res, 200, await options.review.detail(owner, query(url, "id")));
-      }),
+        respondJson(res, 200, await options.review.detail(owner, knowledgeQuery(url, "id")));
+      },
     },
     {
       path: "/api/knowledge/tasks",
       method: ["GET", "POST"],
-      handler: protect(async ({ req, url, res }, owner) => {
+      handler: async ({ req, url, res }, owner) => {
         if (req.method === "GET") {
           if (
             [...url.searchParams.keys()].some((key) => !["project", "cursor"].includes(key)) ||
@@ -92,26 +92,26 @@ export function knowledgeRoutes(
         }
         if (url.search || !options.available()) throw new KnowledgeTaskError("unavailable");
         respondJson(res, 202, { task: await service.submit(owner, await readJsonBody(req, 16 * 1024)) });
-      }),
+      },
     },
     {
       path: "/api/knowledge/tasks/status",
       method: "GET",
-      handler: protect(async ({ url, res }, owner) => {
-        respondJson(res, 200, { task: await service.status(owner, query(url, "id")) });
-      }),
+      handler: async ({ url, res }, owner) => {
+        respondJson(res, 200, { task: await service.status(owner, knowledgeQuery(url, "id")) });
+      },
     },
     {
       path: "/api/knowledge/tasks/detail",
       method: "GET",
-      handler: protect(async ({ url, res }, owner) => {
-        respondJson(res, 200, await service.detail(owner, query(url, "id")));
-      }),
+      handler: async ({ url, res }, owner) => {
+        respondJson(res, 200, await service.detail(owner, knowledgeQuery(url, "id")));
+      },
     },
     {
       path: "/api/knowledge/tasks/previous",
       method: "GET",
-      handler: protect(async ({ url, res }, owner) => {
+      handler: async ({ url, res }, owner) => {
         if (
           [...url.searchParams.keys()].some((key) => !["id", "offset"].includes(key)) ||
           url.searchParams.getAll("id").length !== 1 ||
@@ -121,12 +121,12 @@ export function knowledgeRoutes(
         const offset = url.searchParams.get("offset") ?? "0";
         if (!/^\d{1,8}$/.test(offset)) throw new KnowledgeTaskError("invalidInput");
         respondJson(res, 200, await service.previous(owner, knowledgeId(url.searchParams.get("id")), Number(offset)));
-      }),
+      },
     },
-    ...(["answer", "edit", "approve", "cancel", "retry"] as const).map((action): Route => ({
+    ...(["answer", "edit", "approve", "cancel", "retry"] as const).map((action): OwnedRoute => ({
       path: "/api/knowledge/tasks/" + action,
       method: "POST",
-      handler: protect(async ({ req, url, res }, owner) => {
+      handler: async ({ req, url, res }, owner) => {
         if (url.search) throw new KnowledgeTaskError("invalidInput");
         const p = knowledgeObject(await readJsonBody(req, 1024 * 1024), [
             "id",
@@ -153,7 +153,8 @@ export function knowledgeRoutes(
                   ? await service.cancel(owner, id)
                   : await service.retry(owner, id);
         respondJson(res, 200, { task });
-      }),
+      },
     })),
   ];
+  return withRouteOwner(routes, (context) => options.owner(context), knowledgeRoutePolicy(options));
 }

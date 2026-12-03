@@ -1,8 +1,8 @@
 import { memoryEvent } from "./graph/temporal.js";
 import { randomUUID } from "node:crypto";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
 import { digest, namespace, type MemoryEvidence } from "./records.js";
 import { memoryControlPattern, memoryCredentialPattern, verifiedMemoryTitle } from "./rules.js";
 
@@ -24,7 +24,7 @@ export type MemoryResolution = {
   recordedAt: number;
 };
 type ConflictWork = MemoryConflictDestination & { signature: string; attempts: number; lease?: string };
-type Reader = Pick<HarnessMetadataTransaction, "get" | "list">;
+type Reader = Pick<RecordTransaction, "get" | "list">;
 type ConflictSnapshot = {
   group: MemoryEvidence[];
   revision: string;
@@ -144,7 +144,7 @@ function resolveDecision(
 
 export class MemoryConflicts {
   constructor(
-    private readonly metadata: HarnessMetadata,
+    private readonly metadata: RecordStore,
     private readonly now: () => number,
     private readonly snapshot: (work: MemoryConflictDestination, reader: Reader) => Promise<ConflictSnapshot | null>,
     private readonly decide: (
@@ -154,10 +154,10 @@ export class MemoryConflicts {
       signal: AbortSignal,
     ) => Promise<MemoryConflictDecision>,
     private readonly excerpt: (work: MemoryConflictDestination, row: MemoryEvidence) => Promise<string | undefined>,
-    private readonly onResolved: (tx: HarnessMetadataTransaction, work: MemoryConflictDestination) => Promise<void>,
+    private readonly onResolved: (tx: RecordTransaction, work: MemoryConflictDestination) => Promise<void>,
   ) {}
 
-  async detect(tx: HarnessMetadataTransaction, work: MemoryConflictDestination, group: MemoryEvidence[]) {
+  async detect(tx: RecordTransaction, work: MemoryConflictDestination, group: MemoryEvidence[]) {
     const signature = conflictSignature(group);
     if (!signature) return;
     const bucket = namespace(work.owner, work.projectId);

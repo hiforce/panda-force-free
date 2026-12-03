@@ -1,7 +1,7 @@
 import type { BotConfig } from "../../shared/bots/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
-import { copyPlainText } from "../clipboard-text.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { copyPlainText } from "../core/clipboard-text.js";
 import { botDialog, dialogPending } from "./dialog.js";
 import { botUi, type BotContext, type BotKey } from "./ui.js";
 

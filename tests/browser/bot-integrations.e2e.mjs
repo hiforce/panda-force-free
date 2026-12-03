@@ -6,6 +6,110 @@ import { chromium, webkit } from "playwright";
 import { createAppFixture } from "../support/app-fixture.mjs";
 import { BotStore } from "../../src/server/bots/store.js";
 
+async function verifyResultOwnership(page, path, seed) {
+  const channel = page.locator('[data-tab="channel"]'),
+    runs = page.locator('[data-tab="runs"]');
+  const more = page.locator("[data-more]");
+  const routeMatch = (url) => url.pathname === path + "/channel";
+  const old = Promise.withResolvers();
+  const pageResult = Promise.withResolvers();
+  let first = true,
+    pageReads = 0;
+  const handle = async (route) => {
+    if (new URL(route.request().url()).searchParams.has("before")) {
+      pageReads++;
+      await pageResult.promise;
+      await route
+        .fulfill({
+          json: { messages: [seed, { ...seed, id: seed.id + "-older", text: "Retained earlier page" }], next: null },
+        })
+        .catch(() => {});
+    } else if (first) {
+      first = false;
+      await old.promise;
+      await route
+        .fulfill({ json: { messages: [{ ...seed, text: "Late result from the first channel view" }], next: null } })
+        .catch(() => {});
+    } else {
+      await route.fulfill({ json: { messages: [seed], next: "fixture-page" } }).catch(() => {});
+    }
+  };
+  await runs.click();
+  await page.route(routeMatch, handle);
+  try {
+    const requested = page.waitForRequest((request) => routeMatch(new URL(request.url())), { timeout: 5000 });
+    const cancelled = page.waitForEvent("requestfailed", {
+      predicate: (request) => routeMatch(new URL(request.url())),
+      timeout: 6500,
+    });
+    void cancelled.catch(() => {});
+    await channel.click();
+    await requested;
+    assert.equal(await channel.getAttribute("aria-pressed"), "true");
+    await runs.click();
+    await cancelled;
+    await channel.click();
+    await more.waitFor();
+    old.resolve();
+    assert.equal(await page.getByText("Late result from the first channel view").count(), 0);
+    await more.focus();
+    const loadingPage = page.waitForRequest((request) => request.url().includes("before=fixture-page"), {
+      timeout: 5000,
+    });
+    await more.click();
+    await loadingPage;
+    await more.click();
+    const refresh = page.locator("[data-refresh]");
+    const catalogStarted = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === path.slice(0, path.lastIndexOf("/")),
+      { timeout: 5000 },
+    );
+    await refresh.click();
+    await catalogStarted;
+    const refreshed = page.waitForResponse(
+      (response) => routeMatch(new URL(response.url())) && !response.url().includes("before="),
+      { timeout: 4000 },
+    );
+    pageResult.resolve();
+    await refreshed;
+    assert.equal(pageReads, 1);
+    assert.equal(await page.getByText(seed.text, { exact: true }).count(), 1);
+    await page.getByText("Retained earlier page").waitFor();
+    assert.equal(await more.count(), 0);
+  } finally {
+    old.resolve();
+    pageResult.resolve();
+    await page.unroute(routeMatch, handle);
+  }
+}
+
+async function verifyRunRetry(page, path) {
+  const requests = [];
+  const runRoute = async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.fulfill({ status: 503, json: { error: { code: "unavailable" } } });
+    return route.fulfill({ json: { accepted: true } });
+  };
+  await page.route("**" + path + "/runs", runRoute);
+  try {
+    const run = page.locator("[data-run]:not([data-preview])");
+    await run.click();
+    const dialogue = page.locator(".bot-dialog");
+    const confirm = dialogue.locator("[data-confirm-run]");
+    await confirm.click();
+    await dialogue.locator("[data-bot-dialog-notice]").filter({ hasText: /./ }).waitFor();
+    assert.equal(await confirm.isEnabled(), true);
+    await confirm.click();
+    await dialogue.waitFor({ state: "detached" });
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0], requests[1]);
+    assert.equal(await page.locator('[data-tab="runs"]').getAttribute("aria-pressed"), "true");
+  } finally {
+    await page.unroute("**" + path + "/runs", runRoute);
+  }
+}
+
 const app = await createAppFixture(),
   out = process.env.PANDA_FORCE_BOT_SCREENSHOTS || ".artifacts/bot-integrations/screens",
   evidence = [];
@@ -120,6 +224,14 @@ try {
       await page.locator(".bot-channel-text").filter({ hasText: "careful research digest" }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       await page.screenshot({ path: join(out, `channel-${locale}-${width}.png`) });
+      const checkedResultOwnership = width === 1440 || width === 390;
+      if (checkedResultOwnership) {
+        const path = `/api/bots/${bot.id}/integrations/${entry.config.id}`;
+        const saved = await api(`/${bot.id}/integrations/${entry.config.id}/channel`);
+        assert.equal(saved.messages.length, 1);
+        await verifyResultOwnership(page, path, saved.messages[0]);
+        await verifyRunRetry(page, path);
+      }
       await page.locator("[data-edit-integration]").click();
       await page.locator('[name="pf-bot-name"]').fill("Unsaved retry input");
       let failed = false;
@@ -146,6 +258,7 @@ try {
         secretsHidden: true,
         privateChannel: true,
         retryKeepsInput: true,
+        resultOwnershipAndRunRetry: checkedResultOwnership ? "passed" : "covered-by-other-viewports",
         keyboard: true,
         overflow: false,
       });

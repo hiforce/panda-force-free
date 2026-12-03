@@ -5,6 +5,7 @@ import { socialFixture } from "../support/social-publication-fixture.js";
 import { RemoteOperationError } from "../../src/server/delivery/workflows/errors.js";
 import type { SocialPayload } from "../../src/shared/delivery/social.js";
 import { socialAccounts } from "../../src/server/delivery/integration/social-accounts.js";
+import { mysqlSocialAccounts } from "../../src/server/delivery/integration/mysql-social-accounts.js";
 
 test("a provider's long processing delay cannot extend the workflow's bounded wait", async () => {
   let now = Date.now();
@@ -74,6 +75,27 @@ test("image capability is checked before publication and on refreshed token acce
   scopes = [...scopes, "media.write"];
   await bridge.access("owner", target, "media");
   expect(requested[0]).toContain("media.write");
+
+  const native = mysqlSocialAccounts({ detail: async (owner, id) => accounts.detail(owner, id) }, tokens);
+  expect(await native.target("owner", "account")).toEqual(target);
+  await native.access("owner", target, "media");
+  expect(requested[1]).toEqual(requested[0]);
+  await expect(native.assert("owner", { ...target, version: 2 })).rejects.toThrow("authorizationChanged");
+
+  let reads = 0;
+  const revoked = mysqlSocialAccounts(
+    {
+      async detail(owner, id) {
+        const account = accounts.detail(owner, id);
+        if (++reads === 2) return { ...account, grant: undefined };
+        return account;
+      },
+    },
+    tokens,
+  );
+  await expect(revoked.access("owner", target, "media")).rejects.toThrow("authorizationRequired");
+  expect(reads).toBe(2);
+  expect(requested).toHaveLength(2);
 });
 
 test("resuming a partially published Thread skips confirmed posts even after their images expire", async () => {

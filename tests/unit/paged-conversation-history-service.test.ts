@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createPagedConversationHistory, readNativeItemPage } from "../../src/server/conversation/paged-history.js";
-import { mergeConversationHistory } from "../../src/client/ui-core.js";
+import { mergeConversationHistory } from "../../src/client/conversation-history/merge.js";
+import { assembleHistory } from "../../src/client/application/history.js";
 
 function cachedHistoryFixture() {
   let signature: string | null = "original";
@@ -196,4 +197,89 @@ test("latest metadata-only turns survive snapshots, status-only deltas and later
   local = mergeConversationHistory(local, await service.read({ threadId: "A", ...local.history }));
   expect(local.turns.filter((turn) => turn.id === "new")).toHaveLength(1);
   expect(local.turns.at(-1).items.map((item) => item.id)).toEqual(["new-message"]);
+});
+
+test("native history rejects a repeated input cursor even when the response is empty", async () => {
+  let requests = 0;
+  await expect(
+    readNativeItemPage(
+      async () => {
+        requests++;
+        return { data: [], nextCursor: "stalled-tail" };
+      },
+      { threadId: "A", cursor: "stalled-tail" },
+    ),
+  ).rejects.toThrow("Native history cursor did not advance");
+  expect(requests).toBe(1);
+});
+
+test("an older history page cannot commit after its conversation changes sources", async () => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let legacy = true;
+  const history = createPagedConversationHistory({
+    getThread: async (id) => ({ id }),
+    request: async (method, params) => {
+      if (method === "thread/items/list") {
+        if (legacy) throw new Error("thread/items/list is not supported yet");
+        return { data: [{ turnId: "native", item: { id: "live", type: "agentMessage", text: "Native" } }] };
+      }
+      if (params.itemsView === "notLoaded") return { data: [] };
+      if (params.cursor) {
+        entered.resolve();
+        await release.promise;
+      }
+      return {
+        data: [{ id: "legacy", status: "completed", items: [{ id: "before", type: "agentMessage", text: "Legacy" }] }],
+        nextCursor: params.cursor ? null : "older",
+      };
+    },
+  });
+  const first = await history.read({ threadId: "A", limit: 1 });
+  const cursor = first.history.nextCursor;
+  expect(cursor).toBeTruthy();
+  const old = history.read({ threadId: "A", limit: 1, cursor });
+  void old.catch(() => {});
+  try {
+    await entered.promise;
+    legacy = false;
+    const current = await history.read({ threadId: "A", limit: 1 });
+    expect(current.history.turns[0]?.id).toBe("native");
+  } finally {
+    release.resolve();
+  }
+  await expect(old).rejects.toThrow("History cursor expired");
+  legacy = true;
+  await history.read({ threadId: "A", limit: 1 });
+  await expect(history.read({ threadId: "A", limit: 1, cursor })).rejects.toThrow("History cursor expired");
+});
+
+test("manual history pagination drops a response after the current cursor changes", async () => {
+  const state = { active: { id: "A", history: { nextCursor: "older" }, turns: [] } };
+  const old = state.active;
+  const request = Promise.withResolvers();
+  let requests = 0;
+  const loaded = assembleHistory({
+    transportPort: {
+      rpc: async () => {
+        requests++;
+        return request.promise;
+      },
+    },
+    selection: { current: 1, isCurrent: (generation) => generation === 1 },
+    state,
+    sessions: {
+      replaceActive: () => {
+        throw Error("A superseded page reached active history");
+      },
+    },
+  });
+  const pending = loaded.loadEarlierConversation(old);
+  state.active = { ...old, history: { nextCursor: "new-source" } };
+  request.resolve({ thread: { id: "A" }, history: { turns: [], nextCursor: null } });
+  expect(await pending).toBeUndefined();
+  expect(state.active.history.nextCursor).toBe("new-source");
+  state.active = { ...old, history: { nextCursor: null } };
+  expect(await loaded.loadEarlierConversation(old)).toBeUndefined();
+  expect(requests).toBe(1);
 });

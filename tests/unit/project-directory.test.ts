@@ -42,6 +42,7 @@ test("pagination bounds rendered work and clamps pages after filters or catalog 
     ).size,
   ).toBe(48);
   expect(projectDirectoryPage(projects, { ...options, page: 99 }).page).toBe(3);
+  expect(projectDirectoryPage(projects, { ...options, page: NaN }).page).toBe(1);
   expect(projectDirectoryPage(projects, { ...options, page: 3, query: "not present" })).toMatchObject({
     page: 1,
     pages: 1,

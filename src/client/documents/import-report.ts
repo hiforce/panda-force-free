@@ -1,7 +1,7 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { DocumentImportIssue } from "../../shared/documents/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml } from "../i18n.js";
+import { messageHtml } from "../i18n/index.js";
 
 const reasons: Record<DocumentImportIssue["code"], MessageId> = {
   imageExternal: "documents.imageExternal",

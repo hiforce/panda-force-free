@@ -7,3 +7,8 @@ export interface LocalTargetPolicy {
   inspect(target: string, connectionId: string): Promise<void>;
   test(target: string, connectionId: string): Promise<void>;
 }
+
+export interface LocalPublicationTargets extends LocalTargetPolicy {
+  claim(path: string, id: string): void | Promise<void>;
+  assertOwned(path: string, id: string): void | Promise<void>;
+}

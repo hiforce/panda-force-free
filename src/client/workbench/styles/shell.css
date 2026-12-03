@@ -392,8 +392,8 @@
   color: var(--pf-accent);
 }
 .wb-status.review {
-  background: #fff2d9;
-  color: #865700;
+  background: var(--pf-review-badge-bg);
+  color: var(--pf-review-badge-ink);
 }
 .wb-page-heading,
 .resource-heading {
@@ -1032,11 +1032,11 @@
   border: 1px solid var(--pf-line);
   border-radius: 14px;
   color: var(--pf-ink);
-  box-shadow: 0 24px 80px #0003;
+  box-shadow: 0 24px 80px var(--pf-dialog-shadow-color);
   overflow: auto;
 }
 .workbench-dialog::backdrop {
-  background: #151d3545;
+  background: var(--pf-dialog-scrim);
   backdrop-filter: blur(2px);
 }
 .workbench-search-dialog[open] {
@@ -1280,7 +1280,7 @@
     bottom: var(--pf-mobile-nav-height);
     width: min(275px, calc(100vw - 32px));
     transform: translateX(-100%);
-    box-shadow: 15px 0 35px #0002;
+    box-shadow: 15px 0 35px var(--pf-floating-shadow-color);
   }
   .sidebar.mobile-open {
     transform: translateX(0);

@@ -1,9 +1,9 @@
-import { isModuleNetworkError } from "../documents/module-network-error.js";
-import { DocumentRuntimeLoader } from "../documents/runtime-loader.js";
+import { isModuleNetworkError } from "../core/module-network-error.js";
+import { LazyRuntime } from "../core/lazy-runtime.js";
 import { prepareDocumentModule } from "../documents/module-transfer.js";
 import type { WritingSkillRuntime } from "./authoring-port.js";
 
-const runtime = new DocumentRuntimeLoader<WritingSkillRuntime>({
+const runtime = new LazyRuntime<WritingSkillRuntime>({
   isTransferFailure: isModuleNetworkError,
   prime: (entry) => prepareDocumentModule(entry ? "/writing-skill.bundle.js?retry=1" : "/writing-skill.bundle.js"),
   evaluate: (entry) => (entry ? import("/writing-skill.bundle.js?retry=1") : import("/writing-skill.bundle.js")),

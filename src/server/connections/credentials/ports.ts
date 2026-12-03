@@ -1,23 +1,12 @@
-export interface CredentialBinding {
-  connectionId: string;
-  connectorId: string;
-  ownerId: string;
-}
-/** Providers return exclusively owned buffers; the cipher erases them after use. */
-export interface CredentialKey {
-  id: string;
-  bytes: Buffer;
-}
-export interface CredentialKeyProvider {
-  load(): Promise<CredentialKey>;
-}
-export interface SecretEnvelope {
-  version: 1;
-  keyId: string;
-  nonce: string;
-  tag: string;
-  ciphertext: string;
-}
+import type { CredentialBinding, SecretEnvelope } from "../../security/crypto/contracts.js";
+export type {
+  CredentialBinding,
+  CredentialEncryption,
+  CredentialKey,
+  CredentialKeyProvider,
+  SecretEnvelope,
+} from "../../security/crypto/contracts.js";
+
 export interface CredentialMetadata {
   revision: number;
   updatedAt: number;
@@ -27,10 +16,6 @@ export interface CredentialLease {
   owner: string;
   fence: number;
   expiresAt: number;
-}
-export interface CredentialEncryption {
-  seal(binding: CredentialBinding, credential: Record<string, unknown>): Promise<SecretEnvelope>;
-  open(binding: CredentialBinding, envelope: SecretEnvelope): Promise<Record<string, unknown>>;
 }
 export interface CredentialStore {
   count(): number;

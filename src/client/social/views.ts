@@ -4,7 +4,7 @@ import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { WorkflowRecord } from "../../shared/delivery/workflow.js";
 import type { SocialPayload, ArticlePublishPayload } from "../../shared/delivery/social.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 import { mediaPreview } from "./media-view.js";
 export const button = (t: Translate, key: MessageId, action: string, primary = false) =>
   `<button type="button" class="wb-button${primary ? " primary" : ""}" data-social-action="${action}">${m(key, undefined, t)}</button>`;
@@ -31,7 +31,7 @@ export function socialFrame(t: Translate, title: string) {
   <div class="social-preparation"><label for="socialTarget">${m("social.account", undefined, t)}</label><div><select id="socialTarget"></select>${button(t, "social.prepare", "prepare", true)}${button(t, "social.refreshAccounts", "refresh-accounts")}</div><p id="socialNoAccounts" hidden>${m("social.noAccounts", undefined, t)}</p><p>${m("social.planHint", undefined, t)}</p></div>
   <div class="social-layout"><details open class="social-history"><summary>${m("delivery.history", undefined, t)}</summary><div id="socialHistory"></div></details><section id="socialPlan"><p>${m("social.empty", undefined, t)}</p></section></div></section>`;
 }
-export function history(t: Translate, records: WorkflowRecord[], selected: string) {
+export function history(t: Translate, records: readonly WorkflowRecord[], selected: string) {
   return (
     records
       .map(

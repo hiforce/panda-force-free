@@ -4,7 +4,7 @@ import { createServer, connect, type Socket } from "node:net";
 import { dirname, isAbsolute } from "node:path";
 import { errorCode } from "../../shared/errors.js";
 import { isRecord } from "../../shared/records.js";
-import { inside } from "../path-utils.js";
+import { inside } from "../security/path.js";
 import {
   cancelCapture,
   captureInputLimit,

@@ -6,44 +6,29 @@ import type {
   NativeSlidesProposal,
   NativeSlidesReview,
 } from "../../shared/slides/registry.js";
-import { setMessageHtml, errorText } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 
+import { paintTemplateImportNotice, TemplateImportSession } from "./import-session.js";
 import { PluginApiError } from "../plugins/api.js";
+import { captureNativePackageFields } from "./native-package-fields.js";
 import { nativeSlidesApi as api } from "./native-slides-api.js";
 import { createNativeSlidesMapping } from "./native-slides-mapping.js";
 import { nativeSlidesImportFrame, nativeSlidesApprovalFrame } from "./native-slides-import-views.js";
 
 /** Editing invalidates review, while an accepted command keeps its operation identity for response-loss retry. */
 export function createNativeSlidesImport(t: Translate, host: HTMLElement, changed: () => void) {
-  let epoch = 0,
-    busy = false,
-    source: NativeSlidesSourceReference | null = null,
+  let source: NativeSlidesSourceReference | null = null,
     proposal: NativeSlidesProposal | null = null,
     base: NativeSlidesDefinition | null = null;
   let mapping: ReturnType<typeof createNativeSlidesMapping> | null = null;
-  let reviewed: { input: NativeSlidesInput; value: NativeSlidesReview; operationId: string } | null = null;
   const get = <T extends HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
   const customizing = () => !proposal?.definition || !!get<HTMLInputElement>("[data-office-customize]")?.checked;
-  function notice(value: string, error = false) {
-    let node = get("[data-office-notice]");
-    if (!node) {
-      host.textContent = "";
-      node = document.createElement("p");
-      node.dataset.officeNotice = "";
-      node.setAttribute("role", "status");
-      host.append(node);
-    }
-    if (node) {
-      node.textContent = value;
-      node.dataset.error = String(error);
-    }
-  }
+  const notice = (text: string, failed = false) => paintTemplateImportNotice(host, "data-office-notice", text, failed);
   function invalidate() {
-    reviewed = null;
-    get("[data-office-approval]")?.replaceChildren();
+    session.clearApproval();
     notice("");
   }
-  function controls() {
+  function controls(busy: boolean) {
     host.setAttribute("aria-busy", String(busy));
     const fields = get<HTMLFieldSetElement>("[data-office-definition]");
     if (fields) {
@@ -55,27 +40,15 @@ export function createNativeSlidesImport(t: Translate, host: HTMLElement, change
     ))
       node.disabled = busy;
   }
-  async function run(work: (generation: number) => Promise<void>) {
-    if (busy) return;
-    const generation = epoch;
-    busy = true;
-    controls();
-    notice(t("plugins.working"));
-    try {
-      await work(generation);
-    } catch (error) {
-      if (generation === epoch)
-        notice(
-          errorText(error instanceof PluginApiError ? error.payload : null, t, "plugins.packageUnavailable"),
-          true,
-        );
-    } finally {
-      if (generation === epoch) {
-        busy = false;
-        controls();
-      }
-    }
-  }
+  const session = new TemplateImportSession<{ input: NativeSlidesInput; value: NativeSlidesReview }>(t, {
+    controls,
+    notice,
+    changed,
+    errorMessage: "plugins.packageUnavailable",
+    showApproval: (approval) =>
+      setMessageHtml(get("[data-office-approval]"), nativeSlidesApprovalFrame(t, approval.value)),
+    clearApproval: () => get("[data-office-approval]")?.replaceChildren(),
+  });
   function ensureMapping() {
     if (!mapping && source && proposal && base)
       mapping = createNativeSlidesMapping(
@@ -99,11 +72,7 @@ export function createNativeSlidesImport(t: Translate, host: HTMLElement, change
         definition: {
           settings: {
             ...base.settings,
-            id: value("id").trim(),
-            version: value("version").trim(),
-            name: { ...base.settings.name, en: value("name").trim() },
-            description: { ...base.settings.description, en: value("description").trim() },
-            publisher: value("publisher").trim(),
+            ...captureNativePackageFields(base.settings, value),
             license: value("license").trim(),
           },
           mapping: mapping!.snapshot(),
@@ -117,16 +86,16 @@ export function createNativeSlidesImport(t: Translate, host: HTMLElement, change
   }
   host.oninput = (event) => {
     if (
-      !busy &&
+      !session.busy &&
       event.target instanceof Element &&
       event.target.matches("[data-office-field], [data-office-map], [data-office-slot]")
     )
       invalidate();
   };
   host.onchange = (event) => {
-    if (!busy && event.target instanceof Element && event.target.matches("[data-office-customize]")) {
+    if (!session.busy && event.target instanceof Element && event.target.matches("[data-office-customize]")) {
       invalidate();
-      controls();
+      controls(session.busy);
       if (customizing()) ensureMapping();
     }
   };
@@ -135,37 +104,18 @@ export function createNativeSlidesImport(t: Translate, host: HTMLElement, change
     event.preventDefault();
     event.stopPropagation();
     if (event.target.matches("[data-office-settings]"))
-      void run(async (generation) => {
-        const input = capture(),
-          value = await api.review(input);
-        if (generation !== epoch) return;
-        reviewed = { input, value, operationId: crypto.randomUUID() };
-        setMessageHtml(get("[data-office-approval]"), nativeSlidesApprovalFrame(t, value));
-        notice(t("plugins.readyForReview"));
+      void session.review(async () => {
+        const input = capture();
+        return { input, value: await api.review(input) };
       });
-    else if (
-      event.target.matches("[data-office-accept]") &&
-      reviewed &&
-      get<HTMLInputElement>("[data-office-license]").checked
-    ) {
-      const accepted = reviewed;
-      void run(async (generation) => {
-        await api.install(accepted.input, accepted.value, accepted.operationId);
-        changed();
-        if (generation === epoch) {
-          reviewed = null;
-          get("[data-office-approval]").replaceChildren();
-          notice(t("plugins.installed"));
-        }
-      });
-    }
+    else if (event.target.matches("[data-office-accept]") && get<HTMLInputElement>("[data-office-license]")?.checked)
+      void session.install((accepted, operationId) => api.install(accepted.input, accepted.value, operationId));
   };
   function reset() {
-    epoch++;
-    busy = false;
+    session.reset();
     mapping?.dispose();
     mapping = null;
-    source = proposal = base = reviewed = null;
+    source = proposal = base = null;
     host.replaceChildren();
     host.hidden = true;
   }
@@ -176,28 +126,29 @@ export function createNativeSlidesImport(t: Translate, host: HTMLElement, change
       source = Object.freeze({ ...reference, selection: Object.freeze({ ...reference.selection }) });
       host.hidden = false;
       host.textContent = t("plugins.working");
-      return run(async (generation) => {
-        const value = await api.prepare(source!);
-        if (generation !== epoch) return;
-        proposal = value;
-        base = value.definition || {
-          settings: {
-            schema: 1,
-            id: "powerpoint." + value.original.source.sha256.slice(0, 12),
-            version: "1.0.0",
-            name: { en: "PowerPoint template" },
-            description: { en: "Imported PowerPoint template" },
-            publisher: "",
-            license: "LicenseRef-Private",
-          },
-          mapping: { schema: "panda.powerpoint-mapping/v1", sourceSha256: value.original.source.sha256, slots: [] },
-          licenseText: "",
-          readmeText: "",
-        };
-        setMessageHtml(host, nativeSlidesImportFrame(t, value, base));
-        if (!value.definition) ensureMapping();
-        notice("");
-      });
+      return session.load(
+        () => api.prepare(source!),
+        (value) => {
+          proposal = value;
+          base = value.definition || {
+            settings: {
+              schema: 1,
+              id: "powerpoint." + value.original.source.sha256.slice(0, 12),
+              version: "1.0.0",
+              name: { en: "PowerPoint template" },
+              description: { en: "Imported PowerPoint template" },
+              publisher: "",
+              license: "LicenseRef-Private",
+            },
+            mapping: { schema: "panda.powerpoint-mapping/v1", sourceSha256: value.original.source.sha256, slots: [] },
+            licenseText: "",
+            readmeText: "",
+          };
+          setMessageHtml(host, nativeSlidesImportFrame(t, value, base));
+          if (!value.definition) ensureMapping();
+          notice("");
+        },
+      );
     },
   };
 }

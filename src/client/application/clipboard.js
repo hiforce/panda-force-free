@@ -1,12 +1,15 @@
-import { copyPlainText as copyMessageText } from "../clipboard-text.js";
-import { localizeAttribute, setMessageHtml } from "../i18n.js";
-import { closestElement, findElement, findElements } from "./../dom.js";
+// @ts-check
 
-import { codexIcon } from "../codex-icons.js";
+import { copyPlainText as copyMessageText } from "../core/clipboard-text.js";
+import { localizeAttribute, setMessageHtml } from "../i18n/index.js";
+import { closestElement, findElement, findElements } from "../core/dom.js";
+
+import { codexIcon } from "../core/codex-icons.js";
 
 // Owns clipboard formatting and file-reference copy behavior.
 /** @param {import("./ports.js").FeatureOptions<"t", "notices", "clipboard">} options */
 export function assembleClipboard({ t, noticesPort }) {
+  /** @param {HTMLButtonElement & {copyPending?: boolean; copyResetTimer?: ReturnType<typeof setTimeout>}} button */
   async function copyUserMessage(button) {
     const text = findElement(".user-message", closestElement(".user-turn", button))?.textContent;
     if (!text || button.copyPending) return;
@@ -31,6 +34,7 @@ export function assembleClipboard({ t, noticesPort }) {
       button.removeAttribute("aria-busy");
     }
   }
+  /** @param {HTMLAnchorElement} anchor */
   function fileReferenceCopyText(anchor) {
     const path = anchor?.dataset?.fileReference;
     if (!path) return "";
@@ -40,6 +44,7 @@ export function assembleClipboard({ t, noticesPort }) {
     const label = anchor.textContent?.trim() || path;
     return `${label} (${path}${suffix})`;
   }
+  /** @param {HTMLAnchorElement} anchor */
   function fileReferenceClipboardUrl(anchor) {
     const path = anchor?.dataset?.fileReference;
     if (!path) return "";
@@ -50,6 +55,7 @@ export function assembleClipboard({ t, noticesPort }) {
     const encoded = encodeURI(normalized).replaceAll("#", "%23").replaceAll("?", "%3F");
     return /^[A-Za-z]:\//.test(normalized) ? `file:///${encoded}${suffix}` : `file://${encoded}${suffix}`;
   }
+  /** @param {ClipboardEvent} event */
   function copyConversationFileReferences(event) {
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed || !event.clipboardData || !selection.rangeCount) return;

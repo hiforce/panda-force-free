@@ -1,18 +1,17 @@
-import { request } from "../http-client.js";
+import { requestJson } from "../core/http-json.js";
 import type { WorkflowRecord, WorkflowRecoveryEvidence } from "../../shared/delivery/workflow.js";
 export class SocialApiError extends Error {
   constructor(readonly payload: unknown) {
     super("Social publication request failed");
   }
 }
-async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await request("/api/social-publications" + path, {
+function json<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+  return requestJson("/api/social-publications" + path, {
     method,
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    body,
+    signal,
+    error: (_, payload) => new SocialApiError(payload),
   });
-  const value: unknown = await response.json();
-  if (!response.ok) throw new SocialApiError(value);
-  return value as T;
 }
 const recoveryBinding = (record: WorkflowRecord) => ({
   id: record.plan.id,
@@ -20,8 +19,8 @@ const recoveryBinding = (record: WorkflowRecord) => ({
   fingerprint: record.plan.fingerprint,
 });
 export const socialApi = {
-  detail: (kind: string, id: string) =>
-    json<{ publication: WorkflowRecord }>("/detail?" + new URLSearchParams({ kind, id })),
+  detail: (kind: string, id: string, signal?: AbortSignal) =>
+    json<{ publication: WorkflowRecord }>("/detail?" + new URLSearchParams({ kind, id }), "GET", undefined, signal),
   successor: (record: WorkflowRecord, successorId: string) =>
     json<{ publication: WorkflowRecord }>("/successor", "POST", {
       ...recoveryBinding(record),
@@ -42,13 +41,19 @@ export const socialApi = {
       evidenceId,
       acceptExistingResult: true,
     }),
-  context: (variant: string) =>
+  context: (variant: string, signal?: AbortSignal) =>
     json<{ projectId: string; spaceId: string; sourceProjectId?: string }>(
       "/context?" + new URLSearchParams({ variant }),
+      "GET",
+      undefined,
+      signal,
     ),
-  list: (space: string, project?: string) =>
+  list: (space: string, project?: string, signal?: AbortSignal) =>
     json<{ publications: WorkflowRecord[] }>(
       "?" + new URLSearchParams({ space, ...(project === undefined ? {} : { project }) }),
+      "GET",
+      undefined,
+      signal,
     ),
   prepare: (input: { id: string; variantId: string; connectionId: string }) =>
     json<{ publication: WorkflowRecord }>("", "POST", input),

@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
-import { readRequestBytes, RequestBodyError } from "../request-bytes.js";
-export { RequestBodyError } from "../request-bytes.js";
+import { readRequestBytes, RequestBodyError } from "../security/request-bytes.js";
+export { RequestBodyError } from "../security/request-bytes.js";
 /** JSON routes validate the same bytes checked by the optional cluster boundary. */
 export async function readJsonBody(req: IncomingMessage, maxBytes = 256_000): Promise<Record<string, unknown>> {
   const bytes = await readRequestBytes(req, maxBytes);

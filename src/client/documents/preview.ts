@@ -1,6 +1,6 @@
 import type { DocumentEngine, DocumentResourceBinding } from "../../shared/documents/contracts.js";
 import { renderDocumentMarkdown } from "../../shared/documents/render-markdown.js";
-import { sanitizeRichText } from "../html-safety.js";
+import { sanitizeRichText } from "../core/html-safety.js";
 
 export function documentPreview(
   content: string,

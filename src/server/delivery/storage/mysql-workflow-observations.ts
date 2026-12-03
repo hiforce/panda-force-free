@@ -12,21 +12,19 @@ export class MySQLWorkflowObservations {
     private now = Date.now,
   ) {}
   async list(job: string): Promise<WorkflowObservation[]> {
-    return await this.db.atomic(async () => {
-      return (
-        await this.db.all<
-          Omit<WorkflowObservation, "result"> & {
-            result: string;
-          }
-        >(
-          "SELECT observationKey AS `key`,requestHash,result,observedAt FROM panda_force_publication_observations WHERE jobId=? ORDER BY observationKey",
-          [job],
-        )
-      ).map((row) => ({ ...row, result: JSON.parse(row.result) }));
-    });
+    return (
+      await this.db.all<
+        Omit<WorkflowObservation, "result"> & {
+          result: string;
+        }
+      >(
+        "SELECT observationKey AS `key`,requestHash,result,observedAt FROM panda_force_publication_observations WHERE jobId=? ORDER BY observationKey",
+        [job],
+      )
+    ).map((row) => ({ ...row, result: JSON.parse(row.result) }));
   }
   async record(lease: PublicationLease, key: string, request: JsonValue, result: JsonValue) {
-    return await this.db.atomic(async () => {
+    return await this.db.write(async () => {
       if (!/^[a-z][a-z0-9.-]{0,99}$/.test(key)) throw new DeliveryError("invalidInput");
       const requestHash = digest(workflowJson(request, 8192)),
         payload = workflowJson(result, 32768);

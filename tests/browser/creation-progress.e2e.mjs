@@ -102,7 +102,7 @@ try {
         });
         await page.goto(app.base + "/creation/" + id + "?creationScope=personal");
         const text = page.locator("#conversation");
-        await text.getByText(labels[locale][0], { exact: true }).waitFor();
+        await text.getByText(labels[locale][0], { exact: true }).first().waitFor();
         const operation = text.locator(".message-text").filter({ hasText: labels[locale][1] });
         await operation.waitFor();
         assert.equal(await text.locator("script").count(), 0);

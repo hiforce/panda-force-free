@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { ProductProject } from "../../../shared/data-contracts.js";
 import type { ProjectSnapshot } from "../../../shared/engine/types.js";
-import { ProjectError } from "../catalog.js";
+import { ProjectError } from "../catalog-values.js";
 import { ProjectWorkspaceRepository, type ProjectWorkspaceBinding } from "./repository.js";
 
 type Awaitable<T> = T | Promise<T>;

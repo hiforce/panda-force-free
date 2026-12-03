@@ -6,6 +6,9 @@ const browser = await runtime.launchBrowser(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
+await page.addInitScript(() => {
+  if (window === window.top) localStorage.setItem("panda-force-review-preferences", "{");
+});
 await page.goto(runtime.base, { waitUntil: "networkidle" });
 await page.waitForFunction(() => globalThis.__pandaForceDebug);
 await page.evaluate(async () => {

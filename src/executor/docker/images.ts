@@ -1,9 +1,14 @@
 import { BUILD_ENGINES, BUILD_PROTOCOL, type BuildEngine } from "../../shared/builds/contracts.js";
 import { BuildError } from "../../shared/builds/validation.js";
-import type { ImageSelection } from "../config.js";
 import type { DockerApi } from "./api.js";
 import { registryAuthorization } from "./registry.js";
 import type { BuildRequirements } from "../../shared/builds/capabilities.js";
+
+export type PullPolicy = "always" | "if-not-present" | "never";
+export interface ImageSelection {
+  reference: string;
+  pullPolicy: PullPolicy;
+}
 
 interface WorkerImageOptions {
   credentials?: string;

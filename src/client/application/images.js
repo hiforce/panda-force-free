@@ -1,7 +1,10 @@
-import { setOpaqueText, localizeText } from "../i18n.js";
+// @ts-check
+
+import { setOpaqueText, localizeText } from "../i18n/index.js";
 // Owns image-dialog focus, source lifetime and dismissal.
 /** @param {import("./ports.js").FeatureOptions<"$", never, "images">} options */
 export function assembleImages({ $ }) {
+  /** @type {HTMLElement | null} */
   let imageViewerReturnFocus = null;
   function releaseImageViewer() {
     $("#imageViewerImage").removeAttribute("src");
@@ -14,6 +17,7 @@ export function assembleImages({ $ }) {
     const dialog = $("#imageViewer");
     if (dialog.open) dialog.close();
   }
+  /** @param {string} source */
   function openImageViewer(source, title = "Image", path = "") {
     const dialog = $("#imageViewer"),
       image = $("#imageViewerImage");

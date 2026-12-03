@@ -59,9 +59,14 @@ async function run(width, height, name) {
   });
   await page.waitForSelector("[data-codex-approval-surface]");
   await page.waitForSelector(".activity-command-icon svg");
+  await page
+    .locator(".activity-group.waiting-approval .activity-summary-copy")
+    .getByText("Waiting for approval", { exact: true })
+    .waitFor({ state: "attached" });
   await page.waitForSelector(".review-file", { state: "attached" });
   if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
-  await page.locator('#sessionToolShortcuts [data-session-tool="changes"]').click();
+  await page.locator("#sessionToolsTab").click();
+  await page.locator('#sessionToolsList [data-session-tool="changes"]').click();
   await page.waitForFunction(() => !document.querySelector("#reviewPanelContent").hidden);
   await page.waitForSelector("#reviewMode:not([disabled])");
   await page.click("#reviewMode");
@@ -90,6 +95,8 @@ async function run(width, height, name) {
       reviewWidth: rect("#sidePanel")?.width,
       reviewMode: document.querySelector("#changeList")?.dataset.mode,
       reviewWrap: document.querySelector("#changeList")?.classList.contains("wrap"),
+      reviewHeaderSurface: getComputedStyle(document.querySelector(".review-file-head")).backgroundColor,
+      reviewPanelSurface: getComputedStyle(document.querySelector("#changesPanel")).backgroundColor,
       splitRows: document.querySelectorAll(".review-split-row").length,
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth,
@@ -102,6 +109,7 @@ async function run(width, height, name) {
     result.reviewFiles !== 1 ||
     result.commandLines !== "none" ||
     result.commandText !== "bun test tests/codex-surfaces.test.ts" ||
+    result.reviewHeaderSurface !== result.reviewPanelSurface ||
     result.scrollWidth > result.innerWidth ||
     errors.length
   )

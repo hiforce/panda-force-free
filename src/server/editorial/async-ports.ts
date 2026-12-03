@@ -1,6 +1,7 @@
 import type { EditorialApplicationIntent, EditorialReceipt } from "../../shared/editorial/contracts.js";
 import type { RichDocumentBody } from "../../shared/documents/rich-body.js";
-import type { EditorialSources, AppliedEditorialSource } from "./ports.js";
+import type { AsyncStore } from "../../shared/async-store.js";
+import type { EditorialSources, AppliedEditorialSource, EditorialProposalRecords } from "./ports.js";
 export type { EditorialProcessor, EditorialSource, AppliedEditorialSource } from "./ports.js";
 /** Native file/Git adapters await metadata completion after their own durable write boundary. */
 export interface AsyncEditorialCompletion {
@@ -14,4 +15,8 @@ export interface AsyncEditorialSources extends Omit<EditorialSources, "apply" | 
     body: RichDocumentBody,
     completion: AsyncEditorialCompletion,
   ): Promise<EditorialReceipt>;
+}
+export interface AsyncEditorialProposalStore extends AsyncStore<EditorialProposalRecords> {
+  transaction<T>(work: () => T | Promise<T>): Promise<T>;
+  proposalTransaction<T>(id: string, work: () => T | Promise<T>): Promise<T>;
 }

@@ -6,9 +6,17 @@ import {
   type KnowledgeTaskRow,
   type KnowledgeTaskReads,
 } from "../tasks/contracts.js";
-import { decodeTask, type StoredTask } from "./records.js";
+import { decodeTask, type StoredTask } from "./task-records.js";
 import { KnowledgeCatalogStore } from "./catalog.js";
 import type { KnowledgeCatalogProjection } from "../catalog/contracts.js";
+
+import {
+  assertDeliveryCompletion,
+  deliveryCatalogAdmission,
+  knowledgeDeliveryStatements,
+} from "./delivery-persistence.js";
+
+const statements = knowledgeDeliveryStatements("sqlite");
 
 /** Owns delivery metadata transitions on the application's one transactional connection. */
 export class KnowledgeTaskDelivery implements KnowledgeDeliveryTasks {
@@ -17,11 +25,7 @@ export class KnowledgeTaskDelivery implements KnowledgeDeliveryTasks {
     private readonly reads: Pick<KnowledgeTaskReads, "get">,
   ) {}
   denyDelivery(owner: string, id: string, digest: string, now: number) {
-    this.db
-      .query(
-        "UPDATE knowledge_tasks SET state='cancelled',generation=generation+1,failure=NULL,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-      )
-      .run(now, owner, id, digest);
+    this.db.query(statements.deny).run(now, owner, id, digest);
   }
   complete(
     owner: string,
@@ -31,29 +35,15 @@ export class KnowledgeTaskDelivery implements KnowledgeDeliveryTasks {
     now: number,
     projection?: KnowledgeCatalogProjection,
   ) {
+    const encodedReceipt = JSON.stringify(receipt);
     return this.db
       .transaction(() => {
-        const changed = this.db
-          .query(
-            "UPDATE knowledge_tasks SET state='completed',result=?,failure=NULL,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-          )
-          .run(JSON.stringify(receipt), now, owner, id, digest);
-        if (!changed.changes) {
-          const task = this.reads.get(owner, id);
-          if (
-            task.state !== "completed" ||
-            task.outputDigest !== digest ||
-            JSON.stringify(task.result) !== JSON.stringify(receipt)
-          )
-            throw new KnowledgeTaskError("conflict");
-        }
+        const { changes } = this.db.query(statements.complete).run(encodedReceipt, now, owner, id, digest);
         const task = this.reads.get(owner, id);
+        assertDeliveryCompletion(task, changes, digest, encodedReceipt);
         if (
           projection &&
-          !new KnowledgeCatalogStore(this.db).save(
-            { owner, taskId: id, project: task.project, outputDigest: digest, inputDigest: task.inputDigest, receipt },
-            projection,
-          )
+          !new KnowledgeCatalogStore(this.db).save(deliveryCatalogAdmission(task, digest, receipt), projection)
         )
           throw new KnowledgeTaskError("conflict");
         return task;
@@ -62,36 +52,20 @@ export class KnowledgeTaskDelivery implements KnowledgeDeliveryTasks {
   }
 
   outputFailed(owner: string, id: string, digest: string, now: number) {
-    this.db
-      .query(
-        "UPDATE knowledge_tasks SET outputAttempts=outputAttempts+1,failure='unavailable',nextOutputAt=?+MIN(60000,1000*(1 << MIN(outputAttempts,6))),updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-      )
-      .run(now, now, owner, id, digest);
+    this.db.query(statements.fail).run(now, now, owner, id, digest);
   }
   rejectDelivery(owner: string, id: string, digest: string, reason: "sourceChanged" | "targetChanged", now: number) {
-    this.db
-      .query(
-        "UPDATE knowledge_tasks SET state='stale',failure=?,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND outputDigest=?",
-      )
-      .run(reason, now, owner, id, digest);
+    this.db.query(statements.reject).run(reason, now, owner, id, digest);
   }
 
   retryOutput(owner: string, id: string, now: number) {
-    const changed = this.db
-      .query(
-        "UPDATE knowledge_tasks SET outputAttempts=0,nextOutputAt=0,failure=NULL,updatedAt=? WHERE owner=? AND id=? AND state='committing' AND failure='unavailable'",
-      )
-      .run(now, owner, id);
+    const changed = this.db.query(statements.retry).run(now, owner, id);
     if (!changed.changes) throw new KnowledgeTaskError("conflict");
     return this.reads.get(owner, id);
   }
 
   nextOutput(now = Date.now()): KnowledgeTaskRow | null {
-    const found = this.db
-      .query<StoredTask, [number]>(
-        "SELECT * FROM knowledge_tasks WHERE state='committing' AND outputAttempts<6 AND nextOutputAt<=? ORDER BY updatedAt LIMIT 1",
-      )
-      .get(now);
+    const found = this.db.query<StoredTask, [number]>(statements.next).get(now);
     return found ? decodeTask(found) : null;
   }
 }

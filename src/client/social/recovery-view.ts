@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { WorkflowRecord, WorkflowStep } from "../../shared/delivery/workflow.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 export function recoveryView(t: Translate, record: WorkflowRecord, step: WorkflowStep) {
   const resolution = record.resolutions?.find((item) => item.stepId === step.id);

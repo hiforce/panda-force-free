@@ -1,6 +1,6 @@
 import { extname, posix } from "node:path";
 import type { BuildArtifact, BuildInput } from "../../shared/builds/contracts.js";
-import type { SiteBuildArtifacts } from "./artifacts.js";
+import type { SiteBuildArtifactStore } from "./runtime/ports.js";
 import { SiteBuildError } from "./errors.js";
 import { escapeHtml } from "../../shared/html.js";
 
@@ -39,7 +39,7 @@ export class SiteBuildPreview {
   private readonly cacheDurationMs: number;
   constructor(
     private service: SitePreviewSource,
-    private artifacts: SiteBuildArtifacts,
+    private artifacts: Pick<SiteBuildArtifactStore, "read">,
     options: { cacheDurationMs?: number } = {},
   ) {
     this.cacheDurationMs = options.cacheDurationMs ?? 30_000;

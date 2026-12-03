@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentRecord, DocumentSpace } from "../../shared/documents/contracts.js";
-import { setMessageHtml, messageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, messageHtml, errorText } from "../i18n/index.js";
 
 import { documentApi, DocumentApiError } from "./api.js";
 import { DocumentDrafts } from "./drafts.js";
@@ -35,19 +35,19 @@ export function createDocumentWorkspace({
   const dialogs = new DocumentDialogs(t, modal);
   const sourceProfile = new SourceProfileDialog(t, modal);
   const sourceTheme = new SourceThemeDialog(t, modal);
-  const editor = new DocumentEditor(
+  const editor = new DocumentEditor({
     t,
-    new DocumentDrafts(identityKey),
+    drafts: new DocumentDrafts(identityKey),
     dialogs,
-    (record) => {
+    saved: (record) => {
       notice("");
       records = records.map((old) => (old.id === record.id ? record : old));
       renderTree();
     },
-    report,
-    new DocumentResources(t, modal),
+    error: report,
+    resources: new DocumentResources(t, modal),
     publishing,
-  );
+  });
   let projectId = "",
     spaces: DocumentSpace[] = [],
     spaceId = "",

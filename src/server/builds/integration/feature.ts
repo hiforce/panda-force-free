@@ -1,23 +1,15 @@
 import type { SiteExecutor } from "../executor-port.js";
-import type { MetadataStore } from "../../../shared/async-value.js";
-import type { SiteBuildJobs, BuildMutation } from "../job-port.js";
-import type { NativeProjectJobs } from "../native/project-ports.js";
+import type { SiteBuildJobMetadata, BuildMutation } from "../job-port.js";
 import type { NativeBuildThemeMetadata } from "../native/ports.js";
 import type { BuildAuthorityPort } from "../authority.js";
-import type { NativeBuildThemeRef } from "../../../shared/builds/native-reference.js";
-import { join } from "node:path";
-import type { Database } from "bun:sqlite";
 import type { BuildSources } from "../source-port.js";
-import { SiteBuildRepository } from "../repository.js";
-import { SiteBuildArtifacts } from "../artifacts.js";
+import type { SiteBuildArtifactStore } from "../runtime/ports.js";
 import { SiteBuildReconciler } from "../reconciler.js";
 import { SiteBuildService } from "../service.js";
 import { SiteBuildPreview } from "../preview.js";
-import { HttpSiteExecutor } from "../adapters/http-executor.js";
 import { siteBuildRoutes } from "./routes.js";
 import { SiteBuildRetention } from "../retention.js";
-import type { BuildInputBudget } from "../resource-input-port.js";
-import { FileResourceBuildInputs } from "../resource-inputs.js";
+import type { ResourceBuildInputs } from "../resource-input-port.js";
 import { NativeProjectBuildService } from "../native/project-service.js";
 import { resourceBuildDispatcher } from "../resource-dispatch.js";
 import { legacyBuildRunDispatcher } from "../runtime/legacy-dispatch.js";
@@ -28,40 +20,19 @@ import { reportDiagnostic } from "../../../shared/diagnostics.js";
 import { DocumentError } from "../../documents/errors.js";
 
 export function createSiteBuildFeature(options: {
-  db?: Database | null;
   transaction?: BuildMutation;
-  jobs?: MetadataStore<SiteBuildJobs> & {
-    resources: MetadataStore<NativeProjectJobs> & {
-      identity(
-        id: string,
-      ): { actor: string; theme: NativeBuildThemeRef } | Promise<{ actor: string; theme: NativeBuildThemeRef }>;
-    };
-  };
+  jobs: SiteBuildJobMetadata;
+  artifacts: SiteBuildArtifactStore;
+  resourceInputs?: ResourceBuildInputs;
   sources: BuildSources;
-  stateRoot: string;
-  executor?: SiteExecutor | null;
-  executorUrl?: string;
-  tokenFile?: string;
+  executor: SiteExecutor | null;
   authorizeInput?: BuildAuthorityPort;
   nativeThemes?: NativeBuildThemeMetadata;
-  inputBudget?: BuildInputBudget;
   owner?: (context: RouteContext) => string;
 }) {
-  if (!options.jobs && !options.db) throw new Error("siteBuildStorageRequired");
-  const jobs = options.jobs ?? new SiteBuildRepository(options.db!),
-    artifacts = new SiteBuildArtifacts(join(options.stateRoot, "data", "site-builds"));
+  const { jobs, artifacts, resourceInputs: files, executor } = options;
   const retention = new SiteBuildRetention(jobs, artifacts);
-  const executor =
-    options.executor !== undefined
-      ? options.executor
-      : options.executorUrl && options.tokenFile
-        ? new HttpSiteExecutor(options.executorUrl, options.tokenFile)
-        : null;
-  const files =
-      options.nativeThemes && options.inputBudget
-        ? new FileResourceBuildInputs(join(options.stateRoot, "data", "site-build-inputs"), options.inputBudget)
-        : null,
-    nativeDispatch =
+  const nativeDispatch =
       files && options.nativeThemes && executor
         ? resourceBuildDispatcher(
             (id) => jobs.resources.identity(id),

@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SftpConnection } from "../../shared/connections/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 
 export function hostTrustForm(t: Translate, connection: SftpConnection) {
   return `<details class="delivery-trust" ${connection.trustPending ? "open" : ""}><summary>${m("connections.rotateTrust", undefined, t)}</summary>

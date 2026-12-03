@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { setConversationContent } from "../../src/client/conversation-renderers/content.js";
-import { isRetainedConversationItem } from "../../src/client/conversation-interactions.js";
+import { setConversationContent } from "../../src/client/conversation-presentation/content.js";
+import { isRetainedConversationItem } from "../../src/client/conversation-interactions/history-projection.js";
 
 test("image identity survives streamed text while changed image attributes take effect", () => {
   const document = new JSDOM("<main></main>").window.document;

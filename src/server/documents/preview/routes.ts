@@ -1,4 +1,4 @@
-import type { Route, RouteContext } from "../../http/router.js";
+import { executeMatchedRoute, type Route, type RouteContext } from "../../http/router.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { documentRouteProtection as protect } from "../protection.js";
@@ -31,7 +31,7 @@ export function projectDocumentPreviewRoutes(options: {
           )
       : route;
     if (!selected) throw new DocumentError("unavailable", 503);
-    return selected.handler(context);
+    return executeMatchedRoute(selected, context);
   };
   const fileTrees = new Map(
     options.fileRoutes
@@ -60,13 +60,18 @@ export function projectDocumentPreviewRoutes(options: {
     },
     ...options.fileRoutes
       .filter((route) => typeof route.path !== "string" || !treePaths.has(route.path))
-      .map((route): Route => ({ ...route, handler: protect((context) => fileHandler(route, context)) })),
+      .map((route): Route => ({
+        path: route.path,
+        method: route.method,
+        handler: protect((context) => fileHandler(route, context)),
+      })),
     ...options.legacyRoutes.map((route): Route => {
       if (typeof route.path !== "string" || !treePaths.has(route.path)) return route;
       const file = fileTrees.get(route.path);
       if (!file) throw Error("Missing file tree route");
       return {
-        ...route,
+        path: route.path,
+        method: route.method,
         handler: protect(async (context: RouteContext) => {
           const projectId = text(
             context.req.method === "GET"
@@ -75,7 +80,8 @@ export function projectDocumentPreviewRoutes(options: {
             128,
           );
           await options.authorizeProject?.(context, projectId);
-          await ((await options.usesFiles(projectId)) ? fileHandler(file, context) : route.handler(context));
+          if (await options.usesFiles(projectId)) return fileHandler(file, context);
+          await executeMatchedRoute(route, context);
         }),
       };
     }),

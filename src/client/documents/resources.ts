@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentRecord, DocumentAsset } from "../../shared/documents/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, messageHtml, messageAttributes, errorText } from "../i18n.js";
+import { setMessageHtml, messageHtml, messageAttributes, errorText } from "../i18n/index.js";
 
 import { documentApi, documentResourcesApi, DocumentApiError } from "./api.js";
 import type { DocumentModal } from "./modal.js";

@@ -5,21 +5,22 @@ import { dirname, join, relative } from "node:path";
 import {
   applicationDatabaseModules,
   createApplicationDatabaseRegistry,
-} from "../../src/server/database/application-registry.js";
+} from "../../src/server/application/database/application-registry.js";
 import { databaseConfiguration } from "../../src/server/database/config.js";
-import { DatabaseManagementState } from "../../src/server/database/management/state.js";
+import { DatabaseManagementState } from "../../src/server/application/database/management/state.js";
 import {
   activateApplicationDatabase,
   claimApplicationDatabase,
   databaseTargetHash,
-} from "../../src/server/database/migration/activation.js";
+} from "../../src/server/application/database/migration/activation.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
+import { migrationChecksum } from "../../src/server/database/registry.js";
 import { mysqlModelModule } from "../../src/server/database/mysql-model.js";
-import { identityMySQLModels } from "../../src/server/database/modules/identity.js";
-import { creationMySQLModels } from "../../src/server/database/modules/creation.js";
-import { applicationMySQLRuntimeBindings } from "../../src/server/database/runtime-stores.js";
+import { identityMySQLModels, mysqlIdentityModule } from "../../src/server/database/modules/identity.js";
+import { creationMySQLModels, mysqlCreationModule } from "../../src/server/database/modules/creation.js";
+import { applicationMySQLRuntimeBindings } from "../../src/server/application/database/runtime-bindings.js";
 import { createAppFixture } from "../support/app-fixture.mjs";
-import { isolatedMySQLDatabase } from "../support/mysql-database.js";
+import { isolatedMySQLDatabase, settlesBefore, whileHolding } from "../support/mysql-database.js";
 
 const guarded = test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE);
 async function sqliteFiles(root: string): Promise<string[]> {
@@ -35,6 +36,12 @@ async function sqliteFiles(root: string): Promise<string[]> {
 test("default main keeps SQLite project reservations and browser metadata responses usable", async () => {
   const app = await createAppFixture();
   try {
+    const setup = await fetch(app.base + "/api/auth/setup", {
+      method: "POST",
+      headers: { ...app.headers, Origin: app.base, "content-type": "application/json" },
+      body: JSON.stringify({ username: "runtime-owner" }),
+    });
+    expect(setup.status).toBe(200);
     const initial = await fetch(app.base + "/api/projects", { headers: app.headers });
     expect(initial.status).toBe(200);
     const snapshot = await initial.json();
@@ -69,21 +76,25 @@ guarded(
       const registry = createApplicationDatabaseRegistry(),
         schema = new MySQLSchemaConnection(database.sql);
       registry.assertCutoverReady("mysql", "sqlite");
-      const ready = { readWrite: true, importFrom: ["sqlite"] as const },
-        previous = createApplicationDatabaseRegistry([
-          mysqlModelModule(
-            "identity",
-            identityMySQLModels.filter(
-              (model) => !["panda_force_identity_settings", "panda_force_identity_users"].includes(model.name),
-            ),
+      const ready = { readWrite: true, importFrom: ["sqlite"] as const };
+      const previous = createApplicationDatabaseRegistry(
+        [
+          { module: mysqlIdentityModule, models: identityMySQLModels },
+          { module: mysqlCreationModule, models: creationMySQLModels },
+        ].map(({ module, models }) => {
+          const established = module.migrations.mysql[0]!;
+          const tables = new Set(established.steps.map((step) => step.id));
+          const fixture = mysqlModelModule(
+            module.id,
+            models.filter((model) => tables.has(model.name)),
             ready,
-          ),
-          mysqlModelModule(
-            "creation",
-            creationMySQLModels.filter((model) => model.name !== "panda_force_creation_progress"),
-            ready,
-          ),
-        ]);
+          );
+          expect(migrationChecksum(module.id, fixture.migrations.mysql![0]!)).toBe(
+            migrationChecksum(module.id, established),
+          );
+          return fixture;
+        }),
+      );
       await previous.upgrade(schema);
       expect(await previous.inspect(schema)).toEqual([]);
       const originalIdentity = await schema.history("identity", 1),
@@ -110,7 +121,7 @@ guarded(
                       "server-cert.pem",
                     ),
                   },
-            max: 8,
+            max: 2,
             connectionTimeout: 5,
             idleTimeout: 5,
           },
@@ -164,11 +175,70 @@ guarded(
         await database.sql.unsafe("SELECT id FROM panda_force_identity_credentials WHERE id='administrator'"),
       ).toHaveLength(1);
       expect((await call("/api/projects")).value.projects[0].id).toBe(stored[0].id);
+      const legacy: { project: string; space: string }[] = [];
+      for (const code of ["legacy-alpha", "legacy-beta", "legacy-gamma"]) {
+        const snapshot = (await call("/api/projects")).value;
+        const added = await call("/api/projects", {
+          code,
+          name: code,
+          revision: snapshot.revision,
+          operationId: randomUUID(),
+        });
+        expect(added.status).toBe(201);
+        const project = String(added.value.projects.find((item: { code: string }) => item.code === code).id);
+        await database.sql.unsafe("DELETE FROM panda_force_project_document_storage WHERE project_id=?", [project]);
+        expect((await call("/api/project-documents/folders", { projectId: project, path: "legacy" })).status).toBe(200);
+        const [mapping] = await database.sql.unsafe(
+          "SELECT spaceId FROM panda_force_project_document_libraries WHERE projectId=?",
+          [project],
+        );
+        legacy.push({ project, space: String(mapping.spaceId) });
+      }
+      const [alpha, beta, gamma] = legacy as [
+        (typeof legacy)[number],
+        (typeof legacy)[number],
+        (typeof legacy)[number],
+      ];
+      const tree = (project: string) => call("/api/project-document-tree?project=" + project);
+      const trash = (project: string) => call("/api/project-document-tree/trash?project=" + project);
+      let held: ReturnType<typeof tree> | undefined;
+      try {
+        await whileHolding(
+          (release) =>
+            database.sql.begin(async (sql) => {
+              await sql.unsafe("SELECT id FROM panda_force_document_spaces WHERE id=? FOR UPDATE", [alpha.space]);
+              await release();
+            }),
+          async () => {
+            held = tree(alpha.project);
+            void held.catch(() => {});
+            expect(await settlesBefore(held, 150)).toBe("waiting");
+            expect(await settlesBefore(tree(beta.project), 8000)).toMatchObject({
+              status: 200,
+              value: { version: 1, nodes: [{ document: { title: "legacy" } }] },
+            });
+            expect(await settlesBefore(trash(gamma.project), 8000)).toEqual({
+              status: 200,
+              value: { documents: [], nextCursor: null },
+            });
+            const converted = await database.sql.unsafe(
+              "SELECT spaceId,version FROM panda_force_document_tree_versions WHERE spaceId IN (?,?)",
+              [beta.space, gamma.space],
+            );
+            expect(converted).toHaveLength(2);
+          },
+        );
+      } finally {
+        if (held) expect(await held).toMatchObject({ status: 200, value: { version: 1 } });
+      }
+
       const files = await sqliteFiles(join(app.dir, "panda-state"));
       expect(files.map((path) => relative(join(app!.dir, "panda-state"), path))).toEqual([]);
       await app.stop();
       await app.start();
-      expect((await call("/api/projects")).value.projects[0].id).toBe(stored[0].id);
+      expect((await call("/api/projects")).value.projects).toContainEqual(
+        expect.objectContaining({ id: stored[0].id, code: "runtime-native" }),
+      );
     } finally {
       await app?.dispose();
       await database.close();

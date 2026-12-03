@@ -5,6 +5,7 @@ import type { ProjectDocumentSpaces } from "../../documents/space-port.js";
 import type { ProjectDocumentSnapshots } from "../../documents/snapshot-port.js";
 import type { ProjectSourceProfileCapture } from "../../documents/source-profile/port.js";
 import type { SiteThemeCatalog, SiteThemeDescriptor } from "../../../shared/presentation/themes.js";
+import type { NormalizeTrustedBuildTheme } from "../../../shared/build-protocol/theme.js";
 import type { BuildThemeSnapshot } from "../../../shared/builds/theme.js";
 import { DocumentError } from "../../documents/errors.js";
 import { SiteBuildError } from "../errors.js";
@@ -19,6 +20,7 @@ export function projectDocumentBuildSources(options: {
   assets: Pick<ProjectDocumentAssets, "content" | "metadata">;
   themes: MetadataStore<SiteThemeCatalog>;
   captureTheme?: (theme: SiteThemeDescriptor) => Promise<BuildThemeSnapshot>;
+  normalizeTrusted?: NormalizeTrustedBuildTheme;
 }): BuildSources {
   function projectScope(projectId: string | undefined) {
     if (typeof projectId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(projectId))
@@ -48,13 +50,20 @@ export function projectDocumentBuildSources(options: {
             ? null
             : await documentBuildTheme(space.theme, request.engine, options.themes, options.captureTheme),
           profile = await options.profiles.capture(projectId, space.id, request.locale, space.version),
-          result = await projectDocumentBuild(request, snapshot, theme, profile, {
-            metadata: (id) => options.assets.metadata(projectId, id),
-            async content(id) {
-              const content = await options.assets.content(projectId, id);
-              return { asset: content.asset, bytes: Buffer.from(content.bytes) };
+          result = await projectDocumentBuild(
+            request,
+            snapshot,
+            theme,
+            profile,
+            {
+              metadata: (id) => options.assets.metadata(projectId, id),
+              async content(id) {
+                const content = await options.assets.content(projectId, id);
+                return { asset: content.asset, bytes: Buffer.from(content.bytes) };
+              },
             },
-          });
+            options.normalizeTrusted,
+          );
         const current = await options.spaces.get(projectId, space.id);
         if (current.space.version !== space.version) throw new SiteBuildError("spaceSettingsChanged", 409);
         return { ...result, sourceSnapshot: { projectId, commit: snapshot.commit, spaceVersion: space.version } };

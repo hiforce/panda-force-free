@@ -67,6 +67,7 @@ export interface EngineItem {
   explanation?: string;
   durationMs?: number;
   excludedTurns?: string[];
+  excludedItems?: string[];
   receivedAt?: Timestamp;
   sentAt?: Timestamp;
   createdAt?: Timestamp;
@@ -87,7 +88,11 @@ export interface EngineItem {
   reasoningEffort?: string;
   prompt?: string;
   questionState?: string;
+  questionSourceId?: string;
+  questionUserSequence?: number;
   url?: string;
+  imagePaths?: string[];
+  query?: string;
   imageUrl?: string;
   path?: string;
   revisedPrompt?: string;
@@ -113,6 +118,8 @@ export interface ConversationHistory {
   oldestItemId?: string | null;
   nextCursor?: string | null;
   reset?: boolean;
+  resetLoadedHistory?: boolean;
+  preserveOlderPages?: boolean;
   removedItems?: boolean;
   unchanged?: boolean;
   mode?: string;
@@ -187,12 +194,10 @@ export interface PermissionPolicy {
     excludeSlashTmp?: boolean;
   };
 }
-export interface PermissionChoice extends PermissionPolicy {
-  mode: string;
-  label: import("../i18n/messages.js").MessageId;
-  kind?: string;
-  profileId?: string;
-}
+export type PermissionChoice = PermissionPolicy & { mode: string } & (
+    | { kind: "legacy"; label: import("../i18n/messages.js").MessageId }
+    | { kind: "profile"; label: string; profileId: string }
+  );
 export interface Goal {
   threadId: string;
   goalId: string;
@@ -259,10 +264,7 @@ export interface ProjectSnapshot {
   projects: ProductProject[];
   assignments: ProjectAssignment[];
 }
-export interface ProjectVisibility {
-  revision: number;
-  hiddenProjects: Record<string, { hiddenAt: number }>;
-}
+export type { ProjectVisibility } from "../project-visibility.js";
 export interface PendingMessage extends EngineItem {
   owner: string;
   turnId: string;

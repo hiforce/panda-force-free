@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { setMessageHtml } from "../../src/client/i18n.js";
-import { renderAssistantMarkdown } from "../../src/client/rendering.js";
+import { setMessageHtml } from "../../src/client/i18n/index.js";
+import { renderAssistantMarkdown } from "../../src/client/conversation-presentation/markdown.js";
 import { escapeHtml } from "../../src/shared/html.js";
 import { errorText } from "../../src/client/i18n/errors.js";
-import { createI18n } from "../../src/client/i18n.js";
+import { createI18n } from "../../src/client/i18n/index.js";
 
 describe("HTML trust boundaries", () => {
   test("interface writes remove executable payloads while retaining forms, bindings and SVG", () => {

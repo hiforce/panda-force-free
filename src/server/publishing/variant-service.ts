@@ -5,7 +5,6 @@ import type { ChannelTemplateDescriptor } from "../../shared/presentation/templa
 import type { ContentIssue, ContentIR, PublicationFormat } from "../../shared/publishing/content.js";
 import type { VariantDetail } from "../../shared/publishing/variants.js";
 import type { PublicationSources } from "./content/source-port.js";
-import type { VariantRepository } from "./variant-repository.js";
 import type { VariantStore } from "./ports.js";
 import { PublicationError } from "./errors.js";
 import { parseContent } from "./content/parse.js";
@@ -25,7 +24,7 @@ import { stableJson } from "../../shared/stable-json.js";
 export const issueKey = (issue: ContentIssue) => `${issue.blockId}:${issue.code}`;
 /** Review is tied to immutable content; it never grants permission to publish externally. */
 export class VariantService<
-  R extends VariantStore = VariantRepository,
+  R extends VariantStore = VariantStore,
   C extends MetadataStore<ChannelTemplateCatalog> = ChannelTemplateCatalog,
 > {
   constructor(

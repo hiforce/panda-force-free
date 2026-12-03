@@ -190,6 +190,31 @@ try {
   await page.screenshot({ path: `${directory}/desktop-zh.png` });
   await menu("language");
   await action("locale", "en");
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  await menu("language");
+  await page.evaluate(() => {
+    const i18n = globalThis.__pandaForceI18n;
+    const setPreference = i18n.setPreference.bind(i18n);
+    const pending = new Map();
+    i18n.setPreference = (choice) => new Promise((resolve) => pending.set(choice, resolve));
+    globalThis.finishChromeLanguageSelection = async (choice, commit) => {
+      if (!commit) {
+        pending.get(choice)(false);
+        return;
+      }
+      i18n.setPreference = setPreference;
+      pending.get(choice)(await setPreference(choice));
+    };
+  });
+  await action("locale", "zh-CN");
+  await action("locale", "en");
+  await page.evaluate(() => globalThis.finishChromeLanguageSelection("zh-CN", false));
+  assert.equal(await page.locator("#workbenchPreferences").evaluate((dialog) => dialog.open), true);
+  await page.evaluate(() => globalThis.finishChromeLanguageSelection("en", true));
+  await page.waitForFunction(() => !document.querySelector("#workbenchPreferences").open);
+  const inspector = page.locator("#sessionInspector");
+  if (!(await inspector.isVisible())) await page.locator("#sessionInfoButton").click();
+  await inspector.waitFor({ state: "visible" });
   await menu("layout");
   await action("focus", "");
   assert.equal(await page.locator("#sessionInspector").isVisible(), false);
@@ -315,7 +340,12 @@ try {
   }));
   assert.ok(Math.abs(fullSettings.width - fullSettings.parent) < 2, JSON.stringify(fullSettings));
   await page.screenshot({ path: `${directory}/settings-fill-2048.png` });
-  assert.equal(await page.locator("[data-preference-section]").count(), 4);
+  assert.deepEqual(
+    await page
+      .locator("[data-preference-section]")
+      .evaluateAll((sections) => sections.map((section) => section.dataset.preferenceSection)),
+    ["appearance", "region", "conversation", "notifications", "shortcuts"],
+  );
   await page.locator("#settingsSearch").fill("notifications");
   await page.locator('[data-preferences-result="notifications"]').click();
   assert.equal(
@@ -327,7 +357,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#settingsMobileBack").click();
   await page.locator("#settingsSearch").fill("language");
-  await page.locator('[data-preferences-result="appearance"]').click();
+  await page.locator('[data-preferences-result="region"]').click();
   const field = await page.locator("#languageSelect").evaluate((select) => {
     const control = select.getBoundingClientRect(),
       row = select.closest("label").getBoundingClientRect(),
@@ -371,7 +401,7 @@ try {
       ["/bots", "bots"],
       ["/tasks", "sessions"],
       ["/projects", "projects"],
-      ["/create", "create"],
+      ["/create?view=activity", "create"],
       ["/skills/writing", "skills"],
       ["/publish", "publish"],
     ]) {

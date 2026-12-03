@@ -9,7 +9,7 @@ import {
   type SkillPin,
   type SkillWorkspaceSnapshot,
   type SkillCategoryName,
-} from "../../shared/skill-workspace.js";
+} from "../../shared/skill-workspace/model.js";
 import { templateLineageKey } from "../../shared/templates/catalog.js";
 import { isPublishingTemplate } from "../../shared/templates/domain.js";
 import type { TemplateCatalog } from "../templates/catalog.js";

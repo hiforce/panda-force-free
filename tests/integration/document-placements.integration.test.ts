@@ -2,23 +2,23 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createSiteBuildFixture } from "../support/site-build-fixture.mjs";
 import { waitFor } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 
 test("project-first publication links are authenticated, durable and frozen independently from the original", async () => {
   const fixture = await createSiteBuildFixture(),
-    app = fixture.app;
+    app = fixture.app,
+    http = authenticatedHttp(app.base);
   const call = async (path: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) => {
     const response =
       path === "/api/projects" && method === "POST"
         ? Response.json(fixture.app.legacyProject(body), { status: 201 })
-        : await fetch(app.base + path, {
-            method,
-            headers: { ...app.headers, "Content-Type": "application/json", ...headers },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          });
+        : await http.request(path, body, method, headers);
     return { status: response.status, body: await response.json() };
   };
   try {
     expect((await fetch(app.base + "/api/document-placements?space=missing")).status).toBe(401);
+    await http.signIn();
+    await http.chooseSQLiteIfNeeded();
     const catalog = (await call("/api/projects")).body,
       project = (
         await call("/api/projects", "POST", {
@@ -135,9 +135,16 @@ test("project-first publication links are authenticated, durable and frozen inde
     expect((await call("/api/site-builds/detail?id=" + request.id)).body.build.sources[0].revisionId).toBe(
       saved.revision.id,
     );
-    expect(
-      (await call("/api/document-placements/detail?id=" + input.id, "DELETE", { version: 2 })).body.placement.deletedAt,
-    ).not.toBeNull();
+    expect((await call("/api/documents/detail?id=" + input.documentId)).status).toBe(404);
+    const placementDetail = "/api/document-placements/detail?id=" + input.id;
+    expect((await call(placementDetail)).status).toBe(404);
+    expect((await call("/api/document-placements/history?id=" + input.id)).status).toBe(404);
+    expect([401, 403]).toContain(
+      (await call(placementDetail, "DELETE", { version: 2 }, { origin: "https://untrusted.example" })).status,
+    );
+    const removed = await call(placementDetail, "DELETE", { version: 2 });
+    expect(removed).toMatchObject({ status: 200, body: { placement: { deletedAt: expect.any(Number) } } });
+    expect(await call(placementDetail, "DELETE", { version: 2 })).toEqual(removed);
     expect((await call("/api/document-placements?space=" + space.id)).body.placements).toEqual([]);
   } finally {
     await fixture.dispose();

@@ -1,7 +1,7 @@
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import { templatePreviewApi } from "./api.js";
 import { templatePreviewSupported } from "./builtins.js";
-import { getBrowserI18n } from "../i18n.js";
+import { getBrowserI18n } from "../i18n/index.js";
 /** A bounded read queue warms visible covers. Viewing a library never starts a build or raster task. */
 export async function loadTemplatePreviewCovers(
   host: HTMLElement,

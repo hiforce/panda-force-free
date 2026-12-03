@@ -51,6 +51,7 @@ try {
       await app.signIn(context);
       const connection = "vectors-" + width;
       const response = await context.request.post(app.base + "/api/search/connections", {
+        headers: { Origin: app.base },
         data: { id: connection, kind: "milvus", url: peer.url.href.slice(0, -1), apiKey: "synthetic-storage-key" },
       });
       assert.equal(response.ok(), true, await response.text());

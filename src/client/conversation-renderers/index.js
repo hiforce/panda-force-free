@@ -1,3 +1,5 @@
+// @ts-check
+
 import { createConversationRendererRegistry } from "./registry.js";
 import { createUserMessageRenderer } from "./user-message.js";
 import { createAssistantMessageRenderer } from "./assistant-message.js";
@@ -13,7 +15,7 @@ export function createBuiltinConversationRenderers({
   mutations,
   turnFramesPort,
   activityPort,
-  submissionPort,
+  sendQuestionAnswer,
   timingPort,
   viewUpdates,
   t,
@@ -29,7 +31,7 @@ export function createBuiltinConversationRenderers({
       mutations,
       turnFramesPort,
       activityPort,
-      submissionPort,
+      sendQuestionAnswer,
       timingPort,
       viewUpdates,
       t,

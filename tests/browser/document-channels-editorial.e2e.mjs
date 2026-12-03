@@ -22,7 +22,7 @@ try {
       await app.signIn(context);
       const api = async (path, data, method = "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined) return app.legacyProject(data);
-        const response = await context.request[method](app.base + path, { data });
+        const response = await context.request[method](app.base + path, { data, headers: { Origin: app.base } });
         assert.ok(response.ok(), method + " " + path + ": " + response.status() + " " + (await response.text()));
         return response.json();
       };
@@ -123,13 +123,19 @@ try {
       }
       await page.screenshot({ path: out + "/review-" + engine.name() + ".png" });
       let lost = false;
+      const replayAccepted = Promise.withResolvers();
+      const releaseReplay = Promise.withResolvers();
       await page.route("**/api/document-editorial/accept", async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
         if (!lost) {
           lost = true;
-          const response = await route.fetch();
-          assert.equal(response.status(), 200);
           await route.abort("failed");
-        } else await route.continue();
+          return;
+        }
+        replayAccepted.resolve();
+        await releaseReplay.promise;
+        await route.fulfill({ response });
       });
       await review.locator('[data-editorial-action="apply"]').click();
       await page.waitForFunction(() => document.querySelector("#editorialStatus")?.dataset.error === "true");
@@ -137,8 +143,20 @@ try {
       assert.equal(applied.document.revision, 3);
       assert.equal(await review.locator("[data-editorial-edit]").first().isDisabled(), true);
       assert.match(await review.locator('[data-editorial-action="apply"]').innerText(), /Retry|重试/);
-      await review.locator('[data-editorial-action="apply"]').click();
-      await review.waitFor({ state: "hidden" });
+      try {
+        await review.locator('[data-editorial-action="apply"]').click();
+        await Promise.race([
+          replayAccepted.promise,
+          page.waitForTimeout(6000).then(() => assert.fail("The server did not acknowledge the retried review")),
+        ]);
+        if (width > 700) await page.keyboard.press("Escape");
+        else await review.locator('[data-editorial-action="close"]').click();
+        await review.waitFor({ state: "hidden" });
+        assert.ok(await manager.isVisible(), "The placement still awaits the accepted review");
+        assert.ok(await manager.locator('[data-placement-action="spacing"]').isDisabled());
+      } finally {
+        releaseReplay.resolve();
+      }
       await manager.waitFor({ state: "hidden" });
       await page.waitForFunction(() =>
         document.querySelector(".document-rich-content")?.textContent?.includes("Words with spaces."),

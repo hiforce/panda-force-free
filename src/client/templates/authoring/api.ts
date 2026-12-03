@@ -8,7 +8,8 @@ import type { PortableInstallResult, PortableTemplateReview } from "../../../sha
 import { templateJson } from "../api.js";
 import type { TemplateSaveCommand } from "./session.js";
 import type { TemplateImage } from "../../../shared/templates/authoring/images.js";
-import { request } from "../../http-client.js";
+import { request } from "../../core/http-client.js";
+import { readJsonResponse } from "../../core/http-json.js";
 import { PluginApiError } from "../../plugins/api.js";
 
 export const templateAuthoringApi = {
@@ -18,8 +19,10 @@ export const templateAuthoringApi = {
       headers: { "content-type": "application/octet-stream" },
       body: file,
     });
-    const value = await response.json();
-    if (!response.ok) throw new PluginApiError(response.status, value);
+    const value = await readJsonResponse<{ image: TemplateImage }>(
+      response,
+      (status, payload) => new PluginApiError(status, payload),
+    );
     return value.image;
   },
   list: () => templateJson<{ drafts: TemplateDraftRecord[] }>("/api/template-drafts"),

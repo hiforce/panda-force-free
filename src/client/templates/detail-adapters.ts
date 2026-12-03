@@ -2,7 +2,7 @@ import type { TemplateDetailPreviewRuntime } from "./ports.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { WritingSkillAuthoring } from "./authoring-port.js";
 import type { TemplateCommands } from "./command-port.js";
-import { CreationDrafts, selectCreationSkill } from "../creation/drafts.js";
+import { CreationDrafts, selectCreationSkill } from "../creation-drafts/store.js";
 import { PluginApiError } from "../plugins/api.js";
 import { presentationManagerAdapters } from "./presentation-adapter.js";
 import { skillManagerAdapter } from "./skill-adapter.js";

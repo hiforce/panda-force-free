@@ -1,7 +1,8 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { KnowledgeDraftInput } from "../../shared/knowledge/contracts.js";
 import type { KnowledgeTask, KnowledgeTaskDetail } from "../../shared/knowledge/tasks.js";
-import { setMessageHtml } from "../i18n.js";
+import { AsyncViewState } from "../core/async-view-state.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { knowledgeApi, knowledgeRequest, KnowledgeApiError } from "./api.js";
 import { readKnowledgeDetail } from "./read-detail.js";
 import { escapeHtml } from "../../shared/html.js";
@@ -26,7 +27,7 @@ export function editableKnowledgeDraft(detail: KnowledgeTaskDetail): KnowledgeDr
 
 /** Task polling reads metadata; full evidence loads only when a selected phase or draft revision changes. */
 export class KnowledgeTaskDetailView {
-  private epoch = 0;
+  private readonly reads: AsyncViewState;
   private signature = "";
   private taskId = "";
   private detail: KnowledgeTaskDetail | null = null;
@@ -40,12 +41,14 @@ export class KnowledgeTaskDetailView {
     private readonly signal: AbortSignal,
     private readonly changed: (task: KnowledgeTask) => void,
     private readonly error: (error: unknown) => void,
-  ) {}
+  ) {
+    this.reads = new AsyncViewState(signal);
+  }
   get canNavigate() {
     return !this.editing && !this.busy;
   }
   clear() {
-    this.epoch++;
+    this.reads.cancel();
     this.signature = "";
     this.taskId = "";
     this.detail = null;
@@ -79,14 +82,14 @@ export class KnowledgeTaskDetailView {
     return pending;
   }
   private async render(task: KnowledgeTask) {
-    const epoch = ++this.epoch,
+    const read = this.reads.start(),
       restoreFocus = this.host.querySelector("[data-knowledge-detail-retry]") === document.activeElement;
     this.host.replaceChildren(Object.assign(document.createElement("p"), { textContent: this.t("knowledge.loading") }));
     let detail: KnowledgeTaskDetail, review: Awaited<ReturnType<typeof knowledgeApi.review>>;
     try {
-      ({ detail, review } = await readKnowledgeDetail(task.id, this.signal));
+      ({ detail, review } = await readKnowledgeDetail(task.id, read.signal));
     } catch (error) {
-      if (this.signal.aborted || epoch !== this.epoch) return;
+      if (!read.isCurrent()) return;
       this.signature = "";
       setMessageHtml(
         this.host,
@@ -99,13 +102,13 @@ export class KnowledgeTaskDetailView {
         this.host.querySelector<HTMLElement>("[data-knowledge-detail-retry]")?.focus({ preventScroll: true });
       return;
     }
-    if (this.signal.aborted || epoch !== this.epoch) return;
+    if (!read.isCurrent()) return;
     this.detail = detail;
     setMessageHtml(this.host, knowledgeDetailHtml(detail, review, this.t));
     const previousHost = this.host.querySelector<HTMLElement>("[data-knowledge-previous]");
     this.previous =
       previousHost && detail.previous
-        ? new KnowledgePreviousView(previousHost, detail.task.id, detail.previous, this.t, this.signal, () =>
+        ? new KnowledgePreviousView(previousHost, detail.task.id, detail.previous, this.t, read.signal, () =>
             this.lock(this.busy),
           )
         : null;

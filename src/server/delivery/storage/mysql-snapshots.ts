@@ -11,7 +11,7 @@ import {
 export class MySQLPublicationSnapshots {
   constructor(private db: MySQLSession) {}
   async put(payload: string) {
-    return this.db.atomic(async () => {
+    return this.db.write(async () => {
       const hash = digest(payload),
         bytes = Buffer.from(payload, "utf8");
       if (await this.db.one("SELECT hash FROM panda_force_publication_snapshots WHERE hash=?", [hash])) return hash;
@@ -42,7 +42,7 @@ export class MySQLPublicationSnapshots {
     });
   }
   async get(hash: string | null) {
-    return this.db.atomic(async () => {
+    return this.db.read(async () => {
       const row =
         hash &&
         (await this.db.one<{
@@ -106,7 +106,7 @@ export class MySQLPublicationSnapshots {
     });
   }
   async release(id: string) {
-    return this.db.atomic(async () => {
+    return this.db.write(async () => {
       await this.db.execute("UPDATE panda_force_publication_plans SET artifactHash=NULL WHERE id=?", [id]);
       await this.db.execute(
         "DELETE c FROM panda_force_publication_snapshot_chunks c LEFT JOIN panda_force_publication_plans p ON p.artifactHash=c.snapshotId WHERE p.id IS NULL",

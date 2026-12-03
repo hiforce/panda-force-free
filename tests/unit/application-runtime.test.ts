@@ -1,6 +1,6 @@
 import { harnessEditorialModels } from "../../src/server/editorial/integration/harness.js";
 import { afterEach, expect, test, spyOn } from "bun:test";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
@@ -8,7 +8,7 @@ import { HarnessRegistry } from "../../src/server/harness/registry.js";
 import { harnessProfiles } from "../../src/server/harness/profiles.js";
 import { applicationRuntimes } from "../../src/server/harness/application.js";
 import { applicationMcp } from "../../src/server/harness/application-mcp.js";
-import { changeRuntimeSelection, runtimeModelCatalog } from "../../src/shared/engine/runtime-selection.js";
+import { changeRuntimeSelection, runtimeModelCatalog } from "../../src/shared/harness/runtime-selection.js";
 import type { EngineDriver } from "../../src/shared/engine/contracts.js";
 import type { HarnessRuntimeView } from "../../src/shared/harness/contracts.js";
 import { CreationProfiles } from "../../src/server/creation/integration/profiles.js";
@@ -24,7 +24,12 @@ const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   for (const work of cleanups.splice(0).reverse()) await work();
 });
-async function fixture(now?: () => number, runClock?: ManualRunClock) {
+type FixtureOptions = Pick<
+  Parameters<typeof applicationRuntimes>[0],
+  "now" | "runClock" | "principal" | "hostWorkspace"
+>;
+
+async function fixture(options: FixtureOptions = {}) {
   const root = await mkdtemp(join(tmpdir(), "panda-runtime-app-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const account = join(root, "account");
@@ -65,10 +70,9 @@ async function fixture(now?: () => number, runClock?: ManualRunClock) {
   const codexCalls: Array<{ model?: string; effort?: string; sessionId?: string }> = [];
   const port = applicationRuntimes({
     registry,
-    now,
-    runClock,
     scratchRoot: join(root, "scratch"),
     principal: async (owner) => ({ owner, administrator: owner === "alice" }),
+    ...options,
     codex: (selection) => ({
       id: "codex",
       forget: async () => {},
@@ -108,7 +112,7 @@ test("capability discovery coalesces cold reads, reuses success and rechecks acc
 });
 test("expired discovery is refreshed and failures remain retryable without retaining stale success", async () => {
   let now = 0;
-  const { registry, port } = await fixture(() => now);
+  const { registry, port } = await fixture({ now: () => now });
   const agent = spyOn(registry, "agent");
   await port.discover("alice", "grok-local");
   now = 300001;
@@ -150,6 +154,142 @@ test("disabling a runtime fences every joined discovery before its result is pub
   }
   expect(agent).toHaveBeenCalledTimes(1);
 });
+test("revoked application privileges fence both the probe owner and joined discovery", async () => {
+  let administrator = true;
+  const { registry, port } = await fixture({ principal: async (owner) => ({ owner, administrator }) });
+  const original = registry.agent.bind(registry);
+  const closed = Promise.withResolvers<void>();
+  const finishClose = Promise.withResolvers<void>();
+  const agent = spyOn(registry, "agent").mockImplementationOnce(async (...args) => {
+    const opened = await original(...args);
+    const close = opened.agent.close.bind(opened.agent);
+    opened.agent.close = async () => {
+      await close();
+      closed.resolve();
+      await finishClose.promise;
+    };
+    return opened;
+  });
+
+  const joined = Promise.allSettled([port.discover("alice", "grok-local"), port.discover("alice", "grok-local")]);
+  await closed.promise;
+  administrator = false;
+  finishClose.resolve();
+  for (const result of await joined) expect(result).toMatchObject({ status: "rejected", reason: { code: "notFound" } });
+  expect(agent).toHaveBeenCalledTimes(1);
+
+  administrator = true;
+  expect((await port.discover("alice", "grok-local")).models).not.toEqual([]);
+  expect(agent).toHaveBeenCalledTimes(2);
+});
+
+test("cancel while a host workspace is opening cleans up without creating an application agent", async () => {
+  const opening = Promise.withResolvers<void>();
+  const workspace = Promise.withResolvers<Awaited<ReturnType<NonNullable<FixtureOptions["hostWorkspace"]>>>>();
+  const { registry, port, root } = await fixture({
+    hostWorkspace() {
+      opening.resolve();
+      return workspace.promise;
+    },
+  });
+  const owned = await mkdtemp(join(root, "owned-run-"));
+  spyOn(registry, "isolatesApplicationWorkspace").mockReturnValue(true);
+  spyOn(registry, "usesHostSocket").mockReturnValue(true);
+  const agent = spyOn(registry, "agent");
+  const cancellation = new AbortController();
+  const reason = new Error("Cancelled during workspace acquisition");
+  const started = { count: 0 };
+  const run = port.engine("alice", { runtimeId: "grok-local" }, root, "creation").run(
+    { prompt: "Fixture", instructions: "Fixture", tools: [] },
+    {
+      signal: cancellation.signal,
+      started() {
+        started.count++;
+      },
+      call: async () => {
+        throw new Error("Unexpected tool call");
+      },
+    },
+  );
+  const outcome = run.then(
+    () => ({ status: "completed" }),
+    (error: unknown) => ({ status: "rejected", error }),
+  );
+
+  expect(await Promise.race([opening.promise.then(() => "opening"), outcome])).toBe("opening");
+  cancellation.abort(reason);
+  workspace.resolve({ cwd: owned, cleanup: () => rm(owned, { recursive: true }) });
+  expect(await outcome).toEqual({ status: "rejected", error: reason });
+  expect(agent).not.toHaveBeenCalled();
+  expect(started.count).toBe(0);
+  expect((await stat(root)).isDirectory()).toBe(true);
+  await expect(stat(owned)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("cancel while an application agent is opening closes its MCP endpoint and workspace", async () => {
+  const { registry, port, root } = await fixture();
+  const original = registry.agent.bind(registry);
+  const opening = Promise.withResolvers<{
+    cwd: string;
+    url: string;
+    closeCalls(): number;
+    createCalls(): number;
+  }>();
+  const finishOpening = Promise.withResolvers<void>();
+  spyOn(registry, "isolatesApplicationWorkspace").mockReturnValue(true);
+  spyOn(registry, "agent").mockImplementationOnce(async (...args) => {
+    const value = await original(...args);
+    const close = spyOn(value.agent, "close");
+    const create = spyOn(value.agent, "create");
+    opening.resolve({
+      cwd: args[3],
+      url: args[4]!.application!.mcpServer.url,
+      closeCalls: () => close.mock.calls.length,
+      createCalls: () => create.mock.calls.length,
+    });
+    await finishOpening.promise;
+    return value;
+  });
+  const cancellation = new AbortController();
+  const reason = new Error("Cancelled during agent acquisition");
+  const runner = port.engine("alice", { runtimeId: "grok-local" }, root, "creation").run(
+    { prompt: "Fixture", instructions: "Fixture", tools: [] },
+    {
+      signal: cancellation.signal,
+      started() {
+        throw new Error("Unexpected start");
+      },
+      call: async () => {
+        throw new Error("Unexpected tool call");
+      },
+    },
+  );
+  const outcome = runner.then(
+    () => ({ status: "completed" }),
+    (error: unknown) => ({ status: "rejected", error }),
+  );
+  try {
+    const endpoint = await Promise.race([
+      opening.promise,
+      outcome.then(() => {
+        throw Error("Run ended before the application agent opened");
+      }),
+    ]);
+    expect((await fetch(endpoint.url, { signal: AbortSignal.timeout(1000) })).status).toBe(403);
+    cancellation.abort(reason);
+    finishOpening.resolve();
+    expect(await outcome).toEqual({ status: "rejected", error: reason });
+    expect(endpoint.createCalls()).toBe(0);
+    expect(endpoint.closeCalls()).toBe(1);
+    await expect(stat(endpoint.cwd)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fetch(endpoint.url, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
+  } finally {
+    cancellation.abort(reason);
+    finishOpening.resolve();
+    await outcome;
+  }
+});
+
 const replyTool = {
   name: "panda_bot_chat_reply",
   description: "Publish reply",
@@ -175,6 +315,9 @@ test("runtime catalogs, defaults and model changes use one capability projection
   expect(memberCatalog.runtimes.map((runtime) => runtime.id)).toEqual(["codex"]);
   expect(memberCatalog.profiles).toEqual([]);
   expect(memberCatalog.canManage).toBe(false);
+  expect(memberCatalog.creationScope).toBeUndefined();
+  expect((await port.catalog("bob", true)).runtimes).toEqual([]);
+  await expect(port.discover("bob", "codex", true)).rejects.toMatchObject({ code: "notFound" });
   expect((await port.resolve("bob", { runtimeId: "codex" })).model).toBe("gpt-fixture");
   expect(changeRuntimeSelection({ runtimeId: "codex", model: "gpt-fixture", effort: "high" }, grok)).toEqual({
     runtimeId: "grok-local",
@@ -252,7 +395,7 @@ test("Grok applies a live creation update in the same native session and exposes
 for (const outcome of ["idle-disconnect", "idle-complete", "cancelled", "disconnected", "progressing"] as const)
   test(`ACP creation execution classifies ${outcome} and keeps productive runs alive`, async () => {
     const clock = new ManualRunClock();
-    const { port, root, registry } = await fixture(undefined, clock);
+    const { port, root, registry } = await fixture({ runClock: clock });
     await port.discover("alice", "grok-local");
     const cancellation = new AbortController(),
       original = registry.agent.bind(registry);
@@ -292,7 +435,7 @@ for (const outcome of ["idle-disconnect", "idle-complete", "cancelled", "disconn
   });
 test("ACP creation excludes the full duration of an application tool from inactivity", async () => {
   const clock = new ManualRunClock(),
-    { port, root } = await fixture(undefined, clock);
+    { port, root } = await fixture({ runClock: clock });
   const result = await port
     .engine("alice", { runtimeId: "grok-local", model: "grok-fixture", effort: "low" }, root, "creation")
     .run(

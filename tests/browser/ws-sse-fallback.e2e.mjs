@@ -53,33 +53,32 @@ try {
       if (message.type() === "error" && !message.text().includes("404")) errors.push(message.text());
     });
     await installFailingBridge(page, mode);
-    await page.goto(`${base}/?ws-failure=${mode}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${base}/new?ws-failure=${mode}`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(
       () => {
         const state = globalThis.__pandaForceDebug?.state;
         return state?.transport === "sse" && state.connected && state.models.length > 0;
       },
+      null,
       { timeout: 20_000 },
     );
+    await page.locator("#workspacePreparation").waitFor({ state: "hidden", timeout: 10_000 });
+    const composer = page.locator("#prompt:visible");
+    await composer.waitFor({ timeout: 10_000 });
     const result = await page.evaluate(() => ({
       transport: globalThis.__pandaForceDebug.state.transport,
       connected: globalThis.__pandaForceDebug.state.connected,
       models: globalThis.__pandaForceDebug.state.models.length,
-      status: document.querySelector("#statusText")?.textContent?.trim(),
     }));
     await page.screenshot({ path: artifact(`ws-sse-fallback-${mode}.png`) });
-    results.push({ mode, result, errors });
+    results.push({ mode, result, composerReady: await composer.isEnabled(), errors });
     await page.close();
   }
   console.log(JSON.stringify({ results }, null, 2));
   if (
     results.some(
-      ({ result, errors }) =>
-        result.transport !== "sse" ||
-        !result.connected ||
-        !result.models ||
-        result.status !== "Codex connected" ||
-        errors.length,
+      ({ result, composerReady, errors }) =>
+        result.transport !== "sse" || !result.connected || !result.models || !composerReady || errors.length,
     )
   )
     process.exitCode = 1;

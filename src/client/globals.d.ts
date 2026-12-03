@@ -5,7 +5,9 @@ declare module "*/terminal-runtime.bundle.js" {
   export const FitAddon: typeof import("@xterm/addon-fit").FitAddon;
 }
 declare module "*/file-preview.bundle.js" {
-  export const createFilePreview: typeof import("./file-preview.js").createFilePreview;
+  export function createFilePreview(
+    options?: import("./contracts/file-preview.js").FilePreviewOptions,
+  ): import("./contracts/file-preview.js").FilePreviewPort;
 }
 declare module "*/document-rich-runtime.bundle.js" {
   export const createRichDocumentEditor: typeof import("./documents/rich-runtime.js").createRichDocumentEditor;
@@ -60,12 +62,6 @@ declare module "*/template-details.bundle.js?retry=1" {
   export const templatePreviewSupported: typeof import("./template-previews/builtins.js").templatePreviewSupported;
 }
 
-declare module "*/settings-pages.bundle.js" {
-  export const settingsPageFactories: typeof import("./settings-pages/runtime.js").settingsPageFactories;
-}
-declare module "*/settings-pages.bundle.js?retry=1" {
-  export const settingsPageFactories: typeof import("./settings-pages/runtime.js").settingsPageFactories;
-}
 declare module "*/knowledge.bundle.js" {
   export const KnowledgePanel: typeof import("./knowledge/controller.js").KnowledgePanel;
   export const KnowledgeRecordView: typeof import("./knowledge/record.js").KnowledgeRecordView;
@@ -81,22 +77,28 @@ declare module "*/creative-assets.bundle.js?retry=1" {
   export const CreativeAssetsPanel: typeof import("./creative/assets-panel.js").CreativeAssetsPanel;
 }
 
-declare module "*/content-workspace.bundle.js" {
-  export const createContentWorkspace: typeof import("./creative/workspaces-runtime.js").createContentWorkspace;
-}
-declare module "*/content-workspace.bundle.js?retry=1" {
-  export const createContentWorkspace: typeof import("./creative/workspaces-runtime.js").createContentWorkspace;
-}
-
 declare module "*/gadget-document.bundle.js" {
-  export const createDocumentComposer: typeof import("../gadget/system/composer/document.js").createDocumentComposer;
+  export const createDocumentComposer: typeof import("./creation/composer/document.js").createDocumentComposer;
 }
 declare module "*/gadget-document.bundle.js?retry=1" {
-  export const createDocumentComposer: typeof import("../gadget/system/composer/document.js").createDocumentComposer;
+  export const createDocumentComposer: typeof import("./creation/composer/document.js").createDocumentComposer;
 }
 declare module "*/gadget-document.bundle.js?retry=2" {
-  export const createDocumentComposer: typeof import("../gadget/system/composer/document.js").createDocumentComposer;
+  export const createDocumentComposer: typeof import("./creation/composer/document.js").createDocumentComposer;
 }
 declare module "*/gadget-document.bundle.js?retry=3" {
-  export const createDocumentComposer: typeof import("../gadget/system/composer/document.js").createDocumentComposer;
+  export const createDocumentComposer: typeof import("./creation/composer/document.js").createDocumentComposer;
 }
+
+declare var __renderAssistantMarkdown: typeof import("./conversation-presentation/markdown.js").renderAssistantMarkdown;
+
+declare var __pandaForceTest: boolean | undefined;
+declare var __pandaForceCheckAuth:
+  ReturnType<typeof import("./auth/session.js").installPandaForceSession>["check"] | undefined;
+
+declare var __pandaForceIdentityKey: string | undefined;
+declare var __pandaForceIdentity: NonNullable<import("./auth/status.js").BrowserAuthStatus["identity"]> | undefined;
+declare var __pandaForceI18n: ReturnType<typeof import("./i18n/browser-runtime.js").getBrowserI18n> | undefined;
+declare var __pandaForceStartupReads: import("./startup/reads.js").StartupReads | undefined;
+declare var __pandaForceWorkspacePreparation:
+  ReturnType<typeof import("./startup/workspace-preparation.js").createWorkspacePreparation> | undefined;

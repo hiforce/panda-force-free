@@ -4,7 +4,7 @@ import { zipSync } from "fflate";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { projectFileApiFixture } from "../support/project-file-api-fixture.js";
-import { PersonalContent } from "../../src/server/creative/personal.js";
+import { PersonalContent } from "../../src/server/application/personal-content.js";
 import { creativeAssetRoutes } from "../../src/server/creative/assets/routes.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import type { Route } from "../../src/server/http/router.js";
@@ -150,10 +150,16 @@ test("authenticated asset APIs isolate personal originals, copy into a project a
       if (Date.now() > deadline) throw Error("Active reads did not reach the barrier");
       await Bun.sleep(10);
     }
-    expect((await f.call("/api/creative-assets/item?project=personal&id=" + id)).status).toBe(429);
+    let settled = false;
+    const queued = f.call("/api/creative-assets/item?project=personal&id=" + id).finally(() => {
+      settled = true;
+    });
+    await Bun.sleep(50);
+    expect(settled).toBe(false);
+    expect(blockedReads).toBe(2);
     hold = null;
     release();
-    expect((await Promise.all(pending)).every((r) => r.status === 200)).toBeTrue();
+    expect((await Promise.all([...pending, queued])).every((r) => r.status === 200)).toBeTrue();
     expect((await f.call("/api/creative-assets/item?project=personal&id=" + id)).status).toBe(200);
     allowed = false;
     await expect(personal.readCreations("alice").read("personal", id)).rejects.toMatchObject({ code: "notFound" });

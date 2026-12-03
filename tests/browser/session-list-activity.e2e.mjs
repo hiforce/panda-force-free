@@ -88,7 +88,9 @@ try {
     api.applyThreadSummaries(window.__activityThreads);
     api.setSidebarOpen(true);
   });
+  await page.locator("#sidebarSessionsTab").click();
   const row = (id) => page.locator(`.thread-item[data-id="${id}"]`);
+  await row("running").waitFor({ state: "visible" });
   assert.equal(await row("running").getAttribute("data-running"), "true");
   assert.equal(await row("running").locator("time").textContent(), "5 min. ago");
   assert.equal(await row("running").locator(".thread-running").isVisible(), true);
@@ -123,7 +125,10 @@ try {
       .catch(() => false),
     false,
   );
-  await page.locator("#sessionGoalPlan > summary").click();
+  if (!(await page.locator("#sessionInspector").isVisible())) await page.locator("#sessionInfoButton").click();
+  const goalPlan = page.locator("#sessionGoalPlan");
+  await goalPlan.waitFor({ state: "visible" });
+  if (!(await goalPlan.evaluate((element) => element.open))) await goalPlan.locator("summary").click();
   await page.locator("#goalStatus .goal-status-toggle").click();
   assert.equal(await page.locator("#goalDialog").isVisible(), true);
   assert.equal(await page.locator("#goalDialogObjective").inputValue(), "Complete the validation");

@@ -1,6 +1,6 @@
 import { normalizeRichBody, richBodyImageIds, type RichDocumentBody } from "../../shared/documents/rich-body.js";
 import { richMarkup } from "../../shared/documents/rich-markup.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 
 /** Reading uses the closed source schema and escaped markup without importing the editing engine. */
 export function richDocumentReader(

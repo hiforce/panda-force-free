@@ -84,7 +84,7 @@ try {
       await page.waitForFunction(() => globalThis.__pandaForceDebug.state.modelLoadStatus === "ready");
       assert.equal(await page.locator("#composerSettingsButton").getAttribute("aria-busy"), "false");
       await page.locator('[data-composer-setting="model"]').click();
-      await page.locator('[name="session-runtime-effort"]').waitFor();
+      await page.locator("#sessionSettingsDialog [data-runtime-effort-slider]").waitFor();
       await page.keyboard.press("Escape");
       assert.equal(await page.locator("#prompt").inputValue(), draft);
       await page.screenshot({ path: `${out}/recovered-${width}.png` });

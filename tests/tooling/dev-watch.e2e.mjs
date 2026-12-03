@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { launchOptions, root } from "../support/browser-runtime.mjs";
 
-const sourcePath = resolve(root, "src/client/app.js");
+const sourcePath = resolve(root, "src/client/composition/app.js");
 const bundlePath = resolve(root, "public/app.bundle.js");
 const sourceTimes = statSync(sourcePath);
 const sourceContent = readFileSync(sourcePath, "utf8");

@@ -22,7 +22,7 @@ try {
         const res =
           data === undefined
             ? await context.request.get(fixture.base + path)
-            : await context.request.post(fixture.base + path, { data });
+            : await context.request.post(fixture.base + path, { data, headers: { Origin: fixture.base } });
         assert.ok(res.ok(), path + ": " + (await res.text()));
         return res.json();
       };
@@ -69,6 +69,9 @@ try {
           () => document.querySelector("#templateLibraryDialog")?.getAttribute("aria-busy") === "false",
         );
       await idle();
+      await page
+        .getByRole("dialog", { name: locale === "zh-CN" ? "发布样式草稿" : "Publishing style drafts" })
+        .waitFor();
       await button("new").click();
       await page.locator("#library-id").fill("example.library-" + width);
       await page.locator("#library-name").fill("Library fixture");
@@ -133,13 +136,73 @@ try {
         await dialog.locator(".library-validation h3").innerText(),
         locale === "zh-CN" ? /校验通过/ : /Validation passed/,
       );
+      await dialog.locator(".template-library-layout").evaluate((layout) => {
+        const scroller = [layout.querySelector("main"), layout, layout.closest("dialog")].find(
+          (element) =>
+            element.scrollHeight > element.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(element).overflowY),
+        );
+        if (!scroller) throw Error("The template library has no scrollable editor");
+        scroller.scrollTop = scroller.scrollHeight;
+      });
+      const toolbar = dialog.locator(".library-editor-actions");
+      const heading = dialog.locator(".library-validation h3");
+      const header = dialog.locator(":scope > header");
+      const before = await heading.boundingBox();
+      const beforeHeader = await header.boundingBox();
+      const beforeToolbar = await toolbar.boundingBox();
+      assert.ok(
+        before &&
+          beforeHeader &&
+          beforeToolbar &&
+          before.y < Math.max(beforeHeader.y + beforeHeader.height, beforeToolbar.y + beforeToolbar.height),
+        "The report starts above the visible actions",
+      );
+      await page.route("**/api/template-library", (route) =>
+        route.fulfill({ status: 503, json: { messageId: "plugins.packageUnavailable" } }),
+      );
+      await button("validate").click();
+      await idle();
+      await page.unroute("**/api/template-library");
+      const reportBox = await heading.boundingBox();
+      const actions = await toolbar.boundingBox();
+      const headerBox = await header.boundingBox();
+      const panel = await dialog.boundingBox();
+      assert.ok(
+        reportBox &&
+          actions &&
+          headerBox &&
+          panel &&
+          reportBox.y >= Math.max(actions.y + actions.height, headerBox.y + headerBox.height) &&
+          reportBox.y + reportBox.height <= panel.y + panel.height,
+        "The validated report is visible below the sticky controls after the list request fails",
+      );
       if (process.env.PANDA_FORCE_TEST_RUN)
         await page.screenshot({ path: `${process.env.PANDA_FORCE_TEST_RUN}/template-library-${width}.png` });
+      await button("review").click();
+      await idle();
+      const obsoleteApproval = await page.locator("#libraryPackageApproval").elementHandle();
+      await page.locator("#libraryPackageAccept").check();
+      await button("validate").click();
+      await idle();
+      await page.locator("#libraryPackageApproval").waitFor({ state: "detached" });
+      let submits = 0;
+      await page.route("**/api/template-library/publish", (route) => {
+        submits++;
+        return route.continue();
+      });
+      const staleApprovalStartedRequest = await obsoleteApproval.evaluate((form) => {
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        return document.querySelector("#templateLibraryDialog").getAttribute("aria-busy") === "true";
+      });
+      await obsoleteApproval.dispose();
+      assert.equal(staleApprovalStartedRequest, false);
       await button("review").click();
       await idle();
       await page.locator("#libraryPackageAccept").check();
       await page.locator('#libraryPackageApproval [type="submit"]').click();
       await idle();
+      assert.equal(submits, 1);
+      await page.unroute("**/api/template-library/publish");
       const first = (await api("/api/template-library/release?id=example.library-" + width + "&version=1.0.0")).release;
       assert.equal(first.definition.archive.license, "MIT");
       assert.equal(first.validation.passed, true);
@@ -154,8 +217,9 @@ try {
       await idle();
       assert.equal(await page.locator("#library-version").inputValue(), "1.0.1");
       await page.locator("#library-name").fill("Unsaved changes retained.");
-      await button("close").click();
-      assert.equal(await page.locator("#libraryDiscard").isVisible(), true);
+      await page.keyboard.press("Escape");
+      await page.locator("#libraryDiscard").waitFor();
+      assert.equal(await dialog.isVisible(), true);
       await button("keep").click();
       assert.equal(await page.locator("#library-name").inputValue(), "Unsaved changes retained.");
       await button("close").click();
@@ -213,6 +277,25 @@ try {
       await page.waitForFunction(
         () => document.querySelector("#documentPackageDialog")?.getAttribute("aria-busy") === "false",
       );
+      const localizedTitles = {
+        en: "Publishing style drafts",
+        "zh-CN": "发布样式草稿",
+        "zh-HK": "發佈樣式草稿",
+        "zh-TW": "發佈樣式草稿",
+      };
+      for (const [region, title] of Object.entries(localizedTitles)) {
+        await page.evaluate((locale) => window.__pandaForceI18n.setPreference(locale), region);
+        await page.locator('[data-package-action="library"]').click();
+        await idle();
+        assert.equal(await page.locator("html").getAttribute("lang"), region);
+        await dialog.getByRole("heading", { name: title, exact: true }).waitFor();
+        assert.equal(await dialog.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false);
+        await button("close").click();
+        await dialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(
+          () => document.querySelector("#documentPackageDialog")?.getAttribute("aria-busy") === "false",
+        );
+      }
       await page.locator('[data-package-action="close"]').click();
       assert.equal(await page.locator("#documentSource").inputValue(), "Host draft survives template maintenance.");
       assert.deepEqual(

@@ -35,8 +35,8 @@ function templateType(value: unknown) {
   templateAssert(/^[a-z][a-z0-9-]*(?:[.][a-z][a-z0-9-]*)+$/.test(type));
   return type;
 }
-export function validatePortableTemplateManifest(value: unknown): PortableTemplateManifest {
-  const input = templateObject(value, [
+export function readPortableTemplateFields(value: unknown) {
+  return templateObject(value, [
     "schemaVersion",
     "kind",
     "id",
@@ -55,6 +55,10 @@ export function validatePortableTemplateManifest(value: unknown): PortableTempla
     "previews",
     "files",
   ]);
+}
+
+export function validatePortableTemplateManifest(value: unknown): PortableTemplateManifest {
+  const input = readPortableTemplateFields(value);
   templateAssert(input.schemaVersion === 1 && input.kind === "panda-force.template");
   const publisher = templateObject(input.publisher, ["name", "homepage"]),
     license = templateObject(input.license, ["expression", "file"]),

@@ -2,7 +2,7 @@ import { readDatabaseRecovery } from "./recovery.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DatabaseOverview } from "../../shared/database/contracts.js";
 import { databaseRequest } from "./api.js";
-import { localizeText } from "../i18n.js";
+import { localizeText } from "../i18n/index.js";
 /** The server owns installation choice state. Browser visits never infer whether setup is required. */
 export async function initializeDatabaseSetup(t: Translate) {
   let overview: DatabaseOverview;

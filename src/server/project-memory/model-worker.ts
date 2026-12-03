@@ -1,7 +1,8 @@
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 import type { MemoryModelReview } from "../../shared/project-memory/contracts.js";
-import type { HarnessHistory, HarnessMetadata, HarnessMetadataTransaction, HarnessRecord } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { ConversationHistory } from "../conversation-history/ports.js";
+import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import { digest, modelJobKind, type MemoryConversation, type MemoryJob } from "./records.js";
 import { modelDeadlineMs, modelExcerpt, type ModelReviewPort } from "./model-review.js";
 
@@ -13,22 +14,22 @@ const reviewRetentionMs = 7 * dayMs;
 const dailyCalls = 32;
 const dailyTokenBudget = 120_000;
 type Budget = { calls: number; tokens: number };
-type Reader = Pick<HarnessMetadataTransaction, "get" | "list">;
+type Reader = Pick<RecordTransaction, "get" | "list">;
 type ReviewResult = Awaited<ReturnType<ModelReviewPort["review"]>>;
 type Ports = {
-  metadata: HarnessMetadata;
-  history: HarnessHistory;
+  metadata: RecordStore;
+  history: ConversationHistory;
   models: ModelReviewPort;
   now(): number;
   reader: Reader;
-  claim(row: HarnessRecord): Promise<HarnessRecord | null>;
+  claim(row: StoredRecord): Promise<StoredRecord | null>;
   authorize(
     job: MemoryJob,
     reader: Reader,
   ): Promise<{ conversation: MemoryConversation; selection: RuntimeSelection } | null>;
 };
 
-async function expire(metadata: HarnessMetadata, now: number) {
+async function expire(metadata: RecordStore, now: number) {
   for (const kind of [modelReviewKind, budgetKind, slotKind]) {
     const expired = await metadata.list(kind, undefined, { limit: 16, oldestFirst: true, updatedThrough: now });
     if (!expired.length) continue;
@@ -41,7 +42,7 @@ async function expire(metadata: HarnessMetadata, now: number) {
   }
 }
 
-async function excerpt(history: HarnessHistory, job: MemoryJob, conversation: MemoryConversation) {
+async function excerpt(history: ConversationHistory, job: MemoryJob, conversation: MemoryConversation) {
   const page = await history.window(job.owner, job.conversationId, conversation.historyBytes, {
     beforeBytes: job.throughBytes,
     maxBytes: 1024 * 1024 + 1,

@@ -1,6 +1,7 @@
 import { mysqlOwnershipVisible } from "../ownership/sql-policy.js";
 import { documentKeyHash } from "../mysql-session.js";
 import type { MySQLDocumentSession } from "../mysql-session.js";
+import type { MySQLProjectLibraryRepository } from "../mysql-library-repository.js";
 import type { DocumentRecord } from "../../../shared/documents/contracts.js";
 import type {
   DocumentTreePlacement,
@@ -9,6 +10,7 @@ import type {
 } from "../../../shared/documents/navigation.js";
 import { validateDocumentTree } from "../../../shared/documents/navigation.js";
 import { DocumentError } from "../errors.js";
+import { decodeNavigationReceipt } from "./validation.js";
 import { MySQLDocumentOwnershipRepository } from "../ownership/mysql-repository.js";
 import { assertOwnershipVisible } from "../ownership/record.js";
 export interface DocumentTreeRow extends DocumentTreePlacement {
@@ -20,9 +22,15 @@ export interface DocumentTreeTombstone extends DocumentTreePlacement {
 }
 /** This repository owns navigation metadata only. It never reads or rewrites source/revision bodies. */
 export class MySQLDocumentNavigationRepository {
-  constructor(private db: MySQLDocumentSession) {}
+  constructor(
+    private db: MySQLDocumentSession,
+    private libraries: Pick<MySQLProjectLibraryRepository, "reconcileTransaction">,
+  ) {}
   transaction<T>(work: () => T | Promise<T>): Promise<T> {
     return this.db.transaction(work);
+  }
+  reconcileTransaction<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    return this.libraries.reconcileTransaction(projectId, work);
   }
   async version(spaceId: string): Promise<number | null> {
     return (
@@ -34,7 +42,7 @@ export class MySQLDocumentNavigationRepository {
     );
   }
   async initialize(spaceId: string, placements: DocumentTreePlacement[]) {
-    return await this.transaction(async () => {
+    return await this.db.spaceTransaction(spaceId, async () => {
       if ((await this.version(spaceId)) !== null) return false;
       validateDocumentTree(placements);
       await this.db.run("INSERT INTO panda_force_document_tree_versions VALUES(?,?)", [
@@ -105,7 +113,7 @@ export class MySQLDocumentNavigationRepository {
       throw new DocumentError("navigationConflict", 409);
   }
   async replace(spaceId: string, placements: DocumentTreePlacement[]) {
-    await this.transaction(async () => {
+    await this.db.spaceTransaction(spaceId, async () => {
       validateDocumentTree(placements);
       const current = new Map(
         (
@@ -146,29 +154,7 @@ export class MySQLDocumentNavigationRepository {
   async receipt(spaceId: string, owner: string, id: string, request: string): Promise<DocumentTreeReceipt | null> {
     const row = await this.operationRecord(spaceId, owner, id, request);
     if (!row) return null;
-    // Legacy metadata proves identity only; it cannot reconstruct a complete application receipt.
-    if (!row.result) throw new DocumentError("navigationConflict", 409);
-    try {
-      const receipt = JSON.parse(row.result) as DocumentTreeReceipt;
-      if (
-        !receipt ||
-        receipt.id !== id ||
-        receipt.documentId !== row.documentId ||
-        !Array.isArray(receipt.affectedDocumentIds) ||
-        !receipt.affectedDocumentIds.length ||
-        receipt.affectedDocumentIds.length > 5000 ||
-        receipt.affectedDocumentIds.some((value) => typeof value !== "string" || !value || value.length > 128) ||
-        new Set(receipt.affectedDocumentIds).size !== receipt.affectedDocumentIds.length ||
-        !receipt.affectedDocumentIds.includes(row.documentId) ||
-        !Number.isSafeInteger(receipt.treeVersion) ||
-        receipt.treeVersion < 0 ||
-        typeof receipt.restoredToRoot !== "boolean"
-      )
-        throw new Error("Invalid navigation receipt");
-      return receipt;
-    } catch {
-      throw new DocumentError("sourceUnavailable", 503);
-    }
+    return decodeNavigationReceipt(id, row.documentId, row.result);
   }
   async recordOperation(
     spaceId: string,

@@ -1,12 +1,49 @@
-import { confirmAction } from "../confirmation-dialog.js";
-import { storage, STORAGE_KEYS } from "../storage.js";
+import { isRecord } from "../../shared/records.js";
+import { confirmAction } from "../ui/confirmation-dialog.js";
+import { storage, STORAGE_KEYS } from "../core/storage.js";
 import { creationApiFor, CreationApiError } from "./api.js";
 import type { ActivityTask } from "./activity-model.js";
 
 type Scope = ActivityTask["scope"];
-interface PendingClear {
-  requests: { scope: Scope; id: string; taskId?: string; before?: number; done?: boolean; failed?: boolean }[];
+interface PendingClearRequest {
+  scope: Scope;
+  id: string;
+  taskId?: string;
+  before?: number;
+  done?: boolean;
+  failed?: boolean;
 }
+interface PendingClear {
+  requests: PendingClearRequest[];
+}
+
+function pendingClear(value: unknown): PendingClear | null {
+  if (!isRecord(value) || !Array.isArray(value.requests) || !value.requests.length || value.requests.length > 2)
+    return null;
+  const requests: PendingClearRequest[] = [];
+  for (const entry of value.requests as unknown[]) {
+    if (!isRecord(entry)) return null;
+    const { scope, id, taskId, before, done, failed } = entry;
+    if (
+      (scope !== "application" && scope !== "personal") ||
+      typeof id !== "string" ||
+      !/^[a-f0-9-]{36}$/.test(id) ||
+      (taskId !== undefined && typeof taskId !== "string") ||
+      (before !== undefined && (typeof before !== "number" || !Number.isSafeInteger(before) || before < 0))
+    )
+      return null;
+    requests.push({
+      scope,
+      id,
+      ...(taskId === undefined ? {} : { taskId }),
+      ...(before === undefined ? {} : { before }),
+      ...(done === undefined ? {} : { done: Boolean(done) }),
+      ...(failed === undefined ? {} : { failed: Boolean(failed) }),
+    });
+  }
+  return { requests };
+}
+
 /** A frozen clear request can be resumed after a lost acknowledgement without clearing later work. */
 export class CreationHistoryControl {
   private pending: PendingClear | null;
@@ -21,22 +58,7 @@ export class CreationHistoryControl {
     private readonly boundary: () => number,
   ) {
     this.key = STORAGE_KEYS.creationSnapshotFor(identity, "history-clear");
-    const saved = storage.getSessionJson(this.key, null);
-    this.pending =
-      saved &&
-      Array.isArray(saved.requests) &&
-      saved.requests.length > 0 &&
-      saved.requests.length <= 2 &&
-      saved.requests.every(
-        (r: any) =>
-          ["application", "personal"].includes(r.scope) &&
-          typeof r.id === "string" &&
-          /^[a-f0-9-]{36}$/.test(r.id) &&
-          (r.taskId === undefined || typeof r.taskId === "string") &&
-          (r.before === undefined || (Number.isSafeInteger(r.before) && r.before >= 0)),
-      )
-        ? saved
-        : null;
+    this.pending = pendingClear(storage.getSessionJson(this.key, null));
     if (this.pending) this.feedback = "clearHistoryUncertain";
   }
   get blocked() {

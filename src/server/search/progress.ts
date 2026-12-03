@@ -1,4 +1,5 @@
-export type IndexBuildProgress = (completed: number, total: number) => void;
+import type { IndexBuildProgress } from "../text-index/contracts.js";
+export type { IndexBuildProgress } from "../text-index/contracts.js";
 /** Bound provider notifications and durable metadata writes while always publishing first and final counts. */
 export function indexBuildProgress(report?: IndexBuildProgress): IndexBuildProgress {
   let previous = -Infinity;

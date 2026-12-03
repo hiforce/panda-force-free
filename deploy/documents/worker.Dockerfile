@@ -10,7 +10,10 @@ RUN bun install --frozen-lockfile --ignore-scripts
 FROM dependencies AS build
 WORKDIR /source
 COPY src/shared/builds ./src/shared/builds
+COPY src/shared/build-protocol ./src/shared/build-protocol
+COPY src/shared/build-theme-integration ./src/shared/build-theme-integration
 COPY src/shared/plugins ./src/shared/plugins
+COPY src/shared/publication-protocol ./src/shared/publication-protocol
 COPY src/shared/packages ./src/shared/packages
 COPY src/shared/sites ./src/shared/sites
 COPY src/shared/presentation/template-snapshot.ts ./src/shared/presentation/template-snapshot.ts

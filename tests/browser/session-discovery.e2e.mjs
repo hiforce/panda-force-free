@@ -83,7 +83,7 @@ try {
     await globalThis.__pandaForceI18n.setPreference("zh-CN");
   });
   assert.equal(await unassigned.locator('[data-session-browse-view="folders"]').textContent(), "目录");
-  assert.equal(await page.locator("#accountName").textContent(), "设置");
+  assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
   await page.locator("#sidebar").screenshot({ path: ".artifacts/sidebar-design/folders-zh.png" });
   await page.evaluate(async () => {
     await globalThis.__pandaForceI18n.setPreference("en");
@@ -96,7 +96,7 @@ try {
   await page.locator("#projectCodeInput").fill("discovery");
   await page.locator('#projectForm [type="submit"]').click();
   await page.locator("#projectDialog").waitFor({ state: "hidden" });
-  await page.locator('[data-route$="tab=sessions"]').click();
+  await page.locator('a[href$="tab=sessions"]:visible').first().click();
   await page.locator('[data-wb="project-link"]').click();
   await page.locator("#associationDirectory").waitFor({ state: "visible" });
   await page.waitForFunction(() => !document.querySelector("#associationDirectory").disabled);
@@ -119,6 +119,8 @@ try {
   assert.equal(await page.locator('#projectSessionResults .wb-task-row[data-id="old-beta"]').count(), 1);
   await page.locator("#projectSessionDirectory").selectOption(fixture.alpha);
   assert.equal(await page.locator('#projectSessionResults .wb-task-row[data-id="historic-139"]').count(), 1);
+  await page.locator("#workspaceNavigationToggle").click();
+  await page.locator("#sidebarSessionsTab").click();
   await unassigned.locator(`[data-session-directory="${fixture.alpha}"]`).click();
   const alphaCount = unassigned.locator(`[data-session-directory="${fixture.alpha}"] small`);
   const countBefore = Number(await alphaCount.innerText());
@@ -153,8 +155,9 @@ try {
   });
   assert.equal(linked.status(), 200);
   await page.reload();
-  await page.locator("#sidebarSessionsTab").click();
   await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
+  await page.locator("#workspaceNavigationToggle").click();
+  await page.locator("#sidebarSessionsTab").click();
   if ((await unassigned.locator(".sidebar-project-row").getAttribute("aria-expanded")) !== "true")
     await unassigned.locator(".sidebar-project-row").click();
   await unassigned.locator('[data-session-browse-view="recent"]').click();

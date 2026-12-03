@@ -12,5 +12,7 @@ export interface VariantContents {
 /** Preserve the established variant digest without making its storage location part of identity. */
 export const encodeVariantContent = ({ variant, ir }: VariantContent) =>
   JSON.stringify(variant) + "\n" + JSON.stringify(ir);
-export const variantContentDigest = (content: VariantContent) =>
-  createHash("sha256").update(encodeVariantContent(content)).digest("hex");
+export const publicationDigest = (text: string) => createHash("sha256").update(text).digest("hex");
+export const publicationSummaryDigest = (summary: string, documentId: string, revisionId: string, projectId?: string) =>
+  publicationDigest(JSON.stringify([projectId ?? null, documentId, revisionId, summary]));
+export const variantContentDigest = (content: VariantContent) => publicationDigest(encodeVariantContent(content));

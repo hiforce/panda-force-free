@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { createMySQLDocumentFeature } from "../../src/server/documents/mysql-feature.js";
 import { createRouter } from "../../src/server/http/router.js";
+import { richDocumentFromMarkdown, richDocumentInput } from "../../src/server/documents/rich-codec.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
@@ -31,9 +32,8 @@ for (const backend of ["sqlite", "mysql"] as const)
           if (!permitted || project !== "project") throw new DocumentError("notFound", 404);
         },
       };
-      const feature = mysql
-        ? createMySQLDocumentFeature({ ...options, sql: mysql.sql })
-        : createDocumentFeature(options);
+      const native = mysql ? createMySQLDocumentFeature({ ...options, sql: mysql.sql }) : null;
+      const feature = native ?? createDocumentFeature(options);
       const keys = feature.routes.flatMap((route) =>
         (Array.isArray(route.method) ? route.method : [route.method]).map((method) => `${route.path}:${method}`),
       );
@@ -65,14 +65,18 @@ for (const backend of ["sqlite", "mysql"] as const)
         return response.json();
       };
       try {
-        const { space } = await json("/api/document-spaces", {
+        const spaceInput = {
           projectId: "project",
           code: "guide",
           name: "Guide",
           engine: "markdown",
           sourceMode: "managed",
           locale: "en",
-        });
+        };
+        const { space } = await json("/api/document-spaces", spaceInput);
+        const managedRoot = join(root, "state", "data", "spaces");
+        expect((await request("/api/document-spaces", spaceInput)).status).toBe(409);
+        expect(readdirSync(managedRoot)).toEqual([space.id]);
         expect((await json("/api/document-spaces?project=project")).spaces.map((s: { id: string }) => s.id)).toEqual([
           space.id,
         ]);
@@ -126,6 +130,58 @@ for (const backend of ["sqlite", "mysql"] as const)
         expect(content.headers.get("content-security-policy")).toBe("default-src 'none'");
         expect(content.headers.get("content-disposition")).toBe("inline; filename*=UTF-8''" + encodeURIComponent(name));
         expect(createHash("sha256").update(bytes).digest("hex")).toBe(asset.digest);
+        const path = `/api/documents/detail?id=${id}`;
+        const draft = richDocumentInput(richDocumentFromMarkdown("## A durable section\n\nKeep these words."));
+        const binding = {
+          source: "diagram.png",
+          sourcePath: "guide/diagram.png",
+          assetId: asset.id,
+          digest: asset.digest,
+        };
+        const rich = await feature.service.documents.save(
+          id,
+          2,
+          { title: "Historical title", locale: "en", ...draft },
+          undefined,
+          [binding],
+        );
+        const richVersion = rich.document.revision;
+        const renamed = await feature.service.renameDocument(id, "Renamed guide", richVersion);
+        expect(renamed.revision).toMatchObject({
+          title: "Renamed guide",
+          body: draft.body,
+          content: draft.content,
+          resources: [binding],
+        });
+        expect((await feature.service.renameDocument(id, "Renamed guide", renamed.document.revision)).revision.id).toBe(
+          renamed.revision.id,
+        );
+        await expect(
+          Promise.resolve().then(() => feature.service.renameDocument(id, "Renamed guide", richVersion)),
+        ).rejects.toMatchObject({ code: "conflict", status: 409 });
+
+        const later = await feature.service.documents.save(
+          id,
+          renamed.document.revision,
+          { title: "Newer", locale: "en", ...richDocumentInput(richDocumentFromMarkdown("A replacement section.")) },
+          undefined,
+          [],
+        );
+        const restore = {
+          title: rich.revision.title,
+          locale: rich.revision.locale,
+          content: rich.revision.content,
+          restoreRevisionId: rich.revision.id,
+          revision: later.document.revision,
+        };
+        expect((await request(path, { ...restore, content: "Unexpected replacement" }, "PUT")).status).toBe(400);
+        const restored = await json(path, restore, "PUT");
+        expect(restored).toMatchObject({
+          engine: "markdown",
+          sourceMode: "managed",
+          revision: { title: rich.revision.title, body: draft.body, content: draft.content, resources: [binding] },
+        });
+        expect(restored.document.revision).toBe(later.document.revision + 1);
         const badMethod = await request(`/api/documents/detail?id=${id}`, undefined, "DELETE");
         expect(badMethod.status).toBe(405);
         expect(badMethod.headers.get("allow")).toBe("GET, PUT");
@@ -135,6 +191,48 @@ for (const backend of ["sqlite", "mysql"] as const)
           body: "{}",
         });
         expect(foreign.status).toBe(403);
+        if (native) {
+          const rooms = native.service.spaces;
+          const originalCreate = rooms.create;
+          let committedId: string | undefined;
+          rooms.create = async (input, root, id) => {
+            const committed = await originalCreate.call(rooms, input, root, id);
+            committedId = committed.id;
+            throw new Error("The native write committed but its receipt was lost");
+          };
+          try {
+            expect((await request("/api/document-spaces", { ...spaceInput, code: "receipt-lost" })).status).toBe(503);
+          } finally {
+            rooms.create = originalCreate;
+          }
+          if (!committedId) throw new Error("No native commit was observed");
+          const committed = await rooms.get(committedId);
+          expect(committed.sourceRoot).toBe(join(managedRoot, committed.id, "source"));
+          expect(existsSync(committed.sourceRoot)).toBe(true);
+          const createdRoots = readdirSync(managedRoot);
+          expect((await request("/api/document-spaces", { ...spaceInput, code: "receipt-lost" })).status).toBe(409);
+          expect(readdirSync(managedRoot)).toEqual(createdRoots);
+          expect(existsSync(committed.sourceRoot)).toBe(true);
+
+          const libraries = native.storage.library;
+          const originalEnsure = libraries.ensure;
+          let libraryId: string | undefined;
+          libraries.ensure = async (project, locale, id, source) => {
+            const library = await originalEnsure.call(libraries, project, locale, id, source);
+            libraryId = library.id;
+            throw new Error("The project library committed but its receipt was lost");
+          };
+          try {
+            await expect(native.library.ensure("project", "en")).rejects.toThrow("receipt was lost");
+          } finally {
+            libraries.ensure = originalEnsure;
+          }
+          if (!libraryId) throw new Error("No native library commit was observed");
+          const library = await native.library.ensure("project", "en");
+          expect(library.id).toBe(libraryId);
+          expect(existsSync(library.sourceRoot)).toBe(true);
+          expect(readdirSync(managedRoot).sort()).toEqual([...createdRoots, libraryId].sort());
+        }
         permitted = false;
         expect((await request(`/api/documents/detail?id=${id}`)).status).toBe(404);
         expect((await request(`/api/documents/revisions?id=${id}&revision=${first.revision.id}`)).status).toBe(404);

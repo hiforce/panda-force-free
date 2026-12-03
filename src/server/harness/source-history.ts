@@ -1,7 +1,7 @@
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 import { isRecord } from "../../shared/records.js";
-import type { SessionHistory } from "../engines/runtime-contract.js";
+import type { SessionHistory } from "../conversation-history/ports.js";
 import type { HarnessImportedMessage, HarnessSourcePage } from "./ports.js";
 /** Only visible user/assistant text crosses this legacy boundary. Older source history stays paged in its original store. */
 export async function readHarnessSourcePage(

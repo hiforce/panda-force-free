@@ -1,5 +1,5 @@
 import type { SecretEnvelope } from "../credentials/ports.js";
-import type { OAuthAttempt, OAuthAttemptTarget } from "./attempts.js";
+import type { OAuthAttempt, OAuthAttemptTarget } from "./attempt-policy.js";
 import type { OAuthAccount, OAuthProvider, OAuthTokens } from "./ports.js";
 
 /** The composition root supplies project authorization and compare-and-swap account persistence. */

@@ -1,6 +1,10 @@
-/** Shared validation for terminal resize control frames. */
+// @ts-check
+
+import { isRecord } from "../../shared/records.js";
+
+/** Shared validation for terminal resize control frames. @param {unknown} message */
 export function normalizeTerminalResize(message) {
-  if (!message || message.type !== "resize") return null;
+  if (!isRecord(message) || message.type !== "resize") return null;
   const cols = Number(message.cols);
   const rows = Number(message.rows);
   if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 20 || cols > 500 || rows < 5 || rows > 200)
@@ -36,6 +40,7 @@ const names = new Set([
  * @returns {Record<string, string>}
  */
 export function terminalEnvironment(source = process.env) {
+  /** @type {Record<string, string>} */
   const result = { TERM: "xterm-256color", COLORTERM: "truecolor" };
   for (const name of names) if (typeof source[name] === "string") result[name] = source[name];
   return result;

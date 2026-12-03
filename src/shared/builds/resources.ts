@@ -1,3 +1,4 @@
+import type { NormalizeTrustedBuildTheme } from "../build-protocol/theme.js";
 import type { BuildInput } from "./contracts.js";
 import { buildInput, BuildError } from "./validation.js";
 import { nativeThemeDefinition, type NativeThemeDefinition } from "./native-theme.js";
@@ -35,9 +36,14 @@ export class ResourceBuildRequest {
   get engine() {
     return this.descriptor.input.engine;
   }
-  static async create(value: unknown, themeValue: unknown, tree: ImmutableSourceTree): Promise<ResourceBuildRequest> {
+  static async create(
+    value: unknown,
+    themeValue: unknown,
+    tree: ImmutableSourceTree,
+    normalizeTrusted?: NormalizeTrustedBuildTheme,
+  ): Promise<ResourceBuildRequest> {
     try {
-      const input = buildInput(value),
+      const input = buildInput(value, normalizeTrusted),
         theme = nativeThemeDefinition(themeValue, input.engine);
       if (input.theme || !(tree instanceof ImmutableSourceTree) || !tree.files.length)
         throw new BuildError("invalidNativeTheme");

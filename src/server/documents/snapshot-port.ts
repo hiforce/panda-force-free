@@ -21,6 +21,11 @@ export interface DocumentSpaceSnapshot {
   space: DocumentSpace;
   documents: SpaceDocumentSelection[];
 }
+export interface SpaceSnapshotLimits {
+  documents: number;
+  bytes: number;
+}
+
 export interface ProjectDocumentSpaceSnapshot extends DocumentSpaceSnapshot {
   projectId: string;
   commit: string;
@@ -31,7 +36,7 @@ export interface ProjectDocumentSnapshots {
     projectId: string,
     spaceId: string,
     locale: string,
-    limits: { documents: number; bytes: number },
+    limits: SpaceSnapshotLimits,
     expectedSpaceVersion?: number,
   ): Promise<ProjectDocumentSpaceSnapshot>;
 }

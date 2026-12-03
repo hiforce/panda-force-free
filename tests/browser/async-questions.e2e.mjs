@@ -276,6 +276,29 @@ try {
   );
   assert.equal(await nativeCard.count(), 1);
   assert.equal(await nativeCard.getAttribute("data-status"), "earlier");
+  appendFileSync(
+    join(fixture.dir, "sessions", "questionnaire.jsonl"),
+    [
+      { type: "event_msg", payload: { type: "task_started", turn_id: "questions" } },
+      {
+        type: "response_item",
+        payload: {
+          type: "function_call",
+          name: "request_user_input_async",
+          arguments: JSON.stringify({ questions: [{ title: "Restore the legacy question?" }] }),
+        },
+      },
+      { type: "event_msg", payload: { type: "task_complete", turn_id: "questions" } },
+    ]
+      .map((event) => JSON.stringify(event))
+      .join("\n") + "\n",
+  );
+  await page.reload();
+  await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
+  const legacyCard = page.locator("[data-async-question-card]").filter({ hasText: "Restore the legacy question?" });
+  await legacyCard.waitFor();
+  if ((await legacyCard.getAttribute("open")) === null) await legacyCard.locator("summary").tap();
+  await legacyCard.getByText("Restore the legacy question?").waitFor();
   await checkInteractiveHistory(page, context, browser.browserType().name());
   assert.deepEqual(errors, []);
   console.log(
@@ -291,6 +314,7 @@ try {
       replyCollapsesHistory: true,
       noReplayReopening: true,
       structuredNativeQuestions: true,
+      legacyQuestionsWithoutIdentity: true,
       ordinaryReplyRetiresQuestion: true,
       noFalseFinalAnswerOrDuplicateDivider: true,
       mobile: true,

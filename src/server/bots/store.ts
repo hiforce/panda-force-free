@@ -6,29 +6,19 @@ import { SQLiteBotWorkspaceStorage } from "./workspace/sqlite.js";
 import { retryFailedSQLiteBots } from "./sqlite-recovery.js";
 
 import { changeBotTaskLifecycle } from "./task-lifecycle.js";
+import { SQLiteBotExecution } from "./sqlite-execution.js";
 import { taskStateExpression } from "./queue-query.js";
 import { deleteSQLiteBots } from "./sqlite-deletion.js";
 import { botTaskData } from "./task-record.js";
-import { applyBotReview, botTaskActions, botTaskAction, botHasCallbackDecision } from "../../shared/bots/actions.js";
-import { botTaskView, botCallbackStatus } from "../../shared/bots/task-state.js";
-import { stableJson } from "../../shared/stable-json.js";
+import { assertBotTaskCallbackHosts, botTaskFingerprint, newQueuedBotTask, replayBotTask } from "./task-submission.js";
+import { botTaskView } from "../../shared/bots/task-state.js";
 import { Database } from "bun:sqlite";
-import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, lstatSync } from "node:fs";
 import { dirname } from "node:path";
-import {
-  BotError,
-  botText,
-  botTaskInput,
-  type BotConfig,
-  type BotTask,
-  type BotTaskInput,
-  type BotReviewAnswer,
-} from "../../shared/bots/contracts.js";
+import { BotError, botText, botTaskInput, type BotConfig, type BotTaskInput } from "../../shared/bots/contracts.js";
 import { BotAvatars } from "./avatars.js";
 
 type Row = { data: string };
-const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 export class BotStore {
   readonly db: Database;
   readonly avatars: BotAvatars;
@@ -37,6 +27,7 @@ export class BotStore {
   private readonly profiles: SQLiteBotProfiles;
   private readonly credentials: SQLiteBotKeys;
   private readonly queries: SQLiteBotQueries;
+  private readonly execution: SQLiteBotExecution;
 
   constructor(path: string) {
     if (path !== ":memory:") {
@@ -86,6 +77,9 @@ export class BotStore {
     this.profiles = new SQLiteBotProfiles(this.db, this.avatars, this.sessions);
     this.credentials = new SQLiteBotKeys(this.db, this.profiles);
     this.queries = new SQLiteBotQueries(this.db);
+    this.execution = new SQLiteBotExecution(this.db, this.profiles, this.queries, (id, kind, detail) =>
+      this.event(id, kind, detail),
+    );
     this.workspace = new SQLiteBotWorkspaceStorage(this.db);
     this.db.exec(
       `CREATE INDEX IF NOT EXISTS bot_tasks_owner_live_state_v2 ON bot_tasks(owner,(${taskStateExpression})) WHERE status!='deleted';`,
@@ -111,20 +105,14 @@ export class BotStore {
     return this.db
       .transaction(() => {
         const current = this.bot(bot.owner, bot.id);
-        for (const action of botTaskActions({ input }))
-          if (action.callback && !current.callbackHosts.includes(new URL(action.callback.url).hostname))
-            throw new BotError("callbackHostDenied", 403);
-        const fingerprint = digest(stableJson(input));
+        assertBotTaskCallbackHosts(input, current.callbackHosts);
+        const fingerprint = botTaskFingerprint(input);
         const previous = this.db
           .query<Row & { fingerprint: string; status: string }, [string, string, string]>(
             "SELECT data,fingerprint,status FROM bot_tasks WHERE owner=? AND botId=? AND idem=?",
           )
           .get(bot.owner, bot.id, idem);
-        if (previous) {
-          if (previous.status === "deleted") throw new BotError("taskDeleted", 409);
-          if (previous.fingerprint !== fingerprint) throw new BotError("idempotencyConflict", 409);
-          return { task: botTaskView(JSON.parse(previous.data) as BotTask), duplicate: true };
-        }
+        if (previous) return replayBotTask(previous, fingerprint);
         if (current.acceptingTasks === false) throw new BotError("botDisabled", 409);
         const n = this.db
           .query<{ n: number }, [string]>(
@@ -132,21 +120,7 @@ export class BotStore {
           )
           .get(bot.owner)!.n;
         if (n >= 1000) throw new BotError("queueFull", 429);
-        const task: BotTask = {
-          id: randomUUID(),
-          owner: bot.owner,
-          botId: bot.id,
-          externalTaskId: input.externalTaskId,
-          ...(input.title ? { title: input.title } : {}),
-          status: "queued",
-          input,
-          decision: null,
-          reason: null,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          sessionId: null,
-          runId: null,
-        };
+        const task = newQueuedBotTask(bot, input);
         this.db
           .query("INSERT INTO bot_tasks VALUES(?,?,?,?,?,?,NULL,NULL,?)")
           .run(task.id, task.owner, task.botId, idem, fingerprint, task.status, botTaskData(task));
@@ -183,106 +157,12 @@ export class BotStore {
     return deleteSQLiteBots(this.db, owner, value, botId);
   }
   events = (...args: Parameters<SQLiteBotQueries["events"]>) => this.queries.events(...args);
-  claim(excludedBots: readonly string[] = []): { task: BotTask; bot: BotConfig; lease: string } | null {
-    return this.db
-      .transaction(() => {
-        const now = Date.now();
-        const expired = this.db
-          .query<Row & { lease: string }, [number]>(
-            "SELECT data,lease FROM bot_tasks WHERE status='running' AND leaseUntil<?",
-          )
-          .all(now);
-        for (const r of expired) {
-          const t: BotTask = JSON.parse(r.data);
-          t.status = botHasCallbackDecision(t) ? "callback_unknown" : "review";
-          t.reason = t.reason ?? "Execution interrupted; manual review required";
-          if (t.status === "review") t.failure = "execution";
-          t.updatedAt = now;
-          this.db
-            .query("UPDATE bot_tasks SET status=?,lease=NULL,leaseUntil=NULL,data=? WHERE id=?")
-            .run(t.status, botTaskData(t), t.id);
-          this.event(t.id, "recovered", t.status);
-        }
-        const row = this.db
-          .query<Row, (string | number)[]>(
-            `SELECT t.data FROM bots b JOIN bot_tasks t ON t.rowid=CASE WHEN json_extract(b.data,'$.active')=1 THEN
-             (SELECT q.rowid FROM bot_tasks q WHERE q.status='queued' AND q.botId=b.id AND q.owner=b.owner ORDER BY q.rowid LIMIT 1)
-             ELSE (SELECT q.rowid FROM bot_tasks q WHERE q.status='queued' AND q.botId=b.id AND q.owner=b.owner AND json_extract(q.data,'$.decision') IS NOT NULL AND json_extract(q.data,'$.decision')!='review' ORDER BY q.rowid LIMIT 1) END
-           WHERE NOT EXISTS(SELECT 1 FROM bot_tasks r WHERE r.status='running' AND r.botId=b.id)
-           ${excludedBots.length ? `AND b.id NOT IN (${excludedBots.map(() => "?").join(",")})` : ""}
-           AND (COALESCE(json_extract(b.data,'$.executionRetryAt'),0)<=? OR (json_extract(t.data,'$.decision') IS NOT NULL AND json_extract(t.data,'$.decision')!='review'))
-           ORDER BY t.rowid LIMIT 1`,
-          )
-          .get(...excludedBots, now);
-        if (row) {
-          const task: BotTask = JSON.parse(row.data),
-            bot = this.bot(task.owner, task.botId),
-            lease = randomUUID();
-          task.status = "running";
-          task.updatedAt = now;
-          this.db
-            .query("UPDATE bot_tasks SET status='running',lease=?,leaseUntil=?,data=? WHERE id=?")
-            .run(lease, now + 30000, botTaskData(task), task.id);
-          this.event(task.id, "running", "Processing started");
-          return { task, bot, lease };
-        }
-        return null;
-      })
-      .immediate();
-  }
-  heartbeat(id: string, lease: string) {
-    return (
-      this.db
-        .query("UPDATE bot_tasks SET leaseUntil=? WHERE id=? AND lease=? AND status='running' AND leaseUntil>=?")
-        .run(Date.now() + 30000, id, lease, Date.now()).changes === 1
-    );
-  }
-  deferExecution(task: BotTask, lease: string) {
-    return this.db
-      .transaction(() => {
-        if (!this.heartbeat(task.id, lease)) throw new BotError("leaseLost", 409);
-        const current = this.task(task.owner, task.id);
-        if (current.botId !== task.botId) throw new BotError("leaseLost", 409);
-        const bot = this.bot(task.owner, task.botId);
-        bot.executionRetryAt = Date.now() + 300000;
-        this.profiles.saveBot(bot);
-        task.status = "queued";
-        task.decision = null;
-        task.reason = "modelRateLimited";
-        delete task.failure;
-        this.update(task, lease, true);
-        this.event(task.id, "execution_deferred", "modelRateLimited");
-      })
-      .immediate();
-  }
-  update(task: BotTask, lease: string, final = false) {
-    task.updatedAt = Date.now();
-    task.callbackStatus = botCallbackStatus(task);
-    const result = this.db
-      .query(
-        "UPDATE bot_tasks SET data=?,status=?,lease=CASE WHEN ? THEN NULL ELSE lease END,leaseUntil=CASE WHEN ? THEN NULL ELSE leaseUntil END WHERE id=? AND lease=? AND leaseUntil>=?",
-      )
-      .run(botTaskData(task), task.status, final ? 1 : 0, final ? 1 : 0, task.id, lease, Date.now());
-    if (result.changes !== 1) throw new BotError("leaseLost", 409);
-  }
-  review(owner: string, id: string, answer: BotReviewAnswer | string) {
-    return this.db
-      .transaction(() => {
-        const task = this.task(owner, id);
-        const result = applyBotReview(task, answer);
-        if (result.duplicate) return botTaskView(task);
-        const callback = botTaskAction(task, task.decision)?.callback;
-        if (callback) {
-          if (!this.bot(owner, task.botId).callbackHosts.includes(new URL(callback.url).hostname))
-            throw new BotError("callbackHostDenied", 403);
-        }
-        task.updatedAt = Date.now();
-        this.db.query("UPDATE bot_tasks SET data=?,status=? WHERE id=?").run(botTaskData(task), task.status, id);
-        this.event(id, "manual", result.detail);
-        return botTaskView(task);
-      })
-      .immediate();
-  }
+  claim = (...args: Parameters<SQLiteBotExecution["claim"]>) => this.execution.claim(...args);
+  heartbeat = (...args: Parameters<SQLiteBotExecution["heartbeat"]>) => this.execution.heartbeat(...args);
+  deferExecution = (...args: Parameters<SQLiteBotExecution["deferExecution"]>) =>
+    this.execution.deferExecution(...args);
+  update = (...args: Parameters<SQLiteBotExecution["update"]>) => this.execution.update(...args);
+  review = (...args: Parameters<SQLiteBotExecution["review"]>) => this.execution.review(...args);
   retention(owner: string) {
     return {
       days:

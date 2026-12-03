@@ -1,8 +1,7 @@
 import { CliError, cliId } from "../../../shared/cli/contracts.js";
 import { pandaCliManual } from "../../../shared/cli/manual.js";
 import { join } from "node:path";
-import type { RouteContext } from "../../http/router.js";
-import { createRouter } from "../../http/router.js";
+import { createRouter, executeMatchedRoute, type RouteContext } from "../../http/router.js";
 import { respondJson } from "../../http/respond.js";
 import { CliCredentials } from "../auth/service.js";
 import { openCliCredentialStore } from "../auth/sqlite.js";
@@ -113,11 +112,9 @@ export function createCliFeature(options: {
           },
         },
       ].map((route) => ({
-        ...route,
-        handler: (context: RouteContext) =>
-          tracked(context, async () => {
-            await route.handler(context);
-          }),
+        path: route.path,
+        method: route.method,
+        handler: (context: RouteContext) => tracked(context, () => executeMatchedRoute(route, context)),
       })),
       async handle(context: RouteContext) {
         if (!(context.url.pathname === "/api/cli/v1" || context.url.pathname.startsWith("/api/cli/v1/"))) return false;

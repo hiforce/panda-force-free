@@ -1,9 +1,9 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { InstalledPlugin, PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { messageHtml as m } from "../i18n.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { messageHtml as m } from "../i18n/index.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 
 export function extensionFrame(t: Translate) {
   const link = (path: string, icon: string, title: "skills" | "publishing") =>

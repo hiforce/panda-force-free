@@ -26,7 +26,7 @@ try {
       const api = async (path, data, method = "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined)
           return fixture.app.legacyProject(data);
-        const response = await context.request[method](app.base + path, { data });
+        const response = await context.request[method](app.base + path, { data, headers: { origin: app.base } });
         assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       };

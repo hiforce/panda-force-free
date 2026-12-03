@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { createPublicationConnections } from "../../src/server/connections/integration/feature.js";
+import { createApplicationSQLiteConnections } from "../../src/server/application/publication-connections.js";
 import { SftpSites } from "../../src/server/remote-files/site.js";
 import { SftpSiteDelivery } from "../../src/server/delivery/adapters/sftp-site.js";
 import { PublicationRepository } from "../../src/server/delivery/repository.js";
@@ -19,7 +19,7 @@ export async function sftpPublicationFixture(directory = "/website", storage: "l
     owner = "owner";
   const sourceProjectId = storage === "files" ? projectId : undefined;
   const sites = new SftpSites({ connect: async () => remote.files });
-  const feature = createPublicationConnections({
+  const feature = createApplicationSQLiteConnections({
     db,
     stateRoot: join(remote.root, "state"),
     sourceRoots: () => [],

@@ -9,7 +9,7 @@ export async function createDatabaseUiFixture() {
     bundle = join(out, "boundary-runtime.js");
   await Bun.write(
     entry,
-    `import {createDatabaseSettings} from ${JSON.stringify(join(root, "src/client/database/settings.ts"))};import {initializeDatabaseSetup} from ${JSON.stringify(join(root, "src/client/database/bootstrap.ts"))};import {getBrowserI18n} from ${JSON.stringify(join(root, "src/client/i18n.js"))};globalThis.__pandaForceIdentityKey='database-ui-fixture';const i18n=getBrowserI18n();await i18n.ready;createDatabaseSettings(i18n.t).show(document.querySelector('[data-database-view]'));void initializeDatabaseSetup(i18n.t);`,
+    `import {createDatabaseSettings} from ${JSON.stringify(join(root, "src/client/database/settings.ts"))};import {initializeDatabaseSetup} from ${JSON.stringify(join(root, "src/client/database/bootstrap.ts"))};import {getBrowserI18n} from ${JSON.stringify(join(root, "src/client/i18n/index.js"))};globalThis.__pandaForceIdentityKey='database-ui-fixture';const i18n=getBrowserI18n();await i18n.ready;createDatabaseSettings(i18n.t).show(document.querySelector('[data-database-view]'));void initializeDatabaseSetup(i18n.t);`,
   );
   const result = await Bun.build({
     entrypoints: [entry],
@@ -20,10 +20,11 @@ export async function createDatabaseUiFixture() {
       {
         name: "shared-database-ui-runtime",
         setup(build) {
-          build.onResolve({ filter: /(?:i18n|http-client)\.js$/ }, (args) => {
+          build.onResolve({ filter: /(?:i18n\/index|http-client)\.js$/ }, (args) => {
             const path = resolve(args.resolveDir, args.path);
-            for (const name of ["i18n.js", "http-client.js"])
-              if (path === join(root, "src/client", name)) return { path: "/" + name, external: true };
+            if (path === join(root, "src/client/i18n/index.js")) return { path: "/i18n.js", external: true };
+            if (path === join(root, "src/client/core/http-client.js"))
+              return { path: "/http-client.js", external: true };
           });
         },
       },

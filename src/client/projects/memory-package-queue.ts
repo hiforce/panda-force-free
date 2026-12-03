@@ -1,8 +1,8 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { MemoryPackageTransfer } from "../../shared/project-memory/archive.js";
 import { escapeHtml as escape } from "../../shared/html.js";
-import { messageHtml, setMessageHtml } from "../i18n.js";
-import { harnessApi } from "../harness/api.js";
+import { messageHtml, setMessageHtml } from "../i18n/index.js";
+import { runtimeRequest } from "../runtime-access/request.js";
 
 const states = {
   uploading: "projects.memoryPackageUploading",
@@ -21,7 +21,7 @@ export function memoryPackageQueue(
   choose: (task: MemoryPackageTransfer) => void,
   discard: (task: MemoryPackageTransfer) => Promise<void>,
 ) {
-  const api = harnessApi(t);
+  const api = runtimeRequest(t);
   const list = section.querySelector<HTMLElement>("[data-memory-queue-list]")!;
   const status = section.querySelector<HTMLElement>("[role=status]")!;
   const m = (id: MessageId) => messageHtml(id, {}, t);

@@ -1,8 +1,8 @@
 import { reportDiagnostic } from "../../../shared/diagnostics.js";
-import type { EditorialWorker } from "./worker.js";
+import type { EditorialJobWorker } from "./worker-runtime.js";
 
 /** One process-local loop; the persistent repository still owns cross-process lease authority. */
-export function editorialRunner(worker: Pick<EditorialWorker, "runOne">) {
+export function editorialRunner(worker: Pick<EditorialJobWorker, "runOne">) {
   const stopping = new AbortController();
   let started = false,
     timer: ReturnType<typeof setTimeout> | null = null,

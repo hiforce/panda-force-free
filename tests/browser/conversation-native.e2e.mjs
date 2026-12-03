@@ -596,7 +596,7 @@ if (
 if (
   type.list.marginTop !== "0px" ||
   type.list.marginBottom !== "0px" ||
-  type.list.paddingLeft !== "21px" ||
+  Number.parseFloat(type.list.paddingLeft) !== 2.5 * Number.parseFloat(type.list.fontSize) ||
   type.secondItem.marginTop !== "8px" ||
   type.secondItem.paddingLeft !== "2px"
 )

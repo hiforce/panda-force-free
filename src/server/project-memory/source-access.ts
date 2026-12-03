@@ -1,7 +1,8 @@
+import type { MemoryConversationScope } from "../conversation-history/memory.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
-import type { ProjectSessionCheckpoint, ProjectSessionMembership } from "../projects/session-membership.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
+import type { ProjectSessionMembership } from "../conversation-history/session-membership.js";
 import type { MemoryReader } from "./evidence.js";
 import type { MemoryPolicyStore } from "./policy-store.js";
 import {
@@ -16,10 +17,7 @@ import {
   type SourcePolicy,
 } from "./records.js";
 
-export type ScopedConversation = MemoryConversation & {
-  projectId: string;
-  checkpoint: ProjectSessionCheckpoint | null;
-};
+export type ScopedConversation = MemoryConversationScope;
 export type AuthorizeMemoryConversation = (
   conversation: MemoryConversation,
   access?: "read" | "contribute",
@@ -34,7 +32,7 @@ export class MemorySourceAccess {
   private readonly reader: MemoryReader;
 
   constructor(
-    metadata: Pick<HarnessMetadata, "read" | "list">,
+    metadata: Pick<RecordStore, "read" | "list">,
     private readonly policies: Pick<MemoryPolicyStore, "policy">,
     readonly authorize: AuthorizeMemoryConversation,
     private readonly pathAllowed: (cwd: string) => boolean,
@@ -95,17 +93,21 @@ export class MemorySourceAccess {
     return { revision, write, recall, generation, paused: pausedAfterSeq !== undefined };
   }
 
-  async readSource(owner: string, projectId: string, id: string, reader: MemoryReader) {
-    const conversation = decode<MemoryConversation>(
+  async storedSource(id: string, reader: MemoryReader) {
+    return decode<MemoryConversation>(
       (await reader.get(conversationKey(id))) ?? (await reader.get(nativeMemoryKey(id))),
     );
+  }
+
+  async readSource(owner: string, projectId: string, id: string, reader: MemoryReader) {
+    const conversation = await this.storedSource(id, reader);
     if (conversation?.owner !== owner || conversation.archivedAt != null || !this.pathAllowed(conversation.cwd))
       return null;
     const current = await this.scope(conversation);
     return current?.projectId === projectId ? current : null;
   }
 
-  async retainSourceOnDelete(tx: HarnessMetadataTransaction, conversation: MemoryConversation) {
+  async retainSourceOnDelete(tx: RecordTransaction, conversation: MemoryConversation) {
     const scope = await this.scope(conversation);
     if (!scope) return;
     const bucket = namespace(scope.owner, scope.projectId);

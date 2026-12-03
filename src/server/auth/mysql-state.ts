@@ -40,7 +40,9 @@ export async function createMySQLAuthState(
       );
     },
     async refreshAdministrator() {
-      if (!managedPasswordDisabled && !administrator) administrator = await store.administrator();
+      if (managedPasswordDisabled || administrator) return;
+      const stored = await store.administrator();
+      if (!administrator && stored) administrator = stored;
     },
     saveAdministrator: (record) => store.saveAdministrator(record),
     adoptAdministrator: (record) => {

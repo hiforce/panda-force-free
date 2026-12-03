@@ -13,6 +13,7 @@ export interface BrowserParams extends RpcRecord {
 }
 export interface BrowserEnvelope {
   id?: RpcId;
+  operationId?: unknown;
   type: string;
   method: string;
   params: BrowserParams;

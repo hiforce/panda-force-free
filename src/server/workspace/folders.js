@@ -1,7 +1,9 @@
+// @ts-check
+
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { inside } from "../path-utils.js";
+import { inside } from "../security/path-utils.js";
 import { errorMessage } from "./../../shared/errors.js";
 
 export function resolveBrowsePath(input = "~", allowedRoots = [homedir()], home = homedir()) {
@@ -19,6 +21,7 @@ export function resolveBrowsePath(input = "~", allowedRoots = [homedir()], home 
   return expanded;
 }
 
+/** @param {string} input */
 export function listFolders(input, allowedRoots = [resolve(input)]) {
   const path = resolveBrowsePath(input, allowedRoots);
   const roots = allowedRoots.map((root) => resolve(root));
@@ -31,8 +34,9 @@ export function listFolders(input, allowedRoots = [resolve(input)]) {
   return { path, parent, folders };
 }
 
-export { defaultBrowseRoots } from "../path-utils.js";
+export { defaultBrowseRoots } from "../security/path-utils.js";
 
+/** @param {string} path */
 export function isDirectory(path) {
   try {
     return statSync(path).isDirectory();

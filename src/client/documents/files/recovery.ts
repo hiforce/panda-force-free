@@ -1,7 +1,7 @@
 import { stableJson } from "../../../shared/stable-json.js";
 import { normalizeRichBody } from "../../../shared/documents/rich-body.js";
 import type { DocumentWorkingContent } from "../../../shared/documents/working-copy.js";
-import { STORAGE_KEYS, documentRecoveryStorage } from "../../storage.js";
+import { STORAGE_KEYS, documentRecoveryStorage } from "../../core/storage.js";
 import type { FileEditorCommand } from "./api.js";
 
 export interface FileEditorRecovery {
@@ -13,8 +13,20 @@ export interface FileEditorRecovery {
 }
 export interface FileRecoveryPort {
   read(): FileEditorRecovery | null;
-  write(value: FileEditorRecovery | null): void;
+  write(value: FileEditorRecovery | null): boolean | void;
+  revision?(): number;
+  claim?(): void;
+  release?(): void;
 }
+
+interface RecoverySlot {
+  revision: number;
+  references: number;
+  owner?: symbol;
+}
+
+const recoverySlots = new WeakMap<Pick<Storage, "getItem" | "setItem" | "removeItem">, Map<string, RecoverySlot>>();
+
 /** Recovery is isolated by account, project and document; failed storage never permits an unrecorded mutation. */
 export function fileRecovery(
   identity: string,
@@ -23,6 +35,15 @@ export function fileRecovery(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = documentRecoveryStorage,
 ): FileRecoveryPort {
   const key = STORAGE_KEYS.documentDraftFor(identity, "file:" + project + ":" + document);
+  const owner = Symbol(key);
+  let slots = recoverySlots.get(storage);
+  if (!slots) recoverySlots.set(storage, (slots = new Map()));
+  const active = slots;
+  const slot = active.get(key) ?? { revision: 0, references: 0 };
+  active.set(key, slot);
+  slot.references++;
+  let released = false;
+
   function content(value: unknown): value is DocumentWorkingContent {
     if (!value || typeof value !== "object") return false;
     const v = value as DocumentWorkingContent;
@@ -61,8 +82,21 @@ export function fileRecovery(
       }
     },
     write(value) {
+      if (slot.owner !== owner) return false;
       if (value === null) storage.removeItem(key);
       else storage.setItem(key, stableJson({ schema: 1, ...value }));
+      slot.revision++;
+      return true;
+    },
+    revision: () => slot.revision,
+    claim() {
+      slot.owner = owner;
+    },
+    release() {
+      if (released) return;
+      released = true;
+      if (slot.owner === owner) slot.owner = undefined;
+      if (--slot.references === 0) active.delete(key);
     },
   };
 }

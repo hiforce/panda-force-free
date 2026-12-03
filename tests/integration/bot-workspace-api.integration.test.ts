@@ -65,6 +65,9 @@ test("Bot workspace APIs scope single chat to the application owner and reject c
     expect((await (await call("/navigation", undefined, "bob")).json()).bots).toEqual([]);
     expect((await call(path, undefined, "bob")).status).toBe(404);
     expect((await call(path + "?before=-1")).status).toBe(400);
+    const oversized = await call(path, { padding: "x".repeat(150000) });
+    expect(oversized.status).toBe(413);
+    expect(await oversized.json()).toEqual({ error: { code: "invalidInput" } });
     const message = { requestId: randomUUID(), generation: 1, text: "Private human input" };
     expect((await call(path, message, "alice", "https://outside.invalid")).status).toBe(403);
     expect((await call(path, { ...message, generation: 0 })).status).toBe(400);

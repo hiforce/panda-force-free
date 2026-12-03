@@ -79,10 +79,12 @@ test("gateways share native sessions, attachments, event delivery and metadata w
     const loginData = await login.json();
     let cookie = login.headers.get("set-cookie")!.split(";")[0];
     if (loginData.migrationRequired) {
+      const setup = { method: "POST", body: JSON.stringify({ username: "fixture-owner" }) };
+      const setupHeaders = { cookie, "content-type": "application/json" };
+      expect((await fetch(baseB + "/api/auth/setup", { ...setup, headers: setupHeaders })).status).toBe(401);
       const migration = await fetch(baseB + "/api/auth/setup", {
-        method: "POST",
-        headers: { cookie, "content-type": "application/json" },
-        body: JSON.stringify({ username: "fixture-owner" }),
+        ...setup,
+        headers: { ...setupHeaders, origin: config.publicUrl },
       });
       expect(migration.status).toBe(200);
       cookie = migration.headers.get("set-cookie")!.split(";")[0];
@@ -198,7 +200,7 @@ test("gateways share native sessions, attachments, event delivery and metadata w
     );
     const logout = await fetch(baseB + "/api/auth/logout", {
       method: "POST",
-      headers: { cookie, "content-type": "application/json" },
+      headers: { cookie, "content-type": "application/json", origin: config.publicUrl },
       body: "{}",
     });
     expect(logout.status).toBe(200);

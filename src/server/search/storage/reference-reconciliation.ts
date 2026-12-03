@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
-import { decodeSearchIndex } from "../descriptor.js";
 import type { SearchJobRow } from "../state.js";
+import {
+  maximumSearchReferenceScopes,
+  reconciledSearchReferenceFloor,
+  validActiveSearchReference,
+} from "./reference-policy.js";
 import { SearchProjectPolicies } from "./project-policies.js";
 import { readReferenceBarrier, referenceFloorKey, uncertainReferenceKey } from "./reference-barrier.js";
 
@@ -10,16 +14,17 @@ export function reconcileIndexReferences(db: Database, now = Date.now) {
     .transaction(() => {
       const barrier = readReferenceBarrier(db);
       if (!barrier.uncertain) return false;
-      const rows = db.query<SearchJobRow, []>("SELECT * FROM search_scopes ORDER BY key LIMIT 257").all(),
+      const rows = db
+          .query<SearchJobRow, []>(`SELECT * FROM search_scopes ORDER BY key LIMIT ${maximumSearchReferenceScopes + 1}`)
+          .all(),
         policies = new SearchProjectPolicies(db, now);
       if (
-        rows.length > 256 ||
-        rows.some((row) => !policies.valid(row) || (row.active !== null && !decodeSearchIndex(row.active, row.source)))
+        rows.length > maximumSearchReferenceScopes ||
+        rows.some((row) => !policies.valid(row) || !validActiveSearchReference(row))
       )
         return false;
-      const time = now();
-      if (!Number.isSafeInteger(time) || time < 0 || time > 8640000000000000) return false;
-      const floor = Math.max(Number.isFinite(barrier.floor) ? barrier.floor : -1, time);
+      const floor = reconciledSearchReferenceFloor(barrier.floor, now());
+      if (floor === null) return false;
       db.query("INSERT OR REPLACE INTO search_meta VALUES(?,?)").run(referenceFloorKey, String(floor));
       db.query("DELETE FROM search_meta WHERE id=?").run(uncertainReferenceKey);
       return true;

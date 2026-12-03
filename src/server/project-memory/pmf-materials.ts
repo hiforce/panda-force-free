@@ -16,9 +16,9 @@ import {
 import { pmfFrameBytes, pmfHeaderBytes, pmfTagBytes } from "../../shared/project-memory/pmf-envelope.js";
 import { isRecord } from "../../shared/records.js";
 import { SourceError } from "../../shared/packages/sources/contracts.js";
-import { zipEntries, zipTrailer } from "../packages/zip/headers.js";
-import { zipRangePayloads, type ZipPayload } from "../packages/zip/layout.js";
-import { decodeZipPayload } from "../packages/zip/payload.js";
+import { zipEntries, zipTrailer } from "../security/zip/headers.js";
+import { zipRangePayloads, type ZipPayload } from "../security/zip/layout.js";
+import { decodeZipPayload } from "../security/zip/payload.js";
 import { openMemoryFrames, sealMemoryFrames, type PackageRangeRead } from "./pmf-frames.js";
 import { MemoryPackageError } from "./pmf.js";
 import { parseMemoryArchive, validMemoryArchiveRecord } from "./portability.js";

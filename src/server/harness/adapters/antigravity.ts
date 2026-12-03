@@ -4,7 +4,7 @@ import type { HarnessApplicationPolicy } from "../ports.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { allowsHarnessOutputWrite } from "../workspaces.js";
+import { allowsNativeOutputWrite } from "../../engines/native-output-files.js";
 import { acpRecord } from "./acp.js";
 
 export class AntigravityHarnessAgent extends AcpSessionAgent {
@@ -38,7 +38,7 @@ export class AntigravityHarnessAgent extends AcpSessionAgent {
             applicationTransport: "http",
             allowApplicationTool: async (tool: Record<string, unknown>) => {
               if (scoped.application.nativeOutput && tool.kind === "edit" && tool.name === "write_file")
-                return allowsHarnessOutputWrite(launch.cwd, acpRecord(tool.rawInput).Path);
+                return allowsNativeOutputWrite(launch.cwd, acpRecord(tool.rawInput).Path);
               const prefix = "mcp_" + scoped.application.mcpServer.name + "_";
               return (
                 tool.kind === "other" &&

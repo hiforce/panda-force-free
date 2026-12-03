@@ -1,3 +1,5 @@
+import { chooseReasoning } from "./reasoning-slider.mjs";
+
 /** Follow the public composer entry instead of controls that belong to the inspector. */
 export async function fillComposer(page, text) {
   const input = page.locator("#prompt");
@@ -30,7 +32,7 @@ export async function selectedSessionModel(page) {
 
 export async function selectSessionEffort(page, effort) {
   const field = page.locator('[name="session-runtime-effort"]');
-  if (await field.count()) await field.selectOption(effort);
+  if (await field.count()) await chooseReasoning(field, effort);
   else {
     const slider = page.locator('#sessionSettingEfforts input[type="range"]');
     const end = effort === "high" || effort === "xhigh";

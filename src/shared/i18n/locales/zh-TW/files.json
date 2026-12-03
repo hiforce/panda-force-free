@@ -10,6 +10,7 @@
   "syntaxHighlightingWasDisabledForThisLargeFileToKeep": "檔案較大，已關閉語法高亮以保持瀏覽器回應。",
   "copyFailed": "複製失敗",
   "download": "下載",
+  "previewTimedOut": "預覽載入逾時。請重新開啟檔案再試一次。",
   "closeFilePreview": "關閉檔案預覽",
   "thisFileIsTooLargeToPreview": "檔案過大，無法預覽。",
   "onlyTheFirst20000LinesAreShown": "僅顯示前 20,000 行。",

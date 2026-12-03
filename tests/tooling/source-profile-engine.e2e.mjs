@@ -4,7 +4,7 @@ import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
-import { createPluginFeature } from "../../src/server/plugins/integration/feature.js";
+import { createApplicationSQLitePluginFeature } from "../../src/server/application/plugin-runtime.js";
 import { documentThemePackager } from "../../src/server/plugins/integration/source-theme.js";
 import { documentBuildSources } from "../../src/server/builds/integration/document-sources.js";
 import { DEFAULT_THEME_DEPENDENCIES } from "../../src/shared/builds/toolchain.js";
@@ -19,7 +19,7 @@ if (!image || !source || !themeName || !Object.keys(editions).length)
   );
 const root = await mkdtemp(join(tmpdir(), "panda-source-engine-")),
   evidence = process.env.PANDA_FORCE_SOURCE_PROFILE_TEST_EVIDENCE;
-const plugins = createPluginFeature({ stateRoot: root, owner: () => "read-only-fixture" });
+const plugins = createApplicationSQLitePluginFeature({ stateRoot: root, owner: () => "read-only-fixture" });
 const documents = createDocumentFeature({
   stateRoot: root,
   allowedRoots: [source],

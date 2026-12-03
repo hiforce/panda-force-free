@@ -1,15 +1,15 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { BotNavigationItem } from "../../shared/bots/workspace.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { request } from "../http-client.js";
-import { messageHtml, setMessageHtml } from "../i18n.js";
+import { botRequest } from "./api.js";
+import { messageHtml, setMessageHtml } from "../i18n/index.js";
 import { botAvatarHtml } from "./avatar.js";
 
 /** The shell loads only names and avatars. Task counts, keys and chat history stay out of navigation. */
 export function createBotNavigation(
   t: Translate,
   identity: string,
-  readIdentity: () => { key: string; canUseBots: boolean },
+  readIdentity: () => { key: string | undefined; canUseBots: boolean },
 ) {
   const root = document.createElement("div");
   root.className = "bot-sidebar-list";
@@ -73,11 +73,7 @@ export function createBotNavigation(
     refetch = false;
     loading = (async () => {
       try {
-        const response = await request("/api/bots/navigation", {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-        });
-        if (!response.ok) throw new Error("Navigation unavailable");
-        const value = (await response.json()) as { bots: BotNavigationItem[] };
+        const value = await botRequest<{ bots: BotNavigationItem[] }>("/navigation", "GET", signal, undefined, 10000);
         if (!owned() || signal.aborted || currentRevision !== revision) return;
         items = value.bots;
         failed = false;

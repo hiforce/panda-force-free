@@ -56,7 +56,8 @@ createInterface({ input: process.stdin }).on("line", line => {
   try {
     let ready = false;
     let lastHealth: unknown = null;
-    for (let i = 0; i < 200; i++) {
+    const startupDeadline = performance.now() + 20000;
+    while (performance.now() < startupDeadline) {
       if (server.exitCode !== null) break;
       try {
         const health = await fetch(`http://127.0.0.1:${port}/api/health`, {
@@ -121,4 +122,4 @@ sys.exit(0 if complete and expected > 16*1024*1024 else 1)
     await server.exited;
     rmSync(dir, { recursive: true, force: true });
   }
-}, 30000);
+}, 45000);

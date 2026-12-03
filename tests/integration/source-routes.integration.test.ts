@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { zipSync } from "fflate";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+import { authenticatedHttp } from "../support/authenticated-http.js";
 import { createPackageSourceFeature } from "../../src/server/package-sources/feature.js";
 import { createRouter } from "../../src/server/http/router.js";
 import type { SourceStageView } from "../../src/shared/packages/stages/contracts.js";
@@ -25,26 +26,13 @@ function archiveIntent(bytes: Uint8Array) {
 
 test("application source routes authenticate, reject foreign origins, retain uploads across restart and keep source reading distinct from installation", async () => {
   const app = await createAppFixture(),
-    cookies = new Map<string, string>(),
+    client = authenticatedHttp(app.base),
     archive = zipSync({ "theme/layout/index.ejs": new TextEncoder().encode("<h1>Native theme source</h1>") });
   async function call<T = { code: string }>(path: string, value?: unknown, origin?: string) {
-    const response = await fetch(app.base + path, {
-      method: value === undefined ? "GET" : "POST",
-      headers: {
-        cookie: [...cookies.values()].join("; "),
-        ...(origin ? { origin } : {}),
-        ...(value instanceof Uint8Array
-          ? { "content-type": "application/zip" }
-          : { "content-type": "application/json" }),
-      },
-      ...(value === undefined
-        ? {}
-        : { body: value instanceof Uint8Array ? new Uint8Array(value) : JSON.stringify(value) }),
+    const response = await client.request(path, value, value === undefined ? "GET" : "POST", {
+      ...(origin ? { origin } : {}),
+      ...(value instanceof Uint8Array ? { "content-type": "application/zip" } : {}),
     });
-    for (const cookie of response.headers.getSetCookie()) {
-      const pair = cookie.split(";")[0]!;
-      cookies.set(pair.split("=")[0]!, pair);
-    }
     return { status: response.status, value: (await response.json()) as T };
   }
   const input = { purpose: "templates", operationId: randomUUID(), request: archiveIntent(archive) };
@@ -130,6 +118,7 @@ test("a rejected HTTP upload receives its retryable JSON response before the con
       );
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ messageId: "sources.sourceTooLarge", code: "sourceTooLarge" });
+    expect(response.headers.get("connection")).toBe("close");
     const foreign = await fetch(base + "/api/package-sources/cancel", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://foreign.invalid" },

@@ -1,7 +1,7 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import type { TemplateFixturePreview } from "../../../shared/plugins/library.js";
-import { presentationPreviewFrame } from "../../presentation-preview.js";
-import { setMessageHtml, messageHtml as m } from "../../i18n.js";
+import { presentationPreviewFrame } from "../../ui/presentation-preview.js";
+import { setMessageHtml, messageHtml as m } from "../../i18n/index.js";
 import { escapeHtml as e } from "../../../shared/html.js";
 import { libraryButton, fixtureState } from "./views.js";
 

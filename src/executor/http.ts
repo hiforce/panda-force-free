@@ -1,7 +1,5 @@
-import { THEME_PROTOCOL } from "../shared/builds/theme.js";
-import { TRUSTED_THEME_PROTOCOL } from "../shared/builds/trusted-theme.js";
+import { THEME_PROTOCOL, PROFILE_THEME_PROTOCOL, TRUSTED_THEME_PROTOCOL } from "../shared/build-protocol/theme.js";
 import { SITE_PROJECT_PROTOCOL } from "../shared/builds/project.js";
-import { PROFILE_THEME_PROTOCOL } from "../shared/builds/profile-identity.js";
 import { timingSafeEqual } from "node:crypto";
 import { BUILD_PROTOCOL, BUILD_ENGINES } from "../shared/builds/contracts.js";
 import { BUILD_LIMITS, buildInput, buildId, BuildError } from "../shared/builds/validation.js";
@@ -12,6 +10,7 @@ import { readResourceRequest, readExecutionBody } from "./resource-http.js";
 import { HEXO_STYLUS_PROTOCOL } from "../shared/builds/capabilities.js";
 
 export function executionHandler(service: ExecutionService, token: string) {
+  const normalizeTrusted = service.normalizeTrustedTheme;
   const secret = Buffer.from(`Bearer ${token}`);
   let readingResources = false;
   return async (request: Request): Promise<Response> => {
@@ -32,7 +31,7 @@ export function executionHandler(service: ExecutionService, token: string) {
           engines: BUILD_ENGINES,
           features: [
             THEME_PROTOCOL,
-            TRUSTED_THEME_PROTOCOL,
+            ...(normalizeTrusted ? [TRUSTED_THEME_PROTOCOL] : []),
             SITE_PROJECT_PROTOCOL,
             PROFILE_THEME_PROTOCOL,
             RESOURCE_BUILD_PROTOCOL,
@@ -58,7 +57,7 @@ export function executionHandler(service: ExecutionService, token: string) {
         }
         readingResources = true;
         try {
-          return json(await service.startResource(id, await readResourceRequest(request)), 202);
+          return json(await service.startResource(id, await readResourceRequest(request, normalizeTrusted)), 202);
         } finally {
           readingResources = false;
         }
@@ -78,7 +77,7 @@ export function executionHandler(service: ExecutionService, token: string) {
         const text = new TextDecoder("utf-8", { fatal: true }).decode(
           await readExecutionBody(request, BUILD_LIMITS.inputBytes, "inputTooLarge"),
         );
-        return json(await service.start(id, buildInput(JSON.parse(text))), 202);
+        return json(await service.start(id, buildInput(JSON.parse(text), normalizeTrusted)), 202);
       }
       return json({ error: "methodNotAllowed" }, 405);
     } catch (error) {

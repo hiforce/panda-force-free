@@ -1,32 +1,12 @@
 import { SQL } from "bun";
 import type { ApplicationDatabaseConfig } from "./config.js";
 import { readPrivateDatabaseFile } from "./config.js";
-import { createApplicationDatabaseRegistry } from "./application-registry.js";
-import type { DatabaseRegistry } from "./registry.js";
-import { MySQLSchemaConnection } from "./mysql-schema.js";
 import {
   retryMySQLConnection,
-  mysqlStartupRetry,
   mysqlConnectionFailure,
+  mysqlPoolTimeouts,
   type ConnectionRetryPolicy,
 } from "./connection-policy.js";
-
-/** All owned domains must be implemented before a caller can open an application-wide MySQL backend. */
-export async function openApplicationDatabase(
-  config: ApplicationDatabaseConfig,
-  registry: DatabaseRegistry = createApplicationDatabaseRegistry(),
-) {
-  if (config.driver === "sqlite") return { driver: "sqlite" as const, sql: null, close: async () => {} };
-  registry.assertCutoverReady("mysql", "sqlite");
-  const sql = await connectMySQL(config, mysqlStartupRetry);
-  try {
-    await registry.upgrade(new MySQLSchemaConnection(sql));
-    return { driver: "mysql" as const, sql, close: () => sql.close() };
-  } catch (error) {
-    await sql.close();
-    throw error;
-  }
-}
 
 /** Connection primitive for explicitly scoped backends; callers own their registry and activation checks. */
 export async function connectMySQL(
@@ -45,7 +25,7 @@ export async function connectMySQL(
         };
   return retryMySQLConnection(
     async () => {
-      const sql = new SQL({ adapter: "mysql", ...settings, maxLifetime: settings.maxLifetime ?? 1800, tls });
+      const sql = new SQL({ adapter: "mysql", ...settings, ...mysqlPoolTimeouts(settings), tls });
       try {
         const server = (await sql`SELECT VERSION() version,@@sql_mode mode`)[0];
         if (!/^8\./.test(server.version) || !/(?:STRICT_TRANS_TABLES|STRICT_ALL_TABLES)/.test(server.mode))

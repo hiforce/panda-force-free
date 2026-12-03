@@ -1,16 +1,57 @@
-import type { IncomingMessage, Server } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { RawData } from "ws";
+import type { EngineEnvelope, EngineDriver } from "../../shared/engine/contracts.js";
 import type { ProjectVisibility } from "../../shared/engine/types.js";
 import { errorStatus } from "../../shared/errors.js";
 import type { PasswordAuth } from "../auth/contracts.js";
-import type { RuntimeServices } from "../services.js";
+import type { ClusterWorker } from "../cluster/worker.js";
+import type { IdentityAuth, ProjectVisibilityRepository } from "../contracts/runtime.js";
+import type { BrowserWire } from "./browser-wire.js";
 import { resolveTerminalCwd } from "../terminal/session.js";
 import { openLocalTerminal, terminalFrameLimit } from "../terminal/socket.js";
 import { openTerminalRelay } from "../terminal/relay.js";
-import { sharedWorkspaceAllowed } from "../auth/users/access.js";
+import { browserReceiptScope, sharedWorkspaceAllowed } from "../auth/users/access.js";
 import { matchesRequestOrigin } from "../auth/origin.js";
 import { REMOTE_TERMINAL_SOCKET } from "../../shared/workspace-tools/remote.js";
+
+interface BrowserConnection {
+  visibility: ProjectVisibility;
+  receiptScope: string;
+}
+
+interface BrowserClientPorts {
+  browserWire: BrowserWire;
+  clients: Set<WebSocket>;
+  engineDriver: Pick<EngineDriver, "connected">;
+  pendingEngineRequests: Map<number | string, EngineEnvelope>;
+  handleClient: (client: WebSocket, message: unknown, receiptScope: string) => Promise<void>;
+}
+
+function registerBrowserClient(
+  client: WebSocket,
+  connection: BrowserConnection | undefined,
+  { browserWire, clients, engineDriver, handleClient, pendingEngineRequests }: BrowserClientPorts,
+) {
+  if (!connection) {
+    client.terminate();
+    return;
+  }
+  browserWire.register(client, client.protocol === "panda-engine-v1");
+  clients.add(client);
+  client.send(JSON.stringify({ type: "projects/visibility", ...connection.visibility }));
+  client.send(JSON.stringify({ type: "bridge/status", status: engineDriver.connected ? "connected" : "connecting" }));
+  for (const payload of pendingEngineRequests.values())
+    client.send(browserWire.stringify(client, { type: "engine/request", payload }));
+  client.on("message", (raw) => {
+    try {
+      handleClient(client, JSON.parse(String(raw)), connection.receiptScope);
+    } catch (error) {
+      client.send(JSON.stringify({ type: "rpc/error", error: String(error) }));
+    }
+  });
+  client.on("close", () => clients.delete(client));
+}
 
 /** Owns authenticated browser sockets, terminal workers and SSE keepalives. */
 export function installBrowserConnections({
@@ -30,22 +71,20 @@ export function installBrowserConnections({
   openRemoteTerminal,
   terminalSocket,
   allowLocalTerminal = true,
-}: Pick<
-  RuntimeServices,
-  | "browserWire"
-  | "cluster"
-  | "idaasAuth"
-  | "clients"
-  | "sseClients"
-  | "pendingEngineRequests"
-  | "projectVisibility"
-  | "engineDriver"
-  | "browseRoots"
-  | "defaultCwd"
-> & {
+}: {
+  browserWire: BrowserWire;
+  cluster?: Pick<ClusterWorker, "verify"> | null;
+  idaasAuth: Pick<IdentityAuth, "authenticate" | "watch"> | null;
+  clients: Set<WebSocket>;
+  sseClients: Set<ServerResponse>;
+  pendingEngineRequests: Map<number | string, EngineEnvelope>;
+  projectVisibility: Pick<ProjectVisibilityRepository, "snapshot">;
+  engineDriver: Pick<EngineDriver, "connected">;
+  browseRoots: string[];
+  defaultCwd: string;
   server: Server;
   passwordAuth: PasswordAuth;
-  handleClient: (client: WebSocket, message: unknown) => Promise<void>;
+  handleClient: (client: WebSocket, message: unknown, receiptScope: string) => Promise<void>;
   openRemoteTerminal?: (client: WebSocket, request: IncomingMessage, url: URL) => Promise<void>;
   terminalSocket?: string;
   allowLocalTerminal?: boolean;
@@ -62,7 +101,7 @@ export function installBrowserConnections({
   });
   const terminalWss = new WebSocketServer({ noServer: true, maxPayload: terminalFrameLimit });
   const remoteWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
-  const initialVisibility = new WeakMap<WebSocket, ProjectVisibility>();
+  const initialConnection = new WeakMap<WebSocket, BrowserConnection>();
   server.on("upgrade", async (req, socket, head) => {
     let pathname: string;
     try {
@@ -149,7 +188,11 @@ export function installBrowserConnections({
           }
           client.once("close", unwatch);
         }
-        if (pathname === "/ws") initialVisibility.set(client, await projectVisibility.snapshot());
+        if (pathname === "/ws")
+          initialConnection.set(client, {
+            visibility: await projectVisibility.snapshot(),
+            receiptScope: browserReceiptScope(req, idaasSession?.id),
+          });
         if (client.readyState !== WebSocket.OPEN) return;
         client.off("message", pendingMessage);
         target.emit("connection", client, req);
@@ -172,20 +215,13 @@ export function installBrowserConnections({
       .catch(() => client.close(1008));
   });
   wss.on("connection", (client) => {
-    browserWire.register(client, client.protocol === "panda-engine-v1");
-    clients.add(client);
-    client.send(JSON.stringify({ type: "projects/visibility", ...initialVisibility.get(client)! }));
-    client.send(JSON.stringify({ type: "bridge/status", status: engineDriver.connected ? "connected" : "connecting" }));
-    for (const payload of pendingEngineRequests.values())
-      client.send(browserWire.stringify(client, { type: "engine/request", payload }));
-    client.on("message", (raw) => {
-      try {
-        handleClient(client, JSON.parse(String(raw)));
-      } catch (error) {
-        client.send(JSON.stringify({ type: "rpc/error", error: String(error) }));
-      }
+    registerBrowserClient(client, initialConnection.get(client), {
+      browserWire,
+      clients,
+      engineDriver,
+      handleClient,
+      pendingEngineRequests,
     });
-    client.on("close", () => clients.delete(client));
   });
   terminalWss.on("connection", (client, req) => {
     try {

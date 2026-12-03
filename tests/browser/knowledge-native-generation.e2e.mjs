@@ -21,6 +21,7 @@ const app = await createAppFixture({
   out = ".artifacts/knowledge-native-generation";
 await mkdir(out, { recursive: true });
 const records = [];
+const pickerOnly = process.argv.includes("--picker-only");
 try {
   for (const [engine, width, locale, kind] of [
     [chromium, 1440, "en", "web"],
@@ -89,12 +90,14 @@ try {
           app.base +
             (project === "personal" ? "/create?" : "/project?") +
             new URLSearchParams({
-              ...(project === "personal" ? {} : { id: project }),
+              ...(project === "personal" ? { view: "works", category: kind } : { id: project, kind }),
               asset: id,
               assetVersion: asset.version,
             }),
         );
-        await page.locator(".creative-asset-dialog[open] [data-asset-knowledge]").click();
+        const reader = page.locator(project === "personal" ? "[data-personal-reader]" : "[data-project-asset-reader]");
+        await reader.locator(".personal-asset-more > summary").click();
+        await reader.locator("[data-asset-knowledge]").click();
         const panel = page.locator(".knowledge-panel[open]");
         await panel.locator('[data-knowledge-section="rules"]').click();
         await waitFor(() => panel.locator('[name="pf-knowledge-rule-enabled"]').isEnabled());
@@ -130,6 +133,25 @@ try {
       await panel.locator("[data-native-search]").fill("");
       await choice.waitFor();
       assert.equal(await choice.inputValue(), "include");
+
+      const filter = "Explicit rule source";
+      const searchRequest = (url) =>
+        url.pathname === "/api/content-sources" && url.searchParams.get("search") === filter;
+      await page.route(searchRequest, (route) => route.fulfill({ status: 409, json: {} }), { times: 1 });
+      await panel.locator("[data-native-search]").fill(filter);
+      await choice.waitFor({ state: "detached" });
+      await page.waitForFunction(
+        () =>
+          document.querySelector(".knowledge-panel[open] [data-native-notice]")?.textContent ===
+          globalThis.__pandaForceI18n.t("knowledge.rulesSourcesChanged"),
+      );
+      const reloaded = page.waitForRequest((request) => searchRequest(new URL(request.url())));
+      await panel.locator("[data-native-reload]").click();
+      const request = new URL((await reloaded).url());
+      assert.equal(request.searchParams.get("offset"), "0");
+      assert.equal(request.searchParams.get("head"), null);
+      await choice.waitFor();
+      assert.equal(await choice.inputValue(), "include");
       assert.equal((await preview()).count, 1);
       await panel.locator("[data-rule-native]").scrollIntoViewIfNeeded();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -147,6 +169,15 @@ try {
       assert.deepEqual(policy.selection.originals, { contentKinds: [kind], all: true, ids: [id], exclude: [] });
       assert.equal((await api("/api/knowledge/review-policy?project=" + project)).policy.automatic, false);
       assert.equal((await api("/api/knowledge/tasks?project=" + project)).tasks.length, 0);
+      if (pickerOnly) {
+        await panel.locator("[data-knowledge-close]").click();
+        panel = await open();
+        assert.equal(await panel.locator(`[data-native-kind][value="${kind}"]`).isChecked(), true);
+        assert.equal(await panel.locator("[data-native-all]").isChecked(), true);
+        assert.deepEqual(errors, []);
+        records.push({ width, locale, kind, preservedAfterConflictAndReload: true, ruleSurvivesReopening: true });
+        continue;
+      }
       let releaseDetail = () => {},
         detailReads = 0;
       const detailGate = new Promise((resolve) => {
@@ -211,6 +242,7 @@ try {
         nativeRulesExplicitAndDocumentDefaultsPreserved: true,
         metadataSelectionAndScopePreview: true,
         searchPreservesOverrides: true,
+        preservedAfterConflictAndReload: true,
         noBackfillUntilOriginalChanges: true,
         actualNativeTaskGenerated: true,
         typedOriginAndManualReview: true,
@@ -223,7 +255,7 @@ try {
       await browser.close();
     }
   }
-  await writeFile(out + "/result.json", JSON.stringify({ passed: true, records }, null, 2) + "\n");
+  await writeFile(out + "/result.json", JSON.stringify({ passed: true, pickerOnly, records }, null, 2) + "\n");
 } finally {
   await app.dispose();
 }

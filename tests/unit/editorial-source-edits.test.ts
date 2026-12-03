@@ -1,3 +1,5 @@
+import { EditorialRepository } from "../../src/server/editorial/repository.js";
+import { EditorialJobRepository } from "../../src/server/editorial/jobs/repository.js";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,6 +10,7 @@ import type { RichTextEdit } from "../../src/shared/editorial/contracts.js";
 import { applyRichTextEdits } from "../../src/shared/editorial/rich-edits.js";
 import { createDocumentFeature } from "../../src/server/documents/feature.js";
 import { createEditorialFeature } from "../../src/server/editorial/integration/feature.js";
+import type { EditorialSources } from "../../src/server/editorial/ports.js";
 import { documentEditorialSources } from "../../src/server/editorial/integration/document-source.js";
 
 const rich = (text = "Words  with spaces.  "): RichDocumentBody => ({
@@ -42,7 +45,9 @@ const edit = (extra: Partial<RichTextEdit> = {}): RichTextEdit => ({
   rule: "repeatedSpaces",
   ...extra,
 });
-async function fixture() {
+async function fixture(
+  decorate: (sources: ReturnType<typeof documentEditorialSources>) => EditorialSources = (sources) => sources,
+) {
   const root = await mkdtemp(join(tmpdir(), "panda-editorial-"));
   const open = () =>
     createDocumentFeature({
@@ -61,8 +66,13 @@ async function fixture() {
     body: rich(),
   });
   const make = () =>
-    createEditorialFeature(documents.persistence, documentEditorialSources(documents.service, documents.persistence))
-      .service;
+    createEditorialFeature(
+      {
+        proposals: new EditorialRepository(documents.persistence),
+        jobs: new EditorialJobRepository(documents.persistence),
+      },
+      decorate(documentEditorialSources(documents.service, documents.persistence)),
+    ).service;
   let service = make();
   return {
     saved,
@@ -191,6 +201,49 @@ test("a journal failure rolls back the source commit and allows the same reviewe
     expect(f.documents.service.detail(f.saved.document.id).revision.body!.document.content![0]!.content![0]!.text).toBe(
       "Words with spaces.",
     );
+  } finally {
+    await f.close();
+  }
+});
+
+test("SQLite rejects an asynchronous recheck at source commit and can replay the reserved selection", async () => {
+  let suspendGuard = false,
+    fault = true;
+  const f = await fixture((sources) => ({
+    ...sources,
+    async authorize(document, project) {
+      const verify = await sources.authorize(document, project);
+      return () => {
+        verify();
+        if (suspendGuard) return Promise.resolve();
+      };
+    },
+    apply(intent, body, completion) {
+      suspendGuard = fault;
+      try {
+        return sources.apply(intent, body, completion);
+      } finally {
+        suspendGuard = false;
+      }
+    },
+  }));
+  try {
+    const prepared = await f.prepare();
+    const input = {
+      id: prepared.proposal.id,
+      digest: prepared.digest,
+      selected: prepared.proposal.edits.map((edit) => edit.id),
+    };
+    await expect(f.service.accept("owner", input)).rejects.toThrow("cannot run inside a SQLite transaction");
+    expect(f.documents.service.detail(f.saved.document.id)).toEqual(f.saved);
+    expect((await f.service.detail("owner", prepared.proposal.id)).pending?.selected).toEqual(
+      input.selected.toSorted(),
+    );
+    f.reopen();
+    // Recovering an uncommitted source must not manufacture a receipt.
+    expect((await f.service.detail("owner", prepared.proposal.id)).receipt).toBeNull();
+    fault = false;
+    expect((await f.service.accept("owner", input)).applied.version).toBe(3);
   } finally {
     await f.close();
   }

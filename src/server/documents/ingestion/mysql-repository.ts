@@ -1,11 +1,12 @@
 import type { MySQLDocumentSession } from "../mysql-session.js";
-import { randomUUID } from "node:crypto";
-import type { DocumentDetail, SourceDocument, DocumentResourceBinding } from "../../../shared/documents/contracts.js";
+import type { DocumentDetail, SourceDocument } from "../../../shared/documents/contracts.js";
 import type { MySQLDocumentRepository } from "../mysql-document-repository.js";
 import type { MySQLDocumentAssetRepository } from "../mysql-asset-repository.js";
 import type { StagedImage } from "./images.js";
 import { mysqlInsertRevisionResources } from "../mysql-revision-resources.js";
 import { DocumentError } from "../errors.js";
+import { matchesImportedRevision, planIngestedResources } from "./resource-plan.js";
+
 /** Commits source revisions and their staged resource ownership in one MySQL transaction. */
 export class MySQLDocumentIngestionRepository {
   constructor(
@@ -13,58 +14,20 @@ export class MySQLDocumentIngestionRepository {
     private documents: MySQLDocumentRepository,
     private assets: MySQLDocumentAssetRepository,
   ) {}
-  private async bindings(document: string, images: StagedImage[]) {
-    const available = await this.assets.list(document),
-      resources: DocumentResourceBinding[] = [];
-    let imported = 0;
-    for (const image of images) {
-      let asset = available.find((item) => item.digest === image.asset.digest && item.name === image.asset.name);
-      if (!asset) {
-        asset = await this.assets.create({
-          ...image.asset,
-          id: randomUUID(),
-          documentId: document,
-          alt: "",
-          createdAt: Date.now(),
-        });
-        available.push(asset);
-        imported++;
-      }
-      resources.push({ source: image.source, sourcePath: image.sourcePath, assetId: asset.id, digest: asset.digest });
-    }
-    return { imported, resources: resources.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0)) };
-  }
   private async apply(detail: DocumentDetail, images: StagedImage[], unpublishedRevision: boolean) {
-    const { document, revision } = detail,
-      { imported, resources } = await this.bindings(document.id, images);
-    if (
-      (revision.resources || []).length === resources.length &&
-      resources.every((item) =>
-        revision.resources?.some(
-          (old) =>
-            old.source === item.source &&
-            old.sourcePath === item.sourcePath &&
-            old.assetId === item.assetId &&
-            old.digest === item.digest,
-        ),
-      )
-    )
-      return { detail, imported, changed: false };
-    if (unpublishedRevision) {
-      // This revision was created earlier in the same transaction and has never been exposed to a reader.
+    const { document, revision } = detail;
+    const plan = planIngestedResources(detail, images, await this.assets.list(document.id), unpublishedRevision);
+    for (const asset of plan.assets) await this.assets.create({ ...asset, createdAt: Date.now() });
+    const imported = plan.assets.length;
+    if (plan.action === "none") return { detail, imported, changed: false };
+    if (plan.action === "replace") {
+      // Only a revision created earlier in this same transaction can receive bindings in place.
       await this.db.run("DELETE FROM panda_force_document_revision_assets WHERE revisionId=?", [revision.id]);
-      await mysqlInsertRevisionResources(this.db, document.id, revision.id, resources);
+      await mysqlInsertRevisionResources(this.db, document.id, revision.id, plan.resources);
       return { detail: await this.documents.get(document.id), imported, changed: true };
     }
-    const fresh = document.revision === document.importedRevision && document.importedHash === document.contentHash;
     return {
-      detail: await this.documents.save(
-        document.id,
-        document.revision,
-        revision,
-        fresh ? document.importedHash! : undefined,
-        resources,
-      ),
+      detail: await this.documents.save(document.id, document.revision, revision, plan.importedHash, plan.resources),
       imported,
       changed: true,
     };
@@ -95,7 +58,7 @@ export class MySQLDocumentIngestionRepository {
         if (!row) continue;
         const detail = await this.documents.get(row.id),
           document = detail.document;
-        if (document.revision !== document.importedRevision || document.importedHash !== source.hash) continue;
+        if (!matchesImportedRevision(document, source.hash)) continue;
         const applied = await this.apply(detail, staged.get(source.path) || [], !previous.has(document.revisionId));
         imported += applied.imported;
         if (applied.changed) updatedDocuments++;

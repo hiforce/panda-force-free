@@ -1,11 +1,11 @@
 import type { JsonValue, WorkflowPlan } from "../../../shared/delivery/workflow.js";
-import type { PublicationLease } from "../storage/mysql-leases.js";
-import type { MySQLWorkflowRepository } from "../storage/mysql-workflows.js";
+import type { PublicationLease } from "../storage/lease-contract.js";
+import type { NativeWorkflowJobs } from "../workflow-storage-port.js";
 import type { AsyncWorkflowHandler, AwaitableWorkflowEffects } from "./async-ports.js";
 import { RemoteOperationError, WorkflowDeferred } from "./errors.js";
 /** Fences new effects; settlement remains possible after an operator requests a stop. */
 export function mysqlWorkflowEffects(
-  store: MySQLWorkflowRepository,
+  store: NativeWorkflowJobs,
   handler: AsyncWorkflowHandler,
   owner: string,
   plan: WorkflowPlan,

@@ -16,9 +16,16 @@ try {
     try {
       const context = await browser.newContext({ viewport: { width, height: 960 }, locale });
       await fixture.signIn(context);
+      await context.addInitScript((language) => {
+        if (location.protocol === "http:" || location.protocol === "https:")
+          localStorage.setItem("panda-force-locale", language);
+      }, locale);
       const api = async (path, data, method = "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined) return fixture.legacyProject(data);
-        const response = await context.request[method](fixture.base + path, { data });
+        const response = await context.request[method](fixture.base + path, {
+          data,
+          headers: { Origin: fixture.base },
+        });
         assert.ok(response.ok(), `${method} ${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       };
@@ -57,7 +64,13 @@ try {
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       await openConnectedDocumentSources(page);
       await page.locator(".document-file").click();
+      const historyUrl = "**/api/publication-variants?*";
+      const failLookup = (route) => route.fulfill({ status: 503, json: {} });
+      await page.route(historyUrl, failLookup, { times: 1 });
       await page.locator('[data-doc-action="publishing"]').click();
+      await page.locator('#publicationStatus[data-error="true"]').waitFor();
+      await page.waitForFunction(() => !document.querySelector('[data-pub-action="prepare"]').disabled);
+      await page.unroute(historyUrl, failLookup);
       await page.locator("#publicationFormat").selectOption("x-post");
       await page.locator('[data-pub-action="prepare"]').click();
       await page.locator('.publishing-post [data-invalid="true"]').waitFor();
@@ -116,7 +129,58 @@ try {
         assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= viewport + 1);
       }
       await page.setViewportSize({ width, height: 960 });
+      if (width === 390) await page.locator('[data-pub-action="settings"]').click();
+      const styleCard = page.locator("#publicationTemplateChoices .style-card[aria-pressed=true]").first();
+      assert.ok(await styleCard.evaluate((card) => card.offsetHeight >= 44 && card.parentElement.clientHeight >= 44));
+      assert.ok((await styleCard.locator("strong").textContent()).trim());
+      if (width === 390) await page.locator('[data-pub-action="settings"]').click();
       await page.screenshot({ path: `${artifacts}/review-${engine.name()}.png` });
+
+      const holdReply = Promise.withResolvers();
+      const savedVariant = Promise.withResolvers();
+      const routePrepare = async (route) => {
+        let response;
+        try {
+          response = await route.fetch();
+          assert.ok(response.ok());
+          savedVariant.resolve((await response.json()).variant.id);
+        } catch (error) {
+          savedVariant.reject(error);
+          await route.abort();
+          return;
+        }
+        await holdReply.promise;
+        await route.fulfill({ response });
+      };
+      await page.route("**/api/publication-variants", routePrepare);
+      try {
+        if (width === 390) await page.locator('[data-pub-action="settings"]').click();
+        await page.locator('[data-pub-action="prepare"]').click();
+        const savedId = await savedVariant.promise;
+        await page.locator('[data-pub-action="close"]').click();
+        const templateUrl = "**/api/publication-templates";
+        await page.route(templateUrl, failLookup, { times: 1 });
+        await page.locator('[data-doc-action="publishing"]').click();
+        await page.locator('#publicationStatus[data-error="true"]').waitFor();
+        await page.unroute(templateUrl, failLookup);
+        await page.locator(`#publicationHistory option[value="${savedId}"]`).waitFor({ state: "attached" });
+        const oldReply = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/api/publication-variants" && response.request().method() === "POST",
+        );
+        holdReply.resolve();
+        await (await oldReply).finished();
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        assert.equal(await page.locator(".publishing-empty").isVisible(), true);
+        assert.equal(await page.locator("#publicationHistory").inputValue(), "");
+        await page.locator("#publicationHistory").selectOption(savedId);
+        await page.locator('#publicationVersionState[data-stale="false"]').waitFor();
+      } finally {
+        holdReply.resolve();
+        await page.unroute("**/api/publication-variants", routePrepare);
+      }
       assert.deepEqual(errors, []);
       console.log(
         `${engine.name()}: formats, explicit review, exports, proofreading, stale revisions and responsive dialog passed`,

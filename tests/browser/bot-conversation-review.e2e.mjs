@@ -8,7 +8,7 @@ await mkdir(out, { recursive: true });
 const entry = join(out, "entry.ts");
 await Bun.write(
   entry,
-  `import {openBotTask} from ${JSON.stringify(join(root, "src/client/bots/task-detail.ts"))};import {getBrowserI18n,setOpaqueText} from ${JSON.stringify(join(root, "src/client/i18n.js"))};const i18n=getBrowserI18n();await i18n.ready;globalThis.__reviewI18n=i18n;const host=document.querySelector('main');const context={t:i18n.t,async api(path='',method='GET',body){const response=await fetch('/api/bots'+path,{method,headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const value=await response.json();if(!response.ok)throw Error(value.error?.code||'requestFailed');return value;},async execute(work){try{await work();}catch{this.notice(this.t('cli.botError'));}},notice(message){setOpaqueText(document.querySelector('[data-bot-dialog-notice]')||document.querySelector('[data-notice]'),message);},async reload(){}};for(const button of document.querySelectorAll('[data-open]'))button.onclick=()=>context.execute(()=>openBotTask(host,context,button.dataset.open,button));`,
+  `import {openBotTask} from ${JSON.stringify(join(root, "src/client/bots/task-detail.ts"))};import {getBrowserI18n,setOpaqueText} from ${JSON.stringify(join(root, "src/client/i18n/index.js"))};const i18n=getBrowserI18n();await i18n.ready;globalThis.__reviewI18n=i18n;const host=document.querySelector('main');const context={t:i18n.t,async api(path='',method='GET',body){const response=await fetch('/api/bots'+path,{method,headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const value=await response.json();if(!response.ok)throw Error(value.error?.code||'requestFailed');return value;},async execute(work){try{await work();}catch{this.notice(this.t('cli.botError'));}},notice(message){setOpaqueText(document.querySelector('dialog[open] [data-bot-dialog-notice]')||document.querySelector('[data-notice]'),message);},async reload(){if(globalThis.__failBotReload)throw Error('queueUnavailable');}};for(const button of document.querySelectorAll('[data-open]'))button.onclick=()=>context.execute(()=>openBotTask(host,context,button.dataset.open,button));`,
 );
 const build = await Bun.build({
   entrypoints: [entry],
@@ -19,8 +19,8 @@ const build = await Bun.build({
     {
       name: "shared-review-ui",
       setup(build) {
-        build.onResolve({ filter: /i18n\.js$/ }, (args) =>
-          resolve(args.resolveDir, args.path) === join(root, "src/client/i18n.js")
+        build.onResolve({ filter: /i18n\/index\.js$/ }, (args) =>
+          resolve(args.resolveDir, args.path) === join(root, "src/client/i18n/index.js")
             ? { path: "/i18n.js", external: true }
             : undefined,
         );
@@ -37,7 +37,7 @@ const server = Bun.serve({
     const path = new URL(request.url).pathname;
     if (path === "/")
       return new Response(
-        `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">${styles.map((name) => `<link rel="stylesheet" href="/${name}.css">`).join("")}<script type="module" src="/review-runtime.js"></script></head><body><main class="bot-workspace" style="padding:var(--pf-page-padding) var(--pf-page-padding-inline)"><h1>Bot review fixture</h1><p data-notice role="status"></p>${["dynamic", "legacy", "stale", "unknown", "retry", "callback", "complete"].map((id) => `<button class="wb-button" data-open="${id}">${id}</button>`).join("")}</main></body></html>`,
+        `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">${styles.map((name) => `<link rel="stylesheet" href="/${name}.css">`).join("")}<script type="module" src="/review-runtime.js"></script></head><body><main class="bot-workspace" style="padding:var(--pf-page-padding) var(--pf-page-padding-inline)"><h1>Bot review fixture</h1><p data-notice role="status"></p>${["dynamic", "legacy", "stale", "unknown", "retry", "callback", "complete", "invalid-receipt"].map((id) => `<button class="wb-button" data-open="${id}">${id}</button>`).join("")}</main></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     if (path === "/review-runtime.js") return new Response(Bun.file(join(out, "review-runtime.js")));
@@ -117,7 +117,10 @@ try {
         runId: null,
       });
       const tasks = Object.fromEntries(
-        ["dynamic", "legacy", "stale", "unknown", "retry", "callback", "complete"].map((id) => [id, make(id)]),
+        ["dynamic", "legacy", "stale", "unknown", "retry", "callback", "complete", "invalid-receipt"].map((id) => [
+          id,
+          make(id),
+        ]),
       );
       delete tasks.legacy.review;
       delete tasks.legacy.input.actions;
@@ -132,6 +135,8 @@ try {
       const submissions = {},
         counts = {};
       let unknownReads = false;
+      let failStaleRead = false;
+      let failInvalidReceiptReads = false;
       const answer = (task, body) => {
         task.reviewHistory = [
           {
@@ -157,6 +162,11 @@ try {
           route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
         if (!action) {
           if (id === "unknown" && unknownReads) return route.abort("failed");
+          if (id === "invalid-receipt" && failInvalidReceiptReads) return route.abort("failed");
+          if (id === "stale" && failStaleRead) {
+            failStaleRead = false;
+            return route.abort("failed");
+          }
           return json({ task, events: [] });
         }
         counts[id] = (counts[id] || 0) + 1;
@@ -187,6 +197,10 @@ try {
             ],
           };
           return route.abort("failed");
+        }
+        if (id === "invalid-receipt" && counts[id] === 1) {
+          failInvalidReceiptReads = true;
+          return json({ task: { ...task, id: "another-task" } });
         }
         answer(task, body);
         if (id === "unknown") {
@@ -272,9 +286,20 @@ try {
         false,
       );
       await page.screenshot({ path: join(out, `stale-${locale}-${width}.png`) });
+      failStaleRead = true;
+      const staleReload = page.waitForEvent("requestfailed", {
+        predicate: (request) => request.url().endsWith("/tasks/stale") && request.method() === "GET",
+      });
+      await dialog.locator("[data-bot-review-submit]").click();
+      await staleReload;
+      await page.waitForFunction(() => document.querySelector("dialog[open]")?.dataset.pending === "false");
+      assert.equal(await message.inputValue(), "My original draft must survive another administrator.");
+      assert.equal(await message.evaluate((element) => element.readOnly), true);
       await dialog.locator("[data-bot-review-submit]").click();
       await dialog.locator(".bot-review-question").filter({ hasText: "A newer conversation question" }).waitFor();
-      assert.equal(await dialog.locator('[name="pf-bot-review-message"]').inputValue(), "");
+      assert.equal(await dialog.count(), 1);
+      assert.equal(await dialog.evaluate((element) => element.contains(document.activeElement)), true);
+      assert.equal(await message.inputValue(), "");
       await dialog.locator("[data-close]").click();
       await page.locator('[data-open="unknown"]').click();
       await dialog.waitFor();
@@ -284,9 +309,30 @@ try {
       assert.equal(await dialog.locator('input[type="radio"]').first().isDisabled(), true);
       await page.screenshot({ path: join(out, `unknown-${locale}-${width}.png`) });
       unknownReads = false;
+      await page.evaluate(() => (globalThis.__failBotReload = true));
       await dialog.locator("[data-bot-review-submit]").click();
       await dialog.waitFor({ state: "detached" });
+      const confirmedNotice = await page.locator("[data-notice]").innerText();
+      const confirmationMessages = await page.evaluate(() =>
+        ["cli.botReviewSubmitted", "cli.botLoadFailed"].map((id) => globalThis.__reviewI18n.t(id)),
+      );
+      assert.ok(confirmationMessages.every((message) => confirmedNotice.includes(message)));
       assert.equal(counts.unknown, 1);
+      await page.evaluate(() => (globalThis.__failBotReload = false));
+
+      await page.locator('[data-open="invalid-receipt"]').click();
+      await message.fill("Keep the original response available.");
+      await submit.click();
+      await page.waitForFunction(() => document.querySelector('[name="pf-bot-review-message"]')?.readOnly === true);
+      assert.equal(await message.inputValue(), "Keep the original response available.");
+      failInvalidReceiptReads = false;
+      await submit.click();
+      await page.waitForFunction(() => document.querySelector('[name="pf-bot-review-message"]')?.readOnly === false);
+      assert.equal(counts["invalid-receipt"], 1);
+      await submit.click();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(counts["invalid-receipt"], 2);
+
       await page.locator('[data-open="retry"]').click();
       await dialog.waitFor();
       await dialog.locator(".bot-action-callback summary").click();

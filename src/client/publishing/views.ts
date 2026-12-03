@@ -1,9 +1,9 @@
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as message } from "../i18n.js";
+import { messageHtml as message } from "../i18n/index.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { ContentIssue, ProofreadingSuggestion } from "../../shared/publishing/content.js";
 import type { VariantDetail, VariantSummary } from "../../shared/publishing/variants.js";
-import { publicationFormatLabels as labels } from "../publication-format-labels.js";
+import { publicationFormatLabels as labels } from "../ui/publication-format-labels.js";
 const templateLabels: Record<string, MessageId> = {
   editorial: "publishing.templateEditorial",
   technical: "publishing.templateTechnical",

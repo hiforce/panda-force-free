@@ -8,6 +8,7 @@ import { createAuthState } from "../auth/state.js";
 import { publicationOwner } from "../connections/integration/identity.js";
 import { SQLiteLocalUsers } from "../auth/users/sqlite.js";
 import type { ApplicationConfig, ApplicationStores } from "./types.js";
+import { createRuntimeAuthority } from "./runtime-authority.js";
 /** Local identity and browser authentication share one persistence selection and preserve the installation owner. */
 export async function createApplicationAuthentication(
   settings: ApplicationConfig,
@@ -48,6 +49,7 @@ export async function createApplicationAuthentication(
     accounts: localAccountFeature?.accounts,
   });
   const resolveOwner = (context: Parameters<typeof publicationOwner>[1]) => publicationOwner(authState, context);
+  const runtimeAuthority = createRuntimeAuthority(authState, localAccountFeature?.accounts ?? null, resolveOwner);
 
-  return { authState, localAccountFeature, passwordAuth, resolveOwner };
+  return { authState, localAccountFeature, passwordAuth, resolveOwner, runtimeAuthority };
 }

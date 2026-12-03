@@ -1,8 +1,7 @@
-import type { CreationSkillSelection } from "./creation/contracts.js";
+import type { SkillSelection, SkillSelectionSummary as SessionSkillSummary } from "./skills/contracts.js";
 import { isRecord } from "./records.js";
 
-export type { CreationSkillSummary as SessionSkillSummary } from "./creation/contracts.js";
-import type { CreationSkillSummary as SessionSkillSummary } from "./creation/contracts.js";
+export type { SkillSelectionSummary as SessionSkillSummary } from "./skills/contracts.js";
 const blocks = () => /(?:\r?\n|[ \t]+)?<panda_session_skills>\r?\n([\s\S]*?)\r?\n<\/panda_session_skills>/g;
 
 function skillPayload(body: string): unknown {
@@ -64,7 +63,7 @@ export function sessionSkillsFromInput(input: readonly { type: string; text?: st
           )
             continue;
           result.push({
-            selection: ref as unknown as CreationSkillSelection,
+            selection: ref as unknown as SkillSelection,
             name: item.name as Record<string, string>,
           });
         }

@@ -1,4 +1,4 @@
-import { storage, STORAGE_KEYS } from "../storage.js";
+import { storage, STORAGE_KEYS } from "../core/storage.js";
 import type {
   SessionToolDocument,
   SessionToolRegistry,

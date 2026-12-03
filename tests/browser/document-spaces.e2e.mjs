@@ -20,7 +20,10 @@ try {
       await fixture.signIn(context);
       const api = async (path, data, method = "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined) return fixture.legacyProject(data);
-        const res = await context.request[method](fixture.base + path, { data });
+        const res = await context.request[method](fixture.base + path, {
+          data,
+          ...(method === "get" ? {} : { headers: { Origin: fixture.base } }),
+        });
         assert.ok(res.ok(), `${method} ${path}: ${res.status()}`);
         return res.json();
       };
@@ -35,10 +38,8 @@ try {
         errors = [];
       page.setDefaultTimeout(10_000);
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(fixture.base + "/project?id=" + project.id);
+      await page.goto(fixture.base + "/documents?project=" + project.id);
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
-      await openConnectedDocumentSources(page);
-      await page.locator('[data-route^="/documents?project="]').click();
       await openConnectedDocumentSources(page);
       await page.locator('[data-doc-action="new-space"]').click();
       await page.locator("#doc-name").fill("Product handbook");

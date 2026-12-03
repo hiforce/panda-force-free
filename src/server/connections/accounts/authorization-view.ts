@@ -1,28 +1,48 @@
 import type { SocialAccount } from "../../../shared/connections/accounts.js";
+import { isMetadataPending } from "../../../shared/async-value.js";
+import type { AwaitableStore } from "../../../shared/async-store.js";
 import type { CredentialStore } from "../credentials/ports.js";
-import { CredentialError } from "../credentials/errors.js";
+import { CredentialError } from "../../security/crypto/errors.js";
+import { tokenBinding } from "./account-state.js";
 
-/** A public projection of refresh health. Reading it never decrypts or refreshes credentials. */
+type CredentialRead = Pick<CredentialStore, "get">;
+type AwaitableCredentialRead = AwaitableStore<CredentialRead>;
+
+/** A public projection of refresh health. The selected store keeps its synchronous or async read contract. */
+export function accountAuthorizationView(owner: string, account: SocialAccount, secrets: CredentialRead): SocialAccount;
 export function accountAuthorizationView(
   owner: string,
   account: SocialAccount,
-  secrets: CredentialStore,
-): SocialAccount {
-  let authorizationState: SocialAccount["authorizationState"] = "unconnected";
-  if (account.enabled && account.account && account.grant) {
-    try {
-      const { metadata } = secrets.get({ ownerId: owner, connectionId: account.id, connectorId: account.provider });
-      authorizationState =
-        metadata.revision !== account.grant.credentialRevision || metadata.refreshState === "uncertain"
-          ? "reauthorizationRequired"
-          : metadata.refreshState === "pending"
-            ? "refreshing"
-            : "ready";
-    } catch (error) {
-      if (!(error instanceof CredentialError) || !["credentialMissing", "unreadableCredential"].includes(error.code))
-        throw error;
-      authorizationState = "reauthorizationRequired";
-    }
+  secrets: AwaitableCredentialRead,
+): SocialAccount | Promise<SocialAccount>;
+export function accountAuthorizationView(
+  owner: string,
+  account: SocialAccount,
+  secrets: AwaitableCredentialRead,
+): SocialAccount | Promise<SocialAccount> {
+  const grant = account.grant;
+  if (!account.enabled || !account.account || !grant) return { ...account, authorizationState: "unconnected" };
+
+  const revision = grant.credentialRevision;
+  function read({ metadata }: ReturnType<CredentialRead["get"]>): SocialAccount {
+    const authorizationState =
+      metadata.revision !== revision || metadata.refreshState === "uncertain"
+        ? "reauthorizationRequired"
+        : metadata.refreshState === "pending"
+          ? "refreshing"
+          : "ready";
+    return { ...account, authorizationState };
   }
-  return { ...account, authorizationState };
+  function failed(error: unknown): SocialAccount {
+    if (!(error instanceof CredentialError) || !["credentialMissing", "unreadableCredential"].includes(error.code))
+      throw error;
+    return { ...account, authorizationState: "reauthorizationRequired" };
+  }
+
+  try {
+    const value = secrets.get(tokenBinding(owner, account));
+    return isMetadataPending(value) ? value.then(read, failed) : read(value);
+  } catch (error) {
+    return failed(error);
+  }
 }

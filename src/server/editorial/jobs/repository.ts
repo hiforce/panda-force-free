@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { EditorialJobFailure } from "../../../shared/editorial/jobs.js";
 import { EditorialError } from "../errors.js";
 import { migrateEditorial } from "../schema.js";
@@ -9,57 +9,31 @@ import {
   type EditorialJobRecord,
   type EditorialJobRow,
   type EditorialJobSpec,
+  type EditorialJobStore,
 } from "./contracts.js";
+import { assertEditorialJobLease, editorialJobDigest, readEditorialJobRecord } from "./record.js";
 
-const digest = (payload: string) => createHash("sha256").update(payload).digest("hex");
 /** Network work never runs in these transactions. Expiring leases fence cancelled and superseded executions. */
-export class EditorialJobRepository {
+export class EditorialJobRepository implements EditorialJobStore {
   constructor(private db: Database) {
     migrateEditorial(db);
   }
   transaction<T>(work: () => T): T {
     return this.db.transaction(work).immediate();
   }
-  private record(row: EditorialJobRow): EditorialJobRecord {
-    if (digest(row.payload) !== row.digest) throw new EditorialError("unavailable", 503);
-    const spec = JSON.parse(row.payload) as EditorialJobSpec;
-    if (
-      spec.id !== row.id ||
-      spec.source.ref.documentId !== row.documentId ||
-      (spec.source.ref.projectId ?? null) !== row.sourceProjectId
-    )
-      throw new EditorialError("unavailable", 503);
-    return {
-      row,
-      spec,
-      job: {
-        id: row.id,
-        source: spec.source.ref,
-        mode: spec.mode,
-        profile: spec.profile,
-        state: row.state,
-        attempts: row.attempts,
-        generation: row.generation,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        proposalId: row.proposalId,
-        failure: row.failure,
-      },
-    };
-  }
   get(owner: string, id: string): EditorialJobRecord {
     const row = this.db
       .query<EditorialJobRow, [string, string]>("SELECT * FROM editorial_jobs WHERE id=? AND owner=?")
       .get(id, owner);
     if (!row) throw new EditorialError("notFound", 404);
-    return this.record(row);
+    return readEditorialJobRecord(row);
   }
   existing(owner: string, id: string, request: string) {
     const row = this.db.query<EditorialJobRow, [string]>("SELECT * FROM editorial_jobs WHERE id=?").get(id);
     if (!row) return null;
     if (row.owner !== owner) throw new EditorialError("notFound", 404);
     if (row.request !== request) throw new EditorialError("invalidInput", 409);
-    return this.record(row);
+    return readEditorialJobRecord(row);
   }
   private capacity(owner: string) {
     const active = this.db
@@ -85,7 +59,7 @@ export class EditorialJobRepository {
           spec.source.ref.documentId,
           request,
           payload,
-          digest(payload),
+          editorialJobDigest(payload),
           now,
           now,
           spec.source.ref.projectId ?? null,
@@ -99,7 +73,7 @@ export class EditorialJobRepository {
         "SELECT * FROM editorial_jobs WHERE owner=? AND documentId=? AND sourceProjectId IS ? ORDER BY createdAt DESC,rowid DESC LIMIT 50",
       )
       .all(owner, documentId, projectId ?? null)
-      .map((row) => this.record(row).job);
+      .map((row) => readEditorialJobRecord(row).job);
   }
   claim(now: number, leaseMs: number): EditorialClaim | null {
     return this.transaction(() => {
@@ -137,18 +111,14 @@ export class EditorialJobRepository {
   complete(claim: EditorialClaim, now: number, proposal: () => string) {
     return this.transaction(() => {
       const current = this.get(claim.row.owner, claim.row.id);
-      if (
-        current.row.state !== "running" ||
-        current.row.leaseToken !== claim.token ||
-        (current.row.leaseUntil || 0) <= now
-      )
-        throw new EditorialLeaseLost("leaseLost");
+      assertEditorialJobLease(current.row, claim.token, now);
       const proposalId = proposal();
-      this.db
+      const updated = this.db
         .query(
-          "UPDATE editorial_jobs SET state='succeeded',proposalId=?,failure=NULL,leaseToken=NULL,leaseUntil=NULL,updatedAt=? WHERE id=?",
+          "UPDATE editorial_jobs SET state='succeeded',proposalId=?,failure=NULL,leaseToken=NULL,leaseUntil=NULL,updatedAt=? WHERE id=? AND owner=? AND state='running' AND leaseToken=? AND leaseUntil>?",
         )
-        .run(proposalId, now, claim.row.id);
+        .run(proposalId, now, claim.row.id, claim.row.owner, claim.token, now);
+      if (updated.changes !== 1) throw new EditorialLeaseLost("leaseLost");
       return this.get(claim.row.owner, claim.row.id).job;
     });
   }

@@ -1,6 +1,5 @@
-import type { ServerResponse } from "node:http";
-import type { Route, RouteContext } from "../../../http/router.js";
-import { readJsonBody } from "../../../http/body.js";
+import { parseJson, type Route, type RouteContext } from "../../../http/router.js";
+import { withRouteOwner, withRoutePolicy } from "../../../http/route-policy.js";
 import { respondJson } from "../../../http/respond.js";
 import { CreationError } from "../../contracts.js";
 import { creationDigest, creationInteger, creationRecord, creationText, creationUuid } from "../../validation.js";
@@ -16,7 +15,10 @@ const errorStatus: Partial<Record<MediaExecutorError["code"], number>> = {
   rateLimited: 429,
 };
 
-function respondMediaError(res: ServerResponse, error: unknown) {
+class MediaAdministratorRequired extends Error {}
+
+function respondMediaError({ res }: RouteContext, error: unknown) {
+  if (error instanceof MediaAdministratorRequired) return respondJson(res, 403, { code: "forbidden" });
   const code =
     error instanceof MediaExecutorError
       ? error.code
@@ -30,14 +32,31 @@ export function creationMediaExecutorRoutes(
   service: CreationMediaExecutorPort | undefined,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  return [
-    {
-      path: "/api/personal/creation-media-cli",
-      method: ["GET", "POST"],
-      async handler({ req, res, url }) {
-        res.setHeader("Cache-Control", "no-store");
-        if (localRequestIdentity(req)?.role !== "admin") return respondJson(res, 403, { code: "forbidden" });
-        try {
+  const queryless = ({ url }: RouteContext) => {
+    if (url.search) throw new MediaExecutorError("invalidInput");
+  };
+  const requireService = () => {
+    if (!service) throw new MediaExecutorError("unavailable");
+  };
+
+  const cli = withRoutePolicy(
+    [
+      {
+        path: "/api/personal/creation-media-cli",
+        method: ["GET", "POST"],
+        guards: [
+          ({ req }) => {
+            if (localRequestIdentity(req)?.role !== "admin") throw new MediaAdministratorRequired();
+          },
+          (context) => {
+            if (context.req.method === "POST") {
+              queryless(context);
+              requireService();
+            }
+          },
+          parseJson(2048, "POST"),
+        ],
+        async handler({ req, res, url, json }) {
           if (req.method === "GET") {
             if (!url.search)
               return respondJson(res, 200, { configured: !!service, packages: (await service?.cliCatalog()) ?? [] });
@@ -48,65 +67,62 @@ export function creationMediaExecutorRoutes(
               throw new MediaExecutorError("invalidInput");
             return respondJson(res, 200, await service.cliInstructions(id, creationInteger(Number(revision))));
           }
-          if (url.search) throw new MediaExecutorError("invalidInput");
-          if (!service) throw new MediaExecutorError("unavailable");
-          const row = creationRecord(await readJsonBody(req, 2048), ["id", "revision", "fingerprint"]);
-          await service.registerCli(
+          const row = creationRecord(json!, ["id", "revision", "fingerprint"]);
+          await service!.registerCli(
             creationText(row.id, 64),
             creationInteger(row.revision),
             creationDigest(row.fingerprint),
             AbortSignal.timeout(15000),
           );
           respondJson(res, 200, { registered: true });
-        } catch (error) {
-          respondMediaError(res, error);
-        }
+        },
       },
-    },
-    {
-      path: "/api/personal/creation-media-credentials",
-      method: ["POST", "DELETE"],
-      async handler(context) {
-        const { req, res, url } = context;
-        res.setHeader("Cache-Control", "no-store");
-        try {
-          if (url.search) throw new MediaExecutorError("invalidInput");
-          if (!service) throw new MediaExecutorError("unavailable");
-          const actor = owner(context);
-          const input = await readJsonBody(req, 16384);
-          if (req.method === "POST") return respondJson(res, 200, await service.saveCredential(actor, input));
-          const row = creationRecord(input, ["id", "revision"]);
-          await service.removeCredential(actor, creationUuid(row.id), creationInteger(row.revision));
+    ],
+    { guards: [], onError: respondMediaError },
+  );
+
+  const credentials = withRouteOwner(
+    [
+      {
+        path: "/api/personal/creation-media-credentials",
+        method: ["POST", "DELETE"],
+        guards: [parseJson(16384)],
+        async handler({ req, res, json }, actor) {
+          if (req.method === "POST") return respondJson(res, 200, await service!.saveCredential(actor, json!));
+          const row = creationRecord(json!, ["id", "revision"]);
+          await service!.removeCredential(actor, creationUuid(row.id), creationInteger(row.revision));
           respondJson(res, 200, { removed: true });
-        } catch (error) {
-          respondMediaError(res, error);
-        }
+        },
       },
-    },
-    {
-      path: "/api/personal/creation-media-executors",
-      method: ["GET", "POST", "DELETE"],
-      async handler(context) {
-        const { req, res, url } = context;
-        res.setHeader("Cache-Control", "no-store");
-        try {
-          if (url.search) throw new MediaExecutorError("invalidInput");
-          const actor = owner(context);
-          if (!service) {
-            if (req.method === "GET")
-              return respondJson(res, 200, { configured: false, presets: [], executors: [], credentials: [] });
-            throw new MediaExecutorError("unavailable");
-          }
+    ],
+    owner,
+    { guards: [queryless, requireService], onError: respondMediaError },
+  );
+
+  const executors = withRouteOwner(
+    [
+      {
+        path: "/api/personal/creation-media-executors",
+        method: ["GET", "POST", "DELETE"],
+        guards: [
+          ({ req }) => {
+            if (req.method !== "GET") requireService();
+          },
+          parseJson(16384, ["POST", "DELETE"]),
+        ],
+        async handler({ req, res, json }, actor) {
+          if (!service)
+            return respondJson(res, 200, { configured: false, presets: [], executors: [], credentials: [] });
           if (req.method === "GET") return respondJson(res, 200, await service.list(actor));
-          const input = await readJsonBody(req, 16384);
-          if (req.method === "POST") return respondJson(res, 200, await service.save(actor, input));
-          const row = creationRecord(input, ["id", "revision"]);
+          if (req.method === "POST") return respondJson(res, 200, await service.save(actor, json!));
+          const row = creationRecord(json!, ["id", "revision"]);
           await service.remove(actor, creationUuid(row.id), creationInteger(row.revision));
           respondJson(res, 200, { removed: true });
-        } catch (error) {
-          respondMediaError(res, error);
-        }
+        },
       },
-    },
-  ];
+    ],
+    owner,
+    { guards: [queryless], onError: respondMediaError },
+  );
+  return [...cli, ...credentials, ...executors];
 }

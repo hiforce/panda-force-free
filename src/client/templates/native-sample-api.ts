@@ -1,6 +1,7 @@
 import type { NativeSampleBuild, NativeBuildThemeRef } from "../../shared/builds/native-samples.js";
 import { templateJson } from "./api.js";
-import { request } from "../http-client.js";
+import { request } from "../core/http-client.js";
+import { requireOkResponse } from "../core/http-json.js";
 import { PluginApiError } from "../plugins/api.js";
 
 const prefix = "/api/templates/native/samples";
@@ -15,14 +16,14 @@ export const nativeSampleApi = {
   pages: (id: string) => templateJson<{ pages: string[] }>(prefix + "/pages?" + new URLSearchParams({ id })),
   async download(id: string) {
     const response = await request(prefix + "/download?" + new URLSearchParams({ id }));
-    if (!response.ok) throw new PluginApiError(response.status, await response.json());
+    await requireOkResponse(response, (status, payload) => new PluginApiError(status, payload));
     return response.blob();
   },
   async preview(id: string, path: string) {
     const response = await request(
       prefix + `/preview/${encodeURIComponent(id)}/${path.split("/").map(encodeURIComponent).join("/")}`,
     );
-    if (!response.ok) throw new PluginApiError(response.status, await response.json());
+    await requireOkResponse(response, (status, payload) => new PluginApiError(status, payload));
     return response.text();
   },
 };

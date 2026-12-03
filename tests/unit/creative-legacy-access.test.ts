@@ -4,7 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContentAccess } from "../../src/server/content-access/integration/feature.js";
-import { ContentAccessStore } from "../../src/server/content-access/storage/grants.js";
+import {
+  ContentAccessStore,
+  createSQLiteContentAccessPersistence,
+} from "../../src/server/content-access/storage/grants.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { DocumentFileProjects } from "../../src/server/documents/files/projects.js";
 
@@ -19,7 +22,7 @@ test("explicit legacy authority preserves membership and never grants native fil
       if (id !== "legacy-project") throw new DocumentError("notFound", 404);
     };
     const options = {
-      db,
+      openPersistence: () => createSQLiteContentAccessPersistence(db),
       stateRoot: root,
       projects: () => [],
       requireProject: () => {

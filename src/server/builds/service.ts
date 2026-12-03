@@ -4,7 +4,7 @@ import type { BuildSources } from "./source-port.js";
 import type { SiteExecutor } from "./executor-port.js";
 import { terminalBuildRun as terminalBuild } from "../../shared/builds/run.js";
 import type { SiteBuildJobs, BuildMutation } from "./job-port.js";
-import type { SiteBuildArtifacts } from "./artifacts.js";
+import type { SiteBuildArtifactStore } from "./runtime/ports.js";
 import type { SiteBuildReconciler } from "./reconciler.js";
 import { SiteBuildError } from "./errors.js";
 import { siteBuildRequest } from "./validation.js";
@@ -26,7 +26,7 @@ export class SiteBuildService {
   constructor(
     private sources: BuildSources,
     private jobs: MetadataStore<SiteBuildJobs>,
-    private artifacts: SiteBuildArtifacts,
+    private artifacts: Pick<SiteBuildArtifactStore, "read" | "download" | "remove">,
     private executor: SiteExecutor | null,
     private reconciler: SiteBuildReconciler | null,
     private authorizeInput: BuildAuthorityPort = builtinBuildAuthority,

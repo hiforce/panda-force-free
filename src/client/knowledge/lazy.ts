@@ -1,13 +1,16 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { KnowledgePanelContext } from "./views.js";
-import { DocumentRuntimeLoader, RuntimeLoadError } from "../documents/runtime-loader.js";
-import { isModuleNetworkError } from "../documents/module-network-error.js";
-import { setMessageHtml } from "../i18n.js";
-import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { LazyRuntime, RuntimeLoadError } from "../core/lazy-runtime.js";
+import { isModuleNetworkError } from "../core/module-network-error.js";
+import { localizeAttribute, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { requireElement } from "../core/dom.js";
+import { AsyncViewState } from "../core/async-view-state.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
+import { renderPanelStatus } from "../ui/panel-status.js";
 
 type Runtime = typeof import("./runtime.js");
-const runtime = new DocumentRuntimeLoader<Runtime>({
+const runtime = new LazyRuntime<Runtime>({
   prime: async () => {},
   isTransferFailure: isModuleNetworkError,
   evaluate: (entry) => (entry ? import("/knowledge.bundle.js?retry=1") : import("/knowledge.bundle.js")),
@@ -15,9 +18,9 @@ const runtime = new DocumentRuntimeLoader<Runtime>({
 
 /** A visible, closable loading state owns late imports; leaving never opens a hidden knowledge dialog. */
 class LazyKnowledgeView<Args extends unknown[]> {
-  private epoch = 0;
+  private readonly reads = new AsyncViewState();
   private view: { open(...args: Args): Promise<void>; close(): void } | null = null;
-  private dialog: HTMLDialogElement | null = null;
+  private modal: ModalDialog | null = null;
   private previous: Element | null = null;
   constructor(
     private readonly t: Translate,
@@ -26,65 +29,70 @@ class LazyKnowledgeView<Args extends unknown[]> {
     private readonly title: "knowledge.title" | "knowledge.recordTitle" = "knowledge.title",
   ) {}
   close() {
-    this.epoch++;
+    this.reads.cancel();
     this.view?.close();
     this.hideLoading();
   }
+
   private hideLoading() {
-    if (!this.dialog?.open) return;
-    this.dialog.close();
-    this.dialog.replaceChildren();
-    if (this.previous instanceof HTMLElement && this.previous.isConnected) this.previous.focus({ preventScroll: true });
+    if (!this.modal?.element.open) return;
+    this.modal.close();
+    this.modal.element.replaceChildren();
+    this.modal.restoreFocus();
   }
-  private loading() {
-    if (!this.dialog) {
-      this.dialog = document.createElement("dialog");
-      this.dialog.className = "workbench-dialog knowledge-panel";
-      this.dialog.setAttribute("aria-label", this.t(this.title));
-      document.body.append(this.dialog);
+
+  private showLoading() {
+    if (!this.modal) {
+      this.modal = new ModalDialog("workbench-dialog knowledge-panel");
       const dismiss = () => {
         this.close();
         this.dismissed();
       };
-      this.dialog.addEventListener("cancel", (event) => {
-        event.preventDefault();
-        dismiss();
-      });
-      this.dialog.onclick = (event) => {
-        if ((event.target as Element).closest("[data-knowledge-close]")) dismiss();
+      this.modal.interceptCancel(dismiss);
+      this.modal.element.onclick = (event) => {
+        if (event.target instanceof Element && event.target.closest("[data-knowledge-close]")) dismiss();
       };
     }
+    const dialog = this.modal.element;
+    localizeAttribute(dialog, "aria-label", this.title, undefined, this.t);
     setMessageHtml(
-      this.dialog,
-      `<header class="knowledge-heading"><h2>${e(this.t(this.title))}</h2><button type="button" class="wb-button" data-knowledge-close aria-label="${e(this.t("knowledge.close"))}">${codexIcon("x")}</button></header><div class="knowledge-scroll" data-knowledge-loading><p role="status">${e(this.t("knowledge.loading"))}</p></div>`,
+      dialog,
+      `<header class="knowledge-heading"><h2>${messageHtml(this.title, undefined, this.t)}</h2><button type="button" class="wb-button" data-knowledge-close ${messageAttributes("aria-label", "knowledge.close", undefined, this.t)}>${codexIcon("x")}</button></header><div class="knowledge-scroll" data-knowledge-loading></div>`,
     );
-    this.dialog.showModal();
+    const target = requireElement("[data-knowledge-loading]", dialog);
+    renderPanelStatus(target, "knowledge.loading", this.t);
+    this.modal.show({ returnFocus: this.previous });
+    return target;
   }
+
   async open(...args: Args) {
     this.close();
-    const epoch = this.epoch;
+    const read = this.reads.start();
     this.previous = document.activeElement;
-    if (!this.view) this.loading();
+    const loading = !this.view ? this.showLoading() : null;
     try {
       if (!this.view) {
         const module = await runtime.load();
-        if (epoch !== this.epoch) return;
+        if (!read.isCurrent()) return;
         this.hideLoading();
         this.view = this.create(module);
       }
       await this.view.open(...args);
     } catch (error) {
-      if (epoch !== this.epoch) return;
+      if (!read.isCurrent()) return;
       this.view?.close();
-      if (!this.dialog?.open) this.loading();
-      const retryable = error instanceof RuntimeLoadError && error.retryable,
-        target = this.dialog!.querySelector<HTMLElement>("[data-knowledge-loading]")!;
-      setMessageHtml(
-        target,
-        `<p role="status">${e(this.t("knowledge.unavailable"))}</p><button type="button" class="wb-button">${e(this.t(retryable ? "common.retry" : "common.reloadWorkspace"))}</button>`,
-      );
-      target.querySelector<HTMLButtonElement>("button")!.onclick = () =>
-        retryable ? void this.open(...args) : location.reload();
+      const retryable = error instanceof RuntimeLoadError && error.retryable;
+      const target = loading?.isConnected ? loading : this.showLoading();
+      renderPanelStatus(target, "knowledge.unavailable", this.t, {
+        action: {
+          label: retryable ? "common.retry" : "common.reloadWorkspace",
+          run: () => {
+            if (!read.isCurrent()) return;
+            if (retryable) void this.open(...args);
+            else location.reload();
+          },
+        },
+      });
     }
   }
 }

@@ -2,8 +2,8 @@ import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { PackagePermission } from "../../shared/plugins/contracts.js";
 import type { PluginAuditEvent, PluginInstallReview, PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { messageHtml as m } from "../i18n/index.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 
 const permissions: Record<PackagePermission, MessageId> = {
   "content:templates": "plugins.permissionTemplates",

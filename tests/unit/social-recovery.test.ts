@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { socialFixture } from "../support/social-publication-fixture.js";
+import { SocialRecoveryService } from "../../src/server/delivery/social/recovery.js";
+import { WorkflowRepository } from "../../src/server/delivery/storage/workflows.js";
 import { RemoteOperationError } from "../../src/server/delivery/workflows/errors.js";
 import type { WorkflowRecord } from "../../src/shared/delivery/workflow.js";
 import { XPublicationHttp } from "../../src/server/delivery/adapters/x/http.js";
@@ -165,6 +167,57 @@ test("an account change during lookup rejects stale evidence; an Article unknown
       }),
     ).rejects.toThrow("recoveryUnsupported");
     expect(f.requests).toHaveLength(count);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("SQLite cannot record recovery evidence after a guard unexpectedly becomes asynchronous at commit", async () => {
+  const f = await socialFixture("Review my post.", {
+    async respond() {
+      throw new RemoteOperationError("platformUnavailable", "unknown");
+    },
+  });
+  try {
+    const plan = await f.prepare((await f.variant("x-post")).variant.id);
+    await f.submit(plan);
+    await f.feature.idle();
+    const store = new WorkflowRepository(f.documents.persistence, "x-post");
+    const before = store.owned("owner", plan.plan.id);
+    const step = before.steps[0]!;
+    let checks = 0;
+    const recovery = new SocialRecoveryService(
+      {
+        space: () => () => {
+          if (++checks === 3) return Promise.resolve();
+        },
+      },
+      {
+        target: () => f.target,
+        assert() {},
+        async access() {
+          return { accountId: f.target.accountId, accessToken: "fixture-token", guard() {} };
+        },
+      },
+      () => store,
+      {
+        validate() {},
+        async inspect() {
+          return { status: "match", result: { postId: "201" }, details: {} };
+        },
+      },
+      "sync",
+    );
+    await expect(
+      recovery.inspect("owner", {
+        ...binding(plan),
+        stepId: step.id,
+        remoteId: "201",
+        acceptLookupCosts: true,
+      }),
+    ).rejects.toMatchObject({ code: "unavailable", status: 503 });
+    expect(checks).toBe(3);
+    expect(store.owned("owner", plan.plan.id)).toEqual(before);
   } finally {
     await f.dispose();
   }

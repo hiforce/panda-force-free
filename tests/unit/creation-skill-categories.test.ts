@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { builtinEssentialsPack } from "../../src/server/skills/builtin/essentials.js";
-import { defaultSkillWorkspace } from "../../src/shared/skill-workspace.js";
+import { defaultSkillWorkspace } from "../../src/shared/skill-workspace/model.js";
 import { templateLineageKey } from "../../src/shared/templates/catalog.js";
 import { creationSkillInCategory } from "../../src/client/creation/skill-categories.js";
 import { creationSkillReference, type CreationSkillEntry } from "../../src/client/creation/skill-views.js";

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { EditorialProposal, EditorialSourceRef } from "../../src/shared/editorial/contracts.js";
 import { EditorialRepository } from "../../src/server/editorial/repository.js";
 import { EditorialService } from "../../src/server/editorial/service.js";
+import { editorialPayloadDigest } from "../../src/server/editorial/proposal-records.js";
 
 const source: EditorialSourceRef = { documentId: "original", revisionId: "revision", sourceHash: "hash", version: 1 };
 const originalMarker = "private-original-content:",
@@ -85,6 +86,14 @@ test("review history reads small projections and stable pages without hydrating 
       await expect(service.history("owner", "original", cursor)).rejects.toThrow("invalidInput");
     db.query("UPDATE editorial_history SET payload=payload||' ' WHERE id=?").run(newest.id);
     await expect(service.history("owner", "original")).rejects.toThrow("unavailable");
+    const update = db.query("UPDATE editorial_history SET payload=?, digest=? WHERE id=?");
+    for (const payload of [
+      '{"invalid":',
+      JSON.stringify({ id: newest.id, source: { documentId: source.documentId, projectId: "another-project" } }),
+    ]) {
+      update.run(payload, editorialPayloadDigest(payload), newest.id);
+      await expect(service.history("owner", "original")).rejects.toMatchObject({ status: 503 });
+    }
   } finally {
     db.close();
   }

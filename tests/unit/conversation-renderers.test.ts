@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { createConversationRendererRegistry } from "../../src/client/conversation-renderers/registry.js";
-import { createHistoryProjectionBoundary } from "../../src/client/conversation-interactions.js";
+import { createHistoryProjectionBoundary } from "../../src/client/conversation-interactions/history-projection.js";
 import type { ConversationRenderer } from "../../src/client/conversation-renderers/types.js";
 
 describe("conversation extension contract", () => {

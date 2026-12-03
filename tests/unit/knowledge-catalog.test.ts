@@ -3,6 +3,7 @@ import { removeGenerationBudgetSchema } from "../support/legacy-knowledge-schema
 import { openKnowledgeDatabase } from "../../src/server/knowledge/storage/database.js";
 import { knowledgeTaskLedger } from "../../src/server/knowledge/storage/ledger.js";
 import { KnowledgeCatalogStore } from "../../src/server/knowledge/storage/catalog.js";
+import { createCatalogScan } from "../../src/server/knowledge/storage/catalog-values.js";
 import type { KnowledgeCatalogProjection } from "../../src/server/knowledge/catalog/contracts.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -85,6 +86,11 @@ test("bounded catalog pages advance past malformed admissions and exclude other 
     const a = f.complete("alice", "project"),
       b = f.complete("bob", "project");
     f.complete("alice", "personal");
+    expect(
+      f.catalog
+        .lookup("member", "project", [b.admission.taskId, a.admission.taskId, b.admission.taskId])
+        .entries.map((value) => value.taskId),
+    ).toEqual([b.admission.taskId, a.admission.taskId]);
     f.db.query("UPDATE knowledge_tasks SET result='{' WHERE id=?").run(a.admission.taskId);
     const first = f.catalog.page("member", "project", "", 1);
     expect(first.scanned).toBe(1);
@@ -101,6 +107,13 @@ test("bounded catalog pages advance past malformed admissions and exclude other 
     f.db.close();
   }
 });
+test("a repeated catalog cursor stops the scan immediately", () => {
+  const scan = createCatalogScan();
+  const page = { entries: [], missing: [], incomplete: false, next: "same-cursor", scanned: 1 };
+  scan.add(page);
+  expect(() => scan.add(page)).toThrow("conflict");
+});
+
 test("damaged admission metadata remains incomplete and cannot block the scan cursor", () => {
   const f = fixture();
   try {

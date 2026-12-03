@@ -1,7 +1,9 @@
-import { THEME_PROTOCOL } from "../../../shared/builds/theme.js";
-import { TRUSTED_THEME_PROTOCOL } from "../../../shared/builds/trusted-theme.js";
+import {
+  THEME_PROTOCOL,
+  PROFILE_THEME_PROTOCOL,
+  TRUSTED_THEME_PROTOCOL,
+} from "../../../shared/build-protocol/theme.js";
 import { SITE_PROJECT_PROTOCOL } from "../../../shared/builds/project.js";
-import { PROFILE_THEME_PROTOCOL } from "../../../shared/builds/profile-identity.js";
 import { readFile } from "node:fs/promises";
 import {
   BUILD_ENGINES,

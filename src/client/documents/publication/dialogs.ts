@@ -3,7 +3,7 @@ import type { DocumentRecord, DocumentSpace } from "../../../shared/documents/co
 import type { DocumentPlacement } from "../../../shared/documents/placements.js";
 import { compatibleDocumentLocale } from "../../../shared/documents/locales.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { messageHtml as m, setMessageHtml, getBrowserI18n, errorText } from "../../i18n.js";
+import { messageHtml as m, setMessageHtml, getBrowserI18n, errorText } from "../../i18n/index.js";
 import { DocumentApiError } from "../api.js";
 import type { PublicationConfigurationApi } from "./port.js";
 import { DocumentModal } from "../modal.js";
@@ -119,6 +119,7 @@ export class DocumentPlacementDialogs {
     let editionRequest = 0;
     const sourceLocale = () => revisions.find((value) => value.id === revision.value)?.locale || document.locale;
     const refreshEdition = async (suggest: boolean) => {
+      if (epoch !== this.modal.generation) return;
       const generation = ++editionRequest,
         id = select.value,
         submit = host.querySelector<HTMLButtonElement>('[type="submit"]')!,

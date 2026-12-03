@@ -36,6 +36,7 @@ try {
       const { bot } = await api("", {
         name: "盼盼 <Curious & Kind> " + width,
         code: "human-" + width,
+        model: "gpt-fixture",
         persona: {
           role: "History companion",
           traits: "Curious, patient and thoughtful",
@@ -62,8 +63,29 @@ try {
       assert.equal(await page.locator("[data-bot-task-rows]").count(), 0);
       assert.ok(await page.locator("[data-summary=bots]").innerText());
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      const row = await page.locator(".bot-manager-row").first().boundingBox();
+      const managedBot = page.locator(".bot-manager-row").filter({ has: page.locator(`[data-edit="${bot.id}"]`) });
+      const row = await managedBot.boundingBox();
       assert.ok(row.height <= (width < 768 ? 185 : 105), "Bot management must remain compact");
+      if (width < 768) {
+        const actions = managedBot.locator(".bot-record-actions > :is(a, button)");
+        const bounds = await actions.evaluateAll((elements) =>
+          elements.map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        );
+        assert.equal(bounds.length, 4);
+        for (const action of bounds) {
+          assert(action.width >= 44 && action.height >= 44, "Bot actions must retain their touch targets");
+          assert(Math.abs(action.y - bounds[0].y) < 1, "Bot actions must fit on one row");
+          assert(action.x >= row.x && action.x + action.width <= row.x + row.width + 1);
+        }
+        for (const selector of ["[data-edit]", "[data-delete-assistant]"]) {
+          const action = managedBot.locator(selector);
+          const title = await action.getAttribute("title");
+          assert(title && title === (await action.getAttribute("aria-label")));
+        }
+      }
       await page.screenshot({ path: join(out, `home-${locale}-${width}.png`) });
       if (width < 768) await page.locator("#workspaceNavigationToggle").click();
       const shortcut = page.locator(`[data-bot-shortcut="${bot.id}"]`);

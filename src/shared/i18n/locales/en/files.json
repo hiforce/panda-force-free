@@ -10,6 +10,7 @@
   "syntaxHighlightingWasDisabledForThisLargeFileToKeep": "Syntax highlighting was disabled for this large file to keep the browser responsive.",
   "copyFailed": "Copy failed",
   "download": "Download",
+  "previewTimedOut": "The preview took too long to load. Reopen the file to try again.",
   "closeFilePreview": "Close file preview",
   "thisFileIsTooLargeToPreview": "This file is too large to preview.",
   "onlyTheFirst20000LinesAreShown": "Only the first 20,000 lines are shown.",

@@ -1,3 +1,6 @@
+// @ts-check
+
+import { HttpJsonError } from "../core/http-json.js";
 import { errorMessage } from "../../shared/errors.js";
 import { isMessageId } from "../../shared/i18n/message-id.js";
 
@@ -21,4 +24,11 @@ export function errorText(payload, t, fallback = "errors.unexpectedError") {
   return "additionalDetails" in payload && typeof payload.additionalDetails === "string" && payload.additionalDetails
     ? `${message}\n${payload.additionalDetails}`
     : message;
+}
+
+/** @param {unknown} failure @param {import("../../shared/i18n/messages.js").Translate} t @param {import("../../shared/i18n/messages.js").MessageId} fallback */
+export function httpErrorText(failure, t, fallback) {
+  return failure instanceof HttpJsonError
+    ? errorText(failure.payload, t, fallback)
+    : errorMessage(failure, t(fallback));
 }

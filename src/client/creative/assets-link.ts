@@ -1,8 +1,8 @@
 import type { CreativeAsset } from "../../shared/creative/assets.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { copyPlainText } from "../clipboard-text.js";
+import { copyPlainText } from "../core/clipboard-text.js";
 import { DocumentApiError } from "../documents/api.js";
-import { errorText, localizeText, setMessageHtml, setOpaqueText } from "../i18n.js";
+import { errorText, localizeText, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { creativeAssetsApi } from "./assets-api.js";
 

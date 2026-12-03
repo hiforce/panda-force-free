@@ -15,7 +15,8 @@ export function createMySQLDocumentStorage(pool: SQL) {
   const session = new MySQLDocumentSession(pool),
     spaces = new MySQLSpaceRepository(session),
     documents = new MySQLDocumentRepository(session),
-    assets = new MySQLDocumentAssetRepository(session);
+    assets = new MySQLDocumentAssetRepository(session),
+    library = new MySQLProjectLibraryRepository(session, spaces);
   return {
     session,
     spaces,
@@ -23,10 +24,10 @@ export function createMySQLDocumentStorage(pool: SQL) {
     assets,
     ownership: new MySQLDocumentOwnershipRepository(session),
     folders: new MySQLDocumentFolderRepository(session),
-    library: new MySQLProjectLibraryRepository(session, spaces),
+    library,
     profiles: new MySQLSourceProfileRepository(session, spaces),
     placements: new MySQLDocumentPlacementRepository(session),
-    navigation: new MySQLDocumentNavigationRepository(session),
+    navigation: new MySQLDocumentNavigationRepository(session, library),
     ingestion: new MySQLDocumentIngestionRepository(session, documents, assets),
   };
 }

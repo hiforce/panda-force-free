@@ -1,11 +1,11 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { validAdministratorPassword } from "../../shared/password-policy.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml, localizeText } from "../i18n.js";
-import { requireElement } from "../dom.js";
+import { setMessageHtml, localizeText } from "../i18n/index.js";
+import { requireElement } from "../core/dom.js";
 import { usersRequest } from "./api.js";
 import { createPasswordRecovery } from "./recovery.js";
-import { pandaInterfaceMark } from "../panda-brand.js";
+import { pandaInterfaceMark } from "../startup/panda-brand.js";
 
 let disposeOnboarding: (() => void) | undefined;
 

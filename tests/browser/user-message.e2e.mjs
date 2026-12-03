@@ -1,52 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { root, launchOptions, artifact } from "../support/browser-runtime.mjs";
-// Exercise the release frontend and its real lazy-module boundaries without an external account.
-const bundle = await Bun.file(`${root}/public/app.bundle.js`).text();
-const server = Bun.serve({
-  hostname: "127.0.0.1",
-  port: 0,
-  async fetch(request, server) {
-    const path = new URL(request.url).pathname;
-    if (path === "/ws" && server.upgrade(request)) return;
-    if (path === "/api/auth/status") return Response.json({ authenticated: true });
-    if (path === "/api/config") return Response.json({ home: "/tmp", defaultCwd: "/tmp" });
-    if (path === "/api/projects/visibility") return Response.json({ revision: 0, hiddenProjects: {} });
-    if (path === "/api/rpc") {
-      const call = await request.json();
-      return Response.json({
-        type: "rpc/result",
-        id: call.id,
-        result: {
-          data:
-            call.method === "model/list"
-              ? [
-                  {
-                    id: "gpt-fixture",
-                    model: "gpt-fixture",
-                    supportedReasoningEfforts: [{ reasoningEffort: "medium" }],
-                  },
-                ]
-              : [],
-        },
-      });
-    }
-    if (path.startsWith("/api/")) return Response.json({ entries: [], data: [] });
-    if (path === "/app.bundle.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
-    if (path.startsWith("/vendor/")) return new Response("", { headers: { "content-type": "text/css" } });
-    const file = Bun.file(`${root}/public${path === "/" ? "/index.html" : path}`);
-    return (await file.exists()) ? new Response(file) : new Response("", { status: 404 });
-  },
-  websocket: {
-    open(ws) {
-      ws.send(JSON.stringify({ type: "bridge/status", status: "connected" }));
-    },
-    message(ws, raw) {
-      const call = JSON.parse(raw);
-      if (call.type === "rpc") ws.send(JSON.stringify({ type: "rpc/result", id: call.id, result: { data: [] } }));
-    },
-  },
-});
+import { createBrowserFixture, launchOptions, artifact } from "../support/browser-runtime.mjs";
+
+const runtime = await createBrowserFixture();
 const browser = await chromium.launch(launchOptions());
 const results = [];
 const message = "复制这条消息\n\n保留换行、<标签> 和 `代码`。";
@@ -74,6 +30,7 @@ try {
         hasTouch: mobile,
         permissions: ["clipboard-read", "clipboard-write"],
       });
+      await runtime.signIn(context);
       await context.addInitScript(() => {
         globalThis.__pandaForceTest = true;
       });
@@ -83,11 +40,12 @@ try {
       const page = await context.newPage(),
         errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`http://127.0.0.1:${server.port}`, { waitUntil: "networkidle" });
+      await page.goto(runtime.base, { waitUntil: "networkidle" });
       await page.waitForFunction(() => globalThis.__pandaForceDebug);
       await page.evaluate((message) => {
         const api = globalThis.__pandaForceDebug;
-        api.mutations.set("active", { id: "copy-thread", cwd: "/tmp", turns: [] });
+        api.mutations.set("active", { id: "copy-thread", cwd: api.state.config.defaultCwd, turns: [] });
+        api.workbench.threadOpened("copy-thread");
         api.syncTurnSnapshot({
           id: "copy-turn",
           status: "completed",
@@ -215,5 +173,5 @@ try {
   );
 } finally {
   await browser.close();
-  server.stop(true);
+  await runtime.dispose();
 }

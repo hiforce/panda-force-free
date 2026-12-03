@@ -3,23 +3,25 @@ import type { OriginalStorageCredentials, OriginalStorageSettings } from "../../
 import { originalStorageErrorMessages } from "../../shared/storage/messages.js";
 import { escapeHtml } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import { requireElement } from "../dom.js";
-import { localizeText, messageHtml, setMessageHtml } from "../i18n.js";
+import { requireElement } from "../core/dom.js";
+import { localizeText, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
 import { originalStorageRequest, OriginalStorageRequestError } from "../original-storage/api.js";
-import { storageConnectionsApi, StorageConnectionError } from "./storage-api.js";
-import { storageProviderLabel } from "./storage-editor.js";
+import { storageConnectionsApi } from "./storage-api.js";
+import { StorageConnectionError } from "../storage-connections/request.js";
+import { storageProviderLabel } from "../storage-connections/providers.js";
 
 type ObjectConnection = Extract<RegisteredStorageConnection, { provider: "s3" | "oss" }>;
 
 export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved: () => void) {
-  const dialog = document.createElement("dialog"),
-    returnFocus = document.activeElement;
+  const returnFocus = document.activeElement;
+  const modal = new ModalDialog("workbench-dialog remote-editor storage-connection-editor");
+  const dialog = modal.element;
   const msg = (id: MessageId) => messageHtml(id, undefined, t);
   const item = (label: MessageId, value: string) =>
     `<div><dt>${msg(label)}</dt><dd data-i18n-ignore>${escapeHtml(value)}</dd></div>`;
   const field = (label: MessageId, name: string, length: number, required = false) =>
     `<label class="wb-field"><span>${msg(label)}</span><input name="storage-${name}" type="password" maxlength="${length}" autocomplete="new-password" ${required ? "required" : ""}></label>`;
-  dialog.className = "workbench-dialog remote-editor storage-connection-editor";
   dialog.setAttribute("aria-labelledby", "storage-details-title");
   setMessageHtml(
     dialog,
@@ -64,7 +66,7 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
     keys.disabled = pending || !replace.open;
     submit.hidden = !replace.open;
   };
-  close.onclick = () => dialog.close();
+  close.onclick = () => modal.close();
   dialog.addEventListener("cancel", (event) => {
     if (pending) event.preventDefault();
   });
@@ -74,7 +76,7 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
       attempt = null;
       form.reset();
       dialog.remove();
-      if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+      modal.restoreFocus();
     },
     { once: true },
   );
@@ -112,7 +114,7 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
         });
       }
       if (dialog.open) {
-        dialog.close();
+        modal.close();
         onSaved();
       }
     } catch (failure) {
@@ -135,9 +137,6 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
     }
   };
 
-  document.body.append(dialog);
-  dialog.showModal();
-  return () => {
-    if (dialog.open) dialog.close();
-  };
+  modal.show({ returnFocus });
+  return () => modal.close();
 }

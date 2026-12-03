@@ -4,17 +4,13 @@ import { builtinSiteThemes } from "../../shared/presentation/themes.js";
 import { builtinChannelTemplates } from "../../shared/presentation/templates.js";
 import { isProfileTheme, type PluginPackage } from "../../shared/plugins/contracts.js";
 import { pluginApi, PluginApiError } from "../plugins/api.js";
-import {
-  copyChannelTemplate,
-  copySiteTheme,
-  nextPackageDraft,
-  type PublishingStyle,
-} from "../publishing-styles/catalog.js";
+import { copyChannelTemplate, copySiteTheme, nextPackageDraft } from "../publishing-styles/catalog.js";
+import type { PublishingStyle } from "../ui/publishing-style-card.js";
 import { channelSamplePreview, siteSamplePreview } from "../publishing-styles/preview.js";
 import { styleSample } from "../publishing-styles/api.js";
 import { createSiteSampleMonitor } from "../site-samples/controller.js";
 import { downloadTemplate } from "./api.js";
-import { publicationFormatLabels } from "../publication-format-labels.js";
+import { publicationFormatLabels } from "../ui/publication-format-labels.js";
 import type { TemplateManagerAdapter, ManagedTemplateDetail } from "./ports.js";
 
 export function presentationManagerAdapters(

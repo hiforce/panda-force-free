@@ -11,27 +11,26 @@ for (const kind of ["document", "image"]) {
   const image = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#168c9b" } })
     .png()
     .toBuffer();
-  const app = await createAppFixture({
-    applicationCreation: true,
-    startupTimeoutMs: 60000,
-    ...(kind === "image" ? { applicationImage: image.toString("base64") } : {}),
-    models: [
-      {
-        id: "fixture",
-        model: "fixture",
-        displayName: "Fixture",
-        isDefault: true,
-        defaultReasoningEffort: "medium",
-        supportedReasoningEfforts: [{ reasoningEffort: "medium" }],
-      },
-    ],
-  });
-  try {
-    let saved;
-    for (const [engine, width] of [
-      [chromium, 1440],
-      [webkit, 390],
-    ]) {
+  for (const [engine, width] of [
+    [chromium, 1440],
+    [webkit, 390],
+  ]) {
+    const app = await createAppFixture({
+      applicationCreation: true,
+      startupTimeoutMs: 60000,
+      ...(kind === "image" ? { applicationImage: image.toString("base64") } : {}),
+      models: [
+        {
+          id: "fixture",
+          model: "fixture",
+          displayName: "Fixture",
+          isDefault: true,
+          defaultReasoningEffort: "medium",
+          supportedReasoningEfforts: [{ reasoningEffort: "medium" }],
+        },
+      ],
+    });
+    try {
       const browser = await engine.launch();
       try {
         const context = await browser.newContext({
@@ -71,39 +70,38 @@ for (const kind of ["document", "image"]) {
             });
             throw error;
           });
-        if (!saved) {
-          const options = await api("/api/personal/document-creations/options"),
-            id = crypto.randomUUID();
-          await api("/api/personal/document-creations", {
-            id,
-            projectId: "personal",
-            parentId: null,
-            treeVersion: 0,
-            locale: "en",
-            prompt: "Create a finished notification example",
-            outputType: kind,
-            ...(kind === "image" ? { media: { kind: "image", source: "harness" } } : {}),
-            profileId: options.defaultProfileId,
-            selections: options.defaultWorkflow ? [options.defaultWorkflow] : [],
-          });
-          const answered = new Set();
-          saved = await waitFor(async () => {
-            const task = (await api("/api/personal/document-creations/detail?id=" + id)).task;
-            assert(!task.failure, JSON.stringify(task.failure));
-            if (task.question && !answered.has(task.question.id)) {
-              answered.add(task.question.id);
-              await api("/api/personal/document-creations/answer", {
-                id: task.question.id,
-                answers: Object.fromEntries(
-                  task.question.questions.map((q) => [q.id, { answers: [q.options?.[0]?.label || "General readers"] }]),
-                ),
-              });
-            }
-            return task.state === "succeeded" ? task : null;
-          }, 60000);
-          await page.evaluate(() => dispatchEvent(new Event("focus")));
-          await page.locator("#notificationCenterButton .notification-center-badge:visible").waitFor();
-        }
+        const options = await api("/api/personal/document-creations/options"),
+          id = crypto.randomUUID();
+        await api("/api/personal/document-creations", {
+          id,
+          projectId: "personal",
+          parentId: null,
+          treeVersion: 0,
+          locale: "en",
+          prompt: "Create a finished notification example",
+          outputType: kind,
+          dialogue: true,
+          ...(kind === "image" ? { media: { kind: "image", source: "harness" } } : {}),
+          profileId: options.defaultProfileId,
+          selections: options.defaultWorkflow ? [options.defaultWorkflow] : [],
+        });
+        const answered = new Set();
+        const saved = await waitFor(async () => {
+          const task = (await api("/api/personal/document-creations/detail?id=" + id)).task;
+          assert(!task.failure, JSON.stringify(task.failure));
+          if (task.question && !answered.has(task.question.id)) {
+            answered.add(task.question.id);
+            await api("/api/personal/document-creations/answer", {
+              id: task.question.id,
+              answers: Object.fromEntries(
+                task.question.questions.map((q) => [q.id, { answers: [q.options?.[0]?.label || "General readers"] }]),
+              ),
+            });
+          }
+          return task.state === "succeeded" ? task : null;
+        }, 60000);
+        await page.evaluate(() => dispatchEvent(new Event("focus")));
+        await page.locator("#notificationCenterButton .notification-center-badge:visible").waitFor();
         for (const locale of ["en", "zh-CN", "zh-HK", "zh-TW"]) {
           await page.evaluate((value) => globalThis.__pandaForceI18n.setPreference(value), locale);
           await page.locator("#notificationCenterButton").click();
@@ -126,6 +124,9 @@ for (const kind of ["document", "image"]) {
         const item = page.locator(
           `#notificationCenterDialog [data-notification-key^="personal-creation:"][data-notification-key$=".${saved.id}.${saved.generation}"]`,
         );
+        const receipts = "/api/personal/document-creations/notifications";
+        assert.equal((await api(receipts)).items.find((x) => x.taskId === saved.id)?.readAt, null);
+        assert.equal(await item.getAttribute("data-unread"), "true");
         await item.focus();
         await page.keyboard.press("Enter");
         if (kind === "document") {
@@ -146,11 +147,7 @@ for (const kind of ["document", "image"]) {
           assert.equal(source.searchParams.get("id"), saved.artifact.assetId);
           assert.equal(source.searchParams.get("version"), saved.artifact.version);
         }
-        await waitFor(
-          async () =>
-            (await api("/api/personal/document-creations/notifications")).items.find((x) => x.taskId === saved.id)
-              ?.readAt,
-        );
+        await waitFor(async () => (await api(receipts)).items.find((x) => x.taskId === saved.id)?.readAt);
         await page.waitForLoadState("networkidle");
         await page.reload();
         await page.locator("#notificationCenterButton").click();
@@ -234,9 +231,9 @@ for (const kind of ["document", "image"]) {
       } finally {
         await browser.close();
       }
+    } finally {
+      await app.dispose();
     }
-  } finally {
-    await app.dispose();
   }
 }
 await writeFile(

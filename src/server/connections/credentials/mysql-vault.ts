@@ -1,5 +1,5 @@
 import type { AsyncStore } from "../../../shared/async-store.js";
-import { CredentialError } from "./errors.js";
+import { CredentialError } from "../../security/crypto/errors.js";
 import type { CredentialBinding, CredentialEncryption, CredentialStore } from "./ports.js";
 /** Internal service for already-authorized connections. HTTP and plugin callers never receive this object. */
 export class MySQLConnectionVault {

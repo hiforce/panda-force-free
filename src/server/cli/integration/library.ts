@@ -9,7 +9,7 @@ import type { TemplateCatalog } from "../../templates/catalog.js";
 import type { SkillCatalog } from "../../skills/catalog/service.js";
 import { CREATIVE_ASSET_KINDS, type CreativeAsset } from "../../../shared/creative/assets.js";
 import type { FileCreativeAssetReader } from "../../creative/assets/reader.js";
-import type { HarnessConversations } from "../../harness/conversations.js";
+import type { MemorySourceConfiguration } from "../../../shared/project-memory/contracts.js";
 import type { ProjectMemory } from "../../project-memory/service.js";
 import type { CliApplicationHandler, CliContentCommands } from "../commands.js";
 
@@ -107,12 +107,7 @@ export function cliLibraryCommands(options: {
   memory: Pick<ProjectMemory, "catalog" | "graphView" | "policies">;
   sessionMemory: {
     read(owner: string, id: string, project: string): Promise<unknown>;
-    update(
-      owner: string,
-      id: string,
-      project: string,
-      input: Parameters<HarnessConversations["configureMemory"]>[2],
-    ): Promise<unknown>;
+    update(owner: string, id: string, project: string, input: MemorySourceConfiguration): Promise<unknown>;
   };
 }): NonNullable<CliContentCommands["application"]> {
   const scoped =

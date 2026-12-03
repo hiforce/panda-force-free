@@ -13,6 +13,9 @@ interface ReadPorts {
 }
 /** Serial reads use the same epoch and goal revision as commands; stale finalizers never restart polling. */
 export class CreationSessionReader {
+  private flight?: { epoch: number; work: Promise<void>; ready: Promise<void> };
+  private confirmedEpoch?: number;
+
   constructor(
     private readonly state: CreationSessionState,
     private readonly port: ReadPorts,
@@ -20,25 +23,42 @@ export class CreationSessionReader {
   private get running() {
     return Boolean(this.state.task && creationActive(this.state.task));
   }
-  async refresh() {
-    if (!this.state.route?.id || this.state.reading || this.state.historyLoading) return;
-    const epoch = this.state.epoch,
-      id = this.state.route.id,
-      api = this.port.api(),
-      goalRevision = this.state.goalRevision;
+  refresh(): Promise<void> {
+    const { epoch, route } = this.state;
+    if (this.flight?.epoch === epoch) return this.flight.work;
+    if (!route?.id || this.state.historyLoading) return Promise.resolve();
+    const ready = Promise.withResolvers<void>();
+    const work = this.read(route.id, epoch, this.state.goalRevision, ready.resolve);
+    this.flight = { epoch, work, ready: ready.promise };
+    return work;
+  }
+
+  async taskForSubmission() {
+    const { epoch } = this.state;
+    if (this.confirmedEpoch !== epoch || !this.state.task) {
+      const reading = this.refresh();
+      await (this.flight?.epoch === epoch ? this.flight.ready : reading);
+    }
+    if (this.confirmedEpoch === epoch && this.state.epoch === epoch) return this.state.task;
+  }
+
+  private async read(id: string, epoch: number, goalRevision: number, ready: () => void) {
+    const current = () => epoch === this.state.epoch && goalRevision === this.state.goalRevision;
     this.state.reading = true;
     clearTimeout(this.state.timer);
     try {
+      const api = this.port.api();
       const signal = this.state.historyController.signal;
       const page =
         !this.state.conversation.page || Date.now() - this.state.historyCheckedAt >= 10000
           ? await api.rounds(id, undefined, signal)
           : null;
+      if (!current()) return;
       if (page) this.state.historyCheckedAt = Date.now();
       const { task } = await api.detail(page?.latestTaskId || this.state.task?.id || id, signal);
+      if (!current()) return;
       task.creation = page?.creation || this.state.task?.creation || this.state.conversation.page?.creation;
       if (this.state.task && this.state.task.state !== task.state) this.state.historyCheckedAt = 0;
-      if (epoch !== this.state.epoch || goalRevision !== this.state.goalRevision) return;
       this.port.present(
         task,
         [...this.state.previous.values()]
@@ -47,6 +67,8 @@ export class CreationSessionReader {
           .concat(task)
           .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
       );
+      this.confirmedEpoch = epoch;
+      ready();
       const rounds = page
         ? await this.state.conversation.load(page, api.detail, this.state.previous, task, signal)
         : [...this.state.previous.values()]
@@ -54,14 +76,15 @@ export class CreationSessionReader {
             .filter((value) => value.id !== task.id)
             .concat(task)
             .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-      if (epoch !== this.state.epoch || goalRevision !== this.state.goalRevision) return;
+      if (!current()) return;
       this.port.present(task, rounds);
       this.port.cache(task, rounds);
       this.port.paintEarlier();
     } catch (error) {
-      if (epoch !== this.state.epoch) return;
-      this.port.failed(error);
+      if (current()) this.port.failed(error);
     } finally {
+      ready();
+      if (this.flight?.epoch === epoch) this.flight = undefined;
       if (epoch === this.state.epoch) {
         this.state.reading = false;
         this.port.paintEarlier();
@@ -83,21 +106,18 @@ export class CreationSessionReader {
     this.state.historyFailed = false;
     this.port.paintEarlier();
     try {
-      const signal = this.state.historyController.signal,
-        page = await this.port.api().rounds(route.id, cursor, signal);
-      if (page.latestTaskId !== this.state.task!.id) this.state.historyCheckedAt = 0;
-      this.state.task!.creation = page.creation;
-      const rounds = await this.state.conversation.load(
-        page,
-        this.port.api().detail,
-        this.state.previous,
-        this.state.task!,
-        signal,
-        true,
-      );
+      const signal = this.state.historyController.signal;
+      const api = this.port.api();
+      const page = await api.rounds(route.id, cursor, signal);
       if (epoch !== this.state.epoch) return;
-      this.port.present(this.state.task!, rounds);
-      this.port.cache(this.state.task!, rounds);
+      const selected = this.state.task;
+      if (!selected) return;
+      if (page.latestTaskId !== selected.id) this.state.historyCheckedAt = 0;
+      const task = { ...selected, creation: page.creation };
+      const rounds = await this.state.conversation.load(page, api.detail, this.state.previous, task, signal, true);
+      if (epoch !== this.state.epoch || selected !== this.state.task) return;
+      this.port.present(task, rounds);
+      this.port.cache(task, rounds);
     } catch {
       if (epoch === this.state.epoch) this.state.historyFailed = true;
     } finally {

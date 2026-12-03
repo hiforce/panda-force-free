@@ -1,14 +1,17 @@
-import { closeAsyncQuestionCard, createAsyncQuestionCard, readAsyncQuestions } from "../async-questions.js";
-import { closestElement, findElement, requireElement } from "../dom.js";
+// @ts-check
+
+import { closeAsyncQuestionCard, createAsyncQuestionCard } from "../conversation-interactions/async-questions.js";
+import { readAsyncQuestions } from "../../shared/engine/async-questions.js";
+import { closestElement, findElement, requireElement } from "../core/dom.js";
 
 // Owns this element type; identity, transactions and lifecycle belong to the caller.
-/** @param {Pick<import("./types.js").ConversationRendererServices, "state" | "mutations" | "turnFramesPort" | "activityPort" | "submissionPort" | "timingPort" | "viewUpdates" | "t">} services */
+/** @param {Pick<import("./types.js").ConversationRendererServices, "state" | "mutations" | "turnFramesPort" | "activityPort" | "sendQuestionAnswer" | "timingPort" | "viewUpdates" | "t">} services */
 export function createQuestionRenderer({
   state,
   mutations,
   turnFramesPort,
   activityPort,
-  submissionPort,
+  sendQuestionAnswer,
   timingPort,
   viewUpdates,
   t,
@@ -16,6 +19,7 @@ export function createQuestionRenderer({
   return {
     id: "question",
     types: ["agentMessage", "mcpToolCall", "dynamicToolCall"],
+    /** @param {import("./types.js").ConversationRenderContext["item"]} item */
     matches: (item) => Boolean(readAsyncQuestions(item)),
     /** @param {import("./types.js").ConversationRenderContext} context */
     render({ item, turnId, root, element }) {
@@ -47,8 +51,7 @@ export function createQuestionRenderer({
         el = createAsyncQuestionCard(item, questions, {
           t,
           onChange: () => viewUpdates.request("sessionWorkspace"),
-          sendAnswer: (answer) =>
-            submissionPort.submitPrompt({ preventDefault() {} }, { text: answer, threadId: questionThreadId || "" }),
+          sendAnswer: (answer) => sendQuestionAnswer(answer, questionThreadId || ""),
         });
       }
       el.dataset.itemId = String(item.id);

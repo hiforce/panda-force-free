@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import { errorText } from "../i18n.js";
-import { PluginApiError } from "../plugins/api.js";
+import { errorText } from "../i18n/index.js";
+import { PluginApiError } from "../core/http-errors.js";
 import type { SkillWorkspaceClient } from "./client.js";
 export function showWorkspaceNotice(host: HTMLElement, client: SkillWorkspaceClient, t: Translate) {
   const show = client.busy || Boolean(client.error) || Boolean(client.pending);

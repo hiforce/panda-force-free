@@ -1,6 +1,6 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { searchRequest, SearchRequestError, type SearchResults, type SearchStatus } from "./api.js";
 import { searchResultsHtml, searchStateLabel } from "./results.js";
 import { searchModeField } from "./query-mode.js";

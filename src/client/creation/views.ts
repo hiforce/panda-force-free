@@ -1,14 +1,15 @@
 import type { CreationAvailability } from "../../shared/creation/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { messageAttributes, messageHtml } from "../i18n/index.js";
 
 export interface CreationLocation {
   id: string | null;
   label: string;
 }
 export function creationLoadingFrame(t: Translate) {
-  return `<header class="creation-heading"><h2>${e(t("creation.title"))}</h2><button type="button" class="wb-button" data-creation-close aria-label="${e(t("creation.close"))}">${codexIcon("x")}</button></header><p role="status">${e(t("creation.loading"))}</p>`;
+  return `<header class="creation-heading"><h2>${messageHtml("creation.title", undefined, t)}</h2><button type="button" class="wb-button" data-creation-close ${messageAttributes("aria-label", "creation.close", undefined, t)}>${codexIcon("x")}</button></header><p role="status">${messageHtml("creation.loading", undefined, t)}</p>`;
 }
 export function creationFrame(
   t: Translate,

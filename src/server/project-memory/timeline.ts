@@ -4,8 +4,8 @@ import type {
   MemoryTransition,
   MemoryVersion,
 } from "../../shared/project-memory/contracts.js";
-import type { HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode } from "../harness/records.js";
+import type { RecordTransaction } from "../storage-records/contracts.js";
+import { decode } from "./storage/values.js";
 import { projectMergedMemory } from "./conflict-worker.js";
 import { describeMemory } from "./projection.js";
 import { digest, type MemoryEvidence } from "./records.js";
@@ -43,7 +43,7 @@ function transition(
 }
 
 export async function appendMemoryVersions(
-  tx: HarnessMetadataTransaction,
+  tx: RecordTransaction,
   bucket: string,
   ids: readonly string[],
   groups: ReadonlyMap<string, MemoryEvidence[]>,
@@ -87,7 +87,7 @@ export async function appendMemoryVersions(
 }
 
 export async function readMemoryDetail(
-  tx: HarnessMetadataTransaction,
+  tx: RecordTransaction,
   bucket: string,
   id: string,
   current: MemoryEvidence[],

@@ -3,7 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PersonalContent } from "../../src/server/creative/personal.js";
+import { PersonalContent } from "../../src/server/application/personal-content.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { FileDocumentKnowledgeContent } from "../../src/server/knowledge/integration/document-content.js";
 import { routeKnowledgeContent } from "../../src/server/knowledge/integration/content-router.js";

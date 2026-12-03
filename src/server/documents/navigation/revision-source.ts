@@ -1,5 +1,7 @@
 import type { DocumentDetail, DocumentRevisionReference } from "../../../shared/documents/contracts.js";
-import type { DocumentTreeReceipt } from "../../../shared/documents/navigation.js";
+import type { DocumentTreeReceipt, ProjectDocumentTree } from "../../../shared/documents/navigation.js";
+import type { RichDocumentBody } from "../../../shared/documents/rich-body.js";
+import type { DocumentCreationSource } from "../creation-port.js";
 import { documentInput, text } from "../validation.js";
 import { DocumentError } from "../errors.js";
 import { navigationRequest } from "./validation.js";
@@ -54,4 +56,47 @@ export function sourceRevisionReceipt(receipt: DocumentTreeReceipt): DocumentSou
   )
     throw new DocumentError("sourceUnavailable", 503);
   return row;
+}
+
+/** Source work runs only after a receipt check and outside either database transaction. */
+export async function finishSourceNavigation<Replay, Change>(
+  prior: Replay | null,
+  source: DocumentCreationSource,
+  authorize: (() => void | Promise<void>) | undefined,
+  apply: (body: RichDocumentBody) => Change,
+) {
+  if (prior) return prior;
+  const seed = await source.prepare();
+  if (seed.images.length) throw new DocumentError("invalidImage");
+  await authorize?.();
+  return apply(seed.body);
+}
+
+export function sourceRevisionValues(
+  spaceId: string,
+  tree: ProjectDocumentTree,
+  current: DocumentDetail,
+  base: DocumentRevisionReference,
+  body: RichDocumentBody,
+) {
+  if (current.document.spaceId !== spaceId || !tree.nodes.some((node) => node.documentId === base.documentId))
+    throw new DocumentError("notFound", 404);
+  assertSourceRevision(current, base);
+  return { revision: base.version, title: current.revision.title, locale: current.revision.locale, body };
+}
+
+export function sourceRevisionChange(
+  id: string,
+  documentId: string,
+  treeVersion: number,
+  saved: DocumentDetail,
+): DocumentSourceRevisionReceipt {
+  return {
+    id,
+    documentId,
+    affectedDocumentIds: [documentId],
+    treeVersion: treeVersion + 1,
+    restoredToRoot: false,
+    sourceRevision: documentRevisionReference(saved),
+  };
 }

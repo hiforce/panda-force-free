@@ -1,62 +1,40 @@
 import type { MySQLEditorialSession } from "../mysql-session.js";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { EditorialJobFailure } from "../../../shared/editorial/jobs.js";
 import { EditorialError } from "../errors.js";
 import {
   EditorialLeaseLost,
+  type AsyncEditorialJobStore,
   type EditorialClaim,
   type EditorialJobRecord,
   type EditorialJobRow,
   type EditorialJobSpec,
 } from "./contracts.js";
-const digest = (payload: string) => createHash("sha256").update(payload).digest("hex");
+import { assertEditorialJobLease, editorialJobDigest, readEditorialJobRecord } from "./record.js";
+
 /** Network work never runs in these transactions. Expiring leases fence cancelled and superseded executions. */
-export class MySQLEditorialJobRepository {
+export class MySQLEditorialJobRepository implements AsyncEditorialJobStore {
   constructor(private db: MySQLEditorialSession) {}
   transaction<T>(work: () => T | Promise<T>): Promise<T> {
     return this.db.transaction(work);
   }
-  private async record(row: EditorialJobRow): Promise<EditorialJobRecord> {
-    if (digest(row.payload) !== row.digest) throw new EditorialError("unavailable", 503);
-    const spec = JSON.parse(row.payload) as EditorialJobSpec;
-    if (
-      spec.id !== row.id ||
-      spec.source.ref.documentId !== row.documentId ||
-      (spec.source.ref.projectId ?? null) !== row.sourceProjectId
-    )
-      throw new EditorialError("unavailable", 503);
-    return {
-      row,
-      spec,
-      job: {
-        id: row.id,
-        source: spec.source.ref,
-        mode: spec.mode,
-        profile: spec.profile,
-        state: row.state,
-        attempts: row.attempts,
-        generation: row.generation,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        proposalId: row.proposalId,
-        failure: row.failure,
-      },
-    };
+  get(owner: string, id: string): Promise<EditorialJobRecord> {
+    return this.readOwned(owner, id);
   }
-  async get(owner: string, id: string): Promise<EditorialJobRecord> {
-    const row = await this.db.one<EditorialJobRow>("SELECT * FROM panda_force_editorial_jobs WHERE id=? AND owner=?", [
-      id,
-      owner,
-    ]);
+  private async readOwned(owner: string, id: string, lock = false): Promise<EditorialJobRecord> {
+    const row = await this.db.one<EditorialJobRow>(
+      "SELECT * FROM panda_force_editorial_jobs WHERE id=? AND owner=?" + (lock ? " FOR UPDATE" : ""),
+      [id, owner],
+    );
     if (!row) throw new EditorialError("notFound", 404);
-    return await this.record(row);
+    return readEditorialJobRecord(row);
   }
   async existing(owner: string, id: string, request: string) {
     const row = await this.db.one<EditorialJobRow>("SELECT * FROM panda_force_editorial_jobs WHERE id=?", [id]);
     if (!row) return null;
     if (row.owner !== owner) throw new EditorialError("notFound", 404);
     if (row.request !== request) throw new EditorialError("invalidInput", 409);
-    return await this.record(row);
+    return readEditorialJobRecord(row);
   }
   private async capacity(owner: string) {
     const active = (await this.db.one<{
@@ -82,7 +60,7 @@ export class MySQLEditorialJobRepository {
           spec.source.ref.documentId,
           request,
           payload,
-          digest(payload),
+          editorialJobDigest(payload),
           now,
           now,
           spec.source.ref.projectId ?? null,
@@ -92,17 +70,14 @@ export class MySQLEditorialJobRepository {
     });
   }
   async list(owner: string, documentId: string, projectId?: string) {
-    return await Promise.all(
-      (
-        await this.db.all<EditorialJobRow>(
-          "SELECT * FROM panda_force_editorial_jobs WHERE owner=? AND documentId=? AND sourceProjectId <=> ? ORDER BY createdAt DESC,sequence DESC LIMIT 50",
-          [owner, documentId, projectId ?? null],
-        )
-      ).map(async (row) => (await this.record(row)).job),
+    const rows = await this.db.all<EditorialJobRow>(
+      "SELECT * FROM panda_force_editorial_jobs WHERE owner=? AND documentId=? AND sourceProjectId <=> ? ORDER BY createdAt DESC,sequence DESC LIMIT 50",
+      [owner, documentId, projectId ?? null],
     );
+    return rows.map((row) => readEditorialJobRecord(row).job);
   }
   async claim(now: number, leaseMs: number): Promise<EditorialClaim | null> {
-    return await this.transaction(async () => {
+    return await this.db.queueTransaction(async () => {
       await this.db.run(
         `UPDATE panda_force_editorial_jobs SET state=CASE WHEN budget>0 THEN 'queued' ELSE 'failed' END,
         failure=CASE WHEN budget>0 THEN NULL ELSE 'interrupted' END,leaseToken=NULL,leaseUntil=NULL,updatedAt=?
@@ -134,18 +109,14 @@ export class MySQLEditorialJobRepository {
   }
   async complete(claim: EditorialClaim, now: number, proposal: () => string | Promise<string>) {
     return await this.transaction(async () => {
-      const current = await this.get(claim.row.owner, claim.row.id);
-      if (
-        current.row.state !== "running" ||
-        current.row.leaseToken !== claim.token ||
-        (current.row.leaseUntil || 0) <= now
-      )
-        throw new EditorialLeaseLost("leaseLost");
+      const current = await this.readOwned(claim.row.owner, claim.row.id, true);
+      assertEditorialJobLease(current.row, claim.token, now);
       const proposalId = await proposal();
-      await this.db.run(
-        "UPDATE panda_force_editorial_jobs SET state='succeeded',proposalId=?,failure=NULL,leaseToken=NULL,leaseUntil=NULL,updatedAt=? WHERE id=?",
-        [proposalId, now, claim.row.id],
+      const updated = await this.db.run(
+        "UPDATE panda_force_editorial_jobs SET state='succeeded',proposalId=?,failure=NULL,leaseToken=NULL,leaseUntil=NULL,updatedAt=? WHERE id=? AND owner=? AND state='running' AND leaseToken=? AND leaseUntil>?",
+        [proposalId, now, claim.row.id, claim.row.owner, claim.token, now],
       );
+      if (updated.changes !== 1) throw new EditorialLeaseLost("leaseLost");
       return (await this.get(claim.row.owner, claim.row.id)).job;
     });
   }

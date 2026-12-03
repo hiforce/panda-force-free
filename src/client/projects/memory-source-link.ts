@@ -1,4 +1,4 @@
-import { harnessConversationId, harnessId } from "../../shared/harness/presentation.js";
+import { harnessConversationId, harnessId } from "../../shared/engine/session-reference.js";
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
 
 export const memoryMapLayouts = ["atlas", "classic", "timeline", "focus"] as const;

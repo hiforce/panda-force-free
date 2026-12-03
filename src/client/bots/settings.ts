@@ -2,8 +2,8 @@ import { botDialog } from "./dialog.js";
 import { openBotRetention } from "./retention.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { BotQueueSnapshot } from "../../shared/bots/contracts.js";
-import { request } from "../http-client.js";
-import { setMessageHtml } from "../i18n.js";
+import { botRequest } from "./api.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botUi, type BotContext, type BotSnapshot } from "./ui.js";
 import { createBotManager } from "./manager.js";
 import { createBotTaskList } from "./tasks.js";
@@ -22,16 +22,9 @@ function createBotPanel(t: Translate, workspace: boolean) {
   const { h, button, attributes, icon } = botUi(t);
   const context: BotContext = {
     t,
-    async api<T>(path = "", method = "GET", body?: unknown): Promise<T> {
-      const signal = controller.signal,
-        response = await request("/api/bots" + path, {
-          method,
-          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-          ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
-        }),
-        value = await response.json();
-      signal.throwIfAborted();
-      if (!response.ok) throw new Error(value.error?.code ?? "unavailable");
+    async api<T>(path = "", method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+      const current = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+      const value = await botRequest<T>(path, method, current, body);
       if (method !== "GET") {
         loadVersion++;
         pending = null;

@@ -1,7 +1,8 @@
 import { test, expect } from "bun:test";
 import { GadgetRegistry } from "../../src/server/gadget/registry.js";
-import { registerSystemGadgets } from "../../src/gadget/system/server.js";
+import { registerSystemGadgets } from "../../src/gadget/system/server/registry.js";
 import {
+  decodeGadgetLayout,
   defaultGadgetLayout,
   validateGadgetLayout,
   settleGadgetLayout,
@@ -10,7 +11,7 @@ import {
 import { GadgetWorkspaceService } from "../../src/server/gadget/service.js";
 import { GadgetStore } from "../../src/server/gadget/store.js";
 import { upgradeSystemGadgetLayout } from "../../src/gadget/system/layout.js";
-import type { SystemGadgetPorts } from "../../src/gadget/system/ports.js";
+import type { SystemGadgetPorts } from "../../src/gadget/system/server/ports.js";
 import type { GadgetModule } from "../../src/server/gadget/registry.js";
 const ports: SystemGadgetPorts = {
   authorize: (owner) => owner === "allowed",
@@ -45,6 +46,15 @@ test("the default layout is derived from registered placement metadata and rejec
   const invalid = structuredClone(layout);
   invalid.items[0]!.config = { unregistered: "field" };
   expect(() => validateGadgetLayout(invalid, catalog)).toThrow("invalidInput");
+});
+test("layout receipts validate each instance and preserve older stored layout labels", () => {
+  const shape = defaultGadgetLayout(registry().catalog());
+  const legacy = { ...shape, density: [shape.density], preset: [[shape.preset]] };
+  expect(decodeGadgetLayout(legacy)).toEqual(shape);
+  expect(legacy.density).toEqual([shape.density]);
+  expect(decodeGadgetLayout({ ...shape, items: [null, ...shape.items.slice(1)] })).toBeNull();
+  const unavailable = { ...shape, items: [{ ...shape.items[0]!, gadget: "retired.gadget" }, ...shape.items.slice(1)] };
+  expect(decodeGadgetLayout(unavailable)).toEqual(unavailable);
 });
 test("layout transactions isolate owners, replay an uncertain save, reject conflicting reuse and preserve prior receipts", async () => {
   const store = new GadgetStore(":memory:"),

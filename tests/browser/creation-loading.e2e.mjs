@@ -90,6 +90,31 @@ for (const [engine, width, locale] of [
     await page.locator("[data-gd-start]:enabled").waitFor();
     assert.equal(await page.locator(".creation-dialog[open]").count(), 0);
     assert.equal(await page.locator("#gadgetDocumentPrompt").inputValue(), "编写商品资料平台的需求说明。");
+    const optionsPattern = "**/document-creations/options";
+    await page.route(optionsPattern, (route) => route.fulfill({ json: {} }), { times: 1 });
+    const firstOptions = page.waitForResponse((response) => response.url().endsWith("/document-creations/options"));
+    await page.locator("[data-gd-start]").click();
+    await firstOptions;
+    await page.locator(".creation-dialog[open]").waitFor({ state: "hidden" });
+    await page.locator("[data-gd-start]:enabled").waitFor();
+    let releaseReopen;
+    const reopen = new Promise((resolve) => (releaseReopen = resolve));
+    await page.route(
+      optionsPattern,
+      async (route) => {
+        await reopen;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const nextOptions = page.waitForRequest((request) => request.url().endsWith("/document-creations/options"));
+    await page.locator("[data-gd-start]").click();
+    await nextOptions;
+    await page.locator(".creation-dialog[open] [data-creation-close]").click();
+    releaseReopen();
+    await page.locator("[data-gd-start]:enabled").waitFor();
+    assert.equal(await page.locator(".creation-dialog[open]").count(), 0);
+    assert.equal(await page.locator("#gadgetDocumentPrompt").inputValue(), "编写商品资料平台的需求说明。");
     const headers = { Origin: app.base };
     const options = await (await context.request.get(app.base + "/api/personal/document-creations/options")).json();
     const id = crypto.randomUUID();
@@ -177,7 +202,7 @@ for (const [engine, width, locale] of [
     );
     assert(await retained.evaluate((node) => node.isConnected), "Recovery preserves stable message nodes");
     await page.unroute("**/document-creations/detail?*", fail);
-    await page.goto(app.base + "/create");
+    await page.goto(app.base + "/create?view=activity");
     await page.locator(`[data-activity-task="${id}"]`).first().waitFor();
     await page.evaluate((id) => {
       for (const key of Object.keys(sessionStorage))
@@ -193,6 +218,17 @@ for (const [engine, width, locale] of [
     await page.locator('.creation-session-notice[data-phase="refreshing"]').waitFor({ timeout: 1000 });
     releaseRead();
     await page.locator(".creation-session-status .user-input-card").waitFor();
+    const cachedSnapshots = await page.waitForFunction((id) => {
+      const suffix = ":" + encodeURIComponent("conversation:creation:personal:" + id);
+      const conversation = Object.keys(sessionStorage).find(
+        (key) => key.startsWith("panda-force-creation-snapshot:") && key.endsWith(suffix),
+      );
+      if (!conversation) return false;
+      const list = conversation.slice(0, -suffix.length) + ":list";
+      return sessionStorage.getItem(list) !== null && [conversation, list];
+    }, id);
+    const snapshotKeys = await cachedSnapshots.jsonValue();
+    await cachedSnapshots.dispose();
     const deny = (route) =>
       route.fulfill({
         status: 403,
@@ -203,6 +239,7 @@ for (const [engine, width, locale] of [
     await page.reload();
     await page.locator('.creation-session-notice[data-phase="error"]').waitFor();
     assert.equal(await page.locator("#conversation .user-message").count(), 0, "Revoked access clears cached history");
+    assert(await page.evaluate((keys) => keys.every((key) => sessionStorage.getItem(key) === null), snapshotKeys));
     assert.equal(await page.locator("[data-creation-open]:visible").count(), 0);
     await page.unroute("**/document-creations/detail?*", deny);
     await page.locator(".creation-session-notice button").click();
@@ -215,6 +252,7 @@ for (const [engine, width, locale] of [
       categoriesFailureKeepsSkillsSelectable: true,
       progressFrameBeforeSlowPreparation: true,
       cancelledPreparationDoesNotSubmit: true,
+      canReopenAfterFailedDialogInitialization: true,
       initialLoadingIndicator: true,
       cachedHistoryDuringRefresh: true,
       listSnapshotBeforeDetailResponse: true,

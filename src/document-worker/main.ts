@@ -1,3 +1,4 @@
+import { trustedBuildThemeCodec } from "../shared/build-theme-integration/trusted.js";
 import { spawn } from "node:child_process";
 import { BuildError } from "../shared/builds/validation.js";
 import { scaffold } from "./scaffold.js";
@@ -9,7 +10,7 @@ import { ResourceBuildRequest, type ExecutionInput } from "../shared/builds/reso
 /** Native resource frames and historical JSON lines share one bounded stdin owner. */
 async function readInput() {
   return await new Promise<ExecutionInput>((resolve, reject) => {
-    const collector = new WorkerInputCollector();
+    const collector = new WorkerInputCollector(trustedBuildThemeCodec.normalize);
     const timeout = setTimeout(() => reject(new BuildError("missingInput")), 30000);
     process.stdin.on("data", (chunk: Buffer) => {
       try {
@@ -32,7 +33,7 @@ async function readInput() {
 }
 try {
   const input = await readInput(),
-    command = await scaffold(input, "/work/site");
+    command = await scaffold(input, "/work/site", undefined, trustedBuildThemeCodec);
   await new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, [command.command, ...command.args], {
       cwd: "/work/site",

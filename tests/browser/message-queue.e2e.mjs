@@ -34,8 +34,11 @@ async function fixture(page, entries = []) {
                 respond({ thread: { id, canAcceptDirectInput: true, cwd: api.state.config.defaultCwd, turns: [] } }),
               )),
         );
-      if (call.method === "thread/queue/list")
-        return respond({ data: id === "B" ? [] : window.__queueEntries, nextCursor: null });
+      if (call.method === "thread/queue/list") {
+        const entries = id === "B" ? [] : window.__queueEntries;
+        const data = window.__legacyQueueList ? entries.map(({ id, input }) => ({ id, input })) : entries;
+        return respond({ data, nextCursor: null });
+      }
       if (call.method === "thread/queue/add") {
         if (window.__queueReject) return Response.json({ type: "rpc/error", id: call.id, error: "Queue rejected" });
         const queuedSubmission = {
@@ -51,6 +54,11 @@ async function fixture(page, entries = []) {
         if (window.__queueLost) {
           window.__queueEntries.push(queuedSubmission);
           throw new TypeError("Ack lost");
+        }
+        if (window.__legacyListBeforeAck) {
+          window.__queueEntries.push(queuedSubmission);
+          api.notify("thread/queue/changed", { threadId: id });
+          return new Promise((resolve) => (window.__legacyQueueAck = () => resolve(respond({ queuedSubmission }))));
         }
         if (window.__queueHold) return new Promise((resolve) => (window.__queueRelease = () => resolve(accept())));
         return accept();
@@ -176,8 +184,26 @@ try {
   await page.waitForFunction(() => document.querySelector(".message-queue-row[data-status=failed]"));
   assert.equal(await page.locator("#prompt").inputValue(), "Rejected draft");
   await page.locator(".message-queue-cancel").click();
-  await page.evaluate(() => {
+  const queuedRequests = await page.evaluate(() => {
+    const api = globalThis.__pandaForceDebug;
     window.__queueReject = false;
+    api.mutations.set("transport", "connecting");
+    api.mutations.set("ws", null);
+    return window.__queueCalls.filter((call) => call.method === "thread/queue/add").length;
+  });
+  await fillComposer(page, "Unsent queued draft");
+  await page.locator("#prompt").press("Tab");
+  const unsent = page.locator('.message-queue-row[data-status="failed"]').filter({ hasText: "Unsent queued draft" });
+  await unsent.waitFor();
+  assert.equal(await page.locator("#prompt").inputValue(), "Unsent queued draft");
+  await page.getByText(/The connection was interrupted before your message was sent/).waitFor();
+  assert.equal(
+    await page.evaluate(() => window.__queueCalls.filter((call) => call.method === "thread/queue/add").length),
+    queuedRequests,
+  );
+  await unsent.locator(".message-queue-cancel").click();
+  await page.evaluate(() => {
+    globalThis.__pandaForceDebug.mutations.set("transport", "sse");
     window.__queueLost = true;
   });
   await fillComposer(page, "Lost ack");
@@ -194,6 +220,33 @@ try {
   );
   await page.locator(".message-queue-cancel").click();
   await page.waitForFunction(() => document.querySelector("#messageQueue").hidden);
+  await page.evaluate(() => {
+    window.__queueLost = false;
+    window.__legacyQueueList = true;
+  });
+  for (const earlyList of [false, true]) {
+    const text = earlyList ? "Legacy list before ack" : "Legacy list after ack";
+    await page.evaluate((early) => {
+      window.__legacyListBeforeAck = early;
+    }, earlyList);
+    await fillComposer(page, text);
+    await page.locator("#prompt").press("Tab");
+    if (earlyList) {
+      await page.waitForFunction(() => Boolean(window.__legacyQueueAck));
+      await page.locator('.message-queue-row[data-status="queued"]').filter({ hasText: text }).waitFor();
+      await page.evaluate(() => window.__legacyQueueAck());
+    }
+    await page.waitForFunction((input) => {
+      const rows = [...document.querySelectorAll(".message-queue-row")];
+      return rows.length === 1 && rows[0].dataset.status === "queued" && rows[0].textContent.includes(input);
+    }, text);
+    await page.locator(".message-queue-cancel").click();
+    await page.locator("#messageQueue").waitFor({ state: "hidden" });
+  }
+  await page.evaluate(() => {
+    window.__legacyListBeforeAck = false;
+    window.__legacyQueueList = false;
+  });
   await page.evaluate(() => {
     window.__queueLost = false;
     window.__createHold = true;

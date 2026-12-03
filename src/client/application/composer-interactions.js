@@ -1,4 +1,6 @@
-import { localizeText } from "../i18n.js";
+// @ts-check
+
+import { localizeText } from "../i18n/index.js";
 
 /** @param {import("./ports.js").FeatureOptions<"mutations" | "state" | "$" | "t", "composer" | "suggestions" | "uploads" | "queue" | "submission" | "workspace", "composerInteractions">} options */
 export function assembleComposerInteractions({
@@ -19,6 +21,7 @@ export function assembleComposerInteractions({
   historyStatus.hidden = true;
   let historyGeneration = 0;
   let pendingHistory = /** @type {{generation: number} | null} */ (null);
+  /** @param {import("../contracts/repositories.js").HistoryEntry} entry */
   function applyHistory(entry) {
     const input = $("#prompt");
     input.value = entry.text;
@@ -30,6 +33,7 @@ export function assembleComposerInteractions({
     suggestionsPort.renderContextTray();
     composerPort.resizePrompt();
   }
+  /** @param {Event & {isComposing?: boolean}} [event] */
   function handlePromptInput(event) {
     historyGeneration++;
     historyStatus.hidden = true;
@@ -37,6 +41,7 @@ export function assembleComposerInteractions({
     composerPort.resizePrompt();
     if (!composerPort.promptComposing && !event?.isComposing) suggestionsPort.updateComposerAutocomplete();
   }
+  /** @param {KeyboardEvent} event */
   function handlePromptKeydown(event) {
     if (pendingHistory && event.key !== "ArrowUp") {
       historyGeneration++;

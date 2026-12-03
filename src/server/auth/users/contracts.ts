@@ -1,6 +1,6 @@
 import type { StoredPassword } from "../password-store.js";
 import type { MetadataStore } from "../../../shared/async-value.js";
-import type { SecretEnvelope } from "../../connections/credentials/ports.js";
+import type { SecretEnvelope } from "../../security/crypto/contracts.js";
 
 export type LocalRole = "admin" | "member";
 export interface LocalIdentity {

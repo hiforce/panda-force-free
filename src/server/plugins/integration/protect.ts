@@ -1,85 +1,80 @@
-import { matchesRequestOrigin } from "../../auth/origin.js";
 import { RequestBodyError } from "../../http/body.js";
-import { respondJson } from "../../http/respond.js";
 import type { Route, RouteContext } from "../../http/router.js";
-import { errorPayload } from "../../i18n/error-payload.js";
+import {
+  localizedRouteError,
+  requireRouteIdentity,
+  requireWriteOrigin,
+  RouteIdentityError,
+  withRouteOwner,
+  type OwnedRoute,
+} from "../../http/route-policy.js";
 import { reportDiagnostic } from "../../../shared/diagnostics.js";
 import { PluginPackageError } from "../../../shared/plugins/contracts.js";
 import { PluginRegistryError } from "../errors.js";
-
 import { DocumentError } from "../../documents/errors.js";
 import { SiteBuildError } from "../../builds/errors.js";
 import { BuildError } from "../../../shared/builds/errors.js";
 import { ThemeSelectionError } from "../../../shared/presentation/themes.js";
 
-export function pluginRouteProtection(owner: (context: RouteContext) => string) {
-  return (handler: (context: RouteContext, actor: string) => void | Promise<void>): Route["handler"] =>
-    async (context) => {
-      try {
-        const { req } = context;
-        if (
-          req.method !== "GET" &&
-          !matchesRequestOrigin({
-            hostHeader: req.headers.host,
-            origin: req.headers.origin,
-            fetchSite: req.headers["sec-fetch-site"],
-          })
-        )
-          throw new PluginRegistryError("crossOrigin");
-        let actor: string;
-        try {
-          actor = owner(context);
-        } catch {
-          throw new PluginRegistryError("identityRequired");
-        }
-        await handler(context, actor);
-      } catch (error) {
-        if (error instanceof PluginPackageError || error instanceof PluginRegistryError) {
-          const status =
-            error instanceof PluginPackageError
-              ? error.code === "packageTooLarge"
-                ? 413
-                : 400
-              : error.code === "sampleBusy"
-                ? 429
-                : error.code === "invalidLibraryDraft"
-                  ? 400
-                  : error.code === "libraryStorageFull"
-                    ? 507
-                    : ["approvalRequired", "identityRequired", "crossOrigin"].includes(error.code)
-                      ? 403
-                      : [
-                            "packageNotInstalled",
-                            "libraryNotFound",
-                            "sampleNotFound",
-                            "sampleArtifactUnavailable",
-                            "exportUnavailable",
-                          ].includes(error.code)
-                        ? 404
-                        : ["packageUnavailable", "unsupportedSchema"].includes(error.code)
-                          ? 503
-                          : 409;
-          return respondJson(context.res, status, { ...errorPayload(`plugins.${error.code}`), code: error.code });
-        }
-        if (error instanceof DocumentError)
-          return respondJson(context.res, error.status, {
-            ...errorPayload(`documents.${error.code}`),
-            code: error.code,
-          });
-        if (error instanceof SiteBuildError)
-          return respondJson(context.res, error.status, { ...errorPayload(`builds.${error.code}`), code: error.code });
-        if (error instanceof BuildError)
-          return respondJson(context.res, error.status, { ...errorPayload("builds.invalidInput"), code: error.code });
-        if (error instanceof ThemeSelectionError)
-          return respondJson(context.res, 404, { ...errorPayload("plugins.sampleNotFound"), code: "sampleNotFound" });
-        if (error instanceof RequestBodyError)
-          return respondJson(
-            context.res,
-            error.status,
-            errorPayload(error.status === 413 ? "plugins.packageTooLarge" : "plugins.invalidPackage"),
-          );
-        reportDiagnostic("plugins-api", error);
-        respondJson(context.res, 503, errorPayload("plugins.packageUnavailable"));
-      }
-    };
+function registryStatus(code: PluginRegistryError["code"]): number {
+  switch (code) {
+    case "sampleBusy":
+      return 429;
+    case "invalidLibraryDraft":
+      return 400;
+    case "libraryStorageFull":
+      return 507;
+    case "approvalRequired":
+    case "identityRequired":
+    case "crossOrigin":
+      return 403;
+    case "packageNotInstalled":
+    case "libraryNotFound":
+    case "sampleNotFound":
+    case "sampleArtifactUnavailable":
+    case "exportUnavailable":
+      return 404;
+    case "packageUnavailable":
+    case "unsupportedSchema":
+      return 503;
+    default:
+      return 409;
+  }
+}
+
+const pluginPolicy = {
+  guards: [requireWriteOrigin(() => new PluginRegistryError("crossOrigin"))],
+  onError: localizedRouteError({
+    classify(error) {
+      if (error instanceof RouteIdentityError)
+        return { status: 403, messageId: "plugins.identityRequired", code: "identityRequired" };
+      if (error instanceof PluginPackageError)
+        return {
+          status: error.code === "packageTooLarge" ? 413 : 400,
+          messageId: `plugins.${error.code}`,
+          code: error.code,
+        };
+      if (error instanceof PluginRegistryError)
+        return { status: registryStatus(error.code), messageId: `plugins.${error.code}`, code: error.code };
+      if (error instanceof DocumentError)
+        return { status: error.status, messageId: `documents.${error.code}`, code: error.code };
+      if (error instanceof SiteBuildError)
+        return { status: error.status, messageId: `builds.${error.code}`, code: error.code };
+      if (error instanceof BuildError)
+        return { status: error.status, messageId: "builds.invalidInput", code: error.code };
+      if (error instanceof ThemeSelectionError)
+        return { status: 404, messageId: "plugins.sampleNotFound", code: "sampleNotFound" };
+      if (error instanceof RequestBodyError)
+        return {
+          status: error.status,
+          messageId: error.status === 413 ? "plugins.packageTooLarge" : "plugins.invalidPackage",
+        };
+    },
+    fallback: { status: 503, messageId: "plugins.packageUnavailable" },
+    report: (error) => reportDiagnostic("plugins-api", error),
+  }),
+};
+
+export function withPluginRoutePolicy(routes: OwnedRoute[], owner: (context: RouteContext) => string): Route[] {
+  return withRouteOwner(routes, requireRouteIdentity(owner), pluginPolicy);
 }

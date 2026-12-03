@@ -79,6 +79,20 @@ export function migratePackageSourcesSnapshot(options: {
   });
 }
 
+export const nativeThemeSourcesMigrationTables: readonly MigrationTable[] = packageSourcesMigrationTables.map(
+  (table) => ({
+    ...table,
+    target: table.target.replace("panda_force_package_", "panda_force_native_theme_"),
+  }),
+);
+
+export const nativeSlidesSourcesMigrationTables: readonly MigrationTable[] = packageSourcesMigrationTables.map(
+  (table) => ({
+    ...table,
+    target: table.target.replace("panda_force_package_", "panda_force_native_slides_"),
+  }),
+);
+
 /** Owned native sources have separate ledgers and migration receipts, matching their file namespaces. */
 export function migrateNativeThemeSourcesSnapshot(options: {
   sql: SQL;
@@ -91,10 +105,7 @@ export function migrateNativeThemeSourcesSnapshot(options: {
     limits: largeContentMigrationLimits,
     module: "package-sources-native-theme",
     converterVersion: 1,
-    tables: packageSourcesMigrationTables.map((table) => ({
-      ...table,
-      target: table.target.replace("panda_force_package_", "panda_force_native_theme_"),
-    })),
+    tables: nativeThemeSourcesMigrationTables,
   });
 }
 export function migrateNativeSlidesSourcesSnapshot(options: {
@@ -108,9 +119,6 @@ export function migrateNativeSlidesSourcesSnapshot(options: {
     limits: largeContentMigrationLimits,
     module: "package-sources-native-slides",
     converterVersion: 1,
-    tables: packageSourcesMigrationTables.map((table) => ({
-      ...table,
-      target: table.target.replace("panda_force_package_", "panda_force_native_slides_"),
-    })),
+    tables: nativeSlidesSourcesMigrationTables,
   });
 }

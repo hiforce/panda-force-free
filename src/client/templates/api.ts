@@ -1,18 +1,8 @@
-import { request } from "../http-client.js";
-import { PluginApiError } from "../plugins/api.js";
+import { requestPluginJson as templateJson } from "../core/http-json.js";
 import type { TemplateCatalogPage } from "../../shared/templates/catalog.js";
 import type { SkillInstallReview, SkillPackDetail } from "../../shared/skills/registry.js";
 
-export async function templateJson<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await request(path, {
-    method,
-    signal,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const value = await response.json();
-  if (!response.ok) throw new PluginApiError(response.status, value);
-  return value as T;
-}
+export { templateJson };
 export const managedTemplatesApi = {
   item: (key: string, signal?: AbortSignal) =>
     templateJson<import("../../shared/templates/catalog.js").ManagedTemplate>(

@@ -1,5 +1,5 @@
 import type { Translate, MessageId } from "../../../shared/i18n/messages.js";
-import { localizeText, messageHtml } from "../../i18n.js";
+import { localizeText, messageHtml } from "../../i18n/index.js";
 import {
   documentSubtree,
   type DocumentTreeMutation,

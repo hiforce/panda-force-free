@@ -1,16 +1,23 @@
+import type { AwaitableStore } from "../../../shared/async-store.js";
+import type { WorkflowLineageRecords, WorkflowPlanRecords } from "../workflow-storage-port.js";
 import type { JsonValue } from "../../../shared/delivery/workflow.js";
-import type { WorkflowRepository } from "../storage/workflows.js";
-import type { SocialAccounts, SocialSources } from "./ports.js";
+import type { AsyncSocialGuard, AsyncSocialSources } from "./async-ports.js";
+import { recoveryAuthorization, type RecoveryAccounts, type RecoveryStorageMode } from "./recovery-authorization.js";
 import { socialPayload } from "./payload.js";
-import { currentBoundTarget } from "./target-binding.js";
+import { boundSocialTarget } from "./target-binding.js";
 import { DeliveryError } from "../errors.js";
+
+type ContinuationStore = AwaitableStore<Pick<WorkflowPlanRecords, "owned">> & {
+  lineage: AwaitableStore<WorkflowLineageRecords<AsyncSocialGuard>>;
+};
 
 /** Renew immutable reviewed content under a current grant, without dispatching any remote operation. */
 export class SocialContinuationService {
   constructor(
-    private sources: SocialSources,
-    private accounts: SocialAccounts,
-    private store: (kind: unknown) => WorkflowRepository,
+    private sources: Pick<AsyncSocialSources, "authorize">,
+    private accounts: RecoveryAccounts,
+    private store: (kind: unknown) => ContinuationStore,
+    private mode: RecoveryStorageMode,
   ) {}
   async prepare(owner: string, input: Record<string, unknown>) {
     input = { ...input };
@@ -28,10 +35,10 @@ export class SocialContinuationService {
     )
       throw new DeliveryError("invalidInput");
     const store = this.store(input.kind),
-      parent = store.owned(owner, input.id),
+      parent = await store.owned(owner, input.id),
       original = socialPayload(parent.plan);
     if (parent.plan.fingerprint !== input.fingerprint) throw new DeliveryError("conflict", 409);
-    const target = currentBoundTarget(this.accounts, owner, original.target),
+    const target = boundSocialTarget(original.target, await this.accounts.target(owner, original.target.id)),
       payload = { ...original, target };
     const sourceGuard = await this.sources.authorize(
       owner,
@@ -39,10 +46,14 @@ export class SocialContinuationService {
       parent.plan.projectId,
       parent.plan.spaceId,
     );
-    const authorize = () => {
-      sourceGuard();
-      this.accounts.assert(owner, target, original.media?.length ? "media" : undefined);
-    };
+    const authorize = recoveryAuthorization(
+      this.mode,
+      this.accounts,
+      sourceGuard,
+      owner,
+      target,
+      original.media?.length ? "media" : undefined,
+    );
     return store.lineage.create(
       owner,
       parent.plan.id,

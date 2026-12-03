@@ -1,17 +1,10 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { ProjectError } from "../catalog.js";
+import { syncPath } from "../../fs/durability.js";
+import { ProjectError } from "../catalog-values.js";
 import type { ProjectWorkspaceBinding } from "./repository.js";
 
-async function syncDirectory(path: string) {
-  const handle = await open(path, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
 async function readMarker(path: string) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -86,8 +79,8 @@ export class ProjectWorkspaceDirectory {
       } finally {
         await handle.close();
       }
-      await syncDirectory(binding.path);
-      await syncDirectory(this.root);
+      await syncPath(binding.path);
+      await syncPath(this.root);
     }
     try {
       const stat = await lstat(binding.path);

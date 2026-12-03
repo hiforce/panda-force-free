@@ -14,19 +14,41 @@ import {
 } from "../history/contracts.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import type { Database } from "bun:sqlite";
-import type { CreationLease, CreationFailure } from "../contracts.js";
+import type { CreationContextReceipt, CreationLease, CreationFailure } from "../contracts.js";
 import { CreationError } from "../contracts.js";
-import { creationId, creationInteger, creationUuid, creationText } from "../validation.js";
+import { creationId, creationInteger, creationText } from "../validation.js";
 import type { CreationTaskRepository } from "./repository.js";
-import { readCreationTask, creationTask, creationSignature, type CreationTaskRow } from "./records.js";
+import { readCreationTask, creationTask, sqliteCreationCapacity, type CreationTaskRow } from "./records.js";
 import { creationReplyProgress, SQLiteCreationProgress } from "./progress.js";
+import { sqliteCreationActions } from "./action-receipts.js";
+import { CreationTaskRetry } from "./task-retry.js";
 
 /** Scheduling and explicit user actions share short metadata transactions, never a model process or a Git write. */
 export class CreationQueue {
+  private readonly retries: CreationTaskRetry<"sync">;
+
   constructor(
     private readonly db: Database,
     private readonly tasks: Pick<CreationTaskRepository, "get" | "claim">,
-  ) {}
+  ) {
+    this.retries = new CreationTaskRetry(
+      "sync",
+      { transaction: (work) => db.transaction(work).immediate() },
+      {
+        ...sqliteCreationActions(db),
+        row: (owner, id) => readCreationTask(db, owner, id),
+        task: (owner, id) => tasks.get(owner, id),
+        capacity: (owner) => sqliteCreationCapacity(db, owner),
+        requeue: (id, now) =>
+          db
+            .query(
+              "UPDATE creation_tasks SET state='queued',budget=3,cancelRequested=0,failure=NULL,token=NULL,leaseUntil=NULL,sessionId=NULL,runId=NULL,updatedAt=? WHERE id=?",
+            )
+            .run(now, id),
+        resumeSave: (id, now) => db.query("UPDATE creation_tasks SET failure=NULL,updatedAt=? WHERE id=?").run(now, id),
+      },
+    );
+  }
   claim(now: number, leaseMs = 30000) {
     creationInteger(now);
     return this.db
@@ -90,16 +112,29 @@ export class CreationQueue {
       })
       .immediate();
   }
-  reply(lease: CreationLease, text: string, now: number) {
+  reply(lease: CreationLease, text: string, now: number, context?: CreationContextReceipt) {
     return this.db
       .transaction(() => {
         const row = readCreationTask(this.db, lease.owner, lease.taskId);
         if (!this.matches(row, lease) || row.cancelRequested || (row.leaseUntil ?? 0) <= now) return false;
-        if (
-          this.db.query("SELECT 1 FROM creation_messages WHERE taskId=? AND state<>'delivered' LIMIT 1").get(row.id) ||
-          this.db.query("SELECT 1 FROM creation_questions WHERE taskId=? AND state='pending' LIMIT 1").get(row.id)
-        )
+        if (this.db.query("SELECT 1 FROM creation_questions WHERE taskId=? AND state='pending' LIMIT 1").get(row.id))
           return false;
+        if (
+          this.db.query("SELECT 1 FROM creation_messages WHERE taskId=? AND state<>'delivered' LIMIT 1").get(row.id)
+        ) {
+          if (!context?.contextVersion) return false;
+          const latest = this.db
+            .query<{ id: string }, [string]>(
+              "SELECT id FROM creation_messages WHERE taskId=? ORDER BY createdAt DESC,id DESC LIMIT 1",
+            )
+            .get(row.id);
+          const goal = this.db
+            .query<{ at: number }, [string, string]>(
+              "SELECT json_extract(event, '$.at') AS at FROM creation_goals WHERE owner=? AND id=?",
+            )
+            .get(lease.owner, row.id);
+          if (context.contextVersion !== latest?.id || context.goalVersion !== goal?.at) return false;
+        }
         new SQLiteCreationProgress(this.db).record(lease, creationReplyProgress(lease, text, now));
         this.db
           .query(
@@ -111,46 +146,7 @@ export class CreationQueue {
       .immediate();
   }
   retry(owner: string, id: string, operationId: string, now: number) {
-    creationUuid(operationId);
-    creationInteger(now);
-    return this.db
-      .transaction(() => {
-        const row = readCreationTask(this.db, owner, id),
-          request = creationSignature({ action: "retry", taskId: id }),
-          prior = this.db
-            .query<{ owner: string; request: string }, [string]>(
-              "SELECT owner,request FROM creation_actions WHERE id=?",
-            )
-            .get(operationId);
-        if (prior) {
-          if (prior.owner !== owner) throw new CreationError("notFound");
-          if (prior.request !== request) throw new CreationError("conflict");
-          return creationTask(row);
-        }
-        if (
-          row.artifact !== null ||
-          !(row.state === "failed" || row.state === "cancelled" || (row.state === "committing" && row.failure !== null))
-        )
-          throw new CreationError("conflict");
-        if (row.outputDigest === null) {
-          const active = this.db
-            .query<{ own: number; total: number }, [string]>(
-              "SELECT COALESCE(SUM(owner=?),0) AS own,COUNT(*) AS total FROM creation_tasks WHERE state IN('queued','running','committing')",
-            )
-            .get(owner)!;
-          if (active.own >= 32 || active.total >= 256) throw new CreationError("unavailable");
-          this.db
-            .query(
-              "UPDATE creation_tasks SET state='queued',budget=3,cancelRequested=0,failure=NULL,token=NULL,leaseUntil=NULL,sessionId=NULL,runId=NULL,updatedAt=? WHERE id=?",
-            )
-            .run(now, id);
-        } else this.db.query("UPDATE creation_tasks SET failure=NULL,updatedAt=? WHERE id=?").run(now, id);
-        this.db
-          .query("INSERT INTO creation_actions(id,owner,taskId,request,createdAt) VALUES(?,?,?,?,?)")
-          .run(operationId, owner, id, request, now);
-        return this.tasks.get(owner, id);
-      })
-      .immediate();
+    return this.retries.retry(owner, id, operationId, now);
   }
   clearHistory(owner: string, command: CreationHistoryCommand, now: number) {
     command = creationHistoryCommand(command);

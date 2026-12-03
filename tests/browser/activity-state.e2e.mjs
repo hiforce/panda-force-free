@@ -1,5 +1,4 @@
-import { createBrowserFixture } from "../support/browser-runtime.mjs";
-import { launchOptions } from "../support/browser-runtime.mjs";
+import { artifact, createBrowserFixture, launchOptions } from "../support/browser-runtime.mjs";
 const runtime = await createBrowserFixture();
 const browser = await runtime.launchBrowser(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
@@ -19,7 +18,7 @@ const reasoning = await page.evaluate(() => {
     document.querySelector("#conversation").replaceChildren();
   };
   reset();
-  (api.mutations.set("active", { id: "reasoning-thread", cwd: "/tmp", source: "local" }),
+  (api.mutations.set("active", { id: "reasoning-thread", cwd: state.config.defaultCwd, source: "local" }),
     api.workbench.threadOpened(state.active.id));
   api.notify("item/reasoning/summaryPartAdded", {
     threadId: "reasoning-thread",
@@ -87,7 +86,7 @@ const groupPersistence = await page.evaluate(() => {
     });
   };
   reset();
-  (api.mutations.set("active", { id: "persist-thread", cwd: "/tmp", source: "local" }),
+  (api.mutations.set("active", { id: "persist-thread", cwd: state.config.defaultCwd, source: "local" }),
     api.workbench.threadOpened(state.active.id));
   replay();
   const firstGroup = document.querySelector("[data-agent-activity-group]"),
@@ -136,7 +135,7 @@ const reloadPersistenceBefore = await page.evaluate(() => {
     });
   };
   reset();
-  (api.mutations.set("active", { id: "reload-persist-thread", cwd: "/tmp", source: "local" }),
+  (api.mutations.set("active", { id: "reload-persist-thread", cwd: state.config.defaultCwd, source: "local" }),
     api.workbench.threadOpened(state.active.id));
   replay();
   const group = document.querySelector("[data-agent-activity-group]"),
@@ -165,7 +164,7 @@ const reloadPersistenceAfter = await page.evaluate(() => {
   for (const key of ["items", "turns", "activities", "activityItems", "dividers"])
     api.mutations.edit(key, (draft) => draft.clear());
   document.querySelector("#conversation").replaceChildren();
-  (api.mutations.set("active", { id: "reload-persist-thread", cwd: "/tmp", source: "local" }),
+  (api.mutations.set("active", { id: "reload-persist-thread", cwd: state.config.defaultCwd, source: "local" }),
     api.workbench.threadOpened(state.active.id));
   api.notify("item/completed", {
     threadId: "reload-persist-thread",
@@ -195,7 +194,7 @@ const reloadPersistenceAfter = await page.evaluate(() => {
     sidebarShadow: getComputedStyle(document.querySelector("#sidebar")).boxShadow,
   };
 });
-await page.screenshot({ path: "/tmp/panda-force-reload-state.png", fullPage: false });
+await page.screenshot({ path: artifact("activity-reload-state.png"), fullPage: false });
 const threadRestore = await page.evaluate(async () => {
   const api = globalThis.__pandaForceDebug,
     { state } = api,

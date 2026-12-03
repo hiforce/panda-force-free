@@ -1,9 +1,9 @@
 import { marked, type Token } from "marked";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { copyPlainText } from "../clipboard-text.js";
+import { copyPlainText } from "../core/clipboard-text.js";
 import { documentPreview } from "../documents/preview.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { botUi } from "./ui.js";
 
 export interface BotReplyPart {

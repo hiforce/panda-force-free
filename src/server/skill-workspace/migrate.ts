@@ -1,6 +1,6 @@
 import { migrateSQLiteModule, type MigrationTable } from "../database/data-migration.js";
 import { skillWorkspaceMySQLModels } from "../database/modules/skill-workspace.js";
-const tables: readonly MigrationTable[] = skillWorkspaceMySQLModels
+export const skillWorkspaceMigrationTables: readonly MigrationTable[] = skillWorkspaceMySQLModels
   .filter((m) => m.name !== "panda_force_skill_workspace_controls")
   .map((m) => {
     const sequenced = m.columns.some((c) => c.name === "seq");
@@ -16,4 +16,10 @@ const tables: readonly MigrationTable[] = skillWorkspaceMySQLModels
   });
 export const migrateSkillWorkspaceSnapshot = (
   options: Omit<Parameters<typeof migrateSQLiteModule>[0], "module" | "tables" | "converterVersion">,
-) => migrateSQLiteModule({ ...options, converterVersion: 1, module: "skill-workspace", tables });
+) =>
+  migrateSQLiteModule({
+    ...options,
+    converterVersion: 1,
+    module: "skill-workspace",
+    tables: skillWorkspaceMigrationTables,
+  });

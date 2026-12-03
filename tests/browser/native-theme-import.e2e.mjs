@@ -99,6 +99,7 @@ try {
       const theme = first.current.themes.find((value) => value.id === id),
         reference = { id, version: "1.0.0", digest: theme.digest };
       const disabled = await context.request.put(app.base + "/api/templates/native/state", {
+        headers: { Origin: app.base },
         data: { reference, action: "disable", expectedRevision: first.current.revision },
       });
       assert.equal(disabled.status(), 200);
@@ -108,6 +109,7 @@ try {
       assert.equal(
         (
           await context.request.post(app.base + "/api/package-sources/remove", {
+            headers: { Origin: app.base },
             data: { purpose: "templates", id: task.id, revision: task.revision },
           })
         ).status(),

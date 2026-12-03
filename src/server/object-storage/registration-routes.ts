@@ -8,7 +8,7 @@ import { matchesCookieMutationOrigin } from "../auth/origin.js";
 import { passwordSessionToken } from "../auth/security.js";
 import { readJsonBody, RequestBodyError } from "../http/body.js";
 import { respondJson } from "../http/respond.js";
-import type { Route, RouteContext } from "../http/router.js";
+import { executeMatchedRoute, type Route, type RouteContext } from "../http/router.js";
 import { ObjectStorageError } from "./contracts.js";
 import { type GoogleStorageConsent } from "./google-consent.js";
 import { type StorageRegistration } from "./registration.js";
@@ -20,12 +20,42 @@ function failure(context: RouteContext, status: number, messageId: MessageId) {
 function googleResult(context: RouteContext, result: string) {
   respondJson(context.res, 200, { redirect: storageToolsPath + "?google=" + encodeURIComponent(result) }, headers);
 }
+function registrationError(context: RouteContext, error: unknown) {
+  if (error instanceof RequestBodyError) return failure(context, error.status, "storageConnections.invalid");
+  if (error instanceof ObjectStorageError) {
+    if (error.code === "storageInvalidConfiguration") return failure(context, 400, "storageConnections.invalid");
+    if (error.code === "storageConflict") return failure(context, 409, "storageConnections.conflict");
+  }
+  failure(context, 503, "storageConnections.unavailable");
+}
+
 export function storageRegistrationRoutes(options: {
   storage: StorageRegistration;
   google: GoogleStorageConsent;
   authenticationConfigured(): boolean;
   administrator(context: RouteContext): boolean;
 }): Route[] {
+  const manageConnections: Pick<Route, "handler" | "onError"> = {
+    onError: registrationError,
+    async handler(context) {
+      if (context.req.method === "GET")
+        return respondJson(context.res, 200, { connections: await options.storage.list() }, headers);
+      const input = await readJsonBody(context.req, 32768);
+      if (input?.action === "rotate") {
+        await options.storage.rotateObject(input);
+        return respondJson(context.res, 200, { saved: true }, headers);
+      }
+      if (input?.provider === "google-drive") {
+        const session = passwordSessionToken(context.req),
+          origin = context.req.headers.origin;
+        if (!session || !origin) return failure(context, 403, "storageConnections.administrator");
+        const authorizationUrl = await options.google.begin(input, origin, session);
+        return respondJson(context.res, 200, { authorizationUrl }, headers);
+      }
+      const connection = await options.storage.addObjectStorage(input);
+      respondJson(context.res, 200, { connection }, headers);
+    },
+  };
   return [
     {
       path: storageConnectionsPath,
@@ -35,32 +65,7 @@ export function storageRegistrationRoutes(options: {
           return failure(context, 403, "storageConnections.administrator");
         if (context.req.method === "POST" && !matchesCookieMutationOrigin(context.req))
           return failure(context, 403, "storageConnections.administrator");
-        try {
-          if (context.req.method === "GET")
-            return respondJson(context.res, 200, { connections: await options.storage.list() }, headers);
-          const input = await readJsonBody(context.req, 32768);
-          if (input?.action === "rotate") {
-            await options.storage.rotateObject(input);
-            return respondJson(context.res, 200, { saved: true }, headers);
-          }
-          if (input?.provider === "google-drive") {
-            const session = passwordSessionToken(context.req),
-              origin = context.req.headers.origin;
-            if (!session || !origin) return failure(context, 403, "storageConnections.administrator");
-            const authorizationUrl = await options.google.begin(input, origin, session);
-            return respondJson(context.res, 200, { authorizationUrl }, headers);
-          }
-          const connection = await options.storage.addObjectStorage(input);
-          respondJson(context.res, 200, { connection }, headers);
-        } catch (error) {
-          if (error instanceof RequestBodyError) return failure(context, error.status, "storageConnections.invalid");
-          if (error instanceof ObjectStorageError) {
-            if (error.code === "storageInvalidConfiguration")
-              return failure(context, 400, "storageConnections.invalid");
-            if (error.code === "storageConflict") return failure(context, 409, "storageConnections.conflict");
-          }
-          failure(context, 503, "storageConnections.unavailable");
-        }
+        await executeMatchedRoute(manageConnections, context);
       },
     },
     {

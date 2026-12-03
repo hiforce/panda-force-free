@@ -19,7 +19,10 @@ try {
       await fixture.signIn(context);
       const api = async (path, data, method = "post") => {
         if (path === "/api/projects" && data !== undefined && data.id === undefined) return fixture.legacyProject(data);
-        const response = await context.request[method](fixture.base + path, { data });
+        const response = await context.request[method](fixture.base + path, {
+          data,
+          headers: { Origin: fixture.base },
+        });
         assert.ok(response.ok(), `${method} ${path}: ${response.status()} ${await response.text()}`);
         return response.json();
       };
@@ -46,7 +49,14 @@ try {
           (await page.locator('[data-doc-action="save"]').isDisabled()),
       );
       await page.locator('[data-doc-action="preview"]').click();
-      if (width < 700) await page.locator('[data-authoring-action="reader-directory"]').click();
+      if (width < 700) {
+        const directory = page.locator("#authoringDirectory");
+        if (!(await directory.isVisible()))
+          await page
+            .locator('[data-authoring-action="reader-directory"]:visible, [data-authoring-action="directory"]:visible')
+            .first()
+            .click();
+      }
       await page.locator('[data-tree-id="' + parentId + '"] .document-tree-more').click();
       await page.locator('[data-node-command="new-child"]').click();
       await page.locator('.document-rich-content[contenteditable="true"]').waitFor();
@@ -286,7 +296,31 @@ try {
         }
         await page.locator(".document-workspace-more summary").click();
       })();
-      await page.locator('[data-authoring-action="sources"]').click();
+      const sources = page.locator('[data-authoring-action="sources"]');
+      const staleAddress = await sources.evaluate((action) => {
+        const previous = location.href,
+          previousState = history.state;
+        const other = new URL(previous);
+        other.searchParams.set("project", "other-project");
+        other.searchParams.set("document", "other-document");
+        history.replaceState({ otherProject: true }, "", other);
+        try {
+          action.click();
+          return {
+            expected: other.href,
+            actual: location.href,
+            keptState: history.state?.otherProject,
+            editorMounted: Boolean(document.querySelector("#documentEditor")),
+          };
+        } finally {
+          history.replaceState(previousState, "", previous);
+        }
+      });
+      assert.equal(staleAddress.actual, staleAddress.expected);
+      assert.equal(staleAddress.keptState, true);
+      assert.equal(staleAddress.editorMounted, true);
+      await page.locator(".document-workspace-more summary").click();
+      await sources.click();
       await page.locator(".document-file").click();
       await page.locator("#documentSource").fill("Unsent connected-source draft");
       releaseOverview();

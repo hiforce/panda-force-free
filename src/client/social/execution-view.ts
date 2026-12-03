@@ -1,7 +1,7 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { JsonValue, WorkflowRecord } from "../../shared/delivery/workflow.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml as m } from "../i18n.js";
+import { messageHtml as m } from "../i18n/index.js";
 import { recoveryView } from "./recovery-view.js";
 import { relatedPlan } from "./continuation-view.js";
 

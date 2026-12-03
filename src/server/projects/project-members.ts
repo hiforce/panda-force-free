@@ -3,7 +3,7 @@ import { sharedWorkspaceAllowed } from "../auth/users/access.js";
 import type { LocalAccounts } from "../auth/users/service.js";
 import type { createContentAccess } from "../content-access/integration/feature.js";
 import type { ProjectSnapshot } from "../../shared/engine/types.js";
-import { ProjectError } from "./catalog.js";
+import { ProjectError } from "./catalog-values.js";
 
 type MemberRequest = { req: IncomingMessage };
 

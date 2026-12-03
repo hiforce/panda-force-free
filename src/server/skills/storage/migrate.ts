@@ -1,6 +1,6 @@
 import { migrateSQLiteModule, type MigrationTable } from "../../database/data-migration.js";
 import { skillMySQLModels } from "../../database/modules/skills.js";
-const tables: readonly MigrationTable[] = skillMySQLModels.map((m) => ({
+export const skillMigrationTables: readonly MigrationTable[] = skillMySQLModels.map((m) => ({
   source: m.name.slice("panda_force_".length),
   target: m.name,
   columns: m.columns.map((c) => c.name),
@@ -11,4 +11,4 @@ const tables: readonly MigrationTable[] = skillMySQLModels.map((m) => ({
 }));
 export const migrateSkillsSnapshot = (
   options: Omit<Parameters<typeof migrateSQLiteModule>[0], "module" | "tables" | "converterVersion">,
-) => migrateSQLiteModule({ ...options, converterVersion: 1, module: "skills", tables });
+) => migrateSQLiteModule({ ...options, converterVersion: 1, module: "skills", tables: skillMigrationTables });

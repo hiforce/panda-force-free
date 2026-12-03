@@ -1,10 +1,11 @@
 import type { Route, RouteContext } from "../../http/router.js";
+import { withRouteOwner, type OwnedRoute } from "../../http/route-policy.js";
 import { readJsonBody } from "../../http/body.js";
 import { respondJson } from "../../http/respond.js";
 import { knowledgeObject, knowledgeId } from "../../../shared/knowledge/primitives.js";
 import { KnowledgeTaskError } from "../tasks/contracts.js";
 import type { KnowledgeGenerationSettings } from "../generation/service.js";
-import { knowledgeHttp } from "./http.js";
+import { knowledgeQuery, knowledgeRoutePolicy } from "./http.js";
 
 export function knowledgeGenerationRoutes(
   service: Pick<KnowledgeGenerationSettings, "policy" | "configure" | "preview" | "sources" | "status">,
@@ -14,19 +15,18 @@ export function knowledgeGenerationRoutes(
     available(): boolean;
   },
 ): Route[] {
-  const { protect, query } = knowledgeHttp(options);
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: "/api/knowledge/generation-status",
       method: "GET",
-      handler: protect(async ({ url, res }, owner) => {
-        respondJson(res, 200, await service.status(owner, query(url, "project")));
-      }),
+      handler: async ({ url, res }, owner) => {
+        respondJson(res, 200, await service.status(owner, knowledgeQuery(url, "project")));
+      },
     },
     {
       path: "/api/knowledge/generation-sources",
       method: "POST",
-      handler: protect(async ({ req, url, res }, owner) => {
+      handler: async ({ req, url, res }, owner) => {
         if (url.search) throw new KnowledgeTaskError("invalidInput");
         const p = knowledgeObject(await readJsonBody(req, 4096), ["project", "offset", "commit"]);
         if (
@@ -41,14 +41,14 @@ export function knowledgeGenerationRoutes(
           200,
           await service.sources(owner, knowledgeId(p.project), Number(p.offset), p.commit as string | undefined),
         );
-      }),
+      },
     },
     {
       path: "/api/knowledge/generation-policy",
       method: ["GET", "PUT"],
-      handler: protect(async ({ req, url, res }, owner) => {
+      handler: async ({ req, url, res }, owner) => {
         if (req.method === "GET")
-          return respondJson(res, 200, { policy: await service.policy(owner, query(url, "project")) });
+          return respondJson(res, 200, { policy: await service.policy(owner, knowledgeQuery(url, "project")) });
         if (url.search) throw new KnowledgeTaskError("invalidInput");
         const p = knowledgeObject(await readJsonBody(req, 256 * 1024), ["project", "policy", "sourceCommit"]),
           policy = knowledgeObject(p.policy, [
@@ -69,16 +69,17 @@ export function knowledgeGenerationRoutes(
         respondJson(res, 200, {
           policy: await service.configure(owner, knowledgeId(p.project), policy, p.sourceCommit as string | undefined),
         });
-      }),
+      },
     },
     {
       path: "/api/knowledge/generation-preview",
       method: "POST",
-      handler: protect(async ({ req, url, res }, owner) => {
+      handler: async ({ req, url, res }, owner) => {
         if (url.search) throw new KnowledgeTaskError("invalidInput");
         const p = knowledgeObject(await readJsonBody(req, 256 * 1024), ["project", "policy"]);
         respondJson(res, 200, await service.preview(owner, knowledgeId(p.project), p.policy));
-      }),
+      },
     },
   ];
+  return withRouteOwner(routes, (context) => options.owner(context), knowledgeRoutePolicy(options));
 }

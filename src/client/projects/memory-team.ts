@@ -1,17 +1,17 @@
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { MemoryTeamPreview, MemoryTeamView } from "../../shared/project-memory/contracts.js";
 import { escapeHtml as escape } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { confirmAction } from "../confirmation-dialog.js";
-import type { harnessApi } from "../harness/api.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { confirmAction } from "../ui/confirmation-dialog.js";
+import type { runtimeRequest } from "../runtime-access/request.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 
 export function mountProjectTeamMemory(
   panel: HTMLElement,
   records: HTMLElement,
   project: string,
   t: Translate,
-  request: ReturnType<typeof harnessApi>,
+  request: ReturnType<typeof runtimeRequest>,
   closeSignal: AbortSignal,
 ) {
   const m = (id: MessageId) => messageHtml(id, {}, t);

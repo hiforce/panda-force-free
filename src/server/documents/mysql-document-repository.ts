@@ -1,3 +1,4 @@
+import type { MySQLReader } from "../database/mysql-transaction-session.js";
 import { documentKeyHash } from "./mysql-session.js";
 import type { MySQLDocumentSession } from "./mysql-session.js";
 import { mysqlRevisionResources, mysqlInsertRevisionResources } from "./mysql-revision-resources.js";
@@ -12,23 +13,26 @@ import type {
   DocumentResourceBinding,
 } from "../../shared/documents/contracts.js";
 import { DocumentError } from "./errors.js";
-import { contentHash } from "./content-hash.js";
+import { createDocumentSourceImport } from "./source-import-plan.js";
 import type { RichDocumentBody } from "../../shared/documents/rich-body.js";
 import { richBodyImageIds } from "../../shared/documents/rich-body.js";
 import { stableJson } from "../../shared/stable-json.js";
 import { documentHistoryPage, documentHistoryCursor, type DocumentHistorySummary } from "./history-page.js";
 import { MySQLDocumentOwnershipRepository } from "./ownership/mysql-repository.js";
-type DraftInput = {
-  title: string;
-  locale: string;
-  content: string;
-  body?: RichDocumentBody;
-};
+import {
+  captureDraftRevision,
+  documentRevisionValues,
+  newDocumentValues,
+  planDocumentRevision,
+  updatedDocumentValues,
+  type DraftRevisionInput,
+  type PlannedDocumentRevision,
+} from "./revision-write.js";
 /** MySQL owns immutable revisions. External source files are never rewritten here. */
 export class MySQLDocumentRepository {
   constructor(private db: MySQLDocumentSession) {}
-  async record(id: string): Promise<DocumentRecord> {
-    const document = await this.db.one<DocumentRecord>("SELECT * FROM panda_force_documents WHERE id=?", [id]);
+  async record(id: string, reader?: MySQLReader): Promise<DocumentRecord> {
+    const document = await this.db.one<DocumentRecord>("SELECT * FROM panda_force_documents WHERE id=?", [id], reader);
     if (!document) throw new DocumentError("notFound", 404);
     return document;
   }
@@ -68,10 +72,10 @@ export class MySQLDocumentRepository {
       return { documents, total, nextOffset: offset + documents.length < total ? offset + documents.length : null };
     });
   }
-  async isTrashed(id: string) {
-    const ownership = await new MySQLDocumentOwnershipRepository(this.db).forDocument(id);
+  async isTrashed(id: string, reader?: MySQLReader) {
+    const ownership = await new MySQLDocumentOwnershipRepository(this.db).forDocument(id, reader);
     if (ownership && ownership.kind !== "active") return true;
-    return !!(await this.db.one("SELECT 1 FROM panda_force_document_trash WHERE documentId=?", [id]));
+    return !!(await this.db.one("SELECT 1 FROM panda_force_document_trash WHERE documentId=?", [id], reader));
   }
   async revisions(id: string): Promise<Omit<DocumentRevision, "content">[]> {
     await this.get(id);
@@ -114,16 +118,10 @@ export class MySQLDocumentRepository {
     }>("SELECT body FROM panda_force_document_rich_revisions WHERE revisionId=?", [revisionId]);
     return row ? { body: JSON.parse(row.body) as RichDocumentBody } : {};
   }
-  private async insertRevision(documentId: string, number: number, input: DraftInput, id: string, now: number) {
+  private async insertRevision(revision: PlannedDocumentRevision) {
+    const { documentId, id, input } = revision;
     await this.db.run("INSERT INTO panda_force_document_revisions VALUES (?,?,?,?,?,?,?,?)", [
-      id,
-      documentId,
-      number,
-      input.title,
-      input.locale,
-      input.content,
-      contentHash(input.content, input.body),
-      now,
+      ...documentRevisionValues(revision),
     ]);
     if (input.body) {
       for (const imageId of richBodyImageIds(input.body)) {
@@ -138,75 +136,51 @@ export class MySQLDocumentRepository {
   async create(
     spaceId: string,
     path: string,
-    input: DraftInput,
+    input: DraftRevisionInput,
     importedHash: string | null = null,
   ): Promise<DocumentDetail> {
-    return await this.db.transaction(async () => {
+    return await this.db.spaceTransaction(spaceId, async () => {
       if (await this.db.one("SELECT id FROM panda_force_documents WHERE spaceId=? AND path=?", [spaceId, path]))
         throw new DocumentError("duplicate", 409);
-      const id = randomUUID(),
-        revisionId = randomUUID(),
-        now = Date.now();
+      const id = randomUUID();
+      const revision = planDocumentRevision(id, 1, captureDraftRevision(input));
       await this.db.run(
         "INSERT INTO panda_force_documents(id,spaceId,path,title,locale,revision,revisionId,contentHash,importedHash,importedRevision,updatedAt,pathHash) VALUES (?,?,?,?,?,1,?,?,?,?,?,?)",
-        [
-          id,
-          spaceId,
-          path,
-          input.title,
-          input.locale,
-          revisionId,
-          contentHash(input.content, input.body),
-          importedHash,
-          importedHash ? 1 : null,
-          now,
-          documentKeyHash(path),
-        ],
+        [...newDocumentValues(spaceId, path, revision, importedHash), documentKeyHash(path)],
       );
-      await this.insertRevision(id, 1, input, revisionId, now);
+      await this.insertRevision(revision);
       return await this.get(id);
     });
   }
   async save(
     id: string,
     expected: number,
-    input: DraftInput,
+    input: DraftRevisionInput,
     importedHash?: string,
     resources?: DocumentResourceBinding[],
   ): Promise<DocumentDetail> {
     return await this.db.transaction(async () => {
       const { document } = await this.get(id);
       if (document.revision !== expected) throw new DocumentError("conflict", 409);
+      const draft = captureDraftRevision(input);
       const duplicateLocale = await this.db.one<{
         id: string;
       }>(
         "SELECT d.id FROM panda_force_document_languages own JOIN panda_force_document_languages peer ON peer.groupId=own.groupId JOIN panda_force_documents d ON d.id=peer.documentId WHERE own.documentId=? AND d.id<>? AND lower(d.locale)=lower(?) LIMIT 1",
-        [id, id, input.locale],
+        [id, id, draft.locale],
       );
       if (duplicateLocale) throw new DocumentError("languageConflict", 409);
-      const revisionId = randomUUID(),
-        now = Date.now(),
-        number = expected + 1;
-      await this.insertRevision(id, number, input, revisionId, now);
+      const revision = planDocumentRevision(id, expected + 1, draft);
+      await this.insertRevision(revision);
       await mysqlInsertRevisionResources(
         this.db,
         id,
-        revisionId,
+        revision.id,
         resources ?? (await mysqlRevisionResources(this.db, document.revisionId)),
       );
       await this.db.run(
         "UPDATE panda_force_documents SET title=?,locale=?,revision=?,revisionId=?,contentHash=?,importedHash=?,importedRevision=?,updatedAt=? WHERE id=?",
-        [
-          input.title,
-          input.locale,
-          number,
-          revisionId,
-          contentHash(input.content, input.body),
-          importedHash ?? document.importedHash,
-          importedHash ? number : document.importedRevision,
-          now,
-          id,
-        ],
+        [...updatedDocumentValues(document, revision, importedHash)],
       );
       return await this.get(id);
     });
@@ -217,52 +191,37 @@ export class MySQLDocumentRepository {
     complete = true,
   ): Promise<Omit<ImportResult, "skipped" | "truncated">> {
     return await this.db.transaction(async () => {
-      const result = { created: 0, updated: 0, unchanged: 0, conflicts: [] as string[] };
-      const sourcePaths = new Set(sources.map((source) => source.path));
-      const missing = (
-        await this.db.all<DocumentRecord>(
-          "SELECT * FROM panda_force_documents WHERE spaceId=? AND importedHash IS NOT NULL",
-          [spaceId],
-        )
-      ).filter((record) => !sourcePaths.has(record.path));
-      const hashCounts = new Map<string, number>();
-      for (const source of sources) hashCounts.set(source.hash, (hashCounts.get(source.hash) || 0) + 1);
+      const imported = complete
+        ? await this.db.all<DocumentRecord>(
+            "SELECT * FROM panda_force_documents WHERE spaceId=? AND importedHash IS NOT NULL",
+            [spaceId],
+          )
+        : [];
+      const plan = createDocumentSourceImport(sources, imported);
       for (const source of sources) {
-        let old = await this.db.one<DocumentRecord>("SELECT * FROM panda_force_documents WHERE spaceId=? AND path=?", [
-          spaceId,
-          source.path,
-        ]);
-        // Preserve identity for an unambiguous rename, including independently edited drafts.
-        if (complete && !old && hashCounts.get(source.hash) === 1) {
-          const matches = missing.filter((record) => record.importedHash === source.hash);
-          if (matches.length === 1) {
-            old = matches[0]!;
+        const current = await this.db.one<DocumentRecord>(
+          "SELECT * FROM panda_force_documents WHERE spaceId=? AND path=?",
+          [spaceId, source.path],
+        );
+        const change = plan.classify(source, current);
+        if (!change) continue;
+        switch (change.kind) {
+          case "create":
+            await this.create(spaceId, source.path, source, source.hash);
+            break;
+          case "rename":
             await this.db.run("UPDATE panda_force_documents SET path=?,pathHash=? WHERE id=?", [
               source.path,
               documentKeyHash(source.path),
-              old.id,
+              change.document.id,
             ]);
-            missing.splice(missing.indexOf(old), 1);
-          }
+            break;
+          case "replace":
+            await this.save(change.document.id, change.document.revision, source, source.hash);
+            break;
         }
-        if (!old) {
-          await this.create(spaceId, source.path, source, source.hash);
-          result.created++;
-          continue;
-        }
-        if (old.importedHash === source.hash) {
-          result.unchanged++;
-          continue;
-        }
-        // A source refresh must not overwrite a browser draft or a locally created document.
-        if (!old.importedHash || old.revision !== old.importedRevision) {
-          result.conflicts.push(source.path);
-          continue;
-        }
-        await this.save(old.id, old.revision, source, source.hash);
-        result.updated++;
       }
-      return result;
+      return plan.result;
     });
   }
 }

@@ -14,9 +14,9 @@ import type {
 } from "../../shared/project-memory/materials.js";
 import { escapeHtml } from "../../shared/html.js";
 import { creativeKindMessages } from "../../shared/creative/file-types.js";
-import { harnessApi } from "../harness/api.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
-import { codexIcon } from "../codex-icons.js";
+import { runtimeRequest } from "../runtime-access/request.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
 import type { memoryCitationEditor } from "./memory-package-citation-editor.js";
 import { memoryMaterialUrls, memoryPackageReader } from "./memory-package-reader.js";
 
@@ -27,7 +27,7 @@ export function memoryMaterialPicker(
   t: Translate,
   edit: ReturnType<typeof memoryCitationEditor>,
 ) {
-  const api = harnessApi(t);
+  const api = runtimeRequest(t);
   const output = section.querySelector<HTMLElement>("[data-material-options]")!;
   const status = section.querySelector<HTMLElement>("[data-material-count]")!;
   const more = section.querySelector<HTMLButtonElement>("[data-material-more]")!;
@@ -211,7 +211,7 @@ export function bindMemoryNativeCopies(
   t: Translate,
   signal: AbortSignal,
 ) {
-  const api = harnessApi(t);
+  const api = runtimeRequest(t);
   list.addEventListener(
     "click",
     async (event) => {

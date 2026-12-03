@@ -1,7 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
-import { getBrowserI18n, messageHtml, setMessageHtml, setOpaqueText, errorText } from "../i18n.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { getBrowserI18n, messageHtml, setMessageHtml, setOpaqueText, errorText } from "../i18n/index.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 
 import { pluginApi, PluginApiError } from "../plugins/api.js";
 import { createPackageManager } from "../plugins/controller.js";

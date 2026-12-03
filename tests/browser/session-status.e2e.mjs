@@ -58,6 +58,21 @@ try {
     states.map((item) => item.sidebar),
     ["false", "true", "true", "true", "false", "true", "false"],
   );
+  const literalError = "Read failed <b>server detail</b>";
+  await page.evaluate((message) => globalThis.__pandaForceDebug.notify("error", { message }), literalError);
+  const banner = page.locator("#persistentErrors .persistent-error");
+  assert.equal(await banner.locator("p").innerText(), literalError);
+  assert.equal(await banner.locator("b").count(), 0);
+  const dismiss = banner.locator(".persistent-error-dismiss");
+  for (const locale of ["en", "zh-CN", "zh-HK", "zh-TW"]) {
+    await page.evaluate((language) => globalThis.__pandaForceI18n.setPreference(language), locale);
+    assert.equal(
+      await dismiss.getAttribute("aria-label"),
+      await page.evaluate(() => globalThis.__pandaForceI18n.t("workbench.dismissError")),
+    );
+  }
+  await dismiss.click();
+  await page.locator("#persistentErrors").waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ states, errors }));
 } finally {

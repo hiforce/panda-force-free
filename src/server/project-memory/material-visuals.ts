@@ -4,20 +4,17 @@ import {
   type MemoryMaterialHit,
   type MemoryMaterialLocation,
 } from "../../shared/project-memory/materials.js";
-import type { HarnessVisualEvidence } from "../harness/ports.js";
-import { attachmentImageType } from "../workspace/attachments.js";
-import type { MemoryMaterialPreviews } from "./material-previews.js";
+import type { ImageEvidence } from "../conversation-history/ports.js";
+import { rasterImageType } from "../security/raster-image.js";
+import type { MemoryMaterialPageReader } from "./material-preview-port.js";
 import type { MemoryMaterialStore } from "./materials.js";
 
 export type MaterialRecallHit = MemoryMaterialHit & { id: string; version: string };
 const maximumBytes = 768 * 1024;
 
-async function visual(
-  bytes: Buffer,
-  location: MemoryMaterialLocation | undefined,
-): Promise<HarnessVisualEvidence | undefined> {
+async function visual(bytes: Buffer, location: MemoryMaterialLocation | undefined): Promise<ImageEvidence | undefined> {
   // Only decode raster inputs accepted by the normal attachment path.
-  if (!attachmentImageType(bytes)) return;
+  if (!rasterImageType(bytes)) return;
   const input = sharp(bytes, { limitInputPixels: 32_000_000, failOn: "error" });
   const metadata = await input.metadata();
   const { width, height } = metadata.autoOrient;
@@ -45,7 +42,7 @@ export class MemoryMaterialVisuals {
   private active = 0;
   constructor(
     private readonly store: Pick<MemoryMaterialStore, "read">,
-    private readonly previews: MemoryMaterialPreviews,
+    private readonly previews: MemoryMaterialPageReader,
   ) {}
 
   async prepare(
@@ -54,7 +51,7 @@ export class MemoryMaterialVisuals {
     hits: readonly MaterialRecallHit[],
     verify: (hit: MaterialRecallHit) => Promise<{ checksum: string }>,
   ) {
-    const results = new Map<string, { version: string; image: HarnessVisualEvidence }>();
+    const results = new Map<string, { version: string; image: ImageEvidence }>();
     const signal = AbortSignal.timeout(5000);
     for (const hit of hits) {
       if (this.active >= 3 || signal.aborted || results.size >= 2) break;

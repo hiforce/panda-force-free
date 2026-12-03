@@ -1,6 +1,5 @@
 import type { HarnessConversation } from "../../../shared/harness/contracts.js";
-import type { HarnessMetadata } from "../ports.js";
-import { nativeMemoryKind } from "../../project-memory/records.js";
+import type { HarnessMetadata, HarnessRecord } from "../ports.js";
 import { decode, save } from "../records.js";
 import { historyArchiveInterval } from "./history-archive.js";
 import type { JsonlHarnessHistory } from "./history.js";
@@ -18,6 +17,7 @@ export class HarnessHistoryMaintenance {
     private readonly metadata: HarnessMetadata,
     private readonly history: JsonlHarnessHistory,
     private readonly now = Date.now,
+    private readonly additionalSources: () => Promise<HarnessRecord[]> = async () => [],
   ) {}
 
   start() {
@@ -41,10 +41,7 @@ export class HarnessHistoryMaintenance {
   }
 
   async run() {
-    const [conversations, native] = await Promise.all([
-      this.metadata.list("conversation"),
-      this.metadata.list(nativeMemoryKind),
-    ]);
+    const [conversations, native] = await Promise.all([this.metadata.list("conversation"), this.additionalSources()]);
     const sessions = [...conversations, ...native];
     const scheduled = new Map(
       (await this.metadata.list(dueKind)).map((row) => [row.id, decode<{ due: number }>(row)!.due]),

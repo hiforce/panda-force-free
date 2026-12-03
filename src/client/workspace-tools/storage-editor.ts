@@ -5,18 +5,13 @@ import {
 } from "../../shared/workspace-tools/storage.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { copyPlainText } from "../clipboard-text.js";
-import { requireElement } from "../dom.js";
-import { localizeText, messageHtml, setMessageHtml } from "../i18n.js";
-import { StorageConnectionError, storageConnectionsApi } from "./storage-api.js";
-
-export const storageProviderLabel = {
-  s3: "storageConnections.s3Compatible",
-  oss: "storageConnections.aliyunOss",
-  "google-drive": "storageConnections.googleDrive",
-} as const;
-export const storageProviderIcon = { s3: "database", oss: "cloud", "google-drive": "folderOpen" } as const;
+import { codexIcon } from "../core/codex-icons.js";
+import { copyPlainText } from "../core/clipboard-text.js";
+import { requireElement } from "../core/dom.js";
+import { localizeText, messageHtml, setMessageHtml } from "../i18n/index.js";
+import { storageConnectionsApi } from "./storage-api.js";
+import { StorageConnectionError } from "../storage-connections/request.js";
+import { storageProviderLabel } from "../storage-connections/providers.js";
 
 export function openStorageConnectionEditor(t: Translate, onSaved: () => void) {
   const dialog = document.createElement("dialog");

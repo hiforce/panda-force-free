@@ -21,8 +21,9 @@ import {
   unlockEncryptionKey,
   type KeyBackup,
 } from "../encryption-keys/key-store.js";
-import { checkAuthentication, request } from "../http-client.js";
-import { errorText } from "../i18n.js";
+import { checkAuthentication, request } from "../core/http-client.js";
+import { HttpJsonError, requireOkResponse } from "../core/http-json.js";
+import { errorText } from "../i18n/index.js";
 
 function responseError(value: unknown, t: Translate) {
   return Object.assign(new Error(errorText(value, t, "harness.errorUnavailable")), {
@@ -44,7 +45,12 @@ export async function downloadMemoryPackage(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ publicKey: recipient.publicKey, materials }),
   });
-  if (!response.ok) throw responseError(await response.json(), t);
+  try {
+    await requireOkResponse(response, (_status, payload) => responseError(payload, t));
+  } catch (error) {
+    if (error instanceof HttpJsonError) throw responseError(null, t);
+    throw error;
+  }
   if (response.headers.get("content-type")?.split(";", 1)[0]?.trim() !== memoryPackageMediaType)
     throw new Error(t("projects.memoryPackageDownloadInvalid"));
   const blob = await response.blob();

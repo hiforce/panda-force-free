@@ -2,7 +2,7 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import { CREATIVE_ASSET_LIMITS as limits } from "../../shared/creative/assets.js";
 import type { DocumentModal } from "../documents/modal.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { creativeAssetsApi } from "./assets-api.js";
 
 /** A readonly archive inspection belongs to this form generation; late files or responses cannot select an entry. */

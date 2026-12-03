@@ -1,5 +1,6 @@
 import { closeSync, fsyncSync, openSync } from "node:fs";
 import { open } from "node:fs/promises";
+import { syncPath } from "../../fs/durability.js";
 
 /** Publication receipts must not reach durable SQLite before the corresponding files and rename do. */
 export function syncLocalPath(path: string) {
@@ -20,12 +21,5 @@ export async function durableLocalFile(path: string, bytes: Uint8Array | string,
   }
 }
 export async function syncLocalDirectories(paths: Iterable<string>) {
-  for (const path of [...paths].sort((a, b) => b.length - a.length)) {
-    const handle = await open(path, "r");
-    try {
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-  }
+  for (const path of [...paths].sort((a, b) => b.length - a.length)) await syncPath(path);
 }

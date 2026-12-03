@@ -5,23 +5,12 @@ import { KnowledgeTaskError } from "../tasks/contracts.js";
 import type { KnowledgeTaskReads } from "../tasks/contracts.js";
 import type { KnowledgeReviewExecutions, KnowledgeReviewLease } from "../review/contracts.js";
 
+import { currentReviewValues, knowledgeReviewDecisionStatements } from "./review-decision-persistence.js";
+
+const { current: currentReview } = knowledgeReviewDecisionStatements("sqlite");
+
 export function currentAutomaticReview(db: Database, review: KnowledgeReviewLease) {
-  return !!db
-    .query(
-      `SELECT 1 FROM knowledge_tasks t JOIN knowledge_review_policies p
-    ON p.owner=t.owner AND p.project=t.project WHERE t.id=? AND t.owner=? AND t.state='review'
-    AND t.autoEligible=1 AND t.reviewRevision=? AND t.inputDigest=? AND t.dialogueDigest=? AND t.draftDigest=?
-    AND p.automatic=1 AND p.revision=?`,
-    )
-    .get(
-      review.taskId,
-      review.owner,
-      review.taskRevision,
-      review.inputDigest,
-      review.dialogueDigest,
-      review.draftDigest,
-      review.policyRevision,
-    );
+  return !!db.query(currentReview).get(...currentReviewValues(review));
 }
 
 /** An expired or interrupted review falls back to manual review instead of silently calling a model again. */

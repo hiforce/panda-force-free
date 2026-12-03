@@ -1,5 +1,4 @@
-import type { BuildRetentionStoreMetadata } from "./runtime/ports.js";
-import type { SiteBuildArtifacts } from "./artifacts.js";
+import type { BuildRetentionStoreMetadata, SiteBuildArtifactStore } from "./runtime/ports.js";
 import { artifactStorageBudget } from "./runtime/budget.js";
 export { artifactStorageBudget };
 /** Generated files have a bounded lifetime; source revisions and execution receipts stay independent. */
@@ -8,7 +7,7 @@ export class SiteBuildRetention {
   private serial: Promise<void> = Promise.resolve();
   constructor(
     private jobs: BuildRetentionStoreMetadata,
-    private artifacts: SiteBuildArtifacts,
+    private artifacts: Pick<SiteBuildArtifactStore, "remove" | "sweep">,
   ) {}
   prune(reservedBytes = 0): Promise<void> {
     const pending = this.serial.then(() => this.apply(reservedBytes));

@@ -1,296 +1,146 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import type { TemplateDraftDetail } from "../../../shared/templates/authoring/contracts.js";
-import { setMessageHtml, errorText } from "../../i18n.js";
-
-import { PluginApiError } from "../../plugins/api.js";
-import { DocumentApiError } from "../../documents/api.js";
-import { DocumentModal } from "../../documents/modal.js";
-import { DocumentDialogs } from "../../documents/dialogs.js";
-import { RichDocumentSurface } from "../../documents/rich-surface.js";
-import { TemplateAuthoringSession } from "./session.js";
-import { templateRecoveries } from "./recovery.js";
-import { templateAuthoringApi as api } from "./api.js";
-import { fieldValue, readMetadata } from "./fields.js";
-import { TemplateStructureFields } from "./structure.js";
-import { templateEditorFrame } from "./views.js";
-import { reviewTemplateVersion } from "./publish.js";
 import { escapeHtml as e } from "../../../shared/html.js";
-import { TemplateCaptureQueue } from "./capture.js";
+import { DocumentDialogs } from "../../documents/dialogs.js";
+import { DocumentModal } from "../../documents/modal.js";
+import { ModalDialog } from "../../ui/modal-dialog.js";
+import { templateAuthoringApi as api } from "./api.js";
+import { TemplateEditingSurface } from "./editing-surface.js";
+import { reviewTemplateVersion } from "./publish.js";
+import { templateRecoveries } from "./recovery.js";
+import { TemplateAuthoringSession } from "./session.js";
 
-/** This view owns one editing surface; persistence and structured field state have their own lifetimes. */
+interface TemplateEditorOpening {
+  session: TemplateAuthoringSession;
+  surface: TemplateEditingSurface;
+  busy: boolean;
+}
+
+type TemplateCommand = "save" | "publish" | "reload";
+
+/** The dialog coordinates edit openings and the commands that may outlive them. */
 export class DocumentTemplateEditor {
-  private dialog = document.createElement("dialog");
-  private modal: DocumentModal;
-  private links: DocumentDialogs;
-  private recovery: ReturnType<typeof templateRecoveries>;
-  private session: TemplateAuthoringSession | null = null;
-  private rich: RichDocumentSurface | null = null;
-  private structure: TemplateStructureFields | null = null;
-  private epoch = 0;
-  private busy = false;
-  private previous: HTMLElement | null = null;
-  private captureQueue = new TemplateCaptureQueue(
-    () => this.capture(),
-    () => this.status(),
-  );
-  private leaving = () => {
-    if (this.dialog.open) this.captureQueue.flush();
+  private readonly shell = new ModalDialog("template-authoring-dialog", { id: "templateAuthoringEditor" });
+  private readonly modal: DocumentModal;
+  private readonly links: DocumentDialogs;
+  private readonly recovery: ReturnType<typeof templateRecoveries>;
+  private active?: TemplateEditorOpening;
+  private readonly leaving = () => {
+    if (this.shell.element.open) this.active?.surface.flush();
   };
-  private visibility = () => {
+  private readonly visibility = () => {
     if (document.visibilityState === "hidden") this.leaving();
   };
+
   constructor(
-    private t: Translate,
+    private readonly t: Translate,
     identity: string,
-    private changed: () => void,
+    private readonly changed: () => void,
   ) {
-    this.dialog.id = "templateAuthoringEditor";
-    this.dialog.className = "template-authoring-dialog";
-    this.dialog.setAttribute("aria-labelledby", "templateAuthoringTitle");
-    document.body.append(this.dialog);
+    this.shell.element.setAttribute("aria-labelledby", "templateAuthoringTitle");
     this.modal = new DocumentModal(t, "templateAuthoringForm");
     this.links = new DocumentDialogs(t, this.modal);
     this.recovery = templateRecoveries(identity);
-    this.dialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      this.close();
-    });
-    this.dialog.onclick = (event) => {
-      const button =
-        event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-authoring-action]") : null;
-      if (!button || button.disabled) return;
+    this.shell.interceptCancel(() => this.close());
+    this.shell.element.onclick = (event) => {
+      const target = event.target;
+      const button = target instanceof Element ? target.closest<HTMLButtonElement>("[data-authoring-action]") : null;
+      const opening = this.active;
+      if (!button || button.disabled || !opening) return;
       const action = button.dataset.authoringAction;
-      if (action === "close") return void this.close();
-      if (action === "settings") return this.panel();
-      void this.run(async () => {
-        const session = this.session!;
-        if (!this.captureQueue.flush()) return;
-        if ((action === "save" || action === "publish") && !this.valid()) return;
-        if (action === "save") await session.save();
-        if (action === "publish") {
-          if (session.changed || this.rich?.uploading) return;
-          if (await reviewTemplateVersion(this.t, this.modal, session.saved.draft, this.changed))
-            this.notice(this.t("templates.versionPublished"));
-        }
-        if (action === "reload") {
-          const confirmed = await this.modal.form(
-            this.t("templates.reloadSaved"),
-            `<p>${e(this.t("templates.reloadSavedHint"))}</p>`,
-            this.t("templates.reloadSaved"),
-            async () => {
-              await session.reload();
-              return true;
-            },
-            { tone: "danger" },
-          );
-          if (confirmed && session === this.session) this.draw();
-        }
-      });
+      if (action === "close") this.close();
+      else if (action === "settings") opening.surface.panel();
+      else if (action === "save" || action === "reload" || action === "publish") void this.run(opening, action);
     };
   }
+
   open(detail: TemplateDraftDetail) {
     if (!this.close()) return;
-    this.previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    this.session = new TemplateAuthoringSession(detail, api, this.recovery(detail.draft.id));
-    this.draw();
-    this.dialog.showModal();
+    const previous = document.activeElement;
+    const session = new TemplateAuthoringSession(detail, api, this.recovery(detail.draft.id));
+    this.active = { session, surface: this.mount(session), busy: false };
+    this.shell.show({ returnFocus: previous instanceof HTMLElement ? previous : null });
     window.addEventListener("pagehide", this.leaving);
     document.addEventListener("visibilitychange", this.visibility);
   }
+
   close(force = false) {
-    if (this.session) {
-      if (!this.captureQueue.flush() && !force) return false;
-      if (!this.session.persist() && this.session.changed && !force) {
-        this.notice(this.t("templates.recoveryUnavailable"), true);
+    const opening = this.active;
+    if (opening) {
+      if (!opening.surface.flush() && !force) return false;
+      if (!opening.session.persist() && opening.session.changed && !force) {
+        opening.surface.notice(this.t("templates.recoveryUnavailable"), true);
         return false;
       }
     }
-    this.epoch++;
-    this.captureQueue.clear();
+    this.active = undefined;
     window.removeEventListener("pagehide", this.leaving);
     document.removeEventListener("visibilitychange", this.visibility);
     this.modal.close();
-    this.structure?.destroy();
-    this.structure = null;
-    this.rich?.destroy();
-    this.rich = null;
-    this.session = null;
-    this.busy = false;
-    this.dialog.close();
-    this.dialog.replaceChildren();
-    if (this.previous?.isConnected) this.previous.focus({ preventScroll: true });
-    this.previous = null;
+    opening?.surface.dispose();
+    this.shell.close();
+    this.shell.element.replaceChildren();
+    this.shell.restoreFocus();
     return true;
   }
-  private get<T extends HTMLElement>(selector: string) {
-    return this.dialog.querySelector<T>(selector)!;
+
+  private mount(session: TemplateAuthoringSession) {
+    return new TemplateEditingSurface(this.shell.element, this.t, session, this.links);
   }
-  private draw() {
-    this.captureQueue.clear();
-    const session = this.session!;
-    this.structure?.destroy();
-    this.rich?.destroy();
-    setMessageHtml(this.dialog, templateEditorFrame(this.t, session.working));
-    this.panel(window.matchMedia("(min-width:761px)").matches);
-    const form = this.get<HTMLFormElement>("[data-authoring-form]");
-    this.structure = new TemplateStructureFields(
-      form,
-      this.t,
-      () => this.captureQueue.schedule(),
-      (token) => {
-        this.panel(false);
-        void this.rich
-          ?.insertMarkdown(token)
-          .then(() => this.captureQueue.flush())
-          .catch((error) => this.report(error));
-      },
-    );
-    this.structure.mount(session.working);
-    form.oninput = form.onchange = () => this.captureQueue.schedule();
-    form.onsubmit = (event) => event.preventDefault();
-    this.rich = new RichDocumentSurface(this.get("[data-authoring-editor]"), {
-      body: session.working.body,
-      content: "",
-      toolbarHost: this.get("[data-authoring-toolbar]"),
-      editable: true,
-      t: this.t,
-      imageUrl: (id) =>
-        "/api/template-drafts/images/content?" + new URLSearchParams({ draft: session.saved.draft.id, id }),
-      changed: () => this.captureQueue.schedule(),
-      ready: () => this.status(),
-      error: (error) => this.report(error),
-      link: (current) => this.links.link(current),
-      upload: async (file) => {
-        const epoch = this.epoch,
-          image = await api.image(session.saved.draft.id, file);
-        if (epoch !== this.epoch || session !== this.session)
-          throw new PluginApiError(409, { messageId: "templates.draftConflict" });
-        session.update({
-          ...session.working,
-          images: [...session.working.images.filter((prior) => prior.id !== image.id), image],
-        });
-        session.persist();
-        return {
-          id: image.id,
-          documentId: session.saved.draft.id,
-          name: file.name,
-          mime: image.mediaType,
-          digest: image.sha256,
-          size: image.bytes,
-          width: image.width,
-          height: image.height,
-          alt: "",
-          createdAt: Date.now(),
-        };
-      },
-    });
-    this.status();
-  }
-  private capture() {
-    const session = this.session;
-    if (!session || !this.dialog.querySelector("[data-authoring-form]")) return true;
+
+  private async run(opening: TemplateEditorOpening, action: TemplateCommand) {
+    if (opening.busy) return;
+    opening.busy = true;
+    opening.surface.notice("");
+    opening.surface.setBusy(true);
     try {
-      const definition = readMetadata(this.get("[data-authoring-form]"), session.working);
-      session.update({
-        ...definition,
-        ...this.structure!.read(),
-        instructions: fieldValue(this.dialog, "instructions"),
-        body: this.rich?.snapshot().body || session.working.body,
-      });
-      session.persist();
-      this.status();
-      return true;
+      if (!opening.surface.flush()) return;
+      if (action !== "reload" && !opening.surface.valid()) return;
+      if (action === "save") await opening.session.save();
+      else if (action === "publish") await this.publish(opening);
+      else await this.reload(opening);
     } catch (error) {
-      this.report(error);
-      return false;
-    }
-  }
-  private valid() {
-    const form = this.get<HTMLFormElement>("[data-authoring-form]");
-    if (form.checkValidity()) return true;
-    this.panel(true);
-    let parent = form.querySelector(":invalid")?.parentElement;
-    while (parent && parent !== form) {
-      if (parent instanceof HTMLDetailsElement) parent.open = true;
-      parent = parent.parentElement;
-    }
-    form.reportValidity();
-    return false;
-  }
-  private status() {
-    const session = this.session;
-    if (!session) return;
-    this.get("[data-authoring-status]").textContent = this.t(
-      session.recoveryFailed
-        ? "templates.recoveryUnavailable"
-        : session.conflict
-          ? "templates.draftConflict"
-          : session.pending && !session.busy && !this.busy
-            ? "templates.saveUncertain"
-            : this.busy || session.busy
-              ? "documents.draftPending"
-              : this.captureQueue.pending
-                ? "templates.editingDraft"
-                : session.dirty
-                  ? "templates.savedInBrowser"
-                  : "templates.draftSaved",
-    );
-    this.get("[data-authoring-generation]").textContent = this.t("documents.revision", {
-      number: session.saved.draft.revision,
-    });
-    this.get("[data-authoring-conflict]").hidden = !session.conflict;
-    for (const button of this.dialog.querySelectorAll<HTMLButtonElement>("[data-authoring-action]")) {
-      const action = button.dataset.authoringAction;
-      button.disabled =
-        action === "close" || action === "settings"
-          ? false
-          : this.busy || session.busy || !!this.rich?.uploading || !this.rich?.ready;
-      if (action === "save") {
-        button.disabled ||= session.conflict || !(session.changed || this.captureQueue.pending);
-        button.textContent = this.t(session.pending ? "templates.retrySave" : "templates.saveDraft");
-      }
-      if (action === "publish") button.disabled ||= session.changed || this.captureQueue.pending;
-    }
-    this.dialog.setAttribute("aria-busy", String(this.busy || session.busy));
-  }
-  private panel(force?: boolean) {
-    const layout = this.get("[data-authoring-layout]"),
-      open = force ?? layout.dataset.panel !== "true";
-    layout.dataset.panel = String(open);
-    this.get('[data-authoring-action="settings"]').setAttribute("aria-expanded", String(open));
-  }
-  private notice(text: string, failed = false) {
-    const node = this.get("[data-authoring-notice]");
-    if (!node) return;
-    node.hidden = !text;
-    node.textContent = text;
-    node.dataset.error = String(failed);
-  }
-  private report(error: unknown) {
-    this.notice(
-      errorText(
-        error instanceof PluginApiError || error instanceof DocumentApiError ? error.payload : null,
-        this.t,
-        "plugins.packageUnavailable",
-      ),
-      true,
-    );
-  }
-  private async run(task: () => Promise<void>) {
-    if (!this.session || this.busy) return;
-    const epoch = this.epoch;
-    this.busy = true;
-    this.notice("");
-    this.status();
-    try {
-      await task();
-    } catch (error) {
-      if (epoch === this.epoch) this.report(error);
+      if (this.active === opening) opening.surface.report(error);
     } finally {
-      if (epoch === this.epoch) {
-        this.busy = false;
-        this.status();
+      if (this.active === opening) {
+        opening.busy = false;
+        opening.surface.setBusy(false);
       }
     }
+  }
+
+  private async publish(opening: TemplateEditorOpening) {
+    const draft = opening.session.saved.draft;
+    const canReview = () =>
+      this.active === opening &&
+      opening.session.saved.draft === draft &&
+      !opening.session.changed &&
+      !opening.surface.pending &&
+      !opening.surface.uploading;
+    if (!canReview()) return;
+    const published = await reviewTemplateVersion(this.t, this.modal, draft, canReview, this.changed);
+    if (published && this.active === opening) opening.surface.notice(this.t("templates.versionPublished"));
+  }
+
+  private async reload(opening: TemplateEditorOpening) {
+    const confirmed = await this.modal.form(
+      this.t("templates.reloadSaved"),
+      `<p>${e(this.t("templates.reloadSavedHint"))}</p>`,
+      this.t("templates.reloadSaved"),
+      async () => {
+        const generation = this.modal.generation;
+        const surface = opening.surface;
+        try {
+          return await opening.session.reload(() => this.active === opening && generation === this.modal.generation);
+        } finally {
+          if (this.active === opening && opening.surface === surface) surface.setBusy(opening.busy);
+        }
+      },
+      { tone: "danger" },
+    );
+    if (!confirmed || this.active !== opening) return;
+    opening.surface.dispose();
+    opening.surface = this.mount(opening.session);
+    opening.surface.setBusy(opening.busy);
   }
 }

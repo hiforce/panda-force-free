@@ -1,11 +1,11 @@
-import { bindSlidePreview } from "./slides-preview.js";
-import { bindReaderMore } from "./reader-toolbar.js";
+import { bindPagedPreview } from "../ui/paged-preview.js";
+import { bindReaderMore } from "../ui/reader-toolbar.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { CreativeAsset, CreativeAssetKind } from "../../shared/creative/assets.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { DocumentModal } from "../documents/modal.js";
 import { DocumentApiError } from "../documents/api.js";
-import { errorText, setMessageHtml } from "../i18n.js";
+import { errorText, setMessageHtml } from "../i18n/index.js";
 import { creativeAssetsApi } from "./assets-api.js";
 import { importCreativeAsset } from "./assets-import.js";
 import { copyCreativeAsset } from "./assets-copy.js";
@@ -155,7 +155,7 @@ export class CreativeAssetsPanel {
       }
       setMessageHtml(body, presentation.body);
       bindAssetLink(surface, value.asset, t, scope.signal);
-      bindSlidePreview(body, value.asset, t, scope.signal);
+      bindPagedPreview(body, (page) => creativeAssetsApi.slidePreview(value.asset, page), t, scope.signal);
       this.bindRetry(body, retry);
       for (const element of body.querySelectorAll("[data-asset-native]"))
         element.addEventListener("error", () => {

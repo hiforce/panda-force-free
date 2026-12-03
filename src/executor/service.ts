@@ -1,8 +1,9 @@
+import type { TrustedBuildThemeCodec } from "../shared/build-protocol/theme.js";
 import { verifyBuildTheme, BuildThemeError } from "../shared/builds/theme.js";
 import { verifyBuildProject } from "../shared/builds/project.js";
 import type { BuildInput, BuildExecutor } from "../shared/builds/contracts.js";
 import { buildInput, BuildError } from "../shared/builds/validation.js";
-import type { ExecutionDriver } from "./driver.js";
+import type { ExecutionDriver } from "./ports/driver.js";
 import type { ExecutionStore } from "./store.js";
 import { ResourceBuildRequest } from "../shared/builds/resources.js";
 
@@ -15,7 +16,11 @@ export class ExecutionService implements BuildExecutor {
     readonly store: ExecutionStore,
     private driver: ExecutionDriver,
     private report: (event: object) => void,
+    private trustedThemes?: TrustedBuildThemeCodec,
   ) {}
+  get normalizeTrustedTheme() {
+    return this.trustedThemes?.normalize;
+  }
   async recover() {
     await this.driver.ready?.();
     for (const id of this.store.ids()) {
@@ -29,11 +34,11 @@ export class ExecutionService implements BuildExecutor {
   }
   async start(id: string, input: BuildInput) {
     if (this.closed) throw new BuildError("executorStopping", 503);
-    const normalized = buildInput(input);
+    const normalized = buildInput(input, this.normalizeTrustedTheme);
     if (normalized.project) await verifyBuildProject(normalized.project);
     if (normalized.theme) {
       try {
-        await verifyBuildTheme(normalized.theme, normalized.engine);
+        await verifyBuildTheme(normalized.theme, normalized.engine, this.trustedThemes);
       } catch (error) {
         if (error instanceof BuildThemeError) throw new BuildError(error.message);
         throw error;
@@ -72,7 +77,7 @@ export class ExecutionService implements BuildExecutor {
     try {
       const artifact = await this.driver.run(
         id,
-        await this.store.request(id),
+        await this.store.request(id, this.normalizeTrustedTheme),
         controller.signal,
         (change) => this.store.update(id, change),
         (logs) => this.store.logs(id, logs),

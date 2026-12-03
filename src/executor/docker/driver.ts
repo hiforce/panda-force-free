@@ -1,19 +1,25 @@
-import type { ExecutionDriver } from "../driver.js";
+import type { ExecutionDriver } from "../ports/driver.js";
 import { createHash } from "node:crypto";
-import type { BuildExecution } from "../../shared/builds/contracts.js";
+import type { BuildEngine, BuildExecution } from "../../shared/builds/contracts.js";
 import { BUILD_LIMITS, buildArtifact, BuildError } from "../../shared/builds/validation.js";
-import type { ExecutorConfig } from "../config.js";
 import { DockerApi } from "./api.js";
 import { attachWorker } from "./stream.js";
-import { resolveWorkerImage } from "./images.js";
+import { resolveWorkerImage, type ImageSelection } from "./images.js";
 import { buildRequirements, resourceBuildRequirements } from "../../shared/builds/capabilities.js";
 import { ResourceBuildRequest, type ExecutionInput } from "../../shared/builds/resources.js";
 import { encodeResourceBuild } from "../../shared/builds/resource-frame.js";
 
+export interface DockerWorkerConfig {
+  dockerSocket: string;
+  registryConfigFile?: string;
+  images: Record<BuildEngine, ImageSelection>;
+  timeoutMs: number;
+}
+
 export class DockerBuildDriver implements ExecutionDriver {
   private api: DockerApi;
   constructor(
-    private config: ExecutorConfig,
+    private config: DockerWorkerConfig,
     private owner: string,
   ) {
     this.api = new DockerApi(config.dockerSocket);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createSerialPoller } from "../../src/client/serial-poller.js";
+import { createSerialPoller } from "../../src/client/core/serial-poller.js";
 const deferred = () => {
   let resolve;
   const promise = new Promise((done) => {

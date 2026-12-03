@@ -2,7 +2,7 @@ import { themeFields, themeOptions, describeTheme } from "./themes.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentDetail, DocumentRevision, DocumentSpace } from "../../shared/documents/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { messageHtml, setMessageHtml, errorText } from "../i18n.js";
+import { messageHtml, setMessageHtml, errorText } from "../i18n/index.js";
 
 import { documentApi, DocumentApiError } from "./api.js";
 import { legacyDocumentSpaces, type DocumentSpaceApi } from "./space-api.js";

@@ -5,58 +5,67 @@ import type {
   EditorialSourceRef,
 } from "../../shared/editorial/contracts.js";
 import { stableJson } from "../../shared/stable-json.js";
-import type { EditorialProcessor, EditorialSources } from "./ports.js";
-import type { EditorialRepository } from "./repository.js";
+import {
+  StorageSession,
+  type StorageMode,
+  type StorageResult,
+  type StorageValue,
+} from "../../shared/storage/session.js";
+import type { EditorialProcessor, EditorialSources, EditorialProposalStore } from "./ports.js";
+import type { EditorialWorkflowSources, EditorialWorkflowStore } from "./workflow-ports.js";
 import { EditorialError } from "./errors.js";
 import { editorialProject, editorialValue, editorialUuid } from "./input.js";
 import { editorialBody } from "./patch.js";
 import { EditorialApplications } from "./applications.js";
 
 /** Review coordination never places file IO inside task transactions or runs a publication as a side effect. */
-export class EditorialService {
-  private applications: EditorialApplications;
+export class EditorialWorkflow<M extends StorageMode> {
+  private applications: EditorialApplications<M>;
   constructor(
-    private repository: EditorialRepository,
-    private sources: EditorialSources,
+    private store: EditorialWorkflowStore<M>,
+    private sources: EditorialWorkflowSources<M>,
     private processors: ReadonlyMap<EditorialMode, EditorialProcessor>,
   ) {
-    this.applications = new EditorialApplications(repository, sources);
+    this.applications = new EditorialApplications(store, sources);
   }
-  private view(owner: string, id: string, current: EditorialSourceRef): EditorialDetail {
-    const { proposal, digest, receipt } = this.repository.get(owner, id),
-      intent = receipt ? null : this.repository.intent(owner, id);
-    return {
-      proposal,
-      digest,
-      receipt,
-      stale: stableJson(current) !== stableJson(proposal.source),
-      ...(intent ? { pending: { selected: intent.selected, appliedAt: intent.appliedAt } } : {}),
-    };
+  private view(owner: string, id: string, current: EditorialSourceRef): StorageValue<EditorialDetail> {
+    const { records, metadata } = this.store;
+    return metadata.step(records.get(owner, id), ({ proposal, digest, receipt }) =>
+      metadata.step(receipt ? null : records.intent(owner, id), (intent) => ({
+        proposal,
+        digest,
+        receipt,
+        stale: stableJson(current) !== stableJson(proposal.source),
+        ...(intent ? { pending: { selected: intent.selected, appliedAt: intent.appliedAt } } : {}),
+      })),
+    );
   }
   async detail(owner: string, id: string): Promise<EditorialDetail> {
     owner = editorialValue(owner, 200);
     id = editorialValue(id);
-    const stored = this.repository.get(owner, id),
+    const stored = await this.store.records.get(owner, id),
       source = stored.proposal.source,
       assertCurrent = await this.sources.authorize(source.documentId, source.projectId);
     await this.applications.recover(owner, stored, assertCurrent);
     const current = await this.sources.current(source.documentId, source.projectId);
-    assertCurrent();
-    return this.view(owner, id, current);
+    return this.store.metadata.step(assertCurrent(), () => this.view(owner, id, current));
   }
   async list(owner: string, documentId: string, projectId?: string) {
     owner = editorialValue(owner, 200);
     documentId = editorialValue(documentId);
     projectId = editorialProject(projectId);
     const current = await this.sources.current(documentId, projectId);
-    return this.repository.list(owner, documentId, projectId).map((id) => this.view(owner, id, current));
+    const { records, metadata } = this.store;
+    return metadata.step(records.list(owner, documentId, projectId), (ids) =>
+      metadata.map(ids, (id) => this.view(owner, id, current)),
+    );
   }
   async history(owner: string, documentId: string, before: string | null = null, projectId?: string) {
     owner = editorialValue(owner, 200);
     documentId = editorialValue(documentId);
     projectId = editorialProject(projectId);
     const current = await this.sources.current(documentId, projectId),
-      page = this.repository.historyPage(owner, documentId, before, projectId);
+      page = await this.store.records.historyPage(owner, documentId, before, projectId);
     return {
       reviews: page.reviews.map((review) => ({ ...review, stale: stableJson(review.source) !== stableJson(current) })),
       nextCursor: page.nextCursor,
@@ -75,12 +84,12 @@ export class EditorialService {
     if (!processor) throw new EditorialError("unsupportedMode");
     await this.sources.current(documentId, projectId);
     const request = stableJson({ documentId, revisionId, mode, ...(projectId === undefined ? {} : { projectId }) });
-    if (this.repository.existing(owner, id, request)) return this.detail(owner, id);
+    if (await this.store.records.existing(owner, id, request)) return this.detail(owner, id);
     const source = await this.sources.revision(documentId, revisionId, projectId);
     if (stableJson(await this.sources.current(documentId, projectId)) !== stableJson(source.ref))
       throw new EditorialError("staleSource", 409);
     const result = processor.prepare(source);
-    return (
+    return await (
       await this.stagePrepared(owner, request, {
         schema: 1,
         id,
@@ -91,8 +100,13 @@ export class EditorialService {
       })
     )();
   }
-  /** Async verification produces a synchronous commit for the worker's current lease transaction. */
-  async stagePrepared(owner: string, request: string, proposal: EditorialProposal): Promise<() => EditorialDetail> {
+  /** The worker's lease transaction owns the metadata-only commit. */
+  async stagePrepared(
+    owner: string,
+    request: string,
+    proposal: EditorialProposal,
+  ): Promise<() => StorageResult<M, EditorialDetail>> {
+    const { records, metadata } = this.store;
     owner = editorialValue(owner, 200);
     const ref = proposal.source,
       assertCurrent = await this.sources.authorize(ref.documentId, ref.projectId),
@@ -101,16 +115,33 @@ export class EditorialService {
     if (stableJson(source.ref) !== stableJson(ref)) throw new EditorialError("staleSource", 409);
     if (proposal.edits.length) editorialBody(source.body, proposal.edits);
     return () =>
-      this.repository.transaction(() => {
-        assertCurrent();
-        if (!this.repository.existing(owner, proposal.id, request)) this.repository.create(owner, request, proposal);
-        return this.view(owner, proposal.id, current);
-      });
+      metadata.transaction(() =>
+        metadata.step(assertCurrent(), () =>
+          metadata.step(records.existing(owner, proposal.id, request), (existing) =>
+            metadata.step(existing ? undefined : records.create(owner, request, proposal), () =>
+              this.view(owner, proposal.id, current),
+            ),
+          ),
+        ),
+      );
   }
   async recordPrepared(owner: string, request: string, proposal: EditorialProposal): Promise<EditorialDetail> {
-    return (await this.stagePrepared(owner, request, proposal))();
+    return await (
+      await this.stagePrepared(owner, request, proposal)
+    )();
   }
   accept(owner: string, input: Record<string, unknown>) {
     return this.applications.accept(owner, input);
+  }
+}
+
+export class EditorialService extends EditorialWorkflow<"sync"> {
+  constructor(
+    repository: EditorialProposalStore,
+    sources: EditorialSources,
+    processors: ReadonlyMap<EditorialMode, EditorialProcessor>,
+  ) {
+    const metadata = new StorageSession("sync", repository, "editorial");
+    super({ records: repository, metadata, proposal: () => metadata }, sources, processors);
   }
 }

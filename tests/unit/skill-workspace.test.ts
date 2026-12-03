@@ -7,7 +7,7 @@ import { SkillWorkspaceStore } from "../../src/server/skill-workspace/store.js";
 import { SkillWorkspaceService } from "../../src/server/skill-workspace/service.js";
 import { TemplateCatalog } from "../../src/server/templates/catalog.js";
 import { managedTemplateKey, templateLineageKey, type ManagedTemplate } from "../../src/shared/templates/catalog.js";
-import { defaultSkillWorkspace, type SkillWorkspaceCommand } from "../../src/shared/skill-workspace.js";
+import { defaultSkillWorkspace, type SkillWorkspaceCommand } from "../../src/shared/skill-workspace/model.js";
 import { workspaceMutation } from "../../src/server/skill-workspace/validation.js";
 import { builtinTemplateSource } from "../../src/server/templates/integration/presentation-source.js";
 function fixture(path = ":memory:") {

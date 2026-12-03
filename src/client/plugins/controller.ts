@@ -2,7 +2,7 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { PluginPackage } from "../../shared/plugins/contracts.js";
 import { PACKAGE_LIMITS } from "../../shared/plugins/contracts.js";
 import type { PluginInstallReview, PluginRegistrySnapshot } from "../../shared/plugins/registry.js";
-import { setMessageHtml, errorText } from "../i18n.js";
+import { setMessageHtml, errorText } from "../i18n/index.js";
 
 import { pluginApi, PluginApiError } from "./api.js";
 import { packageFrame, packageReview, packageVersions, packageAudit } from "./views.js";

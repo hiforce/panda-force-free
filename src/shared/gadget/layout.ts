@@ -70,6 +70,75 @@ export function settleGadgetLayout(items: GadgetInstance[], first?: GadgetInstan
     placed.push(i);
   }
 }
+function hasGadgetInstanceShape(item: unknown): item is GadgetInstance {
+  return (
+    record(item) &&
+    typeof item.id === "string" &&
+    /^[-a-zA-Z0-9._:]{1,120}$/.test(item.id) &&
+    typeof item.gadget === "string" &&
+    /^[-a-zA-Z0-9._:]{1,120}$/.test(item.gadget) &&
+    typeof item.title === "string" &&
+    item.title.length <= 80 &&
+    record(item.visible) &&
+    typeof item.visible.desktop === "boolean" &&
+    typeof item.visible.mobile === "boolean" &&
+    integer(item.x, 0, 11) &&
+    integer(item.y, 0, 4096) &&
+    integer(item.w, 1, 12) &&
+    item.x + item.w <= 12 &&
+    integer(item.h, 4, 24) &&
+    integer(item.configVersion, 1, 10000) &&
+    record(item.config)
+  );
+}
+
+type GadgetLayoutEnvelope = Omit<GadgetLayout, "items" | "mobileOrder" | "density" | "preset"> & {
+  items: unknown[];
+  mobileOrder: unknown[];
+  density: unknown;
+  preset: unknown;
+};
+
+const validDensity = (value: string): value is GadgetLayout["density"] =>
+  value === "compact" || value === "comfortable";
+const validPreset = (value: string): value is GadgetLayout["preset"] =>
+  value === "primary" || value === "equal" || value === "full";
+
+function hasGadgetLayoutEnvelope(value: unknown): value is GadgetLayoutEnvelope {
+  return (
+    record(value) &&
+    value.version === 1 &&
+    integer(value.revision, 0, Number.MAX_SAFE_INTEGER) &&
+    validDensity(String(value.density)) &&
+    validPreset(String(value.preset)) &&
+    (value.catalogVersion === undefined || integer(value.catalogVersion, 0, 10000)) &&
+    Array.isArray(value.items) &&
+    value.items.length <= GADGET_LIMITS.instances &&
+    Array.isArray(value.mobileOrder)
+  );
+}
+
+function isMobileOrder(order: unknown[], ids: ReadonlySet<string>): order is string[] {
+  return (
+    order.length === ids.size &&
+    new Set(order).size === ids.size &&
+    order.every((id) => typeof id === "string" && ids.has(id))
+  );
+}
+
+/** A stored layout can outlive a manifest or its configuration version. Validate the wire shape independently. */
+export function decodeGadgetLayout(value: unknown): GadgetLayout | null {
+  if (!hasGadgetLayoutEnvelope(value) || !value.items.every(hasGadgetInstanceShape)) return null;
+  const ids = new Set(value.items.map((item) => item.id));
+  if (ids.size !== value.items.length || !isMobileOrder(value.mobileOrder, ids)) return null;
+  // Older saves accepted values that converted to these labels. Keep their layouts editable.
+  const density = String(value.density),
+    preset = String(value.preset);
+  return validDensity(density) && validPreset(preset)
+    ? { ...value, density, preset, items: value.items, mobileOrder: value.mobileOrder }
+    : null;
+}
+
 export function validateGadgetLayout(
   value: unknown,
   manifests: readonly GadgetManifest[],
@@ -78,41 +147,14 @@ export function validateGadgetLayout(
   if (
     !record(value) ||
     JSON.stringify(value).length > GADGET_LIMITS.bytes ||
-    value.version !== 1 ||
-    !integer(value.revision, 0, Number.MAX_SAFE_INTEGER) ||
-    !["compact", "comfortable"].includes(String(value.density)) ||
-    !["primary", "equal", "full"].includes(String(value.preset)) ||
-    !Array.isArray(value.items) ||
-    value.items.length > GADGET_LIMITS.instances ||
-    !Array.isArray(value.mobileOrder) ||
-    (value.catalogVersion !== undefined &&
-      (!integer(value.catalogVersion, 0, 10000) || Number(value.catalogVersion) < (prior?.catalogVersion ?? 0)))
+    !hasGadgetLayoutEnvelope(value) ||
+    (value.catalogVersion !== undefined && value.catalogVersion < (prior?.catalogVersion ?? 0))
   )
     throw new GadgetError("invalidInput");
   const ids = new Set<string>(),
     singletons = new Set<string>();
   const items = value.items.map((item): GadgetInstance => {
-    if (
-      !record(item) ||
-      typeof item.id !== "string" ||
-      !/^[-a-zA-Z0-9._:]{1,120}$/.test(item.id) ||
-      ids.has(item.id) ||
-      typeof item.gadget !== "string" ||
-      !/^[-a-zA-Z0-9._:]{1,120}$/.test(item.gadget) ||
-      typeof item.title !== "string" ||
-      item.title.length > 80 ||
-      !record(item.visible) ||
-      typeof item.visible.desktop !== "boolean" ||
-      typeof item.visible.mobile !== "boolean" ||
-      !integer(item.x, 0, 11) ||
-      !integer(item.y, 0, 4096) ||
-      !integer(item.w, 1, 12) ||
-      item.x + item.w > 12 ||
-      !integer(item.h, 4, 24) ||
-      !integer(item.configVersion, 1, 10000) ||
-      !record(item.config)
-    )
-      throw new GadgetError("invalidInput");
+    if (!hasGadgetInstanceShape(item) || ids.has(item.id)) throw new GadgetError("invalidInput");
     ids.add(item.id);
     const manifest = manifests.find((m) => m.id === item.gadget),
       old = prior?.items.find((i) => i.id === item.id && i.gadget === item.gadget);
@@ -138,12 +180,7 @@ export function validateGadgetLayout(
       visible: { desktop: item.visible.desktop, mobile: item.visible.mobile },
     };
   });
-  if (
-    value.mobileOrder.length !== ids.size ||
-    new Set(value.mobileOrder).size !== ids.size ||
-    value.mobileOrder.some((id) => typeof id !== "string" || !ids.has(id)) ||
-    items.some((a, n) => items.slice(n + 1).some((b) => collides(a, b)))
-  )
+  if (!isMobileOrder(value.mobileOrder, ids) || items.some((a, n) => items.slice(n + 1).some((b) => collides(a, b))))
     throw new GadgetError("invalidInput");
   return {
     version: 1,
@@ -151,7 +188,7 @@ export function validateGadgetLayout(
     density: value.density as GadgetLayout["density"],
     preset: value.preset as GadgetLayout["preset"],
     items,
-    mobileOrder: value.mobileOrder as string[],
+    mobileOrder: value.mobileOrder,
     ...((value.catalogVersion ?? prior?.catalogVersion) === undefined
       ? {}
       : { catalogVersion: Number(value.catalogVersion ?? prior?.catalogVersion) }),

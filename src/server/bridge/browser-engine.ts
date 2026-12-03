@@ -1,20 +1,143 @@
-import {
-  attachmentWorkspaceContext,
-  stripAttachmentWorkspaceContext,
-  unavailableAttachmentWorkspaceContext,
-} from "../../shared/attachment-workspace.js";
+import { needsAttachmentWorkspace, stripAttachmentWorkspaceContext } from "../../shared/attachment-workspace.js";
+import { BROWSER_STEERING_RECEIPT } from "../../shared/browser-rpc-compat.js";
+import { attachmentsFromInput, composerTextFromInput } from "../../shared/engine/composer-input.js";
 import type { NativeInput } from "../../shared/data-contracts.js";
-import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { isRecord } from "../../shared/records.js";
 import { isAllowedBrowserRpcMethod } from "../auth/security.js";
-import { ProjectError } from "../projects/catalog.js";
+import { ProjectError } from "../projects/catalog-values.js";
 import { publishCatalogUpdate } from "../projects/publish.js";
 import { browserEnvelope } from "../protocol/browser.js";
 import { threadFromResult } from "../protocol/native.js";
-import { ensureAttachmentWorkspace } from "../workspace/attachment-workspace.js";
-import type { RuntimeServices } from "./../services.js";
-import { createBrowserDispatch } from "./browser-dispatch.js";
-import { prepareSharedInput, submitPreparedInput } from "./shared-input.js";
+import { attachmentInstructions } from "../workspace/attachment-workspace.js";
+import type { EngineEnvelope } from "../../shared/engine/contracts.js";
+import type { RpcRequest } from "../../shared/rpc-types.js";
+import type { EngineConnection, ObjectAttachmentStorage, ProjectVisibilityRepository } from "../contracts/runtime.js";
+import type { SessionHistory } from "../conversation-history/ports.js";
+import type { ProjectRepository } from "../projects/catalog-port.js";
+import { projectSessionRequest, type ProjectDirectoryPolicy } from "../projects/directory-policy.js";
+import type { ProjectWorkspaceService } from "../projects/workspaces/service.js";
+import type { createAutoContinueRecovery } from "./auto-continue.js";
+import { createBrowserDispatch, type DispatchContext } from "./browser-dispatch.js";
+import { installSharedSessionResolvers, observeBrowserSessions } from "./shared-session-routes.js";
+import { installSteeringReceipts } from "./steering-receipts.js";
+
+async function prepareAttachmentContext(
+  { method, params }: DispatchContext,
+  browseRoots: string[],
+  defaultCwd: string,
+  readSession: SessionHistory["getThreadMetadata"],
+) {
+  if (!["turn/start", "turn/steer", "thread/queue/add"].includes(method) || !params.input?.length) return;
+  if (!params.threadId) throw new Error("Invalid attachment session id");
+  const threadId = params.threadId;
+  const input = params.input.flatMap<NativeInput>((part) => {
+    if (part.type !== "text") return [part];
+    const text = stripAttachmentWorkspaceContext(part.text);
+    return text === part.text ? [part] : text ? [{ ...part, text }] : [];
+  });
+  params.input = input;
+  if (
+    !needsAttachmentWorkspace({
+      text: composerTextFromInput(input),
+      hasAttachments: attachmentsFromInput(input).length > 0,
+    })
+  )
+    return;
+  const context = await attachmentInstructions(
+    async () => (method === "turn/start" && params.cwd) || (await readSession(threadId)).cwd || defaultCwd,
+    browseRoots,
+    threadId,
+  );
+  params.input = [...input, { type: "text", text: context }];
+}
+
+interface BrowserEnginePorts {
+  sendRaw(message: object): void;
+  attachmentStorage: Pick<ObjectAttachmentStorage, "prepareInput"> | null;
+  defaultCwd: string;
+  browseRoots: string[];
+  presentBrowserData<T>(value: T): T;
+  appServerConnection: EngineConnection;
+  projectVisibility: ProjectVisibilityRepository;
+  projectCatalog: Pick<ProjectRepository, "bindSession" | "forgetSession" | "refreshSessions">;
+  projectWorkspaces: Pick<ProjectWorkspaceService, "ensure">;
+  directoryPolicy: Pick<
+    ProjectDirectoryPolicy,
+    "list" | "allowExternal" | "assertRequest" | "remember" | "snapshot" | "visibility"
+  >;
+  goalStore: { refresh(): void; emit(id: unknown): void };
+  pendingEngineRequests: Map<number | string, EngineEnvelope>;
+  autoContinueRecovery: Pick<ReturnType<typeof createAutoContinueRecovery>, "onExplicitInput" | "onSubmitted">;
+  recoverMessageQueue(id: unknown): Promise<unknown>;
+  threadHub: Pick<
+    SessionHistory,
+    | "getThreadMetadata"
+    | "readConversationHistory"
+    | "readBrowserThread"
+    | "readBrowserTurns"
+    | "readLiveThread"
+    | "subscribeSharedThread"
+    | "observeNativeThreadState"
+    | "invalidateHistory"
+    | "markSubscribed"
+  >;
+  request: RpcRequest;
+  broadcast(message: object): void;
+}
+
+function installBrowserDirectoryGate(
+  dispatch: Pick<ReturnType<typeof createBrowserDispatch>, "before">,
+  directoryPolicy: BrowserEnginePorts["directoryPolicy"],
+  getSession: SessionHistory["getThreadMetadata"],
+) {
+  dispatch.before(({ method, params, flags }) =>
+    directoryPolicy.allowExternal && method !== BROWSER_STEERING_RECEIPT
+      ? undefined
+      : directoryPolicy.assertRequest(method, params, flags, (id) => getSession(id)),
+  );
+}
+
+function installProjectCatalogUpdates(
+  browserDispatch: Pick<ReturnType<typeof createBrowserDispatch>, "after">,
+  {
+    projectCatalog,
+    directoryPolicy,
+    broadcast,
+  }: Pick<BrowserEnginePorts, "projectCatalog" | "directoryPolicy" | "broadcast">,
+  isCurrent: (context: DispatchContext) => boolean,
+) {
+  browserDispatch.after(async ({ method, flags, result }) => {
+    if (method !== "thread/start" || typeof flags.pandaProjectId !== "string") return;
+    const thread = threadFromResult(result);
+    if (!thread) return;
+    // A native creation is already committed. Metadata failure must never look like a retryable creation failure.
+    await publishCatalogUpdate(broadcast, async () => {
+      const snapshot = await projectCatalog.bindSession(flags.pandaProjectId as string, {
+        ...thread,
+        updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt : undefined,
+      });
+      if (isRecord(result)) {
+        result.pandaProjectId = flags.pandaProjectId;
+        result.pandaProjectCatalog = directoryPolicy.snapshot(snapshot);
+      }
+      return snapshot;
+    });
+  });
+  browserDispatch.after(async (context) => {
+    const { method, params, result } = context;
+    if (method === "thread/list" && !isCurrent(context)) return;
+    await publishCatalogUpdate(broadcast, async () => {
+      const snapshot = await (method === "thread/delete" && typeof params.threadId === "string"
+        ? projectCatalog.forgetSession(params.threadId)
+        : method === "thread/name/set" && typeof params.threadId === "string"
+          ? projectCatalog.refreshSessions([{ id: params.threadId, name: params.name }])
+          : isRecord(result) && Array.isArray(result.data) && method === "thread/list"
+            ? projectCatalog.refreshSessions(result.data)
+            : null);
+      return snapshot;
+    });
+  });
+}
 
 /** Composes browser RPC handlers without owning the native connection or its storage. */
 export function createBrowserEngine({
@@ -35,28 +158,13 @@ export function createBrowserEngine({
   threadHub,
   request: nativeRequest,
   broadcast,
-}: Pick<
-  RuntimeServices,
-  | "sendRaw"
-  | "attachmentStorage"
-  | "defaultCwd"
-  | "browseRoots"
-  | "presentBrowserData"
-  | "appServerConnection"
-  | "projectVisibility"
-  | "projectCatalog"
-  | "projectWorkspaces"
-  | "directoryPolicy"
-  | "goalStore"
-  | "pendingEngineRequests"
-  | "autoContinueRecovery"
-  | "recoverMessageQueue"
-  | "threadHub"
-  | "request"
-  | "broadcast"
->) {
-  const request: RuntimeServices["request"] = async (method, params) =>
-    directoryPolicy.list(method, await nativeRequest(method, params), (id) => threadHub.getThreadMetadata(id));
+}: BrowserEnginePorts) {
+  const request = projectSessionRequest(
+    nativeRequest,
+    directoryPolicy,
+    threadHub.getThreadMetadata,
+    threadHub.observeNativeThreadState,
+  );
   const browserDispatch = createBrowserDispatch({
     isAllowedMethod: isAllowedBrowserRpcMethod,
     request,
@@ -64,12 +172,12 @@ export function createBrowserEngine({
     sendRaw,
     broadcast,
   });
-  const recoveryClaims = new WeakMap<object, number>();
-  browserDispatch.before(({ method, params, flags }) =>
-    directoryPolicy.allowExternal
-      ? undefined
-      : directoryPolicy.assertRequest(method, params, flags, (id) => threadHub.getThreadMetadata(id)),
+  const sessionObservation = observeBrowserSessions(browserDispatch, threadHub.observeNativeThreadState, (thread) =>
+    directoryPolicy.remember(thread),
   );
+  installBrowserDirectoryGate(browserDispatch, directoryPolicy, threadHub.getThreadMetadata);
+  installSteeringReceipts(browserDispatch);
+  const recoveryClaims = new WeakMap<object, number>();
   browserDispatch.resolve("thread/start", async ({ params, flags }) => {
     if (flags.pandaProjectId === undefined) return undefined;
     if (typeof flags.pandaProjectId !== "string" || !flags.pandaProjectId)
@@ -81,25 +189,9 @@ export function createBrowserEngine({
   browserDispatch.before(({ method, params }) => {
     if (method === "thread/list" && appServerConnection.mode === "shared") params.useStateDbOnly = true;
   });
-  browserDispatch.before(async ({ method, params }) => {
-    if (!["turn/start", "turn/steer", "thread/queue/add"].includes(method) || !params.input?.length) return;
-    if (!params.threadId) throw new Error("Invalid attachment session id");
-    let context: string;
-    try {
-      const cwd = params.cwd || (await threadHub.getThreadMetadata(params.threadId)).cwd || defaultCwd;
-      context = attachmentWorkspaceContext(ensureAttachmentWorkspace(cwd, browseRoots, params.threadId));
-    } catch (error) {
-      // A read-only or unmounted workspace must not stop unrelated conversation.
-      reportDiagnostic("attachments.workspace", error);
-      context = unavailableAttachmentWorkspaceContext();
-    }
-    const input = params.input.flatMap<NativeInput>((part) => {
-      if (part.type !== "text") return [part];
-      const text = stripAttachmentWorkspaceContext(part.text);
-      return text === part.text ? [part] : text ? [{ ...part, text }] : [];
-    });
-    params.input = [...input, { type: "text", text: context }];
-  });
+  browserDispatch.before((context) =>
+    prepareAttachmentContext(context, browseRoots, defaultCwd, (id) => threadHub.getThreadMetadata(id)),
+  );
   // Any explicit turn supersedes a pending automatic recovery and starts a
   // fresh retry budget for this thread.
   browserDispatch.before((context) => {
@@ -144,94 +236,27 @@ export function createBrowserEngine({
     goalStore.refresh();
     return result;
   });
-  browserDispatch.resolve("host/thread/history", ({ params }) => threadHub.readConversationHistory(params));
-  browserDispatch.resolve("thread/read", ({ params }) =>
-    appServerConnection.mode === "shared" ? threadHub.readBrowserThread(params) : undefined,
+  const sharedSessions = installSharedSessionResolvers(
+    browserDispatch,
+    threadHub,
+    request,
+    appServerConnection.mode === "shared",
   );
-  browserDispatch.resolve("thread/turns/list", ({ params }) =>
-    appServerConnection.mode === "shared" && params.itemsView === "full"
-      ? threadHub.readBrowserTurns(params)
-      : undefined,
-  );
-  browserDispatch.resolve("host/thread/live", ({ params }) => threadHub.readLiveThread(params.threadId));
-  browserDispatch.resolve("thread/resume", ({ params, flags }) =>
-    appServerConnection.mode === "shared" && (flags.pandaPrepareInput === true || params.excludeTurns === true)
-      ? prepareSharedInput({ request, getThreadMetadata: threadHub.getThreadMetadata }, params)
-      : undefined,
-  );
-  // Prepare on this connection before dispatching input, without an extra browser round trip.
-  for (const method of ["turn/start", "turn/steer"])
-    browserDispatch.resolve(method, ({ params, flags }) => {
-      if (flags.pandaPrepareInput !== true) return undefined;
-      return submitPreparedInput(
-        {
-          request,
-          getThreadMetadata: threadHub.getThreadMetadata,
-          recordPrepared: threadHub.recordThreadPathsFromRpc,
-          markSubscribed: threadHub.markSubscribed,
-        },
-        method,
-        params,
-      );
-    });
+  browserDispatch.after(sharedSessions.recordSubscription);
   browserDispatch.after(({ method, params }) => {
     if (method === "thread/delete" && params.threadId) threadHub.invalidateHistory(params.threadId);
   });
-  browserDispatch.after(({ result }) => {
-    const thread = threadFromResult(result);
-    if (thread) directoryPolicy.remember(thread);
-    threadHub.recordThreadPathsFromRpc(result);
-  });
-  browserDispatch.after(async ({ method, flags, result }) => {
-    if (method !== "thread/start" || typeof flags.pandaProjectId !== "string") return;
-    const thread = threadFromResult(result);
-    if (!thread) return;
-    // A native creation is already committed. Metadata failure must never look like a retryable creation failure.
-    await publishCatalogUpdate(projectCatalog, broadcast, async () => {
-      const snapshot = await projectCatalog.bindSession(flags.pandaProjectId as string, {
-        ...thread,
-        updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt : undefined,
-      });
-      if (isRecord(result)) {
-        result.pandaProjectId = flags.pandaProjectId;
-        result.pandaProjectCatalog = directoryPolicy.snapshot(snapshot);
-      }
-      return snapshot;
-    });
-  });
-  browserDispatch.after(async ({ method, params, result }) => {
-    await publishCatalogUpdate(projectCatalog, broadcast, async () => {
-      const snapshot = await (method === "thread/delete" && typeof params.threadId === "string"
-        ? projectCatalog.forgetSession(params.threadId)
-        : method === "thread/name/set" && typeof params.threadId === "string"
-          ? projectCatalog.refreshSessions([{ id: params.threadId, name: params.name }])
-          : isRecord(result) && Array.isArray(result.data) && method === "thread/list"
-            ? projectCatalog.refreshSessions(result.data)
-            : null);
-      return snapshot;
-    });
-  });
-  browserDispatch.after(({ method, params, result }) => threadHub.recordReviewDiffsFromRpc(method, params, result));
-  // Metadata-only rejoin subscribes an already-loaded thread to live approvals,
-  // including when its history is served through bounded native item pages.
-  browserDispatch.after(async ({ method, result }) => {
-    if (["host/thread/history", "thread/read"].includes(method))
-      await threadHub.subscribeSharedThread(threadFromResult(result));
-  });
+  browserDispatch.after(sessionObservation.recordThread);
+  installProjectCatalogUpdates(
+    browserDispatch,
+    { projectCatalog, directoryPolicy, broadcast },
+    sessionObservation.isCurrent,
+  );
+  browserDispatch.after(sessionObservation.recordReview);
+  browserDispatch.after(sharedSessions.subscribeFromRead);
   browserDispatch.after(({ method, params, result }) => {
     if (["host/thread/history", "thread/read"].includes(method))
       goalStore.emit(threadFromResult(result)?.id || params.threadId);
-  });
-  browserDispatch.after(({ method, result }) => {
-    const thread = threadFromResult(result);
-    if (
-      appServerConnection.mode === "shared" &&
-      ["thread/start", "thread/resume"].includes(method) &&
-      thread &&
-      isRecord(result) &&
-      !result.pandaAlreadyLoaded
-    )
-      threadHub.markSubscribed(thread.id);
   });
   browserDispatch.after(async ({ method, params, flags, result, replyExtras }) => {
     if (method !== "thread/start") return;
@@ -253,7 +278,7 @@ export function createBrowserEngine({
       void recoverMessageQueue(params.threadId);
   });
 
-  async function dispatchBrowserMessage(input: unknown) {
+  async function dispatchBrowserMessage(input: unknown, receiptScope?: string) {
     let message = browserEnvelope(input);
     if (
       attachmentStorage &&
@@ -265,7 +290,7 @@ export function createBrowserEngine({
         params: { ...message.params, input: await attachmentStorage.prepareInput(message.params.input) },
       };
     }
-    const reply = await browserDispatch.dispatch(message);
+    const reply = await browserDispatch.dispatch(message, receiptScope);
     return presentBrowserData(reply);
   }
 

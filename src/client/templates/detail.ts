@@ -4,14 +4,15 @@ import { loadTemplateDetails } from "./lazy-details.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import { PluginApiError } from "../plugins/api.js";
-import { errorText, setMessageHtml, messageHtml } from "../i18n.js";
+import { errorText, setMessageHtml, messageHtml } from "../i18n/index.js";
 
 import type { TemplateManagerAdapter, ManagedTemplateDetail } from "./ports.js";
 import { detailFrame } from "./views.js";
 import type { createTemplateVersions } from "./versions.js";
 import type { SkillWorkspaceActions } from "../skill-workspace/ports.js";
 
-import { codexIcon } from "../codex-icons.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { ModalDialog } from "../ui/modal-dialog.js";
 
 export function createManagedTemplateDetail(
   t: Translate,
@@ -20,18 +21,15 @@ export function createManagedTemplateDetail(
   workspace: () => SkillWorkspaceActions | null = () => null,
 ) {
   let versions: ReturnType<typeof createTemplateVersions> | null = null;
-  const dialog = document.createElement("dialog");
-  dialog.className = "package-dialog template-detail-dialog";
-  dialog.id = "managedTemplateDialog";
+  const modal = new ModalDialog("package-dialog template-detail-dialog", { id: "managedTemplateDialog" });
+  const dialog = modal.element;
   dialog.setAttribute("aria-labelledby", "managedTemplateTitle");
-  document.body.append(dialog);
   dialog.addEventListener("error", coverFailed, true);
   let screenshots: ReturnType<typeof createTemplateScreenshotPanel> | null = null;
   let epoch = 0,
     busy = false,
     entry: ManagedTemplate | null = null,
-    loaded: ManagedTemplateDetail | null = null,
-    previous: HTMLElement | null = null;
+    loaded: ManagedTemplateDetail | null = null;
   const get = <T extends HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   function close() {
     epoch++;
@@ -42,10 +40,9 @@ export function createManagedTemplateDetail(
     loaded = null;
     entry = null;
     busy = false;
-    dialog.close();
+    modal.close();
     dialog.replaceChildren();
-    if (previous?.isConnected) previous.focus({ preventScroll: true });
-    previous = null;
+    modal.restoreFocus();
   }
   function notice(value: string, failed = false) {
     const node = get("[data-template-detail-notice]");
@@ -85,9 +82,9 @@ export function createManagedTemplateDetail(
   async function open(item: ManagedTemplate) {
     close();
     entry = item;
-    previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setMessageHtml(dialog, detailFrame(t, item, workspace() ? workspace()!.isPinned(item.key) : undefined));
-    dialog.showModal();
+    modal.show({ returnFocus: opener });
     const generation = epoch;
     await run(async () => {
       const values = await adapters();
@@ -117,10 +114,7 @@ export function createManagedTemplateDetail(
       get<HTMLButtonElement>('[data-template-detail="preview"]').hidden = !value.preview || !item.actions.preview;
     });
   }
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    close();
-  });
+  modal.interceptCancel(close);
   dialog.onclick = (event) => {
     const button =
       event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-template-detail]") : null;

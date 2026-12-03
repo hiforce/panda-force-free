@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { resolveThemePreference } from "../../src/client/theme.js";
+import { resolveThemePreference } from "../../src/client/core/theme.js";
 
 describe("appearance preference compatibility", () => {
   test("follows the operating system only for a system preference", () => {

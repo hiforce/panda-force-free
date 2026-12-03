@@ -1,9 +1,9 @@
 import type { Translate } from "../../../shared/i18n/messages.js";
 import { codeLanguageIdentity, codeLanguageLabels } from "../../../shared/documents/code-languages.js";
 import { escapeHtml } from "../../../shared/html.js";
-import { copyPlainText } from "../../clipboard-text.js";
-import { codexIcon } from "../../codex-icons.js";
-import { setMessageHtml } from "../../i18n.js";
+import { copyPlainText } from "../../core/clipboard-text.js";
+import { codexIcon } from "../../core/codex-icons.js";
+import { setMessageHtml } from "../../i18n/index.js";
 import type { CodeLanguagePicker } from "./language-picker.js";
 export interface CodeBlockControlOptions {
   text(): string;

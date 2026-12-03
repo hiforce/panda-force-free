@@ -57,9 +57,15 @@ export function validResourceScan(row: ResourceScanRow) {
   }
 }
 
+const observationStatuses = new Set(["retained", "protected", "unowned", "unverified", "removed", "unavailable"]);
+
+export function validScanObservationStatus(status: string) {
+  return observationStatuses.has(status);
+}
+
 export function validStoredObservation(row: { status: string; missing: number }) {
   return (
-    ["retained", "protected", "unowned", "unverified", "removed", "unavailable"].includes(row.status) &&
+    validScanObservationStatus(row.status) &&
     (row.missing === 0 || row.missing === 1) &&
     (row.status !== "removed" || row.missing === 0)
   );

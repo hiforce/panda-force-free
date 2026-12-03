@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import sharp from "sharp";
 import { creativeFileExtension } from "../../shared/creative/file-types.js";
-import { attachmentImageType } from "../workspace/attachments.js";
+import { rasterImageType } from "../security/raster-image.js";
 
 export const imageTextRevision = 1;
 const maxOutput = 512 * 1024;
@@ -121,7 +121,7 @@ export class ImageTextRecognizer {
   async read(input: Buffer, language: string, locale?: string) {
     const abort = this.stopping.signal;
     abort.throwIfAborted();
-    if (input.length > maxInput || !attachmentImageType(input)) return [];
+    if (input.length > maxInput || !rasterImageType(input)) return [];
     const sourceLocale = locale?.toLowerCase().split("-") ?? [];
     const available = language.split("+");
     if (sourceLocale[0] === "zh") {

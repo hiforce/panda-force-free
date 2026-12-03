@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { parseFragment } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
-import { XmlBudget, type XmlElement } from "../../packages/opc/xml.js";
+import { BoundedXmlBudget, type XmlElement } from "../../../shared/packages/bounded-xml.js";
 import { BotError } from "../../../shared/bots/contracts.js";
 import type { BotSourceItem } from "../../../shared/bots/integrations.js";
 import { botRequest } from "../network.js";
@@ -71,7 +71,7 @@ export function parseBotFeed(
   now = Date.now(),
 ): { items: BotSourceItem[]; limited: boolean } {
   try {
-    const doc = new XmlBudget({
+    const doc = new BoundedXmlBudget({
         partBytes: 1024 * 1024,
         totalBytes: 1024 * 1024,
         nodes: 20000,

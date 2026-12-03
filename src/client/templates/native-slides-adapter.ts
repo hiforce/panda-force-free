@@ -2,7 +2,7 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { TemplateManagerAdapter } from "./ports.js";
 import { nativeSlidesApi as api } from "./native-slides-api.js";
 import { PluginApiError } from "../plugins/api.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { escapeHtml as e } from "../../shared/html.js";
 
 export function nativeSlidesManagerAdapter(t: Translate): TemplateManagerAdapter {

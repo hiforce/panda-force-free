@@ -2,19 +2,10 @@ import type { SiteThemeDescriptor } from "../../shared/presentation/themes.js";
 import type { ChannelTemplateDescriptor } from "../../shared/presentation/templates.js";
 import type { PluginRegistrySnapshot, InstalledPlugin } from "../../shared/plugins/registry.js";
 import type { PluginPackage } from "../../shared/plugins/contracts.js";
-import { presentationLabel } from "../presentation-labels.js";
+import { presentationLabel } from "../i18n/presentation-labels.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { PublicationFormat } from "../../shared/publishing/content.js";
-import { builtinChannelTemplates } from "../../shared/presentation/templates.js";
-
-export type PublishingStyle =
-  { kind: "site"; value: SiteThemeDescriptor } | { kind: "channel"; value: ChannelTemplateDescriptor };
-export const styleReference = (style: PublishingStyle) => `${style.value.id}@${style.value.version}`;
-export const styleKey = (style: PublishingStyle) => `${style.kind}:${styleReference(style)}`;
-export const isBuiltinStyle = (style: PublishingStyle) =>
-  style.kind === "site"
-    ? style.value.kind === "builtin"
-    : builtinChannelTemplates.list().some((item) => item.id === style.value.id && item.version === style.value.version);
+import type { PublishingStyle } from "../ui/publishing-style-card.js";
 
 /** Drafts start above retained versions; existing package bytes and selected project versions stay immutable. */
 export function nextPackageDraft(value: PluginPackage, versions: string[]): PluginPackage | null {

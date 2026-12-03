@@ -1,7 +1,11 @@
+// @ts-check
+
 /** Preserve a bounded UTF-8 diagnostic after both process pipes have drained. */
+/** @param {number} maxBytes */
 export function createDiagnosticTail(maxBytes) {
   let tail = Buffer.alloc(0);
   return {
+    /** @param {string | Uint8Array} text */
     append(text) {
       if (!maxBytes || !text) return;
       const bytes = Buffer.concat([tail, Buffer.from(text)]);

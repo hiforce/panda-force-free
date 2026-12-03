@@ -79,17 +79,6 @@
   min-block-size: 44px;
 }
 .memory-atlas-scene {
-  --memory-atlas-c0: #54c8ee;
-  --memory-atlas-c1: #f0b85d;
-  --memory-atlas-c2: #b0a0ff;
-  --memory-atlas-c3: #58dabc;
-  --memory-atlas-c4: #7eb5ff;
-  --memory-atlas-c5: #f88db9;
-  --memory-atlas-c6: #8ad779;
-  --memory-atlas-c7: #e59172;
-  --memory-atlas-c8: #9eb5cd;
-  --memory-atlas-c9: #5bd4e0;
-  --memory-atlas-c10: #929ebe;
   --memory-atlas-grid: color-mix(in srgb, var(--app-link) 20%, transparent);
   position: relative;
   isolation: isolate;
@@ -108,19 +97,6 @@
       var(--pf-canvas) 79%
     );
   cursor: grab;
-}
-:root[data-theme="light"] .memory-atlas-scene {
-  --memory-atlas-c0: #087f9e;
-  --memory-atlas-c1: #965709;
-  --memory-atlas-c2: #6450cd;
-  --memory-atlas-c3: #078565;
-  --memory-atlas-c4: #216bd8;
-  --memory-atlas-c5: #b02b66;
-  --memory-atlas-c6: #517d23;
-  --memory-atlas-c7: #a54c30;
-  --memory-atlas-c8: #476481;
-  --memory-atlas-c9: #157781;
-  --memory-atlas-c10: #747ca8;
 }
 .memory-atlas-scene[data-dragging] {
   cursor: grabbing;

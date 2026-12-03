@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, openSync, ftruncateSync, closeSync, rmSync, appendFileSync } from "node:fs";
+import { mkdtempSync, openSync, ftruncateSync, closeSync, rmSync, appendFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThreadHub } from "../../src/server/conversation/thread-hub.ts";
-import { mergeConversationHistory } from "../../src/client/ui-core.js";
+import { createSessionDiscovery } from "../../src/server/conversation/discovery.ts";
+import { mergeConversationHistory } from "../../src/client/conversation-history/merge.js";
 import { ReviewDiffStore } from "../../src/server/review/state.js";
+import { createBrowserDispatch } from "../../src/server/bridge/browser-dispatch.js";
+import { observeBrowserSessions } from "../../src/server/bridge/shared-session-routes.js";
+import { projectSessionRequest, ProjectDirectoryPolicy } from "../../src/server/projects/directory-policy.js";
 
 test("native history pages retain server-owned review patches without full journal reads", async () => {
   const reviews = new ReviewDiffStore();
@@ -160,6 +164,171 @@ test("large thread/read and metadata requests never read the full native journal
     ).toBe(true);
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("only catalog responses with data can update cached thread metadata", async () => {
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: tmpdir(),
+    reviewDiffs: { record: () => {} },
+    request: async () => {
+      throw new Error("Expected cached thread metadata");
+    },
+  });
+  const reply = { data: [{ id: "shared-id", name: "Session", turns: [{ id: "large-turn" }] }] };
+  hub.observeNativeThreadState().recordPaths(reply, "thread/list");
+  hub
+    .observeNativeThreadState()
+    .recordPaths({ data: [{ id: "shared-id", name: "Model", status: { type: "idle" } }] }, "model/list");
+  expect(await hub.getThreadMetadata("shared-id")).toMatchObject({ name: "Session" });
+  expect(await hub.getThreadMetadata("shared-id")).not.toHaveProperty("turns");
+});
+
+test("changing the session root drops cached metadata and rejects a late catalog read", async () => {
+  const first = Promise.withResolvers<unknown>();
+  const calls: string[] = [];
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: "/previous-sessions",
+    reviewDiffs: { record: () => {} },
+    request: async (method) => {
+      calls.push(method);
+      if (calls.length === 1) return first.promise;
+      return {
+        data: [
+          { id: "cached", cwd: "/current-workspace" },
+          { id: "pending", cwd: "/current-workspace" },
+        ],
+      };
+    },
+  });
+  hub.observeNativeThreadState().recordPaths({ thread: { id: "cached", cwd: "/previous-workspace" } });
+  const stale = hub.getThreadMetadata("pending");
+  hub.setSessionsRoot("/current-sessions");
+  first.resolve({ data: [{ id: "pending", cwd: "/previous-workspace", path: "/previous-sessions/pending.jsonl" }] });
+  await expect(stale).rejects.toThrow("Thread not found");
+  expect((await hub.getThreadMetadata("cached")).cwd).toBe("/current-workspace");
+  expect((await hub.getThreadMetadata("pending")).cwd).toBe("/current-workspace");
+  expect(calls).toEqual(["thread/list", "thread/list"]);
+});
+
+test("late browser and discovery results preserve their receipts without repopulating the old thread state", async () => {
+  const reviews = new ReviewDiffStore();
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: "/previous-sessions",
+    reviewDiffs: reviews,
+    request: async () => ({ data: [{ id: "session", cwd: "/current-workspace" }] }),
+  });
+  const old = {
+    thread: {
+      id: "session",
+      cwd: "/previous-workspace",
+      turns: [
+        {
+          id: "previous-turn",
+          items: [
+            {
+              id: "patch",
+              type: "fileChange",
+              changes: [{ path: "example.txt", kind: { type: "update" }, diff: "@@ -1 +1 @@\n-before\n+after" }],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const browserReachedHooks = Promise.withResolvers<void>();
+  const browserContinue = Promise.withResolvers<void>();
+  const listed = Promise.withResolvers<unknown>();
+  const remembered: unknown[] = [];
+  const dispatch = createBrowserDispatch({
+    isAllowedMethod: () => true,
+    request: async () => old,
+    pendingServerRequests: new Map(),
+    sendRaw: () => {},
+    broadcast: () => {},
+  });
+  const observation = observeBrowserSessions(dispatch, hub.observeNativeThreadState, (thread) =>
+    remembered.push(thread),
+  );
+  dispatch.after(async () => {
+    browserReachedHooks.resolve();
+    await browserContinue.promise;
+  });
+  dispatch.after(observation.recordThread);
+  dispatch.after(observation.recordReview);
+  const directoryPolicy = new ProjectDirectoryPolicy(tmpdir(), false);
+  const expectedCatalog = { data: [{ ...old.thread, cwd: tmpdir() }] };
+  const request = projectSessionRequest(
+    async () => listed.promise,
+    directoryPolicy,
+    hub.getThreadMetadata,
+    hub.observeNativeThreadState,
+  );
+  const discovery = createSessionDiscovery({
+    request,
+    observeCatalog: () => {
+      const observation = hub.observeNativeThreadState();
+      return (result) => observation.recordPaths(result, "thread/list");
+    },
+  });
+
+  const catalog = discovery.history({});
+  const resumed = dispatch.dispatch({ type: "rpc", id: 1, method: "thread/resume", params: { threadId: "session" } });
+  await browserReachedHooks.promise;
+  hub.setSessionsRoot("/current-sessions");
+  browserContinue.resolve();
+  listed.resolve(expectedCatalog);
+
+  expect(await resumed).toEqual({ type: "rpc/result", id: 1, result: old });
+  expect((await catalog).sessions).toMatchObject([{ id: "session", cwd: tmpdir() }]);
+  expect(remembered).toEqual([]);
+  expect(reviews.get("session", "previous-turn")).toBeNull();
+  expect((await hub.getThreadMetadata("session")).cwd).toBe("/current-workspace");
+  const notification = { method: "item/started", params: { threadId: "session" } };
+  expect(directoryPolicy.envelope(notification)).toBe(false);
+  expect(await request("thread/list")).toEqual(expectedCatalog);
+  expect(directoryPolicy.envelope(notification)).toBe(true);
+});
+
+test("a live rollout cannot be opened after its session root changes while loading a turn summary", async () => {
+  const previous = mkdtempSync(join(tmpdir(), "previous-session-root-"));
+  const current = mkdtempSync(join(tmpdir(), "current-session-root-"));
+  const path = join(previous, "rollout.jsonl");
+  const link = join(current, "rollout.jsonl");
+  const fd = openSync(path, "w");
+  ftruncateSync(fd, 3 * 1024 * 1024);
+  closeSync(fd);
+  symlinkSync(path, link);
+
+  const started = Promise.withResolvers<void>();
+  const summary = Promise.withResolvers<unknown>();
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: previous,
+    reviewDiffs: { record: () => {} },
+    request: async (method) => {
+      expect(method).toBe("thread/turns/list");
+      started.resolve();
+      return summary.promise;
+    },
+  });
+
+  try {
+    hub.observeNativeThreadState().recordPaths({ thread: { id: "active", path } });
+    const read = hub.readLiveThread("active");
+    await started.promise;
+    hub.setSessionsRoot(current);
+    summary.resolve({ data: [{ id: "previous-turn", status: "inProgress" }] });
+    await expect(read).rejects.toThrow("Thread not found");
+
+    hub.observeNativeThreadState().recordPaths({ thread: { id: "active", path: link } });
+    await expect(hub.readLiveThread("active")).rejects.toThrow("outside the Codex sessions directory");
+  } finally {
+    rmSync(previous, { recursive: true, force: true });
+    rmSync(current, { recursive: true, force: true });
   }
 });
 
@@ -329,4 +498,56 @@ test("an empty native projection opens persisted messages and switches back when
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("an active shared thread rejoins on each connection without waking inactive history", async () => {
+  const calls: unknown[] = [];
+  let wrongThread = true;
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: "/unused",
+    reviewDiffs: { record: () => {} },
+    request: async (method, params) => {
+      calls.push({ method, params });
+      return { thread: { id: wrongThread ? "wrong" : "active", turns: [] } };
+    },
+  });
+  await hub.subscribeSharedThread("stored", async () => false);
+  expect(calls).toHaveLength(0);
+  await expect(hub.subscribeSharedThread("active", async () => true)).rejects.toThrow("wrong thread");
+  wrongThread = false;
+  await Promise.all([
+    hub.subscribeSharedThread("active", async () => true),
+    hub.subscribeSharedThread("active", async () => true),
+  ]);
+  const rejoin = { method: "thread/resume", params: { threadId: "active", excludeTurns: true } };
+  expect(calls).toEqual([rejoin, rejoin]);
+  hub.clearSubscriptions();
+  await hub.subscribeSharedThread("active", async () => true);
+  expect(calls).toEqual([rejoin, rejoin, rejoin]);
+});
+
+test("a loaded reply from a superseded connection cannot trigger a rejoin", async () => {
+  const calls: string[] = [];
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: "/unused",
+    reviewDiffs: { record: () => {} },
+    request: async (method) => {
+      calls.push(method);
+      return { thread: { id: "active", turns: [] } };
+    },
+  });
+  const confirmation = Promise.withResolvers<boolean>();
+  const checking = Promise.withResolvers<void>();
+  const previous = hub.subscribeSharedThread("active", () => {
+    checking.resolve();
+    return confirmation.promise;
+  });
+  await checking.promise;
+  hub.clearSubscriptions();
+  await hub.subscribeSharedThread("active");
+  confirmation.resolve(true);
+  await previous;
+  expect(calls).toEqual(["thread/resume"]);
 });

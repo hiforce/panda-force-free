@@ -123,9 +123,21 @@ try {
       assert.equal(options, 0);
       assert.equal(submissions, 0);
       assert.equal(await page.locator("[data-gd-status]").isVisible(), false);
-      if (locale === "en") {
+      if (locale === "en" || locale === "zh-CN") {
+        const discovery = (url) =>
+          url.pathname === "/api/model-catalog" && !url.searchParams.has("scope") && url.searchParams.has("runtimeId");
+        await page.route(discovery, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
         await page.locator("[data-gd-start]").click();
-        await page.locator(".creation-dialog[open]").waitFor();
+        const dialog = page.locator(".creation-dialog[open]");
+        const retryModel = dialog.locator("[data-runtime-retry]");
+        await retryModel.waitFor();
+        assert.equal(submissions, 0);
+        const prompt = dialog.locator('[name="prompt"]');
+        assert.equal(await prompt.inputValue(), "Write a precise product requirements document.");
+        await retryModel.click();
+        await dialog.locator('[name="creation-model"]:enabled').waitFor();
+        await dialog.locator("[data-creation-submit]").click();
+        await dialog.waitFor();
         await page.waitForTimeout(1500);
         await writeFile(
           out + "/submission-debug.json",

@@ -1,5 +1,5 @@
 import type { MessageId, Translate } from "../../../shared/i18n/messages.js";
-import { setMessageHtml, messageHtml } from "../../i18n.js";
+import { setMessageHtml, messageHtml } from "../../i18n/index.js";
 import { escapeHtml } from "../../../shared/html.js";
 
 /** Persistent navigation controls survive editor remounts and change placement without cloning IDs or focus. */

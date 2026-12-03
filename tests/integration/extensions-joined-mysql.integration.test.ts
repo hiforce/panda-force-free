@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { isolatedMySQLDatabase } from "../support/mysql-database.js";
-import { createMySQLExtensionStores } from "../../src/server/database/extension-stores.js";
+import { createMySQLExtensionStores } from "../../src/server/application/database/extension-stores.js";
 import { mysqlPublishingModule } from "../../src/server/database/modules/publishing.js";
 import { mysqlBuildsModule } from "../../src/server/database/modules/builds.js";
 import { MySQLDocumentSession } from "../../src/server/documents/mysql-session.js";
@@ -17,7 +17,7 @@ import { join } from "node:path";
 test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
   "joined document transactions fence publication and build mutations on one connection and roll back together",
   async () => {
-    const database = await isolatedMySQLDatabase("joined"),
+    const database = await isolatedMySQLDatabase("joined", { max: 1 }),
       root = await mkdtemp(join(tmpdir(), "mysql-extension-joined-"));
     let builds: SiteBuildService | undefined;
     try {
@@ -79,6 +79,33 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         templateId: (await publishing.templates())[0]!.id,
       });
       expect((await stores.publishing.get(prepared.variant.id)).digest).toBe(prepared.digest);
+      const fileScope = { projectId: "joined-project", commit: "a".repeat(40) };
+      const fileIR = { ...(await stores.publishing.source(prepared.variant.id)), ...fileScope };
+      const fileVariant = {
+        ...prepared.variant,
+        id: randomUUID(),
+        source: { ...prepared.variant.source, ...fileScope },
+      };
+      await expect(
+        stores.publishing.transaction(async () => {
+          await session.run("UPDATE panda_force_test_authority SET allowed=0 WHERE id=1");
+          await stores.publishing.files.register(fileVariant, fileIR, guard);
+        }),
+      ).rejects.toThrow("fixtureRevokedAuthorization");
+      expect(await stores.publishing.files.reference(fileVariant.id)).toBeNull();
+
+      await expect(
+        stores.publishing.transaction(async () => {
+          await stores.publishing.files.register(fileVariant, fileIR, guard);
+          expect(await stores.publishing.files.reference(fileVariant.id)).toMatchObject({ source: fileVariant.source });
+          throw Error("fixtureRollbackAfterRegister");
+        }),
+      ).rejects.toThrow("fixtureRollbackAfterRegister");
+      expect(await stores.publishing.files.reference(fileVariant.id)).toBeNull();
+      await stores.publishing.files.register(fileVariant, fileIR, guard);
+      expect(await stores.publishing.files.reference(fileVariant.id)).toMatchObject({ source: fileVariant.source });
+      expect(await stores.publishing.list(fileVariant.source.documentId, fileScope.projectId)).toHaveLength(1);
+      expect(await stores.publishing.list(fileVariant.source.documentId)).toHaveLength(1);
       const executor = new SampleExecutor(),
         input = {
           protocol: 1 as const,

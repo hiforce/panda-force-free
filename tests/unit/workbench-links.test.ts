@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { workbenchLinkPath } from "../../src/client/workbench-route.js";
+import { sessionListStatus } from "../../src/client/workbench/session-list-status.js";
+import { creationSessionRoute } from "../../src/client/navigation/creation-session-route.js";
+import { parseWorkbenchRoute, workbenchLinkPath, workbenchView } from "../../src/client/navigation/workbench-route.js";
 
 const dom = new JSDOM("", { url: "https://example.test/create" });
 function path(href: string, attributes = {}, event = {}) {
@@ -62,4 +64,36 @@ test("browser actions, downloads, external destinations and local fragments rema
     "",
   ])
     expect(path(href)).toBeNull();
+});
+
+test("workbench view selection preserves personal, project, and creation deep links", () => {
+  const view = (path: string, current = path) => {
+    const routeUrl = new URL(path, dom.window.location.href);
+    const currentUrl = new URL(current, dom.window.location.href);
+    return workbenchView(parseWorkbenchRoute(routeUrl), routeUrl, currentUrl, creationSessionRoute(currentUrl));
+  };
+  expect(view("/workspace?creation=task-id")).toBe("creation");
+  expect(view("/create")).toBe("creation");
+  expect(view("/create?asset=image-id")).toBe("documents");
+  expect(view("/create?view=works")).toBe("documents");
+  expect(view("/create?view=activity&asset=image-id")).toBe("activity");
+  expect(view("/project?id=project-id")).toBe("project-content");
+  expect(view("/project?id=project-id&tab=sessions")).toBe("project-sessions");
+  expect(view("/project?id=project-id&tab=memory")).toBe("project-memory");
+  expect(view("/project?id=project-id&tab=documents", "/project?id=project-id&tab=documents&document=doc-id")).toBe(
+    "documents",
+  );
+  expect(view("/task/session-id?memoryMessage=message-id")).toBe("memory-source");
+  expect(view("/tools/executors")).toBe("tools");
+});
+
+test("workbench session and Gadget status use the same presentation priority", () => {
+  expect(sessionListStatus({ type: "active", activeFlags: ["waitingOnUserInput"] }, "running", false)).toBe(
+    "workbench.needsReview",
+  );
+  expect(sessionListStatus({ type: "active" }, "running", true)).toBe("workbench.needsReview");
+  expect(sessionListStatus({ type: "active" }, undefined, false)).toBe("common.inProgress");
+  expect(sessionListStatus({ type: "systemError" }, "completed", false)).toBe("common.failed");
+  expect(sessionListStatus(undefined, "completed", false)).toBe("sessions.completed");
+  expect(sessionListStatus(undefined, undefined, false)).toBe("common.ready");
 });

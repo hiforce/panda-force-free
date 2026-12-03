@@ -6,9 +6,9 @@ import type { EngineDriver, EngineEnvelope, EngineEvent, EngineOperation } from 
 import type { ApprovalModel } from "../../shared/data-contracts.js";
 import type { RpcId } from "../../shared/rpc-types.js";
 import { ENGINE_OPERATIONS, isEngineOperation } from "../../shared/engine/operations.js";
-import { approvalDecisionResponse, buildApprovalModel, normalizeApprovalRequest } from "../../shared/codex-surfaces.js";
+import { approvalDecisionResponse, buildApprovalModel, normalizeApprovalRequest } from "../../shared/engine/codex-approval.js";
 import { isRecord } from "../../shared/records.js";
-import { createCodexBridge } from "../bridge/codex-process.js";
+import { createCodexBridge } from "./codex-process.js";
 import type { CodexConnection, CodexTransportFactory } from "./codex-transport.js";
 import { engineSession } from "./session-codec.js";
 

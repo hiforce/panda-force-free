@@ -1,7 +1,10 @@
+// @ts-check
+
 import { execFileSync } from "node:child_process";
 import { basename } from "node:path";
 import { isDirectory, resolveBrowsePath } from "./folders.js";
 
+/** @param {string} input @param {string[]} [allowedRoots] */
 export function readWorkspaceContext(input, allowedRoots) {
   const cwd = resolveBrowsePath(input, allowedRoots);
   if (!isDirectory(cwd)) throw new Error("Directory not found");

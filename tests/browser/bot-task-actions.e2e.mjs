@@ -5,6 +5,46 @@ import { chromium, webkit } from "playwright";
 import { createAppFixture } from "../support/app-fixture.mjs";
 import { BotStore } from "../../src/server/bots/store.js";
 
+async function verifyLatestTaskDetail(page, first, latest) {
+  const request = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const done = Promise.withResolvers();
+  const firstUrl = "**/api/bots/tasks/" + first.id;
+  const dialog = page.locator("dialog.bot-detail[open]");
+  const latestButton = page.locator(`[data-detail="${latest.id}"]`);
+  await page.route(
+    firstUrl,
+    async (route) => {
+      request.resolve();
+      await release.promise;
+      try {
+        await route.fulfill({ json: { task: first, events: [] } });
+      } catch {
+        // The older browser read may already have been canceled.
+      } finally {
+        done.resolve();
+      }
+    },
+    { times: 1 },
+  );
+  try {
+    await page.locator(`[data-detail="${first.id}"]`).click();
+    await request.promise;
+    await latestButton.click();
+    await dialog.locator(".bot-detail-summary code").filter({ hasText: latest.externalTaskId }).waitFor();
+    release.resolve();
+    await done.promise;
+    assert.equal(await dialog.count(), 1);
+    assert.equal(await dialog.locator(".bot-detail-summary code").innerText(), latest.externalTaskId);
+    await dialog.locator("[data-close]").click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await latestButton.evaluate((element) => element === document.activeElement), true);
+  } finally {
+    release.resolve();
+    await page.unroute(firstUrl);
+  }
+}
+
 const app = await createAppFixture(),
   out = process.env.PANDA_BOT_ACTION_ARTIFACTS || ".artifacts/bot-task-actions";
 await mkdir(out, { recursive: true });
@@ -84,6 +124,22 @@ try {
       page.setDefaultTimeout(15000);
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(app.base + "/bots/tasks");
+      const { counts } = await api("/api/bots/queue");
+      assert.ok(counts.running > 0);
+      const groups = [
+        ["", Object.values(counts).reduce((total, count) => total + count, 0)],
+        ["attention", (counts.suspended ?? 0) + (counts.error ?? 0)],
+        ["progress", (counts.created ?? 0) + (counts.running ?? 0)],
+        ["completed", counts.finished ?? 0],
+      ];
+      await page.waitForFunction(
+        (groups) =>
+          groups.every(
+            ([group, count]) => document.querySelector(`[data-bot-count="${group}"]`)?.textContent === String(count),
+          ),
+        groups,
+      );
+      await verifyLatestTaskDetail(page, plain, blocked);
       await page.locator(`[data-detail="${plain.id}"]`).click();
       const dialog = page.locator("dialog.bot-detail[open]");
       const bounds = await dialog.boundingBox();

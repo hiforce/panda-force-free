@@ -70,6 +70,16 @@ try {
           title: "Loading focus",
           locale,
         });
+      const second =
+        driver === "files"
+          ? await api("/api/project-document-tree/documents", {
+              id: crypto.randomUUID(),
+              projectId: project.id,
+              treeVersion: created.tree.version,
+              title: "Late reader",
+              locale,
+            })
+          : null;
       const id = created.operation.documentId,
         page = await context.newPage(),
         errors = [];
@@ -101,7 +111,8 @@ try {
         detailSeen.resolve();
         await detailRelease.promise;
         try {
-          await route.fulfill({ response });
+          if (driver === "files") await route.fulfill({ status: 503, json: { messageId: "documents.unavailable" } });
+          else await route.fulfill({ response });
         } finally {
           detailFinished.resolve();
         }
@@ -142,14 +153,62 @@ try {
         assert.equal(await page.evaluate(() => localStorage.getItem("panda-force-sidebar-open")), String(originalOpen));
       };
       await restored();
+      const revisit = async () => {
+        await page.goBack();
+        await page.waitForFunction(() => document.body.classList.contains("document-navigation-focus"));
+        await page.locator(".document-rich-content").waitFor();
+      };
+      if (driver === "files") await revisit();
       detailRelease.resolve();
       await detailFinished.promise;
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      await restored();
-      await page.goBack();
-      await page.waitForFunction(() => document.body.classList.contains("document-navigation-focus"));
-      await page.locator(".document-rich-content").waitFor();
+      if (driver === "files") {
+        await page.locator("#documentNotice").waitFor({ state: "hidden" });
+        assert.equal(await page.locator("#documentTitle").inputValue(), "Loading focus");
+        assert.equal(new URL(page.url()).searchParams.get("document"), id);
+      } else {
+        await restored();
+        await revisit();
+      }
       await focused();
+      if (second) {
+        const nextId = second.operation.documentId;
+        const seen = deferred(),
+          release = deferred(),
+          finished = deferred();
+        await page.route("**/api/project-documents/editor?*", async (route) => {
+          if (route.request().method() !== "GET" || new URL(route.request().url()).searchParams.get("id") !== nextId)
+            return route.fallback();
+          const response = await route.fetch();
+          seen.resolve();
+          await release.promise;
+          try {
+            await route.fulfill({ response });
+          } finally {
+            finished.resolve();
+          }
+        });
+        if (width < 700 && !(await page.locator("#authoringDirectory").isVisible()))
+          await page.locator('[data-authoring-action="reader-directory"]:visible').click();
+        await page.locator(`.document-tree-title[data-id="${nextId}"]`).click();
+        await seen.promise;
+        const add = page.locator('[data-authoring-action="directory-new"]');
+        try {
+          assert.equal(await add.isDisabled(), true);
+          await page.locator(".document-workspace-more summary").click();
+          await page.locator('[data-authoring-action="trash"]').click();
+          await page.locator(".document-trash").waitFor();
+          assert.equal(await add.isEnabled(), true, "discarded document reads must release the directory controls");
+          assert.equal(new URL(page.url()).searchParams.has("document"), false);
+          assert.equal(await page.locator('#documentTree [aria-selected="true"]').count(), 0);
+        } finally {
+          release.resolve();
+        }
+        await finished.promise;
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        assert.equal(await page.locator(".document-trash").isVisible(), true);
+        await page.screenshot({ path: `${out}/trash-after-cancelled-read-${locale}-${width}.png` });
+      }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       assert.deepEqual(errors, []);
       records.push({
@@ -161,6 +220,8 @@ try {
         collapsedBeforeDocument: true,
         retryWhileFocused: locale === "en",
         lateResponseDidNotRefocus: true,
+        priorRequestFailureDidNotReplaceRevisitedDocument: driver === "files",
+        trashFreedPendingSelection: Boolean(second),
         backRestoredDocument: true,
       });
       console.log("Verified loading focus", width, locale, driver, originalOpen);

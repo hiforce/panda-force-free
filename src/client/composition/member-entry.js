@@ -1,0 +1,20 @@
+// @ts-check
+
+export function applyMemberEntry() {
+  if (globalThis.__pandaForceIdentity?.role === "member") {
+    document.body.classList.add("local-member");
+    for (const selector of [
+      "#newTask",
+      "#searchThreads",
+      "#threadList",
+      "#toggleFilesPanel",
+      "#toggleSidePanel",
+      "#toggleSummaryPanel",
+      "#terminalPanel",
+    ]) {
+      const control = document.querySelector(selector);
+      if (control instanceof HTMLElement) control.hidden = true;
+    }
+    if (["/", "/workspace", "/tasks", "/new"].includes(location.pathname)) history.replaceState({}, "", "/create");
+  }
+}

@@ -1,10 +1,11 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 import { connect, type Socket } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import type { WebSocket } from "ws";
 import { HarnessError, type HarnessErrorCode } from "../../../shared/harness/contracts.js";
 import { isRecord } from "../../../shared/records.js";
-import { SharedWebSocket } from "../../bridge/shared-websocket.js";
+import { SharedWebSocket } from "../../engines/shared-websocket.js";
+import { OwnedProcessLifecycle } from "../../processes/lifecycle.js";
 import {
   nativeProcessLaunchSocket,
   openNativeProcessSocket,
@@ -21,6 +22,11 @@ export class HarnessTransportError extends HarnessError {
     super(code, 503);
   }
 }
+/** Resolves a reply against live state immediately before writing it to the transport. */
+export class DeferredHarnessReply {
+  constructor(readonly resolve: () => unknown) {}
+}
+
 interface TransportEvents {
   protocol?: "jsonrpc" | "zcode";
   onNotification?(method: string, params: Record<string, unknown>): Promise<void> | void;
@@ -46,7 +52,8 @@ interface Pending {
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 /** Bounded bidirectional JSON-RPC; inbound request IDs never collide with outbound response pairing. */
 export class HarnessStdioTransport {
-  private child: ChildProcessWithoutNullStreams | null = null;
+  private local: OwnedProcessLifecycle | null = null;
+  private closing: Promise<void> | null = null;
   private socket: Socket | null = null;
   private remote: WebSocket | null = null;
   private sequence = 0;
@@ -57,12 +64,11 @@ export class HarnessStdioTransport {
   private notificationBytes = 0;
   private notificationFailure: HarnessTransportError | null = null;
   private starting: Promise<void> | null = null;
-  private stopped = false;
   private failure: HarnessTransportError | null = null;
   constructor(private readonly options: (HarnessNativeConnection | HarnessRemoteAcpConnection) & TransportEvents) {}
   start(): Promise<void> {
     if (this.starting) return this.starting;
-    if (this.stopped) return Promise.reject(new HarnessTransportError("unavailable", false));
+    if (this.closing) return Promise.reject(new HarnessTransportError("unavailable", false));
     if ("remoteEndpoint" in this.options) return (this.starting = this.startRemote(this.options));
     if ("socketPath" in this.options) return (this.starting = this.startSocket(this.options.socketPath));
     let relay: string | undefined;
@@ -81,7 +87,7 @@ export class HarnessStdioTransport {
         shell: false,
         detached: process.platform !== "win32",
       });
-      this.child = child;
+      this.local = new OwnedProcessLifecycle(child);
       child.once("spawn", resolve);
       child.once("error", () => {
         const e = new HarnessTransportError("unavailable", false);
@@ -167,7 +173,7 @@ export class HarnessStdioTransport {
     });
   }
   private receive(chunk: string) {
-    if (this.failure || this.stopped) return;
+    if (this.failure || this.closing) return;
     this.buffer += chunk;
     while (true) {
       const end = this.buffer.indexOf("\n");
@@ -183,7 +189,7 @@ export class HarnessStdioTransport {
     }
   }
   private receiveMessage(message: string) {
-    if (this.failure || this.stopped) return;
+    if (this.failure || this.closing) return;
     const size = Buffer.byteLength(message);
     let frame: Record<string, unknown>;
     try {
@@ -214,10 +220,11 @@ export class HarnessStdioTransport {
           this.fail(new HarnessTransportError("invalidProtocol", true));
           return;
         }
-        if (this.notificationBytes > MAX_FRAME_BYTES / 4) (this.remote ?? this.socket ?? this.child?.stdout)?.pause();
+        if (this.notificationBytes > MAX_FRAME_BYTES / 4)
+          (this.remote ?? this.socket ?? this.local?.child.stdout)?.pause();
         this.notifications = this.notifications
           .then(async () => {
-            if (!this.stopped) await this.options.onNotification?.(frame.method as string, params);
+            if (!this.closing) await this.options.onNotification?.(frame.method as string, params);
           })
           .catch(() => {
             this.notificationFailure = new HarnessTransportError("unavailable", true);
@@ -226,7 +233,7 @@ export class HarnessStdioTransport {
           .finally(() => {
             this.notificationBytes -= size;
             if (this.notificationBytes < MAX_FRAME_BYTES / 8)
-              (this.remote ?? this.socket ?? this.child?.stdout)?.resume();
+              (this.remote ?? this.socket ?? this.local?.child.stdout)?.resume();
           });
       }
     } else if (typeof frame.id === "number") {
@@ -260,13 +267,13 @@ export class HarnessStdioTransport {
     );
   }
   private async reply(id: string | number, method: string, params: Record<string, unknown>) {
-    if (this.stopped || this.failure) return;
+    if (this.closing || this.failure) return;
     try {
       if (!this.options.onRequest) throw new HarnessError("capabilityUnavailable");
-      const result = await this.options.onRequest(method, params);
-      this.write({ id, result: result ?? null });
+      const reply = await this.options.onRequest(method, params);
+      this.write({ id, result: (reply instanceof DeferredHarnessReply ? reply.resolve() : reply) ?? null });
     } catch (error) {
-      if (!this.stopped && !this.failure)
+      if (!this.closing && !this.failure)
         this.write({
           id,
           error: {
@@ -277,8 +284,8 @@ export class HarnessStdioTransport {
     }
   }
   private write(frame: object) {
-    const writer = this.remote ?? this.socket ?? this.child?.stdin;
-    if (!writer || this.failure || this.stopped) throw this.failure ?? new HarnessTransportError("unavailable", false);
+    const writer = this.remote ?? this.socket ?? this.local?.child.stdin;
+    if (!writer || this.failure || this.closing) throw this.failure ?? new HarnessTransportError("unavailable", false);
     const bytes =
       JSON.stringify(this.options.protocol === "zcode" ? frame : { jsonrpc: "2.0", ...frame }) +
       (this.remote ? "" : "\n");
@@ -289,7 +296,7 @@ export class HarnessStdioTransport {
       });
       return;
     }
-    (this.socket ?? this.child?.stdin)!.write(bytes);
+    (this.socket ?? this.local?.child.stdin)!.write(bytes);
   }
   async request(
     method: string,
@@ -297,7 +304,7 @@ export class HarnessStdioTransport {
     timeout: number | null = 30000,
   ): Promise<unknown> {
     await this.start();
-    if (this.failure || this.stopped) throw this.failure ?? new HarnessTransportError("unavailable", false);
+    if (this.failure || this.closing) throw this.failure ?? new HarnessTransportError("unavailable", false);
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       const item: Pending = {
@@ -328,7 +335,7 @@ export class HarnessStdioTransport {
     this.write({ method, params });
   }
   private fail(error: HarnessTransportError) {
-    if (this.failure || this.stopped) return;
+    if (this.failure || this.closing) return;
     this.failure = error;
     for (const item of this.pending.values()) {
       if (item.timer) clearTimeout(item.timer);
@@ -337,46 +344,26 @@ export class HarnessStdioTransport {
     this.pending.clear();
     this.remote?.terminate();
     this.socket?.destroy();
-    this.options.onDisconnect?.(error);
-    if (this.child?.pid) {
-      try {
-        if (process.platform === "win32") this.child.kill();
-        else process.kill(-this.child.pid, "SIGTERM");
-      } catch {}
+    try {
+      this.options.onDisconnect?.(error);
+    } finally {
+      this.local?.interrupt();
     }
   }
-  async close() {
-    if (this.stopped) return;
-    this.stopped = true;
-    for (const item of this.pending.values()) {
-      if (item.timer) clearTimeout(item.timer);
-      item.reject(new HarnessTransportError("deliveryUncertain", item.dispatched));
-    }
-    this.pending.clear();
-    this.remote?.terminate();
-    this.remote = null;
-    this.socket?.destroy();
-    this.socket = null;
-    const child = this.child;
-    if (child && child.exitCode === null) {
-      child.stdin.end();
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => {
-          if (child.pid) {
-            try {
-              if (process.platform === "win32") child.kill("SIGKILL");
-              else process.kill(-child.pid, "SIGKILL");
-            } catch {}
-          }
-          resolve();
-        }, 1500);
-        child.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    }
-    await this.notifications;
-    this.child = null;
+  close() {
+    return (this.closing ??= Promise.resolve().then(async () => {
+      for (const item of this.pending.values()) {
+        if (item.timer) clearTimeout(item.timer);
+        item.reject(new HarnessTransportError("deliveryUncertain", item.dispatched));
+      }
+      this.pending.clear();
+      this.remote?.terminate();
+      this.remote = null;
+      this.socket?.destroy();
+      this.socket = null;
+      await this.local?.closeInput();
+      await this.notifications;
+      this.local = null;
+    }));
   }
 }

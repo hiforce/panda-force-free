@@ -11,6 +11,7 @@ import { PublicationError } from "../../src/server/publishing/errors.js";
 import { filePublicationSources } from "../../src/server/publishing/integration/file-document-source.js";
 import { routePublicationSources } from "../../src/server/publishing/integration/source-routing.js";
 import { createPublishingFeature } from "../../src/server/publishing/integration/feature.js";
+import { VariantRepository } from "../../src/server/publishing/variant-repository.js";
 import { PublicationVariantFiles } from "../../src/server/publishing/variant-files.js";
 import { projectFileApiFixture } from "./project-file-api-fixture.js";
 
@@ -115,7 +116,8 @@ export async function projectVariantFixture() {
       return files.read(digest);
     },
   };
-  const open = () => createPublishingFeature(db, bridge.sources, bridge.assets, undefined, contents);
+  const open = () =>
+    createPublishingFeature(new VariantRepository(db), bridge.sources, bridge.assets, undefined, contents);
   let feature = open();
   routes.push(...feature.routes);
   return {

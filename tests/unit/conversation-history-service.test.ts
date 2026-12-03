@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { createConversationHistory } from "../../src/server/conversation/history.js";
-import { mergeConversationHistory } from "../../src/client/ui-core.js";
+import { mergeConversationHistory } from "../../src/client/conversation-history/merge.js";
 
 const fixture = (count = 250) => ({
   id: "A",
@@ -129,4 +129,35 @@ test("empty latest turns retain their execution state in initial history and sta
   stamp = "finished";
   local = mergeConversationHistory(local, await service.read({ threadId: "A", ...local.history }));
   expect(local.turns.at(-1).status).toBe("completed");
+});
+
+test("rejects invalid cache capacity before any read", () => {
+  const readThread = async () => fixture();
+  for (const maxThreads of [-1, 0.5, Infinity, NaN])
+    expect(() => createConversationHistory({ readThread, maxThreads })).toThrow("Invalid history cache size");
+});
+
+test("reconnect isolates in-flight history and keeps joining the new read", async () => {
+  const outdated = Promise.withResolvers<ReturnType<typeof fixture>>();
+  const refreshed = Promise.withResolvers<ReturnType<typeof fixture>>();
+  let reads = 0;
+  const service = createConversationHistory({
+    readThread: () => (reads++ === 0 ? outdated.promise : refreshed.promise),
+    fingerprint: () => "same-file-signature",
+  });
+  const old = service.read({ threadId: "A" });
+  service.clear();
+  const current = service.read({ threadId: "A" });
+  expect(reads).toBe(2);
+
+  outdated.resolve(fixture(1));
+  expect((await old).history.totalItems).toBe(1);
+
+  const joined = service.read({ threadId: "A" });
+  expect(reads).toBe(2);
+  refreshed.resolve(fixture(2));
+  expect((await current).history.totalItems).toBe(2);
+  expect((await joined).history.totalItems).toBe(2);
+  expect((await service.read({ threadId: "A" })).history.totalItems).toBe(2);
+  expect(reads).toBe(2);
 });

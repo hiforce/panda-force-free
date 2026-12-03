@@ -6,8 +6,8 @@ import {
   type MemoryMaterialSelection,
   type MemoryPackageMaterial,
 } from "../../shared/project-memory/materials.js";
-import type { HarnessMetadata, HarnessMetadataTransaction } from "../harness/ports.js";
-import { decode, save } from "../harness/records.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
+import { decode, save } from "./storage/values.js";
 import type { ProjectMemoryEvidence } from "./evidence.js";
 import type { ProjectMemoryMaterialSearch } from "./material-search.js";
 import { materialDigest } from "./materials.js";
@@ -29,11 +29,11 @@ import {
 import { digest, entryId, evidenceKey, evidenceKind, namespace, type MemoryEvidence } from "./records.js";
 import { appendMemoryVersions } from "./timeline.js";
 
-type Tx = HarnessMetadataTransaction;
+type Tx = RecordTransaction;
 
 export class MemoryArchives {
   constructor(
-    private readonly metadata: Pick<HarnessMetadata, "transaction" | "read" | "list">,
+    private readonly metadata: Pick<RecordStore, "transaction" | "read" | "list">,
     private readonly evidence: ProjectMemoryEvidence,
     private readonly materialSearch: Pick<ProjectMemoryMaterialSearch, "enqueue" | "withdraw"> | undefined,
     private readonly now: () => number,
@@ -101,7 +101,7 @@ export class MemoryArchives {
     input: unknown,
     token: string | undefined,
     authorize: MemoryArchiveAuthorize,
-    assertStaged?: (tx: HarnessMetadataTransaction) => void | Promise<void>,
+    assertStaged?: (tx: RecordTransaction) => void | Promise<void>,
     media?: {
       materials: MemoryPackageMaterial[];
       assertCurrent(owner: string, project: string, source: MemoryMaterialSelection): Promise<void>;

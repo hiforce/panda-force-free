@@ -1,21 +1,21 @@
 import { isSupportedLocale } from "../../shared/i18n/locale-policy.js";
+import type { OwnedRoute } from "../http/route-policy.js";
 import type { Route, RouteContext } from "../http/router.js";
 import { readJsonBody } from "../http/body.js";
 import { respondJson } from "../http/respond.js";
 import { errorPayload } from "../i18n/error-payload.js";
-import { templateManagementProtection } from "../templates/integration/protect.js";
+import { withTemplateManagementPolicy } from "../templates/integration/protect.js";
 import { TemplatePreviewError } from "./errors.js";
 import type { TemplatePreviewService } from "./service.js";
 export function templatePreviewRoutes(
   service: TemplatePreviewService,
   owner: (context: RouteContext) => string,
 ): Route[] {
-  const protect = templateManagementProtection(owner);
-  return [
+  const routes: OwnedRoute[] = [
     {
       path: (path) => path === "/api/template-previews" || path.startsWith("/api/template-previews/"),
       method: ["GET", "POST"],
-      handler: protect(async (context, actor) => {
+      handler: async (context, actor) => {
         const { req, res, url } = context;
         try {
           const action = url.pathname.slice("/api/template-previews".length);
@@ -61,7 +61,8 @@ export function templatePreviewRoutes(
           if (!(error instanceof TemplatePreviewError)) throw error;
           respondJson(res, error.status, { ...errorPayload(`previews.${error.code}`), code: error.code });
         }
-      }),
+      },
     },
   ];
+  return withTemplateManagementPolicy(routes, owner);
 }

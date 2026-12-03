@@ -1,8 +1,8 @@
 import { SourceError, type SourceLimits, type PackageSourceFile } from "../../../shared/packages/sources/contracts.js";
 import { gitBlobDigest, type PackageSourceReader } from "../../../shared/packages/sources/reader.js";
-import { zipDirectory } from "../zip/headers.js";
-import { zipPayloads } from "../zip/layout.js";
-import { decodeZipPayload } from "../zip/payload.js";
+import { zipDirectory } from "../../security/zip/headers.js";
+import { zipPayloads } from "../../security/zip/layout.js";
+import { decodeZipPayload } from "../../security/zip/payload.js";
 
 /** Git metadata remains authoritative when export-ignore or export-subst changes an archive projection. */
 export async function githubArchiveReader(

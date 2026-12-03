@@ -17,6 +17,7 @@ for (const entry of ["client", "server", "frame"]) {
 const config = {
   compilerOptions: {
     strict: true,
+    allowJs: true,
     declaration: true,
     emitDeclarationOnly: true,
     outDir: root + "/types",

@@ -8,10 +8,10 @@ import {
   type MemoryMaterialCitation,
 } from "../../shared/project-memory/materials.js";
 import { escapeHtml } from "../../shared/html.js";
-import { codexIcon } from "../codex-icons.js";
-import { bindPagedPreview, slidePreviewView } from "../creative/slides-preview.js";
-import { harnessApi } from "../harness/api.js";
-import { messageAttributes, messageHtml, setMessageHtml } from "../i18n.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { bindPagedPreview, slidePreviewView } from "../ui/paged-preview.js";
+import { runtimeRequest } from "../runtime-access/request.js";
+import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 import { memoryRegionStyle, readMemoryMaterialText } from "./memory-package-reader.js";
 
 type ImageRegion = Extract<MemoryMaterialAnchor["location"], { kind: "image" }>;
@@ -154,7 +154,7 @@ function bindImageRegion(
 
 export function memoryCitationEditor(dialog: HTMLDialogElement, apiPath: string, t: Translate, signal: AbortSignal) {
   let destroy: (() => void) | undefined;
-  const api = harnessApi(t);
+  const api = runtimeRequest(t);
   const m = (id: MessageId) => messageHtml(id, {}, t);
   dialog.addEventListener(
     "cancel",

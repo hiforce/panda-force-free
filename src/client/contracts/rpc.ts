@@ -6,6 +6,7 @@ import type {
   SessionSummary,
   TokenUsage,
   ProjectSnapshot,
+  PermissionProfile,
 } from "../../shared/engine/types.js";
 import type { NativeInput } from "../../shared/data-contracts.js";
 export interface QueuedSubmission {
@@ -19,6 +20,7 @@ export interface RpcResults {
     thread: Conversation;
     pandaProjectId?: string;
     pandaProjectCatalog?: ProjectSnapshot;
+    pandaProjectBinding?: { threadId: string; projectId: string };
     pandaHarness?: boolean;
   };
   "thread/resume": { thread: Conversation };
@@ -42,10 +44,12 @@ export interface RpcResults {
   "thread/compact/start": unknown;
   "thread/queue/add": { queuedSubmission: QueuedSubmission };
   "thread/queue/delete": unknown;
-  "thread/queue/list": { queuedSubmissions: QueuedSubmission[] };
+  "thread/queue/list": { data: QueuedSubmission[]; nextCursor?: string | null };
   "thread/goal/set": { goal?: Goal };
   "thread/goal/get": { goal?: Goal | null };
   "thread/goal/clear": { goal?: Goal };
+  "permissionProfile/list": { data: PermissionProfile[]; nextCursor?: string | null };
+  "account/rateLimits/read": unknown;
   "account/logout": unknown;
 }
 export type ClientRpc = <M extends keyof RpcResults>(

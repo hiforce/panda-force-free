@@ -112,9 +112,21 @@ describe("durable knowledge execution", () => {
     ledger.admit("alice", task.id, 2, "approved-output", 1004);
     expect(ledger.nextOutput()?.outputDigest).toBe("approved-output");
     expect(() => ledger.cancel("alice", task.id, 1005)).toThrow("conflict");
+    ledger.outputFailed("alice", task.id, "wrong-output", 1005);
+    expect(ledger.nextOutput(1005)?.outputAttempts).toBe(0);
+    ledger.outputFailed("alice", task.id, "approved-output", 1005);
+    expect(ledger.nextOutput(2004)).toBeNull();
+    expect(ledger.nextOutput(2005)?.outputAttempts).toBe(1);
+    ledger.outputFailed("alice", task.id, "approved-output", 2005);
+    expect(ledger.nextOutput(4004)).toBeNull();
+    expect(ledger.nextOutput(4005)?.outputAttempts).toBe(2);
+    expect(ledger.retryOutput("alice", task.id, 2006)).toMatchObject({ outputAttempts: 0, nextOutputAt: 0 });
     const receipt = { id: "knowledge-1", version: "v1", commit: "git-1" };
-    ledger.complete("alice", task.id, "approved-output", receipt, 1006);
-    ledger.complete("alice", task.id, "approved-output", receipt, 1007);
+    ledger.complete("alice", task.id, "approved-output", receipt, 2007);
+    ledger.complete("alice", task.id, "approved-output", receipt, 2008);
+    expect(() => ledger.complete("alice", task.id, "approved-output", { ...receipt, version: "other" }, 2009)).toThrow(
+      "conflict",
+    );
     expect(ledger.nextOutput()).toBeNull();
     expect(ledger.get("alice", task.id).result).toEqual(receipt);
   });

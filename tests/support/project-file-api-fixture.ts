@@ -4,7 +4,10 @@ import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFileDocumentApplication } from "../../src/server/documents/files/application.js";
+import {
+  createFileContentServices,
+  type CreativeOriginalStorage,
+} from "../../src/server/application/file-content.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { createRouter } from "../../src/server/http/router.js";
 import { respondJson } from "../../src/server/http/respond.js";
@@ -16,10 +19,7 @@ export async function projectFileApiFixture(
   options: {
     allowedRoots?: string[];
     extraRoutes?: Route[];
-    originalStorage?: (
-      root: string,
-      assetRoot: string,
-    ) => NonNullable<Parameters<typeof createFileDocumentApplication>[0]["originalStorage"]>;
+    originalStorage?: (root: string, assetRoot: string) => CreativeOriginalStorage;
   } = {},
 ) {
   const files = await projectDraftFixture(),
@@ -31,22 +31,24 @@ export async function projectFileApiFixture(
   let actor = "operator:test-user";
   const server = createServer(),
     state = { authorizations: 0 };
-  let application: ReturnType<typeof createFileDocumentApplication>;
+  let application: ReturnType<typeof createFileContentServices>;
   function reopen() {
-    application = createFileDocumentApplication({
-      root,
-      assetRoot,
+    application = createFileContentServices(
+      {
+        root,
+        assetRoot,
+        authorizeUnderLease(id) {
+          if (!grants.has(id)) throw new DocumentError("notFound", 404);
+        },
+        allowedRoots: options.allowedRoots,
+        requireProject(id) {
+          state.authorizations++;
+          if (!grants.has(id)) throw new DocumentError("notFound", 404);
+        },
+        principal: () => actor,
+      },
       originalStorage,
-      authorizeUnderLease(id) {
-        if (!grants.has(id)) throw new DocumentError("notFound", 404);
-      },
-      allowedRoots: options.allowedRoots,
-      requireProject(id) {
-        state.authorizations++;
-        if (!grants.has(id)) throw new DocumentError("notFound", 404);
-      },
-      principal: () => actor,
-    });
+    );
   }
   reopen();
   server.on("request", async (req, res) => {

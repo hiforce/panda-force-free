@@ -1,8 +1,8 @@
 import type { ContentVariant } from "../../shared/publishing/content.js";
 import type { VariantDetail } from "../../shared/publishing/variants.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { setMessageHtml } from "../i18n.js";
-import { sanitizeRichText } from "../html-safety.js";
+import { setMessageHtml } from "../i18n/index.js";
+import { sanitizeRichText } from "../core/html-safety.js";
 import { postPreview } from "./views.js";
 
 /** Rewrite owned image URLs in an inert fragment before it is attached, preserving canonical snapshot bytes. */

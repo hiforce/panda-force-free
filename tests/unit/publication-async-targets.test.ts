@@ -1,8 +1,10 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { access, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createApplicationSQLiteConnections } from "../../src/server/application/publication-connections.js";
 import { LocalTargets } from "../../src/server/connections/adapters/local-targets.js";
 import { LocalSiteDelivery } from "../../src/server/delivery/adapters/local-site.js";
 import { digest } from "../../src/server/delivery/digest.js";
@@ -92,6 +94,34 @@ test("awaited target policy rejects a protected path before claim and rechecks b
     expect(lookups).toBeGreaterThan(3);
     await expect(access(plan.servedPath)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("SQLite cannot defer local target ownership outside its transaction", async () => {
+  const root = await mkdtemp(join(tmpdir(), "publication-sqlite-targets-"));
+  const db = new Database(":memory:");
+  try {
+    let sourceRoots: () => string[] = () => [];
+    const { targets } = createApplicationSQLiteConnections({
+      db,
+      env: {},
+      stateRoot: root,
+      requireProject: () => {},
+      sourceRoots: () => sourceRoots(),
+    });
+    const destination = join(root, "published", "site");
+    const id = randomUUID();
+    sourceRoots = (async () => []) as unknown as () => string[];
+    expect(() => targets.claim(destination, id)).toThrow("invalidRoots");
+    await expect(access(destination)).rejects.toMatchObject({ code: "ENOENT" });
+
+    sourceRoots = () => [];
+    expect(targets.claim(destination, id)).toBeUndefined();
+    sourceRoots = () => [destination];
+    expect(() => targets.assertOwned(destination, id)).toThrow("protectedPath");
+  } finally {
+    db.close();
     await rm(root, { recursive: true, force: true });
   }
 });

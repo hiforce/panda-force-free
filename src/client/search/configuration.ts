@@ -1,13 +1,18 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SearchSourceDefinition } from "../../shared/search/contracts.js";
 import { SearchRequestError, type SearchCatalog } from "./api.js";
-import { searchChecked as checked, searchValue as value } from "./form-fields.js";
+import {
+  bindSearchSubmit,
+  searchChecked as checked,
+  searchValue as value,
+  type RunSearchAction,
+} from "./form-fields.js";
 
 export interface SearchConfigurationActions {
   api<T>(path: string, method: string, body: unknown): Promise<T>;
-  run(work: () => Promise<void>): Promise<void>;
+  run: RunSearchAction;
   reload(): Promise<void>;
-  notice(message: string): void;
+  notice(message: string, isCurrent?: () => boolean): void;
 }
 
 /** Connection credentials never enter rendered catalog metadata or source definitions. */
@@ -22,12 +27,6 @@ export function bindSearchConfiguration(
     connectionForm = get<HTMLFormElement>("[data-connection-form]"),
     control = (form: HTMLFormElement, name: string) => form.elements.namedItem("pf-search-" + name) as HTMLInputElement;
   let editing: SearchSourceDefinition | null = null;
-  const submit = (selector: string, work: (form: HTMLFormElement) => Promise<void>) => {
-    get<HTMLFormElement>(selector).onsubmit = (event) => {
-      event.preventDefault();
-      void actions.run(() => work(event.currentTarget as HTMLFormElement));
-    };
-  };
   const syncEngine = () => {
     const connection = control(sourceForm, "connection");
     connection.disabled = value(sourceForm, "kind") === "local";
@@ -73,7 +72,7 @@ export function bindSearchConfiguration(
         });
         await actions.reload();
       });
-  submit("[data-source-form]", async (form) => {
+  bindSearchSubmit(sourceForm, actions.run, async (form) => {
     await actions.api("/sources", "PUT", {
       revision: editing?.revision ?? 0,
       source: {
@@ -109,7 +108,7 @@ export function bindSearchConfiguration(
   control(connectionForm, "kind").onchange = syncConnection;
   control(connectionForm, "authentication").onchange = syncConnection;
   syncConnection();
-  submit("[data-connection-form]", async (form) => {
+  bindSearchSubmit(connectionForm, actions.run, async (form) => {
     const authentication = value(form, "authentication"),
       kind = value(form, "kind"),
       file = control(form, "ca").files?.[0],
@@ -133,7 +132,7 @@ export function bindSearchConfiguration(
     form.reset();
     await actions.reload();
   });
-  submit("[data-knowledge-profile-form]", async (form) => {
+  bindSearchSubmit(get<HTMLFormElement>("[data-knowledge-profile-form]"), actions.run, async (form) => {
     await actions.api("/knowledge-profiles", "POST", {
       id: value(form, "id"),
       vectors: value(form, "vectors"),

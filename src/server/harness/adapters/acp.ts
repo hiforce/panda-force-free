@@ -2,11 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { HarnessError, type HarnessCapabilities } from "../../../shared/harness/contracts.js";
-import { isRecord } from "../../../shared/records.js";
+import { recordOrEmpty as acpRecord, textOrEmpty as acpText } from "../../../shared/records.js";
 import type { HarnessAgentEvent, HarnessPrompt } from "../ports.js";
 
-export const acpRecord = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
-export const acpText = (value: unknown) => (typeof value === "string" ? value : "");
+export { acpRecord, acpText };
 export type AcpEmit = (event: HarnessAgentEvent) => Promise<void>;
 
 /** Keep protocol permission IDs and engine activity out of portable conversation history. */

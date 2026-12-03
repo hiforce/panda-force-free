@@ -52,7 +52,7 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         store = new MySQLContentAccessStore(catalog),
         feature = createContentAccess(
           {
-            store,
+            openPersistence: () => ({ store }),
             stateRoot: root,
             projects: async () => (await catalog.snapshot()).projects,
             requireProject: (id) => catalog.project(id),

@@ -6,7 +6,7 @@ import type { GadgetEvents } from "./events.js";
 import { sandboxGadget } from "./sandbox.js";
 import type { GadgetInstance, GadgetManifest } from "../../shared/gadget/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import { gt, type GadgetMessage } from "./messages.js";
+import type { GadgetMessage } from "./messages.js";
 
 export interface GadgetFrame {
   element: HTMLElement;
@@ -21,7 +21,7 @@ interface GadgetMountHost {
   events: Pick<GadgetEvents, "publish" | "subscribe">;
   capabilities: ReadonlyMap<string, unknown>;
   navigate(path: string): void;
-  notice(text: string): void;
+  notice(message: GadgetMessage): void;
   code(error: unknown): GadgetMessage;
   failure(id: string, frame: GadgetFrame, message: GadgetMessage, retry: boolean): void;
 }
@@ -166,7 +166,7 @@ export class GadgetMounts {
             this.host.navigate(value.navigate);
           return value;
         } catch (error) {
-          this.host.notice(gt(this.host.t, this.host.code(error)));
+          this.host.notice(this.host.code(error));
           throw error;
         }
       },

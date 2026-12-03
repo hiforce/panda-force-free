@@ -2,13 +2,16 @@ import type { MetadataStore } from "../../../shared/async-value.js";
 import type { TemplateDefinition, TemplateFixture, TemplateFixturePreview } from "../../../shared/plugins/library.js";
 import { canonicalPackageJson, packageSha256 } from "../../../shared/plugins/validation.js";
 import type { SiteSampleStore } from "../ports.js";
-import type { SiteBuildArtifacts } from "../../builds/artifacts.js";
+import type { SiteBuildArtifactStore } from "../../builds/runtime/ports.js";
 import { SiteBuildPreview } from "../../builds/preview.js";
 import { SiteBuildError } from "../../builds/errors.js";
 import { definitionSiteSample, siteSampleKey } from "./site-sample-input.js";
 
 /** A completed sample is reused by exact execution identity; reading it neither starts work nor grants code access. */
-export function siteFixturePreview(jobs: MetadataStore<SiteSampleStore>, artifacts: SiteBuildArtifacts) {
+export function siteFixturePreview(
+  jobs: MetadataStore<SiteSampleStore>,
+  artifacts: Pick<SiteBuildArtifactStore, "read">,
+) {
   const preview = new SiteBuildPreview(
     {
       async requireArtifact(id) {

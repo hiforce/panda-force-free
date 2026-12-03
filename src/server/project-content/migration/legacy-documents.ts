@@ -12,7 +12,7 @@ import { encodeProjectDocument } from "../document-file.js";
 import { ProjectContentError } from "../errors.js";
 import { projectContentId } from "../paths.js";
 import { readLegacyProjectMetadata, type LegacyProjectMetadata } from "./legacy-metadata.js";
-import type { ReadQueries } from "../../../shared/storage/read-queries.js";
+import type { ReadQueries } from "../../database/read-queries.js";
 import { migrationReadQueries } from "./read-snapshot.js";
 
 async function fileHash(path: string): Promise<string> {

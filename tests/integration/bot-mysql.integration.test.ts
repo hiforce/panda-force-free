@@ -66,6 +66,13 @@ test.skipIf(!configFile)(
       const claim = await store.claim();
       expect(claim?.task.id).toBe(results[0]!.task.id);
       expect(await peer.claim()).toBeNull();
+      const laterDeadline = Date.now() + 45000;
+      await sql`UPDATE panda_force_bot_tasks SET leaseUntil=${laterDeadline} WHERE id=${claim!.task.id}`;
+      expect(await store.heartbeat(claim!.task.id, claim!.lease)).toBe(true);
+      expect(await peer.heartbeat(claim!.task.id, "invalid-lease")).toBe(false);
+      expect(
+        Number((await sql`SELECT leaseUntil FROM panda_force_bot_tasks WHERE id=${claim!.task.id}`)[0].leaseUntil),
+      ).toBe(laterDeadline);
       const paused = await peer.lifecycle(owner, claim!.task.id, "suspend");
       expect(paused.status).toBe("suspended");
       await expect(store.update(claim!.task, claim!.lease, true)).rejects.toMatchObject({ code: "leaseLost" });

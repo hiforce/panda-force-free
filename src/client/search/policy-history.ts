@@ -5,7 +5,7 @@ import type {
   ProjectSearchPolicySummary,
 } from "../../shared/search/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
-import { setMessageHtml } from "../i18n.js";
+import { setMessageHtml } from "../i18n/index.js";
 import { searchRequest } from "./api.js";
 import { searchContentKinds } from "../../shared/search/validation.js";
 

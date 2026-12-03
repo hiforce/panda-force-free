@@ -25,11 +25,30 @@ import {
 } from "./lineage.js";
 import { MySQLCreationContext } from "./mysql-context.js";
 import { mysqlCreationLineageRow, mysqlCreationRoundRow, mysqlCreationTaskRow } from "./mysql-rows.js";
-import { creationSignature, creationTask, type CreationTaskRow } from "./records.js";
+import { assertCreationCapacity, creationSignature, creationTask, type CreationTaskRow } from "./records.js";
+import { mysqlCreationActions } from "./action-receipts.js";
+import { CreationTaskRetry } from "./task-retry.js";
 
 /** Tasks operations borrow the shared transaction; this facet never owns a separate connection context. */
 export class MySQLCreationTasks {
-  constructor(private readonly context: MySQLCreationContext) {}
+  private readonly retries: CreationTaskRetry<"async">;
+
+  constructor(private readonly context: MySQLCreationContext) {
+    this.retries = new CreationTaskRetry(
+      "async",
+      { transaction: (work) => context.transaction(async () => work()) },
+      {
+        ...mysqlCreationActions(context),
+        row: (owner, id) => this.row(owner, id),
+        task: (owner, id) => this.get(owner, id),
+        capacity: (owner) => this.capacity(owner),
+        requeue: (id, now) =>
+          context.sql`UPDATE panda_force_creation_tasks SET state='queued',budget=3,cancelRequested=0,failure=NULL,token=NULL,leaseUntil=NULL,sessionId=NULL,runId=NULL,updatedAt=${now} WHERE namespace=${context.namespace} AND id=${id}`,
+        resumeSave: (id, now) =>
+          context.sql`UPDATE panda_force_creation_tasks SET failure=NULL,updatedAt=${now} WHERE namespace=${context.namespace} AND id=${id}`,
+      },
+    );
+  }
   async row(owner: string, id: string): Promise<CreationTaskRow> {
     const rows = await this.context
       .sql`SELECT * FROM panda_force_creation_tasks WHERE namespace=${this.context.namespace} AND owner=${creationText(owner)} AND id=${creationUuid(id)}`;
@@ -51,7 +70,7 @@ export class MySQLCreationTasks {
   async capacity(owner: string) {
     const [active] = await this.context
       .sql`SELECT COALESCE(SUM(owner=${owner}),0) AS own,COUNT(*) AS total FROM panda_force_creation_tasks WHERE namespace=${this.context.namespace} AND state IN ('queued','running','committing')`;
-    if (mysqlInteger(active.own) >= 32 || mysqlInteger(active.total) >= 256) throw new CreationError("unavailable");
+    assertCreationCapacity(mysqlInteger(active.own), mysqlInteger(active.total));
   }
   async create(value: unknown, now: number) {
     const spec = creationTaskSpec(value),
@@ -161,35 +180,8 @@ export class MySQLCreationTasks {
         .sql`SELECT * FROM panda_force_creation_tasks WHERE namespace=${this.context.namespace} AND state='committing' ORDER BY updatedAt,id LIMIT ${limit}`
     ).map((r: Record<string, unknown>) => creationTask(mysqlCreationTaskRow(r)));
   }
-  async retry(owner: string, id: string, operationId: string, now: number) {
-    creationUuid(operationId);
-    creationInteger(now);
-    return this.context.transaction(async () => {
-      const row = await this.row(owner, id),
-        request = creationSignature({ action: "retry", taskId: id }),
-        previous = await this.context
-          .sql`SELECT owner,request FROM panda_force_creation_actions WHERE namespace=${this.context.namespace} AND id=${operationId}`;
-      if (previous.length) {
-        if (previous[0].owner !== owner) throw new CreationError("notFound");
-        if (previous[0].request !== request) throw new CreationError("conflict");
-        return creationTask(row);
-      }
-      if (
-        row.artifact !== null ||
-        !(row.state === "failed" || row.state === "cancelled" || (row.state === "committing" && row.failure !== null))
-      )
-        throw new CreationError("conflict");
-      if (row.outputDigest === null) {
-        await this.capacity(owner);
-        await this.context
-          .sql`UPDATE panda_force_creation_tasks SET state='queued',budget=3,cancelRequested=0,failure=NULL,token=NULL,leaseUntil=NULL,sessionId=NULL,runId=NULL,updatedAt=${now} WHERE namespace=${this.context.namespace} AND id=${id}`;
-      } else
-        await this.context
-          .sql`UPDATE panda_force_creation_tasks SET failure=NULL,updatedAt=${now} WHERE namespace=${this.context.namespace} AND id=${id}`;
-      await this.context
-        .sql`INSERT INTO panda_force_creation_actions(namespace,id,owner,taskId,request,createdAt) VALUES(${this.context.namespace},${operationId},${owner},${id},${request},${now})`;
-      return this.get(owner, id);
-    });
+  retry(owner: string, id: string, operationId: string, now: number) {
+    return this.retries.retry(owner, id, operationId, now);
   }
   async clearHistory(owner: string, command: CreationHistoryCommand, now: number) {
     command = creationHistoryCommand(command);

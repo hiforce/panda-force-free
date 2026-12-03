@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createSessionState } from "../../src/client/application/session-state.js";
-import { createLatestRequestGate } from "../../src/client/ui-core.js";
+import { createLatestRequestGate } from "../../src/client/core/request-generation.js";
 import { createStateFixture } from "../support/state-fixture.js";
 describe("session collection ownership", () => {
   test("native preview context is hidden without modifying the engine snapshot or loaded history", () => {
