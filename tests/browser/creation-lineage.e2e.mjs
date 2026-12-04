@@ -155,19 +155,9 @@ try {
       assert.equal(await page.locator('#conversation [data-item-id$="-request"]').count(), 26);
       assert.equal(await page.locator("#prompt").inputValue(), "Keep this unsent continuation");
       assert.equal(await page.locator(".creation-session-notice").textContent(), "");
-      const source = page.locator("[data-media-executor]");
-      await waitFor(() => source.inputValue().then((value) => value === "harness"));
-      assert.equal(
-        await source.evaluate((select) => {
-          const style = getComputedStyle(select);
-          const canvas = document.createElement("canvas").getContext("2d");
-          canvas.font = style.font;
-          const label = select.selectedOptions[0]?.label || "";
-          const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16;
-          return !!label && canvas.measureText(label).width <= available;
-        }),
-        true,
-      );
+      const executor = page.locator("#composer [data-media-trigger]");
+      await executor.locator('[data-executor-brand="harness"]').waitFor();
+      assert((await executor.boundingBox()).width <= width);
       await page.locator('[data-item-id="creation-' + initial.id + '-request"]').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${out}/history-${locale}-${width}.png` });
       await page.reload();

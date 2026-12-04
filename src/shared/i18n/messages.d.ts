@@ -1778,7 +1778,7 @@ export interface MessageParameters {
   "creation.mediaAddExecutor": {  };
   "creation.mediaApiKey": {  };
   "creation.mediaAuthentication": {  };
-  "creation.mediaAutomatic": {  };
+  "creation.mediaAutomaticSource": {  };
   "creation.mediaBaseUrl": {  };
   "creation.mediaChecking": {  };
   "creation.mediaCliChanged": {  };
@@ -1795,14 +1795,17 @@ export interface MessageParameters {
   "creation.mediaCliUsage": {  };
   "creation.mediaCliVerificationFailed": {  };
   "creation.mediaCliVersion": { "revision": number; "version": string };
+  "creation.mediaConfigureExecutor": {  };
   "creation.mediaEmpty": {  };
+  "creation.mediaExecutorUnavailable": {  };
   "creation.mediaImageExecutor": {  };
   "creation.mediaInvalidConnection": {  };
   "creation.mediaLoadFailed": {  };
+  "creation.mediaLoading": {  };
   "creation.mediaModel": {  };
   "creation.mediaName": {  };
   "creation.mediaNativeImage": {  };
-  "creation.mediaNativeUnverified": {  };
+  "creation.mediaNativeLabel": {  };
   "creation.mediaOutput": {  };
   "creation.mediaProvider": {  };
   "creation.mediaRateLimited": {  };
@@ -1817,6 +1820,7 @@ export interface MessageParameters {
   "creation.mediaUnverified": {  };
   "creation.mediaVideoComposition": {  };
   "creation.mediaVideoExecutor": {  };
+  "creation.mediaVideoLabel": {  };
   "creation.mediaWorkerUnavailable": {  };
   "creation.messageDelivering": {  };
   "creation.messageReceived": {  };

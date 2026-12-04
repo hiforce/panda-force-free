@@ -1,39 +1,84 @@
-import type { CreationRequestedOutput } from "../../shared/creation/contracts.js";
-import type { CreationMediaChoice } from "../../shared/creation/media-executors.js";
+import type { CreationOutputType } from "../../shared/creation/contracts.js";
+import type { CreationMediaChoice, CreationMediaKind } from "../../shared/creation/media-executors.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { runtimeRequest } from "../runtime-access/request.js";
-import { localizeText, messageHtml, setMessageHtml } from "../i18n/index.js";
-import { executorEndpoint } from "../executors/executor-catalog.js";
-import type { ExecutorCatalog } from "../executors/executor-catalog.js";
-import type { ExecutorBrand } from "../executors/executor-brands.js";
-import { createExecutorPicker } from "../executors/executor-picker.js";
+import { localizeAttribute, localizeText, setMessageHtml, setOpaqueAttribute, setOpaqueText } from "../i18n/index.js";
+import { executorEndpoint, type ExecutorCatalog } from "../executors/executor-catalog.js";
+import { executorIcon } from "../executors/executor-brands.js";
 import { createExecutorDialog } from "../executors/executor-dialog.js";
+import { codexIcon } from "../core/codex-icons.js";
+import { createCreationExecutorPicker, mediaExecutorBrand } from "./media-picker.js";
 
 export const creationOutputLabels = {
-  auto: "creation.mediaAutomatic",
   document: "creative.document",
   image: "creative.image",
   slides: "creative.slides",
   video: "creative.video",
   web: "creative.web",
-} as const satisfies Record<CreationRequestedOutput, MessageId>;
+} as const satisfies Record<CreationOutputType, MessageId>;
 
-export function creationOutputPreference(value: unknown): CreationRequestedOutput | undefined {
+export function creationOutputPreference(value: unknown): CreationOutputType | undefined {
   return typeof value === "string" && Object.hasOwn(creationOutputLabels, value)
-    ? (value as CreationRequestedOutput)
+    ? (value as CreationOutputType)
     : undefined;
 }
 
+export function creationMediaKind(output?: CreationOutputType): CreationMediaKind | undefined {
+  if (output === "image" || output === "slides") return "image";
+  if (output === "video") return "video";
+}
+
 type Selection = {
-  output?: CreationRequestedOutput;
+  output?: CreationOutputType;
   media?: CreationMediaChoice;
   nativeImage: "available" | "unsupported" | "unverified";
   disabled: boolean;
+  reuseOutput?: boolean;
 };
 
+function resolveMedia(selection: Selection, catalog?: ExecutorCatalog) {
+  const kind = creationMediaKind(selection.output);
+  const preferred = selection.media?.kind === kind ? selection.media : undefined;
+  const native = kind === "image" && selection.nativeImage === "available";
+  const executors = catalog?.executors.filter((item) => item.kind === kind && !item.credentialUnavailable) ?? [];
+  if (preferred) {
+    if (preferred.source === "harness") return { choice: native ? preferred : undefined, unavailable: !native };
+    const executor = executors.find((item) => item.id === preferred.executorId);
+    return { choice: executor ? preferred : undefined, executor, unavailable: !!catalog && !executor };
+  }
+  if (native) return { choice: { kind: "image", source: "harness" } as const };
+  const connected = executors.filter((item) => item.status === "connected");
+  if (kind === "image" && connected.length === 1) {
+    const executor = connected[0]!;
+    return { choice: { kind, source: "executor", executorId: executor.id } as const, executor };
+  }
+  return {};
+}
+
+function needsMediaChoice(selection: Selection, result: ReturnType<typeof resolveMedia>) {
+  const kind = creationMediaKind(selection.output);
+  return !!kind && !result.choice && (kind === "image" || selection.media?.kind === kind);
+}
+
+function mediaNotice(
+  selection: Selection,
+  directory: { catalog?: ExecutorCatalog; loading?: Promise<void>; failed: boolean },
+  result: ReturnType<typeof resolveMedia>,
+): MessageId | undefined {
+  if (selection.reuseOutput) return;
+  if (result.unavailable) return "creation.mediaUnavailable";
+  if (creationMediaKind(selection.output) !== "image" || result.choice) return;
+  if (directory.loading) return;
+  if (directory.failed) return "creation.mediaLoadFailed";
+  if (directory.catalog?.configured === false) return "creation.mediaWorkerUnavailable";
+  if (directory.catalog) return "creation.mediaRequired";
+}
+
 export class CreationMediaControls {
-  readonly root = document.createElement("div");
-  private readonly sourcePicker: ReturnType<typeof createExecutorPicker>;
+  readonly root = document.createElement("label");
+  readonly trigger = document.createElement("button");
+  readonly feedback = document.createElement("p");
+  private readonly picker: ReturnType<typeof createCreationExecutorPicker>;
   private readonly editor: ReturnType<typeof createExecutorDialog>;
   private readonly api: ReturnType<typeof runtimeRequest>;
   private readonly directory: {
@@ -43,79 +88,74 @@ export class CreationMediaControls {
     management: number;
   } = { failed: false, management: 0 };
   private selection: Selection = { nativeImage: "unsupported", disabled: false };
+  private submissionError?: string;
+  submissionBlocked = false;
 
   constructor(
     private readonly t: Translate,
-    private readonly change: (output: CreationRequestedOutput, media: CreationMediaChoice | undefined) => void,
+    private readonly change: (
+      output: CreationOutputType,
+      media: CreationMediaChoice | undefined,
+      manual?: boolean,
+    ) => void,
+    private readonly readinessChanged: () => void,
   ) {
     this.api = runtimeRequest(t);
+    this.picker = createCreationExecutorPicker(t, {
+      choose: (id) => this.choose(id),
+      model: (id) => {
+        const { choice } = resolveMedia(this.selection, this.directory.catalog);
+        if (choice?.source === "executor") this.apply(choice.kind, { ...choice, model: id });
+      },
+      configure: (kind, trigger) => this.manage(kind, trigger),
+      reload: () => void this.load(true),
+    });
     this.editor = createExecutorDialog(t, async () => {
       await this.load(true);
       return this.directory.catalog;
     });
-    this.root.className = "creation-media-controls wb-form";
+    this.root.className = "creation-output-control";
+    this.trigger.type = "button";
+    this.trigger.className = "composer-setting-button creation-media-trigger";
+    this.trigger.dataset.mediaTrigger = "";
+    this.trigger.setAttribute("aria-haspopup", "dialog");
+    this.feedback.id = "creationComposerFeedback";
+    this.feedback.className = "creation-composer-feedback";
+    this.feedback.dataset.mediaMessage = "";
+    this.feedback.setAttribute("role", "status");
     setMessageHtml(
       this.root,
-      `
-      <label class="wb-field"><span>${messageHtml("creation.mediaOutput", {}, t)}</span><select data-creation-output></select></label>
-      <div class="wb-field" data-media-executor-field hidden><span data-media-executor-label></span><select data-media-executor></select></div>
-      <label class="wb-field" data-media-model-field hidden><span>${messageHtml("creation.mediaModel", {}, t)}</span><select data-media-model></select></label>
-      <button class="wb-button" type="button" data-media-add hidden>${messageHtml("creation.mediaAddExecutor", {}, t)}</button>
-      <p class="session-caption" role="status" data-media-message hidden></p>
-    `,
+      `<select class="creation-output-select" data-creation-output></select>${codexIcon("chevronDown")}`,
     );
-    const output = this.root.querySelector<HTMLSelectElement>("[data-creation-output]")!;
-    for (const [value, label] of Object.entries(creationOutputLabels)) output.append(this.option(value, label));
+    setMessageHtml(
+      this.trigger,
+      '<span data-media-mark aria-hidden="true"></span><span id="creationMediaName" data-media-name></span>',
+    );
+    this.trigger.setAttribute("aria-labelledby", "creationMediaName");
+    const output = this.root.querySelector("select")!;
+    localizeAttribute(output, "aria-label", "creation.mediaOutput", undefined, t);
+    for (const [value, label] of Object.entries(creationOutputLabels)) {
+      const option = document.createElement("option");
+      option.value = value;
+      localizeText(option, label, undefined, t);
+      output.append(option);
+    }
     output.onchange = () => {
       const selected = creationOutputPreference(output.value);
-      if (!selected) return;
-      const kind = this.kind(selected);
-      this.change(selected, this.selection.media?.kind === kind ? this.selection.media : undefined);
-      if (kind) void this.load(true);
+      if (selected)
+        this.change(
+          selected,
+          this.selection.media?.kind === creationMediaKind(selected) ? this.selection.media : undefined,
+          true,
+        );
     };
-    const source = this.root.querySelector<HTMLSelectElement>("[data-media-executor]")!;
-    this.sourcePicker = createExecutorPicker(source);
-    source.onchange = () => {
-      const value = source.value,
-        kind = this.kind();
-      if (!kind) return;
-      this.change(
-        this.selection.output ?? "auto",
-        value === "harness"
-          ? { kind, source: "harness" }
-          : value
-            ? { kind, source: "executor", executorId: value }
-            : undefined,
-      );
-    };
-    this.root.querySelector<HTMLSelectElement>("[data-media-model]")!.onchange = (event) => {
-      const media = this.selection.media;
-      if (media?.source === "executor")
-        this.change(this.selection.output ?? "auto", {
-          ...media,
-          model: (event.currentTarget as HTMLSelectElement).value,
-        });
-    };
-    this.root.querySelector<HTMLButtonElement>("[data-media-add]")!.onclick = (event) =>
-      void this.manage(event.currentTarget as HTMLElement);
+    this.trigger.onclick = () => this.open(this.trigger);
   }
 
-  private kind(output = this.selection.output) {
-    return output === "image" || output === "slides" ? "image" : output === "video" ? "video" : undefined;
-  }
-
-  private option(value: string, label: MessageId, raw?: string) {
-    const option = document.createElement("option");
-    option.value = value;
-    if (raw === undefined) localizeText(option, label, {}, this.t);
-    else option.textContent = raw;
-    return option;
-  }
-
-  private async load(refresh = false) {
+  private load(refresh = false) {
     if (this.directory.loading) return this.directory.loading;
     if (this.directory.catalog && !refresh) return;
-    const pending = this.api<ExecutorCatalog>(executorEndpoint)
+    this.directory.loading = this.api<ExecutorCatalog>(executorEndpoint)
       .then(
         (catalog) => {
           this.directory.catalog = catalog;
@@ -129,98 +169,141 @@ export class CreationMediaControls {
         this.directory.loading = undefined;
         this.render();
       });
-    this.directory.loading = pending;
-    return pending;
+    return this.directory.loading;
   }
 
   show(selection: Selection) {
-    if (this.kind() !== this.kind(selection.output ?? "auto") || (selection.disabled && !this.selection.disabled))
+    const kind = creationMediaKind(selection.output);
+    if (selection.output !== this.selection.output) this.submissionError = undefined;
+    if (creationMediaKind(this.selection.output) !== kind || (selection.disabled && !this.selection.disabled))
       this.directory.management++;
     this.selection = selection;
-    if (this.kind()) void this.load();
+    if (selection.disabled) this.picker.close(false);
+    if (kind && !this.directory.failed) void this.load();
     this.render();
   }
 
-  private render() {
-    const selected = this.selection.media,
-      kind = this.kind(),
-      executors =
-        this.directory.catalog?.executors.filter((item) => item.kind === kind && !item.credentialUnavailable) ?? [],
-      native = kind === "image" && this.selection.nativeImage === "available",
-      field = this.root.querySelector<HTMLElement>("[data-media-executor-field]")!,
-      label = this.root.querySelector<HTMLElement>("[data-media-executor-label]")!,
-      source = this.root.querySelector<HTMLSelectElement>("[data-media-executor]")!,
-      modelField = this.root.querySelector<HTMLElement>("[data-media-model-field]")!,
-      model = this.root.querySelector<HTMLSelectElement>("[data-media-model]")!,
-      add = this.root.querySelector<HTMLButtonElement>("[data-media-add]")!,
-      message = this.root.querySelector<HTMLElement>("[data-media-message]")!,
-      output = this.root.querySelector<HTMLSelectElement>("[data-creation-output]")!;
-    output.value = this.selection.output ?? "auto";
-    output.disabled = this.selection.disabled;
-    field.hidden = !kind;
-    if (!kind) this.sourcePicker.close();
-    add.hidden = !kind || this.directory.catalog?.configured === false;
-    add.disabled = source.disabled = this.selection.disabled;
-    model.disabled = this.selection.disabled;
-    localizeText(label, kind === "video" ? "creation.mediaVideoExecutor" : "creation.mediaImageExecutor", {}, this.t);
-    source.replaceChildren(
-      this.option("", kind === "video" ? "creation.mediaVideoComposition" : "creation.mediaSelectExecutor"),
-    );
-    if (native) source.append(this.option("harness", "creation.mediaNativeImage"));
-    executors.forEach((item) => source.append(this.option(item.id, "creation.mediaSelectExecutor", item.name)));
-    const value = selected?.source === "harness" ? "harness" : (selected?.executorId ?? "");
-    const absent = !!value && ![...source.options].some((option) => option.value === value);
-    source.value = absent ? "" : value;
-    const brands = new Map<string, ExecutorBrand>();
-    if (native) brands.set("harness", "harness");
-    for (const executor of executors) {
-      const preset = this.directory.catalog?.presets.find((item) => item.id === executor.preset);
-      if (preset?.provider || preset?.transport === "cli") brands.set(executor.id, preset.provider ?? "cli");
-    }
-    this.sourcePicker.update(label.textContent ?? "", brands);
-    const executor = executors.find((item) => item.id === value);
-    const offered = executor
-      ? (this.directory.catalog?.presets.find((item) => item.id === executor.preset)?.models ?? [])
-      : [];
-    const models = executor?.model ? offered.filter((model) => model.id === executor.model) : offered;
-    modelField.hidden = models.length < 2;
-    model.replaceChildren(...models.map((item) => this.option(item.id, "creation.mediaModel", item.name)));
-    model.value = selected?.source === "executor" ? (selected.model ?? executor?.model ?? models[0]?.id ?? "") : "";
-    const messageId = !kind
-      ? null
-      : absent
-        ? "creation.mediaUnavailable"
-        : this.directory.catalog?.configured === false && kind === "image" && !native
-          ? "creation.mediaWorkerUnavailable"
-          : this.directory.failed
-            ? "creation.mediaLoadFailed"
-            : executor?.status === "unverified"
-              ? "creation.mediaUnverified"
-              : kind === "image" && !selected && this.selection.nativeImage === "unverified"
-                ? "creation.mediaNativeUnverified"
-                : null;
-    message.hidden = !messageId;
-    if (messageId) localizeText(message, messageId, {}, this.t);
+  open(trigger: HTMLElement) {
+    if (this.selection.disabled) return;
+    this.picker.show(trigger);
+    void this.load(true);
+    this.render();
   }
 
-  private async manage(trigger: HTMLElement) {
-    const kind = this.kind();
-    if (!kind || this.selection.disabled) return;
+  async submission(selection: Selection) {
+    if (!creationMediaKind(selection.output)) return;
+    await this.load(this.directory.failed);
+    const result = resolveMedia(selection, this.directory.catalog);
+    if (needsMediaChoice(selection, result))
+      throw new Error(this.t(mediaNotice(selection, this.directory, result) ?? "creation.mediaRequired"));
+    return result.choice;
+  }
+
+  reportSubmissionError(message?: string) {
+    this.submissionError = message;
+    this.renderFeedback();
+  }
+
+  private renderFeedback(
+    status = mediaNotice(this.selection, this.directory, resolveMedia(this.selection, this.directory.catalog)),
+  ) {
+    if (status && !this.submissionError) {
+      localizeText(this.feedback, status, undefined, this.t);
+      this.trigger.setAttribute("aria-describedby", this.feedback.id);
+    } else {
+      setOpaqueText(this.feedback, this.submissionError);
+      this.trigger.removeAttribute("aria-describedby");
+    }
+  }
+
+  private render() {
+    const { catalog, loading, failed } = this.directory;
+    const { output, disabled, nativeImage } = this.selection;
+    const kind = creationMediaKind(output);
+    const result = resolveMedia(this.selection, catalog);
+    const { choice, executor } = result;
+    const field = this.root.querySelector("select")!;
+    field.value = output ?? "document";
+    field.disabled = disabled;
+    const trigger = this.trigger;
+    trigger.hidden = !kind;
+    trigger.disabled = disabled;
+    const mark = trigger.querySelector("[data-media-mark]")!;
+    const icon = executor
+      ? executorIcon(mediaExecutorBrand(executor, catalog))
+      : choice
+        ? executorIcon("harness")
+        : codexIcon("sparkles");
+    if (mark.innerHTML !== icon) setMessageHtml(mark, icon);
+    const name = trigger.querySelector("[data-media-name]")!;
+    if (executor) {
+      setOpaqueText(name, executor.name);
+      setOpaqueAttribute(trigger, "title", executor.name);
+    } else {
+      const label = choice
+        ? "creation.mediaNativeLabel"
+        : kind === "video"
+          ? "creation.mediaVideoLabel"
+          : "creation.mediaSelectExecutor";
+      localizeText(name, label, undefined, this.t);
+      localizeAttribute(trigger, "title", label, undefined, this.t);
+    }
+    const status = mediaNotice(this.selection, this.directory, result);
+    const blocked = !this.selection.reuseOutput && needsMediaChoice(this.selection, result);
+    trigger.toggleAttribute("data-media-required", blocked && !!status);
+    this.renderFeedback(status);
+    this.picker.update({
+      catalog,
+      loading: !!loading,
+      failed,
+      kind,
+      native: nativeImage === "available",
+      selected: choice,
+      explicit: Boolean(this.selection.media && this.selection.media.kind === kind),
+    });
+    if (this.submissionBlocked !== blocked) {
+      this.submissionBlocked = blocked;
+      this.readinessChanged();
+    }
+  }
+
+  private apply(kind: CreationMediaKind, media: CreationMediaChoice | undefined) {
+    const output = this.selection.output;
+    this.change(output && creationMediaKind(output) === kind ? output : kind, media);
+  }
+
+  private choose(id: string) {
+    if (this.selection.disabled) return;
+    const kind = creationMediaKind(this.selection.output);
+    if (!id && kind) {
+      this.apply(kind, undefined);
+      return;
+    }
+    if (id === "harness") {
+      this.apply("image", { kind: "image", source: "harness" });
+      return;
+    }
+    const executor = this.directory.catalog?.executors.find((item) => item.id === id && !item.credentialUnavailable);
+    if (executor && (executor.kind === "image" || executor.kind === "video"))
+      this.apply(executor.kind, { kind: executor.kind, source: "executor", executorId: id });
+  }
+
+  private manage(kind: CreationMediaKind, trigger: HTMLElement) {
+    const catalog = this.directory.catalog;
+    if (!catalog || this.selection.disabled) return;
     const management = ++this.directory.management;
-    const current = () =>
-      this.directory.management === management &&
-      trigger.isConnected &&
-      this.kind() === kind &&
-      !this.selection.disabled;
-    if (!this.directory.catalog) await this.load();
-    if (!this.directory.catalog || !current()) return;
     this.editor.open(trigger, {
-      catalog: this.directory.catalog,
+      catalog,
       kind,
       saved: async (saved, signal) => {
         await this.load(true);
-        if (!signal.aborted && current())
-          this.change(this.selection.output ?? "auto", {
+        if (
+          !signal.aborted &&
+          management === this.directory.management &&
+          trigger.isConnected &&
+          !this.selection.disabled
+        )
+          this.apply(kind, {
             kind,
             source: "executor",
             executorId: saved.id,
@@ -232,7 +315,8 @@ export class CreationMediaControls {
 
   close() {
     this.directory.management++;
-    this.sourcePicker.close();
+    this.submissionError = undefined;
+    this.picker.close(false);
     this.editor.close();
   }
 }

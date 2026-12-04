@@ -133,7 +133,7 @@
   padding-block-start: var(--pf-space-2);
   border-top: 1px solid var(--pf-line);
 }
-.composer-add-sources :is(.gadget-document-skill, [data-add-documents]),
+.composer-add-sources :is(.gadget-document-skill, [data-add-documents], [data-add-executors]),
 .composer-add-document-row {
   display: flex;
   align-items: center;
@@ -150,10 +150,13 @@
   font-size: var(--pf-text-body);
   cursor: pointer;
 }
-.composer-add-sources :is(.gadget-document-skill, [data-add-documents]) > span:not(.icon-slot),
+.composer-add-sources :is(.gadget-document-skill, [data-add-documents], [data-add-executors]) > span:not(.icon-slot),
 .composer-add-document-row > span {
   flex: 1;
   min-width: 0;
+}
+.composer-add-sources [data-add-executors][hidden] {
+  display: none;
 }
 .composer-add-sources .icon-slot,
 .composer-add-document-row > .icon-slot {

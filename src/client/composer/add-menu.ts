@@ -16,6 +16,7 @@ import {
 interface AddMenuOptions {
   trigger: HTMLButtonElement;
   skills?: HTMLElement;
+  executors?: { available(): boolean; open(trigger: HTMLElement): void };
   input: HTMLInputElement;
   t: Translate;
   project?: () => string;
@@ -84,6 +85,7 @@ function bindAddMenuDialog(
 export function createComposerAddMenu({
   trigger,
   skills,
+  executors,
   input,
   t,
   project: projectSource,
@@ -97,12 +99,12 @@ export function createComposerAddMenu({
   dialog.setAttribute("aria-labelledby", titleId);
   setMessageHtml(
     dialog,
-    `<header class="composer-panel-heading"><button type="button" class="composer-panel-action" data-add-back hidden data-pf-aria-label="common.back" aria-label="${e(t("common.back"))}">${codexIcon("arrowLeft")}</button><h2 tabindex="-1" id="${titleId}" data-pf-message="composer.addToMessage">${e(t("composer.addToMessage"))}</h2><button type="button" class="composer-panel-action" data-add-close data-pf-aria-label="common.close" aria-label="${e(t("common.close"))}">${codexIcon("x")}</button></header><div data-add-home><div class="composer-add-uploads">${(["camera", "photos", "files"] as const).map((kind) => `<button type="button" data-add-upload="${kind}">${codexIcon(kind === "camera" ? "camera" : kind === "photos" ? "image" : "file")}<span data-pf-message="composer.${kind}">${e(t(`composer.${kind}`))}</span></button>`).join("")}</div><div class="composer-add-sources"><div data-add-skills></div><button type="button" data-add-documents>${codexIcon("folderOpen")}<span><strong data-pf-message="composer.projectDocuments">${e(t("composer.projectDocuments"))}</strong><small data-pf-message="composer.documentSnapshotHint">${e(t("composer.documentSnapshotHint"))}</small></span>${codexIcon("chevronRight")}</button></div></div><section class="composer-add-documents" data-add-document-view hidden><div class="composer-add-document-filters wb-form"><label class="wb-field"><span data-pf-message="composer.documentSpace">${e(t("composer.documentSpace"))}</span><select data-add-space></select></label><label class="wb-field"><span class="sr-only" data-pf-message="composer.searchDocuments">${e(t("composer.searchDocuments"))}</span><input type="search" maxlength="200" data-add-search data-pf-placeholder="composer.searchDocuments" placeholder="${e(t("composer.searchDocuments"))}" autocomplete="off"></label></div><div class="composer-add-document-scroll" tabindex="0"><div data-add-document-list></div><p class="composer-add-status" role="status" data-add-status></p><button type="button" class="wb-button" data-add-more data-pf-message="composer.moreDocuments" hidden>${e(t("composer.moreDocuments"))}</button><button type="button" class="wb-button" data-add-retry data-pf-message="common.retry" hidden>${e(t("common.retry"))}</button></div></section>`,
+    `<header class="composer-panel-heading"><button type="button" class="composer-panel-action" data-add-back hidden data-pf-aria-label="common.back" aria-label="${e(t("common.back"))}">${codexIcon("arrowLeft")}</button><h2 tabindex="-1" id="${titleId}" data-pf-message="composer.addToMessage">${e(t("composer.addToMessage"))}</h2><button type="button" class="composer-panel-action" data-add-close data-pf-aria-label="common.close" aria-label="${e(t("common.close"))}">${codexIcon("x")}</button></header><div data-add-home><div class="composer-add-uploads">${(["camera", "photos", "files"] as const).map((kind) => `<button type="button" data-add-upload="${kind}">${codexIcon(kind === "camera" ? "camera" : kind === "photos" ? "image" : "file")}<span data-pf-message="composer.${kind}">${e(t(`composer.${kind}`))}</span></button>`).join("")}</div><div class="composer-add-sources"><div data-add-skills></div><button type="button" data-add-executors hidden>${codexIcon("plug")}<span><strong data-pf-message="creation.mediaAddExecutor">${e(t("creation.mediaAddExecutor"))}</strong></span>${codexIcon("chevronRight")}</button><button type="button" data-add-documents>${codexIcon("folderOpen")}<span><strong data-pf-message="composer.projectDocuments">${e(t("composer.projectDocuments"))}</strong><small data-pf-message="composer.documentSnapshotHint">${e(t("composer.documentSnapshotHint"))}</small></span>${codexIcon("chevronRight")}</button></div></div><section class="composer-add-documents" data-add-document-view hidden><div class="composer-add-document-filters wb-form"><label class="wb-field"><span data-pf-message="composer.documentSpace">${e(t("composer.documentSpace"))}</span><select data-add-space></select></label><label class="wb-field"><span class="sr-only" data-pf-message="composer.searchDocuments">${e(t("composer.searchDocuments"))}</span><input type="search" maxlength="200" data-add-search data-pf-placeholder="composer.searchDocuments" placeholder="${e(t("composer.searchDocuments"))}" autocomplete="off"></label></div><div class="composer-add-document-scroll" tabindex="0"><div data-add-document-list></div><p class="composer-add-status" role="status" data-add-status></p><button type="button" class="wb-button" data-add-more data-pf-message="composer.moreDocuments" hidden>${e(t("composer.moreDocuments"))}</button><button type="button" class="wb-button" data-add-retry data-pf-message="common.retry" hidden>${e(t("common.retry"))}</button></div></section>`,
   );
   if (skills) dialog.querySelector("[data-add-skills]")!.append(skills);
   else dialog.querySelector<HTMLElement>("[data-add-skills]")!.hidden = true;
   if (!projectSource) dialog.querySelector<HTMLElement>("[data-add-documents]")!.hidden = true;
-  if (!skills && !projectSource) dialog.querySelector<HTMLElement>(".composer-add-sources")!.hidden = true;
+  const executorEntry = dialog.querySelector<HTMLButtonElement>("[data-add-executors]")!;
   const home = dialog.querySelector<HTMLElement>("[data-add-home]")!,
     view = dialog.querySelector<HTMLElement>("[data-add-document-view]")!,
     back = dialog.querySelector<HTMLButtonElement>("[data-add-back]")!,
@@ -144,6 +146,9 @@ export function createComposerAddMenu({
   }
   function showHome() {
     results.cancel();
+    executorEntry.hidden = !executors?.available();
+    dialog.querySelector<HTMLElement>(".composer-add-sources")!.hidden =
+      !skills && !projectSource && executorEntry.hidden;
     home.hidden = false;
     view.hidden = true;
     back.hidden = true;
@@ -278,6 +283,11 @@ export function createComposerAddMenu({
   more.onclick = () => void load(false);
   const shell = bindAddMenuDialog(dialog, { trigger, heading, showHome, cancelRead: () => results.cancel(), t });
   const { close } = shell;
+  executorEntry.onclick = () => {
+    if (!executors?.available()) return;
+    close(false);
+    executors.open(trigger);
+  };
   dialog.addEventListener(
     "click",
     (event) => {

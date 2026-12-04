@@ -64,8 +64,7 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       refresh: () => this.refresh(),
       loadEarlier: () => this.reader.loadEarlier(),
       useNextRound: () => {
-        this.state.updateTarget = undefined;
-        this.preferences.persist();
+        this.preferences.setUpdateTarget();
         this.timeline.renderUpdateNotice();
         bridge.focusInput();
       },
@@ -87,7 +86,7 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       preferenceKey: () => this.preferences.key,
       taskForSubmission: () => this.reader.taskForSubmission(),
       defaultRuntime: () => this.preferences.defaultRuntime,
-      nativeImageAvailable: (runtimeId) => this.preferences.nativeImageAvailable(runtimeId),
+      creationPreferences: (...args) => this.preferences.output.submission(...args),
       refresh: () => this.refresh(),
       renderPending: () => {
         this.renderPending();
@@ -111,14 +110,19 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
   get canUpdate() {
     return creationCanUpdate(this.state.task);
   }
+  get executorPicker() {
+    return this.preferences.output.picker;
+  }
   observeDraft(present: boolean) {
+    this.preferences.output.observeSkills(this.bridge.selections());
     if (!this.state.route?.id || this.state.pending) return;
     if (present && !this.state.updateTarget && this.canUpdate && this.state.task) {
-      this.state.updateTarget = { id: this.state.task.id, generation: creationUpdateGeneration(this.state.task) };
-      this.preferences.persist();
+      this.preferences.setUpdateTarget({
+        id: this.state.task.id,
+        generation: creationUpdateGeneration(this.state.task),
+      });
     } else if (!present && this.state.updateTarget) {
-      this.state.updateTarget = undefined;
-      this.preferences.persist();
+      this.preferences.setUpdateTarget();
       this.timeline.renderUpdateNotice();
     }
   }
@@ -164,10 +168,7 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
     this.preferences.close();
     if (this.state.route) this.bridge.reset();
     this.state.epoch++;
-    this.state.historyController.abort();
-    this.state.historyController = new AbortController();
-    this.state.conversation.reset();
-    this.state.historyCheckedAt = 0;
+    this.state.discardConversationHistory();
     this.state.historyLoading = false;
     this.state.historyFailed = false;
     clearTimeout(this.state.timer);
@@ -190,9 +191,11 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
   applyRuntimeSelection(selection: RuntimeSelection, runtime: HarnessRuntimeView) {
     if (this.running && selection.runtimeId !== this.controls().runtimeId) throw new Error(this.t("harness.errorBusy"));
     this.preferences.apply(selection, runtime);
+    this.reportSubmissionError();
   }
   applyModel(model: string, effort: string) {
     this.preferences.applyModel(model, effort);
+    this.reportSubmissionError();
   }
   read(): SessionWorkspaceView {
     const { task, route } = this.state;
@@ -213,10 +216,7 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       this.state.task = undefined;
       this.timeline.clearReadContents();
       this.state.previous.clear();
-      this.state.conversation.reset();
-      this.state.historyCheckedAt = 0;
-      this.state.historyController.abort();
-      this.state.historyController = new AbortController();
+      this.state.discardConversationHistory();
       removeCreationSessionSnapshot(this.identity, this.state.route);
       removeCreationActivitySnapshot(this.identity);
       this.timeline.renderActions();
@@ -274,6 +274,10 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       repaint: () => this.renderPending(),
     });
   }
+  reportSubmissionError(message?: string) {
+    this.preferences.output.reportSubmissionError(message);
+  }
+
   async submit(input: Parameters<CreationSessionDomain["submit"]>[0]) {
     await this.commands.submit(input);
   }

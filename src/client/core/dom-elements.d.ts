@@ -94,6 +94,7 @@ export interface InterfaceElements {
   "#conversationScrollBottom": HTMLElementTagNameMap["button"];
   "#copySummarySessionMarker": HTMLElementTagNameMap["button"];
   "#createSiteBuild": HTMLElementTagNameMap["button"];
+  "#creationMediaName": HTMLElementTagNameMap["span"];
   "#database-password-hint": HTMLElementTagNameMap["p"];
   "#database-plan-title": HTMLElementTagNameMap["h3"];
   "#database-setup-hint": HTMLElementTagNameMap["p"];

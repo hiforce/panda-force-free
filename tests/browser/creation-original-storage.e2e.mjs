@@ -125,12 +125,12 @@ try {
         });
         assert.equal(missingSource.status(), 409);
         assert.equal((await missingSource.json()).code, "runtimeSelectionUnavailable");
-        const source = page.locator("[data-media-executor]");
-        await source.locator('option[value="harness"]').waitFor({ state: "attached" });
-        const picker = page.locator("[data-media-executor-field] .executor-picker");
-        await picker.locator("summary").click();
-        await picker.locator('button[data-value="harness"]').click();
-        assert.equal(await source.inputValue(), "harness");
+        await page.locator("#composer [data-media-trigger]").click();
+        const picker = page.locator(".creation-executor-picker[open]");
+        const native = picker.locator('[data-media-choice="harness"]');
+        await native.waitFor();
+        assert.equal(await native.getAttribute("aria-pressed"), "true");
+        await native.click();
       }
       await page
         .locator("#prompt")

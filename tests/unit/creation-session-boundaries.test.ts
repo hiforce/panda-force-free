@@ -234,7 +234,7 @@ test("a confirmed receipt clears the original pending command after returning to
     },
     taskForSubmission: async () => undefined,
     defaultRuntime: () => undefined,
-    nativeImageAvailable: async () => false,
+    creationPreferences: async () => ({ output: "document", media: undefined }),
     persist: () => {},
     preferenceKey: () => "creation-confirmation-fixture",
     refresh: async () => {},

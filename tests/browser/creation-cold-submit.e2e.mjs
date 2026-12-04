@@ -92,7 +92,7 @@ try {
       catalog.resolve();
       const request = await post.promise;
       assert.equal(request.runtimeId, "codex");
-      assert.equal(request.outputType, "auto");
+      assert.equal(request.outputType, "document");
       assert.equal(destinationReads, 1);
       assert.equal(await page.locator(".creation-session-notice button").count(), 0);
       const oldRequest = await context.request.post(app.base + endpoint, {

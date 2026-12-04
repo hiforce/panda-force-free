@@ -5,7 +5,6 @@ import {
   type CreationSkillSelection,
   type CreationTaskDetail,
 } from "../../shared/creation/contracts.js";
-import { defaultCreationOutput } from "../../shared/creation/default-output.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { CreationSessionDomain, SessionControlView } from "../contracts/session-workspace.js";
 import { documentTreeApi } from "../documents/authoring/tree-api.js";
@@ -22,7 +21,7 @@ export interface CommandPorts {
   controls(): SessionControlView;
   taskForSubmission(): Promise<CreationTaskDetail | undefined>;
   defaultRuntime(): Promise<string> | undefined;
-  nativeImageAvailable(runtimeId: string | undefined): Promise<boolean>;
+  creationPreferences: import("./output-preferences.js").CreationOutputPreferences["submission"];
   persist(): void;
   preferenceKey(): string;
   refresh(): Promise<void>;
@@ -43,7 +42,7 @@ export class CreationSessionCommands {
   private destination?: {
     epoch: number;
     expiresAt: number;
-    read: Promise<{ profileId: string; treeVersion: number; outputType: "auto" | "document" }>;
+    read: Promise<{ profileId: string; treeVersion: number }>;
   };
   constructor(
     private readonly state: CreationSessionState,
@@ -61,7 +60,6 @@ export class CreationSessionCommands {
           return {
             profileId: options.defaultProfileId,
             treeVersion: tree.version,
-            outputType: defaultCreationOutput(options),
           };
         },
       ),
@@ -134,21 +132,13 @@ export class CreationSessionCommands {
 
     const controls = this.port.controls();
     const selection = controls.requestedSelection ?? controls;
-    const preferredOutput = this.state.output;
-    const preferredMedia = this.state.media;
     const [runtimeId, target] = await Promise.all([
       update ? undefined : selection.runtimeId || this.port.defaultRuntime(),
-      this.submissionTarget(route, task),
+      route.id ? undefined : this.newDestination(),
     ]);
     if (epoch !== this.state.epoch) return;
-    const output = !update ? (preferredOutput ?? task?.outputType ?? target?.outputType) : undefined;
-    const media = !update ? (preferredMedia ?? (preferredOutput ? undefined : task?.media)) : undefined;
-    if ((output === "image" || output === "slides") && !media) throw new Error(this.port.t("creation.mediaRequired"));
-    if (media?.source === "harness") {
-      const nativeImageAvailable = await this.port.nativeImageAvailable(runtimeId);
-      if (epoch !== this.state.epoch) return;
-      if (!nativeImageAvailable) throw new Error(this.port.t("creation.mediaUnavailable"));
-    }
+    const { output, media } = update ? {} : await this.port.creationPreferences(task, selections, runtimeId);
+    if (epoch !== this.state.epoch) return;
     const id = crypto.randomUUID();
     return {
       id,
@@ -173,11 +163,7 @@ export class CreationSessionCommands {
     };
   }
 
-  private async submissionTarget(route: SubmissionIntent["route"], task: CreationTaskDetail | undefined) {
-    if (route.id)
-      return task?.artifact && task.state === "succeeded"
-        ? { outputType: defaultCreationOutput(await this.port.api().options()) }
-        : undefined;
+  private async newDestination() {
     const locale = document.documentElement.lang || "en";
     return { ...(await this.readDestination()), projectId: "personal", parentId: null, locale };
   }

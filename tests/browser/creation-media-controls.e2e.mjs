@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright";
 import { apiMediaPresets } from "../../src/server/creation/integration/media-executors/presets.ts";
-import { createAppFixture } from "../support/app-fixture.mjs";
+import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
 
 const proof = process.env.PANDA_CREATION_MEDIA_PROOF || ".artifacts/creation-media-executors/browser";
 await mkdir(proof, { recursive: true });
@@ -75,6 +75,7 @@ try {
       const credentials = [];
       let slowConnection = false;
       let connectionAttempts = 0;
+      let heldCatalog;
       let workerConfigured = true,
         mayManageCli = true;
       let cliRegistered = false,
@@ -160,6 +161,10 @@ try {
           assert(index >= 0);
           executors.splice(index, 1);
           return route.fulfill({ json: { removed: true } });
+        }
+        if (heldCatalog) {
+          heldCatalog.requested.resolve();
+          await heldCatalog.release.promise;
         }
         const presets = [...apiPresets];
         if (cliRegistered)
@@ -322,45 +327,262 @@ try {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
 
+      const pendingRuntime = {
+        requested: Promise.withResolvers(),
+        release: Promise.withResolvers(),
+      };
+      const catalogPath = "**/api/model-catalog?*";
+      const holdRuntime = async (route) => {
+        if (!new URL(route.request().url()).searchParams.has("runtimeId")) return route.fallback();
+        pendingRuntime.requested.resolve();
+        await pendingRuntime.release.promise;
+        return route.fallback();
+      };
+      if (locale === "en") await page.route(catalogPath, holdRuntime);
       await page.goto(app.base + "/create");
       const draft = "Create an illustrated short history of Greece.";
       await page.locator("#prompt").fill(draft);
-      const output = page.locator("[data-creation-output]");
-      const source = page.locator("[data-media-executor]");
-      await output.selectOption("slides");
-      await page.getByText(messages.mediaNativeUnverified, { exact: true }).waitFor();
-      assert.equal(await source.locator('option[value="harness"]').count(), 0);
-      assert.equal(await source.inputValue(), "");
-      const sourcePicker = page.locator("[data-media-executor-field] .executor-picker");
-      await activate(sourcePicker.locator("summary"));
+      const output = page.locator("#composer [data-creation-output]");
+      const executor = page.locator("#composer [data-media-trigger]");
+      const sendButton = page.locator("#sendButton");
+      const mediaName = executor.locator("[data-media-name]");
+      const expectExecutor = (name) => executor.and(page.getByRole("button", { name, exact: true })).waitFor();
+      const feedback = page.locator("#composer + [data-media-message]");
+      assert.equal(await output.locator('option[value="auto"]').count(), 0);
+      if (locale === "en") {
+        try {
+          await Promise.race([
+            pendingRuntime.requested.promise,
+            Bun.sleep(8000).then(() => {
+              throw Error("Runtime discovery did not start");
+            }),
+          ]);
+          await assertSubmission({ outputType: "document" });
+        } finally {
+          pendingRuntime.release.resolve();
+          await page.unroute(catalogPath, holdRuntime);
+        }
+        await output.selectOption("web");
+        await page.reload();
+        await output.waitFor();
+        assert.equal(await output.inputValue(), "web");
+        await page.evaluate(() => {
+          const prefix = "panda-force-creation-session:";
+          const key = Object.keys(localStorage).find(
+            (key) => key.startsWith(prefix) && key.endsWith('"creation:personal:new"]'),
+          );
+          if (!key) throw Error("The composer did not persist its output type");
+          localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), output: "auto" }));
+        });
+        await page.reload();
+        await output.waitFor();
+        assert.equal(await page.locator("#prompt").inputValue(), draft);
+      }
+      async function assertSubmission(expected) {
+        const path = "**/api/personal/document-creations";
+        const request = Promise.withResolvers();
+        const rejectFixtureSubmission = async (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          request.resolve(route.request().postDataJSON());
+          await route.fulfill({ status: 409, json: { code: "runtimeSelectionUnavailable" } });
+        };
+        await page.route(path, rejectFixtureSubmission);
+        try {
+          await page.locator("#sendButton").click();
+          const submitted = await Promise.race([
+            request.promise,
+            Bun.sleep(8000).then(() => {
+              throw Error("The composer did not send the requested payload");
+            }),
+          ]);
+          assert.deepEqual(
+            { outputType: submitted.outputType, media: submitted.media },
+            {
+              media: undefined,
+              ...expected,
+            },
+          );
+          await waitFor(() => output.isEnabled());
+          assert.equal(await page.locator("#prompt").inputValue(), draft);
+          await feedback.getByText(messages.taskActionFailed, { exact: true }).waitFor();
+          assert.equal(await page.locator("#persistentErrors").getByText(messages.taskActionFailed).count(), 0);
+        } finally {
+          await page.unroute(path, rejectFixtureSubmission);
+        }
+      }
+      const addTrigger = page.locator('#composer [data-composer-control="add"]');
+      const picker = page.locator(".creation-executor-picker[open]");
+      async function fromAdd() {
+        await activate(addTrigger);
+        const menu = page.locator(".composer-add-menu[open]");
+        const skill = menu.locator("[data-add-skills]");
+        const entry = menu.getByRole("button", { name: messages.mediaAddExecutor });
+        assert((await skill.boundingBox()).y < (await entry.boundingBox()).y);
+        await activate(entry);
+        await picker.waitFor();
+      }
+      assert.equal(await output.inputValue(), "document");
+      assert(await page.locator("#prompt").evaluate((prompt) => prompt.clientHeight >= 90));
+      await activate(page.locator('.creation-discovery-add[data-skill-id="science-illustration"]'));
+      await waitFor(() => output.inputValue().then((value) => value === "image"));
+      await expectExecutor(executors[0].name);
+      assert.equal(await feedback.textContent(), "");
+      assert((await feedback.boundingBox()).height === 0);
+      await page.screenshot({ path: join(proof, `creation-composer-${locale}-${width}.png`) });
+      if (locale === "en")
+        await assertSubmission({
+          outputType: "image",
+          media: { kind: "image", source: "executor", executorId: executors[0].id },
+        });
+      const form = await page.locator("#composer").boundingBox();
+      const chip = await executor.boundingBox();
+      const type = await output.boundingBox();
+      const plus = await addTrigger.boundingBox();
+      const send = await page.locator("#sendButton").boundingBox();
+      assert(Math.abs(plus.y - type.y) <= 1 && Math.abs(type.y - chip.y) <= 1, "tools share the same row");
+      assert(plus.x + plus.width <= type.x && type.x + type.width <= chip.x, "type precedes executor");
+      assert(form.x >= 0 && form.x + form.width <= width + 1, "the entire composer fits the viewport");
+      assert(send.x + send.width <= form.x + form.width, "the send button remains fully visible");
+      assert(chip.x >= form.x && chip.x + chip.width <= form.x + form.width);
+      assert(chip.height >= 44);
+      assert.equal(await mediaName.isVisible(), width >= 768, "mobile media controls show only the icon");
+      if (width < 768) {
+        assert(Math.abs(chip.width - 44) < 1);
+        if (width === 390) assert(Math.abs(chip.y - send.y) <= 1, "the mobile toolbar fits on one line");
+      }
       assert(
-        await sourcePicker
-          .locator(`button[data-value="${executors[0].id}"] [data-executor-brand="openai"]`)
-          .isVisible(),
+        await output.evaluate((select) => {
+          const style = getComputedStyle(select);
+          const context = document.createElement("canvas").getContext("2d");
+          context.font = style.font;
+          const label = select.selectedOptions[0].label;
+          return (
+            select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) >=
+            context.measureText(label).width
+          );
+        }),
       );
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert(scrollWidth <= width, `creation composer overflows at ${width}px: ${scrollWidth}`);
+      await output.selectOption("slides");
+      const pendingCatalog = {
+        requested: Promise.withResolvers(),
+        release: Promise.withResolvers(),
+      };
+      heldCatalog = pendingCatalog;
+      try {
+        await fromAdd();
+        await pendingCatalog.requested.promise;
+        const go = (path) =>
+          page.evaluate((path) => {
+            history.pushState({}, "", path);
+            dispatchEvent(new PopStateEvent("popstate"));
+          }, path);
+        await go("/new");
+        await output.waitFor({ state: "detached" });
+        await picker.waitFor({ state: "hidden" });
+        await activate(addTrigger);
+        assert.equal(await page.locator(".composer-add-menu[open] [data-add-executors]").isVisible(), false);
+        await page.keyboard.press("Escape");
+        await go("/create");
+        await output.waitFor();
+        assert.equal(await output.inputValue(), "slides");
+        pendingCatalog.release.resolve();
+        assert.equal(await dialog.count(), 0, "a prior opening request must not open the editor after leaving");
+      } finally {
+        heldCatalog = undefined;
+        pendingCatalog.release.resolve();
+      }
+      await fromAdd();
+      const firstChoice = picker.locator(`[data-media-choice="${executors[0].id}"]`);
+      assert(await firstChoice.locator('[data-executor-brand="openai"]').isVisible());
+      assert.equal(await firstChoice.getAttribute("aria-pressed"), "true");
       await page.screenshot({ path: join(proof, `creation-picker-${locale}-${width}.png`) });
       await page.keyboard.press("Escape");
-      await page.locator("[data-media-add]").click();
+      await picker.waitFor({ state: "hidden" });
+      assert(await addTrigger.evaluate((button) => button === document.activeElement));
+      await activate(executor);
+      await activate(picker.locator('[data-media-add="image"]'));
       await activate(providerTrigger);
       await activate(providerPicker.locator('button[data-value="xai"]'));
       await activate(dialog.locator("[data-add-credential]"));
       await saveCredential("Grok Studio");
       await submit.click();
       await dialog.waitFor({ state: "hidden" });
-      assert.equal(await source.inputValue(), executors[1].id);
-      assert(await sourcePicker.locator('summary [data-executor-brand="xai"]').isVisible());
-      await activate(sourcePicker.locator("summary"));
-      await activate(sourcePicker.locator(`button[data-value="${executors[0].id}"]`));
-      assert.equal(await source.inputValue(), executors[0].id);
-      await activate(sourcePicker.locator("summary"));
-      await activate(sourcePicker.locator(`button[data-value="${executors[1].id}"]`));
-      assert.equal(await source.inputValue(), executors[1].id);
+      await expectExecutor(executors[1].name);
+      assert(await executor.locator('[data-executor-brand="xai"]').isVisible());
+      await activate(executor);
+      await activate(firstChoice);
+      await expectExecutor(executors[0].name);
       assert.equal(await page.locator("#prompt").inputValue(), draft);
-      assert.equal((await page.locator("body").textContent()).includes("fixture-browser-key"), false);
       await output.selectOption("image");
-      assert.equal(await source.inputValue(), executors[1].id);
+      await expectExecutor(executors[0].name);
       await output.selectOption("video");
-      assert.equal(await source.inputValue(), "");
+      await expectExecutor(messages.mediaVideoLabel);
+      assert(await sendButton.isEnabled(), "the default video composition remains available");
+      await output.selectOption("image");
+      await feedback.getByText(messages.mediaRequired, { exact: true }).waitFor();
+      assert.equal(
+        await feedback.evaluate((element) => getComputedStyle(element).color),
+        await feedback.evaluate((element) => {
+          const probe = document.createElement("span");
+          probe.style.color = "var(--pf-danger)";
+          element.append(probe);
+          const danger = getComputedStyle(probe).color;
+          probe.remove();
+          return danger;
+        }),
+      );
+      const missingForm = await page.locator("#composer").boundingBox();
+      const missingFeedback = await feedback.boundingBox();
+      assert(missingFeedback.y > missingForm.y + missingForm.height);
+      await expectExecutor(messages.mediaSelectExecutor);
+      await sendButton.waitFor();
+      await waitFor(() => sendButton.isDisabled());
+      assert.equal(await executor.getAttribute("data-media-required"), "");
+      assert.notEqual(
+        await executor.locator("[data-media-mark] svg path").first().getAttribute("d"),
+        await page.locator("#harnessButton svg path").first().getAttribute("d"),
+      );
+      assert.equal(
+        await executor.locator("[data-media-mark]").evaluate((mark) => getComputedStyle(mark).color),
+        await feedback.evaluate((element) => getComputedStyle(element).color),
+      );
+      assert.equal(await mediaName.isVisible(), width >= 768);
+      assert.equal(await executor.getAttribute("aria-describedby"), await feedback.getAttribute("id"));
+      assert.equal(await executor.textContent(), messages.mediaSelectExecutor);
+      await page.screenshot({ path: join(proof, `creation-feedback-${locale}-${width}.png`) });
+      let blockedRequests = 0;
+      const countBlockedRequests = (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/api/personal/document-creations"))
+          blockedRequests++;
+      };
+      page.on("request", countBlockedRequests);
+      try {
+        await page.locator("#prompt").press("Enter");
+        await page.locator("#composer").evaluate((composer) => composer.requestSubmit());
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        assert.equal(blockedRequests, 0);
+        assert.equal(await page.locator("#prompt").inputValue(), draft);
+        assert(await output.isEnabled(), "blocked submits leave the picker available");
+      } finally {
+        page.off("request", countBlockedRequests);
+      }
+      assert.equal(await feedback.textContent(), messages.mediaRequired);
+      assert.equal(await page.locator("#persistentErrors").getByText(messages.mediaRequired).count(), 0);
+      await activate(executor);
+      await activate(firstChoice);
+      await expectExecutor(executors[0].name);
+      await waitFor(() => sendButton.isEnabled());
+      assert.equal(await executor.getAttribute("data-media-required"), null);
+      assert.equal(await feedback.textContent(), "");
+      if (locale === "en")
+        await assertSubmission({
+          outputType: "image",
+          media: { kind: "image", source: "executor", executorId: executors[0].id },
+        });
 
       await page.goto(app.base + "/settings/media-credentials");
       const preferredRow = credentialSettings.locator(`[data-credential-row="${preferredCredential}"]`);

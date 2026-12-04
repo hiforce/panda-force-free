@@ -1,4 +1,4 @@
-import type { CreationRequest, CreationTaskDetail } from "../../shared/creation/contracts.js";
+import type { CreationOutputType, CreationRequest, CreationTaskDetail } from "../../shared/creation/contracts.js";
 import { CreationConversationHistory } from "./activity-conversation.js";
 import type { creationSessionRoute } from "../navigation/creation-session-route.js";
 
@@ -16,12 +16,19 @@ export class CreationSessionState {
   readonly stopping = new Map<string, Promise<void>>();
   updateTarget?: { id: string; generation: number };
   pending?: { id: string; taskId?: string; request: CreationRequest | Record<string, unknown> };
-  output?: import("../../shared/creation/contracts.js").CreationRequestedOutput;
-  media?: import("../../shared/creation/media-executors.js").CreationMediaChoice;
+  output?: CreationOutputType;
+  media?: import("../../shared/creation/media-executors.js").CreationMediaChoice | null;
   readonly conversation = new CreationConversationHistory();
   historyController = new AbortController();
   historyLoading = false;
   historyCheckedAt = 0;
   historyFailed = false;
   readonly previous = new Map<string, { task: CreationTaskDetail; at: number }>();
+
+  discardConversationHistory() {
+    this.historyController.abort();
+    this.historyController = new AbortController();
+    this.conversation.reset();
+    this.historyCheckedAt = 0;
+  }
 }

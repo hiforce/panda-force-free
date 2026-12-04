@@ -2,7 +2,7 @@ import { CreationApiError } from "../creation/api.js";
 import { DocumentApiError } from "../documents/api.js";
 import { errorText } from "../i18n/index.js";
 import { errorMessage } from "../../shared/errors.js";
-import type { CommandsPort, ComposerPort, EnvironmentPort, NoticesPort, UploadsPort } from "../contracts/features.js";
+import type { CommandsPort, ComposerPort, EnvironmentPort, UploadsPort } from "../contracts/features.js";
 import type { StateReader } from "../contracts/ownership.js";
 import type { CreationSessionDomain } from "../contracts/session-workspace.js";
 
@@ -11,7 +11,6 @@ interface CreationInputOptions extends Pick<EnvironmentPort, "$" | "t" | "viewUp
   composerPort: Pick<ComposerPort, "readComposerSkills" | "saveComposerDraft" | "syncComposerSubmitState">;
   commandsPort: Pick<CommandsPort, "parseGoalCommand" | "submitGoalCommand">;
   uploadsPort: Pick<UploadsPort, "composerAttachmentsReady">;
-  noticesPort: Pick<NoticesPort, "addPersistentError">;
 }
 
 /** Creation consumes its own draft and refuses concurrent submissions for the same task. */
@@ -23,7 +22,6 @@ export function createCreationInputSubmission({
   composerPort,
   commandsPort,
   uploadsPort,
-  noticesPort,
 }: CreationInputOptions) {
   const domainSending = new Set<string>();
   return async function submitCreation(creation: CreationSessionDomain) {
@@ -33,10 +31,12 @@ export function createCreationInputSubmission({
       text = $("#prompt").value.trim(),
       attachments = [...state.composerAttachments],
       selections = composerPort.readComposerSkills();
-    if (!text && !attachments.length && !creation.running) return;
+    const hasDraft = Boolean(text || attachments.length);
+    if (hasDraft ? creation.executorPicker.blocksSubmission() : !creation.running) return;
     domainSending.add(key);
     const current = () => creation.key === key && creation.workspaceGeneration === generation;
     try {
+      creation.reportSubmissionError();
       const goalCommand = !attachments.length ? commandsPort.parseGoalCommand(text) : null;
       if (goalCommand) {
         await commandsPort.submitGoalCommand(state.active, goalCommand, { preserveDraft: true });
@@ -51,7 +51,7 @@ export function createCreationInputSubmission({
       }
     } catch (error) {
       if (!current()) return;
-      noticesPort.addPersistentError(
+      creation.reportSubmissionError(
         error instanceof CreationApiError || error instanceof DocumentApiError
           ? errorText(error.payload, t, "creation.taskActionFailed")
           : error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError")

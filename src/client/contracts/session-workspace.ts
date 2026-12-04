@@ -45,6 +45,7 @@ export interface CreationSessionDomain {
   readonly sending: boolean;
   readonly canUpdate: boolean;
   observeDraft(present: boolean): void;
+  readonly executorPicker: { available(): boolean; open(trigger: HTMLElement): void; blocksSubmission(): boolean };
   read(): SessionWorkspaceView;
   controls(): SessionControlView;
   applyModel(model: string, effort: string): void;
@@ -57,6 +58,7 @@ export interface CreationSessionDomain {
     command: Pick<import("../../shared/creation/contracts.js").CreationGoalCommand, "action" | "objective">,
   ): Promise<import("../../shared/engine/types.js").Goal | null>;
   renderSections(host: HTMLElement): void;
+  reportSubmissionError(message?: string): void;
   submit(input: {
     text: string;
     attachments: readonly ComposerAttachment[];

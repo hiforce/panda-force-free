@@ -7,7 +7,8 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import type { SessionControlView } from "../contracts/session-workspace.js";
 import { storage, STORAGE_KEYS } from "../core/storage.js";
 import { runtimeModelCatalog } from "../runtime-models/model-catalog.js";
-import { CreationMediaControls, creationOutputPreference } from "./media-controls.js";
+import { creationOutputPreference } from "./media-controls.js";
+import { CreationOutputPreferences } from "./output-preferences.js";
 import type { CreationSessionState } from "./session-state.js";
 
 interface SavedCreationPreferences extends Partial<RuntimeSelection> {
@@ -44,7 +45,7 @@ function readPendingGoal(value: unknown): CreationSessionState["pendingGoal"] {
 /** Runtime discovery belongs to the selected route. Saved user defaults and inherited task settings are distinct. */
 export class CreationSessionPreferences {
   private readonly catalog;
-  private readonly media: CreationMediaControls;
+  readonly output: CreationOutputPreferences;
   private selection: RuntimeSelection = { runtimeId: "", model: "", effort: "" };
   private runtime?: HarnessRuntimeView;
   private explicitSelection = false;
@@ -58,13 +59,14 @@ export class CreationSessionPreferences {
     private readonly options: { t: Translate; identity: string; busy(): boolean; changed(): void },
   ) {
     this.catalog = runtimeModelCatalog(options.t, "creation");
-    this.media = new CreationMediaControls(options.t, (output, choice) => {
-      if (this.options.busy() || this.state.pending) return;
-      this.state.output = output;
-      this.state.media = choice;
-      this.persist();
-      this.render();
-    });
+    this.output = new CreationOutputPreferences(
+      state,
+      options.t,
+      options.busy,
+      () => ({ view: this.runtime, discovery: this.discovery }),
+      () => this.persist(),
+      options.changed,
+    );
   }
 
   get key() {
@@ -98,14 +100,13 @@ export class CreationSessionPreferences {
             .catch(() => "")
         : undefined;
     if (!this.runtimeFromTask) this.discovery = this.discover();
-    document.querySelector("#composer")?.before(this.media.root);
+    this.output.mount();
   }
 
   close() {
     this.generation++;
     this.discovery = undefined;
-    this.media.close();
-    this.media.root.remove();
+    this.output.close();
   }
 
   persist() {
@@ -175,18 +176,14 @@ export class CreationSessionPreferences {
     this.select({ ...this.selection, model, effort });
   }
 
-  async nativeImageAvailable(runtimeId: string | undefined) {
-    await this.discovery;
-    return this.runtime?.id === runtimeId && this.runtime?.creationCapabilities?.nativeImage === true;
+  render() {
+    this.output.render();
   }
 
-  render() {
-    this.media.show({
-      output: this.state.output ?? this.state.task?.outputType,
-      media: this.state.media ?? (this.state.output ? undefined : this.state.task?.media),
-      nativeImage: this.runtime?.creationCapabilities?.nativeImageStatus ?? "unsupported",
-      disabled: this.options.busy() || Boolean(this.state.pending),
-    });
+  setUpdateTarget(target?: CreationSessionState["updateTarget"]) {
+    this.state.updateTarget = target;
+    this.persist();
+    this.render();
   }
 
   private select(selection: RuntimeSelection) {

@@ -113,6 +113,10 @@ export function assembleUploads({
     createComposerAddMenu({
       trigger: /** @type {HTMLButtonElement} */ (requireElement('[data-composer-control="add"]')),
       skills: $("#composerSkillControl"),
+      executors: {
+        available: () => Boolean(activeCreation()?.executorPicker.available()),
+        open: (trigger) => activeCreation()?.executorPicker.open(trigger),
+      },
       input: $("#attachmentInput"),
       t,
       project: () =>

@@ -54,7 +54,11 @@ export function assembleComposer(options: ComposerOptions): ComposerPort {
       resizePrompt();
     },
   });
-  const renderComposerSkills = mountComposerSkillPicker(options, draftSession.persistComposerDraft);
+  const renderComposerSkills = mountComposerSkillPicker(
+    options,
+    draftSession.persistComposerDraft,
+    syncComposerSubmitState,
+  );
   let promptComposing = false;
 
   function activeTurnId() {
@@ -63,7 +67,8 @@ export function assembleComposer(options: ComposerOptions): ComposerPort {
     return statusPort.sessionRuntime.activeTurnId(state.active);
   }
   function canQueuePrompt() {
-    return Boolean(creationSessionRoute()) || !transportPort.harnessManaged();
+    if (creationSessionRoute()) return !activeCreation()?.executorPicker.blocksSubmission();
+    return !transportPort.harnessManaged();
   }
   function syncQueueButton() {
     const queue = $("#queueButton");
@@ -94,7 +99,8 @@ export function assembleComposer(options: ComposerOptions): ComposerPort {
       if (showWait) $("#prompt").setAttribute("aria-describedby", wait.id);
       else $("#prompt").removeAttribute("aria-describedby");
     }
-    button.disabled = sending || (!waitingForTurn && !uploadsPort.composerAttachmentsReady());
+    const needsExecutor = (hasDraft || !turnId) && creation?.executorPicker.blocksSubmission();
+    button.disabled = sending || Boolean(needsExecutor) || (!waitingForTurn && !uploadsPort.composerAttachmentsReady());
     if (sending) button.setAttribute("aria-busy", "true");
     else button.removeAttribute("aria-busy");
     const mode = sending ? "sending" : turnId ? (!waitingForTurn && hasDraft ? "steer" : "stop") : "send",
@@ -182,7 +188,11 @@ export function assembleComposer(options: ComposerOptions): ComposerPort {
 
 type SkillPickerPorts = Pick<ComposerOptions, "$" | "t" | "state" | "mutations" | "viewUpdates">;
 
-function mountComposerSkillPicker({ $, t, state, mutations, viewUpdates }: SkillPickerPorts, persistDraft: () => void) {
+function mountComposerSkillPicker(
+  { $, t, state, mutations, viewUpdates }: SkillPickerPorts,
+  persistDraft: () => void,
+  changed: () => void,
+) {
   let skills: CreationSkills | null = null;
   const control = $("#composerSkillControl");
   setMessageHtml(control, composerSkillButton(t, "data-session-skills"));
@@ -196,6 +206,7 @@ function mountComposerSkillPicker({ $, t, state, mutations, viewUpdates }: Skill
       () => {
         mutations.set("composerSkills", skills?.read() || []);
         persistDraft();
+        changed();
         viewUpdates.request("workbench");
       },
       () => {
