@@ -143,14 +143,14 @@
     },
     {
       "path": "README-zh.md",
-      "bytes": 22127,
-      "sha256": "811d6349bfd8f95a6b5e8366c1d8b1d5163b29df6f47bc29c9f685b4fe4859d6",
+      "bytes": 21914,
+      "sha256": "841aadc5f0bc7ea94dc3342c199bb397d9487e02ccb6dd0728f72ba67a842faa",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 22552,
-      "sha256": "6aec6ee876745a90e3ff623c8b6df7167d88f40d30fdafd3fad2f3de3dac36ce",
+      "bytes": 22235,
+      "sha256": "eddd3d218a259a36cda106db060d964c8cfc86d665ec61309f2f4b4ba16836d8",
       "mode": "100644"
     },
     {
@@ -1763,14 +1763,14 @@
     },
     {
       "path": "release/community/README-zh.md",
-      "bytes": 22127,
-      "sha256": "811d6349bfd8f95a6b5e8366c1d8b1d5163b29df6f47bc29c9f685b4fe4859d6",
+      "bytes": 21914,
+      "sha256": "841aadc5f0bc7ea94dc3342c199bb397d9487e02ccb6dd0728f72ba67a842faa",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
-      "bytes": 22552,
-      "sha256": "6aec6ee876745a90e3ff623c8b6df7167d88f40d30fdafd3fad2f3de3dac36ce",
+      "bytes": 22235,
+      "sha256": "eddd3d218a259a36cda106db060d964c8cfc86d665ec61309f2f4b4ba16836d8",
       "mode": "100644"
     },
     {
@@ -28492,5 +28492,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "046b07db82fbaaf52667ae436d1723d17242d86782db5e4bf5920e4983a9dd91"
+  "contentSha256": "a3f5479f9b7ac7584526ff399275de27565459f3e099ffb84bcedbbbdf62eff4"
 }

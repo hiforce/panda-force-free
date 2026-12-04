@@ -144,16 +144,23 @@ curl --fail-with-body --silent --show-error \
 
 New submissions return `202`; the same idempotency key and payload return the existing task. Save `task.id` and poll the query endpoint. Cancellation is idempotent for a canceled task; finished tasks and callbacks with uncertain/in-flight external effects return `409`. Canceling a task cannot undo an external action that already happened.
 
-| API                                                     | Authentication                         |
-| ------------------------------------------------------- | -------------------------------------- |
-| `GET /api/bots` — list Bots, tasks and key metadata     | Signed-in application session          |
-| `GET /api/bots/navigation` — Bot IDs, names and avatars | Signed-in application session          |
-| `POST /api/bots` — create a Bot                         | Signed-in application session + Origin |
-| `PATCH /api/bots/:id` — configure it                    | Signed-in application session + Origin |
-| `POST /api/bots/keys` — issue a scoped key              | Signed-in application session + Origin |
-| `POST /api/v1/bots/:code/tasks` — submit                | Bot key + `Idempotency-Key`            |
-| `GET /api/v1/bots/:code/tasks/:id` — query              | Bot key                                |
-| `POST /api/v1/bots/:code/tasks/:id/cancel` — cancel     | Bot key, empty JSON object             |
+#### Manage Bots
+
+Use a signed-in application session. `POST` and `PATCH` requests also require a matching `Origin` header.
+
+- `GET` `/api/bots` — list Bots, tasks and key metadata.
+- `GET` `/api/bots/navigation` — list Bot IDs, names and avatars.
+- `POST` `/api/bots` — create a Bot.
+- `PATCH` `/api/bots/:id` — update a Bot's configuration.
+- `POST` `/api/bots/keys` — issue a scoped key.
+
+#### Run Bot tasks
+
+Use a Bot access key for these endpoints.
+
+- `POST` `/api/v1/bots/:code/tasks` — submit a task with an `Idempotency-Key` header.
+- `GET` `/api/v1/bots/:code/tasks/:id` — query a task.
+- `POST` `/api/v1/bots/:code/tasks/:id/cancel` — cancel a task with an empty JSON object (`{}`).
 
 **[Management API bootstrap, runnable payloads, states and integration details →](./panda-docs/docs/bot-api-quickstart.md)**
 

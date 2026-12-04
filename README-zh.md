@@ -144,16 +144,23 @@ curl --fail-with-body --silent --show-error \
 
 首次提交返回 `202`；相同幂等键和内容会返回原任务。保存 `task.id`，通过查询接口轮询结果。已经取消的任务可以重复取消；已完成任务，或外部回调正在处理、结果尚不确定时返回 `409`。取消不能撤销已经发生的外部操作。
 
-| API                                                  | 认证方式                    |
-| ---------------------------------------------------- | --------------------------- |
-| `GET /api/bots`：查询 Bot、任务和密钥元数据          | 应用登录会话                |
-| `GET /api/bots/navigation`：查询 Bot ID、名称及头像  | 应用登录会话                |
-| `POST /api/bots`：创建 Bot                           | 应用登录会话 + Origin       |
-| `PATCH /api/bots/:id`：修改配置                      | 应用登录会话 + Origin       |
-| `POST /api/bots/keys`：签发受限密钥                  | 应用登录会话 + Origin       |
-| `POST /api/v1/bots/:code/tasks`：提交任务            | Bot Key + `Idempotency-Key` |
-| `GET /api/v1/bots/:code/tasks/:id`：查询任务         | Bot Key                     |
-| `POST /api/v1/bots/:code/tasks/:id/cancel`：取消任务 | Bot Key，提交空 JSON 对象   |
+#### 管理 Bot
+
+使用已登录的应用会话。`POST` 和 `PATCH` 请求还需提供匹配的 `Origin` 请求头。
+
+- `GET` `/api/bots` — 查询 Bot、任务和密钥元数据。
+- `GET` `/api/bots/navigation` — 查询 Bot ID、名称及头像。
+- `POST` `/api/bots` — 创建 Bot。
+- `PATCH` `/api/bots/:id` — 修改 Bot 配置。
+- `POST` `/api/bots/keys` — 签发限定使用范围的密钥。
+
+#### 提交、查询与取消 Bot 任务
+
+这些接口使用 Bot 访问密钥。
+
+- `POST` `/api/v1/bots/:code/tasks` — 提交任务时附上 `Idempotency-Key` 请求头。
+- `GET` `/api/v1/bots/:code/tasks/:id` — 查询任务。
+- `POST` `/api/v1/bots/:code/tasks/:id/cancel` — 发送空 JSON 对象（`{}`）以取消任务。
 
 **[查看管理 API 创建流程、可运行请求体、任务状态与接入说明 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/bot-api-quickstart.md)**
 
