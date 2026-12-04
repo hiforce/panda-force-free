@@ -165,6 +165,13 @@ test("host Harness sockets run and resume native sessions with the credentials o
       "Claude reply",
     ],
     ["antigravity", "antigravity-acp-fixture", ["acp"], baseEnv, "Antigravity reply"],
+    [
+      "minimax-code",
+      "antigravity-acp-fixture",
+      ["acp"],
+      { ...baseEnv, MINIMAX_DATA_DIR: directory },
+      "MiniMax Code reply",
+    ],
     ["grok-build", "grok-acp-fixture", ["agent", "stdio"], { ...baseEnv, GROK_HOME: directory }, "Grok fixture reply"],
     [
       "zcode",
@@ -249,6 +256,105 @@ test("host Harness sockets run and resume native sessions with the credentials o
       await second.agent.close();
     }
   }
+});
+
+test("MiniMax Code discovers native settings and applies the selected permission on resume", async () => {
+  const directory = await temporary();
+  const accountHome = join(directory, "minimax-account");
+  await mkdir(accountHome, { mode: 0o700 });
+  const { harnessProfiles } = await import("../../src/server/harness/profiles.js");
+  const metadata = new SQLiteHarnessMetadata(join(directory, "minimax.sqlite"));
+  cleanups.push(async () => metadata.close());
+  const registry = new HarnessRegistry(
+    metadata,
+    harnessProfiles(directory, {} as Parameters<typeof harnessProfiles>[1], {
+      PATH: process.env.PATH,
+      MINIMAX_API_KEY: "fixture-key-that-must-not-be-inherited",
+      PANDA_FORCE_MINIMAX_CODE_HARNESS_PROFILES: JSON.stringify([
+        {
+          id: "minimax-code",
+          name: "MiniMax Code",
+          command: join(import.meta.dir, "../support/antigravity-acp-fixture.mjs"),
+          accountHome,
+        },
+      ]),
+    }),
+  );
+  await registry.initialize();
+  expect(registry.supportsApplication("minimax-code", "bots")).toBe(false);
+  expect(registry.supportsApplication("minimax-code", "creation")).toBe(false);
+  await expect(registry.require({ owner: "member", administrator: false }, "minimax-code")).rejects.toMatchObject({
+    code: "notFound",
+  });
+  await expect(registry.probe(administrator, "minimax-code", directory)).rejects.toMatchObject({
+    code: "authentication",
+  });
+  await writeFile(join(accountHome, "signed-in"), "");
+  const catalog = await registry.probe(administrator, "minimax-code", directory);
+  expect(catalog.runtimes.find(({ id }) => id === "minimax-code")).toMatchObject({
+    kind: "minimax-code",
+    protocol: "acp/1",
+    status: "ready",
+    capabilities: { permissionModes: ["ask", "full-access"], imageInput: true, fileInput: false, load: true },
+    models: [
+      { id: "minimax-fixture", efforts: [{ id: "low" }, { id: "high" }] },
+      { id: "minimax-fixture-pro" },
+      {
+        id: "m:minimax:MiniMax-M4:v:",
+        efforts: ["default", "low", "medium", "high", "xhigh", "max"].map((id) => ({ id })),
+      },
+      { id: "m:minimax:MiniMax-M4:v:thinking" },
+    ],
+  });
+  const first = await registry.agent(administrator, "minimax-code", "conversation", directory);
+  cleanups.push(() => first.agent.close());
+  await expect(first.agent.create(directory, { permissionMode: "always-approve" })).rejects.toMatchObject({
+    code: "capabilityUnavailable",
+  });
+  const session = await first.agent.create(directory);
+  const replies: string[] = [];
+  const prompt = {
+    text: "minimax.approval",
+    attachments: [],
+    model: "minimax-fixture",
+    effort: "low",
+    operationId: "minimax-turn",
+  };
+  await first.agent.prompt(session, { ...prompt, text: "minimax.mode" }, async (event) => {
+    expect(event).toEqual({ type: "text", text: "default" });
+  });
+  await expect(
+    first.agent.prompt(session, prompt, async (event) => {
+      if (event.type === "permission") await first.agent.respondPermission(event.id, "yes");
+      if (event.type === "text") replies.push(event.text);
+    }),
+  ).resolves.toMatchObject({ stopReason: "complete" });
+  expect(replies).toEqual(["Fixture approval received."]);
+  await first.agent.close();
+
+  const resumed = await registry.agent(administrator, "minimax-code", "conversation", directory);
+  cleanups.push(() => resumed.agent.close());
+  const same = await resumed.agent.load(session.id, directory, { permissionMode: "full-access" });
+  expect(same.id).toBe(session.id);
+  await resumed.agent.prompt(same, { ...prompt, text: "minimax.mode" }, async (event) => {
+    expect(event).toEqual({ type: "text", text: "bypassPermissions" });
+  });
+  const m4Replies: string[] = [];
+  await expect(
+    resumed.agent.prompt(
+      same,
+      { ...prompt, text: "minimax.m4", model: "m:minimax:MiniMax-M4:v:", effort: "high" },
+      async (event) => {
+        if (event.type === "text") m4Replies.push(event.text);
+      },
+    ),
+  ).resolves.toMatchObject({ stopReason: "complete" });
+  expect(m4Replies).toEqual(["m:minimax:MiniMax-M4:v:thinking / high"]);
+  await expect(
+    resumed.agent.prompt(same, { ...prompt, text: "minimax.hold" }, async (event) => {
+      if (event.type === "activity") await resumed.agent.cancel(same);
+    }),
+  ).resolves.toEqual({ stopReason: "cancelled" });
 });
 
 async function verifyScopedBotDecision(registry: HarnessRegistry, directory: string, runtimeId: string, model: string) {

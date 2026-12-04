@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
 const claude = Boolean(process.env.CLAUDE_CODE_EXECUTABLE);
+const minimax = Boolean(process.env.MINIMAX_DATA_DIR);
 if (!process.env.HOME || (claude ? process.argv.length !== 2 : process.argv[2] !== "acp"))
   throw Error("Expected the ACP command and a dedicated home");
 if (
@@ -15,12 +16,17 @@ if (
     process.env.CLAUDE_CODE_OAUTH_TOKEN)
 )
   throw Error("Expected an isolated Claude CLI environment");
+if (minimax && (process.env.MINIMAX_DATA_DIR !== process.env.HOME || process.env.MINIMAX_API_KEY))
+  throw Error("Expected an isolated MiniMax Code CLI environment");
 const steerable = () => claude && existsSync(path("enable-steering"));
-const concurrent = () => !claude && existsSync(path("enable-steering"));
+const concurrent = () => !claude && !minimax && existsSync(path("enable-steering"));
 const autoApprove = process.argv.slice(3).includes("--dangerously-skip-permissions");
-const provider = claude ? "Claude" : "Antigravity";
-const modelId = claude ? "claude-fixture" : "gemini-fixture";
-const effortId = claude ? "effort" : "thought_level";
+const provider = minimax ? "MiniMax Code" : claude ? "Claude" : "Antigravity";
+const modelId = minimax ? "minimax-fixture" : claude ? "claude-fixture" : "gemini-fixture";
+const effortId = minimax ? "thinkingEffort" : claude ? "effort" : "thought_level";
+const modeId = minimax ? "permissionMode" : "mode";
+const m4 = "m:minimax:MiniMax-M4:v:";
+const m4Efforts = ["default", "low", "medium", "high", "xhigh", "max"].map((value) => ({ value, name: value }));
 const path = (name) => join(process.env.HOME, name);
 const send = (message) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 let session;
@@ -30,14 +36,22 @@ const available = {
   model: [
     { value: modelId, name: claude ? "Sonnet Fixture" : "Gemini Fixture" },
     { value: modelId + "-pro", name: claude ? "Opus Fixture" : "Gemini Pro Fixture" },
+    ...(minimax
+      ? [
+          { value: m4, name: "M4" },
+          { value: m4 + "thinking", name: "M4 · thinking" },
+        ]
+      : []),
   ],
   [effortId]: [
     { value: "low", name: "Low" },
     { value: "high", name: "High" },
   ],
-  mode: [
+  [modeId]: [
     { value: "default", name: "Default" },
-    { value: claude ? "acceptEdits" : "accept-edits", name: "Accept edits" },
+    ...(minimax
+      ? [{ value: "bypassPermissions", name: "Bypass" }]
+      : [{ value: claude ? "acceptEdits" : "accept-edits", name: "Accept edits" }]),
     ...(claude ? [{ value: "plan", name: "Plan mode" }] : []),
     ...(claude && existsSync(path("native-deny")) ? [{ value: "dontAsk", name: "Deny unapproved" }] : []),
     ...(claude && existsSync(path("native-auto")) ? [{ value: "auto", name: "Auto" }] : []),
@@ -49,9 +63,11 @@ const config = () =>
     id,
     currentValue: session[id],
     options:
-      claude && id === effortId && session.model.endsWith("-pro")
-        ? [{ value: "medium", name: "Medium" }, options[1]]
-        : options,
+      minimax && id === effortId && [m4, m4 + "thinking"].includes(session.model)
+        ? m4Efforts
+        : claude && id === effortId && session.model.endsWith("-pro")
+          ? [{ value: "medium", name: "Medium" }, options[1]]
+          : options,
   }));
 const update = (data) => send({ method: "session/update", params: { sessionId: session.id, update: data } });
 const message = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
@@ -93,7 +109,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         agentCapabilities: {
           ...(claude ? { auth: { status: {} }, mcpCapabilities: { acp: true } } : { mcpCapabilities: { http: true } }),
           sessionCapabilities: { resume: {} },
-          promptCapabilities: { image: true, embeddedContext: true },
+          promptCapabilities: { image: true, embeddedContext: !minimax },
         },
       },
     });
@@ -104,9 +120,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, error: { code: -32000, message: "Authentication required" } });
       continue;
     }
-    if (method === "session/resume") session = JSON.parse(readFileSync(path(params.sessionId), "utf8"));
-    else {
-      session = { id: randomUUID(), model: modelId, [effortId]: "high", mode: claude ? "acceptEdits" : "accept-edits" };
+    if (method === "session/resume") {
+      session = JSON.parse(readFileSync(path(params.sessionId), "utf8"));
+      if (minimax) session[modeId] = "default";
+    } else {
+      session = {
+        id: randomUUID(),
+        model: modelId,
+        [effortId]: "high",
+        [modeId]: minimax ? "bypassPermissions" : claude ? "acceptEdits" : "accept-edits",
+      };
       botServer = params.mcpServers?.[0];
       if (botServer && claude) {
         const options = params._meta.claudeCode.options;
@@ -147,8 +170,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     session[params.configId] = params.value;
     send({ id, result: { configOptions: config() } });
   } else if (method === "session/prompt") {
-    if (!available.mode.some(({ value }) => value === session.mode) || params.sessionId !== session.id)
+    if (!available[modeId].some(({ value }) => value === session[modeId]) || params.sessionId !== session.id)
       throw Error("Wrong native session or mode");
+    if (minimax && session.model === m4) {
+      send({ id, error: { code: -32603, message: "Invalid model reasoning" } });
+      continue;
+    }
     const text = params.prompt[0].text.split("Current user message:\n").at(-1);
     if (pending !== undefined && concurrent()) {
       if (!text.startsWith("Supplement:")) throw Error("Unexpected concurrent prompt");
@@ -169,7 +196,11 @@ for await (const line of createInterface({ input: process.stdin })) {
           options: [{ optionId: "unsafe", kind: "allow_once" }],
         },
       });
-    } else if (text.includes("antigravity.approval") || text.includes("claude.approval")) {
+    } else if (
+      text.includes("antigravity.approval") ||
+      text.includes("claude.approval") ||
+      text.includes("minimax.approval")
+    ) {
       if (autoApprove) {
         complete("Fixture native auto-approval active.");
         continue;
@@ -191,8 +222,9 @@ for await (const line of createInterface({ input: process.stdin })) {
           ],
         },
       });
-    } else if (text.includes("claude.mode")) complete(session.mode);
-    else if (text.includes("antigravity.hold") || text.includes("claude.hold"))
+    } else if (text.includes("minimax.m4")) complete(session.model + " / " + session[effortId]);
+    else if (text.includes("claude.mode") || text.includes("minimax.mode")) complete(session[modeId]);
+    else if (text.includes("antigravity.hold") || text.includes("claude.hold") || text.includes("minimax.hold"))
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Waiting for cancellation" } });
     else if (session.model === modelId + "-pro")
       complete(

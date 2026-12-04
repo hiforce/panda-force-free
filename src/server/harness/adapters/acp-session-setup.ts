@@ -23,6 +23,8 @@ export type AcpLaunchOptions =
 export interface AcpSessionOptions {
   args: readonly string[];
   effortId: string;
+  modelForPrompt?(model: string): string;
+  permissionModeId?: string;
   permissionMode: "ask" | "always-approve";
   permissionModes: HarnessPermissionMode[];
   nativeModes?: Readonly<Partial<Record<HarnessPermissionMode, string>>>;
@@ -74,6 +76,7 @@ export class AcpSessionSetup {
   private readonly discoveredModels = new Map<string, HarnessAgentInfo["models"][number]>();
   private defaultModel: string | null = null;
   private permissionMode: HarnessPermissionMode = "ask";
+  private readonly permissionModeId: string;
   readonly mcpServerId = randomUUID();
   private steering: "extension" | "concurrentPrompt" | null = null;
 
@@ -83,6 +86,7 @@ export class AcpSessionSetup {
     private readonly settings: AcpSessionOptions,
   ) {
     this.info.capabilities.permissionModes = settings.permissionModes;
+    this.permissionModeId = settings.permissionModeId ?? "mode";
   }
 
   get current() {
@@ -179,8 +183,11 @@ export class AcpSessionSetup {
   }
 
   async prepareModel({ model, effort }: Pick<HarnessPrompt, "model" | "effort">) {
-    if (model && this.info.currentModel !== model) {
-      await this.select("model", model);
+    const selected = model ?? this.info.currentModel;
+    const compatible = selected && this.settings.modelForPrompt?.(selected);
+    const nativeModel = compatible && this.info.models.some(({ id }) => id === compatible) ? compatible : selected;
+    if (nativeModel && this.info.currentModel !== nativeModel) {
+      await this.select("model", nativeModel);
       if (this.settings.nativeModes) await this.selectPermissionMode();
     }
     if (effort) await this.select(this.settings.effortId, effort);
@@ -234,7 +241,7 @@ export class AcpSessionSetup {
     );
     this.info.capabilities.models = this.info.models.length > 0;
     if (this.settings.nativeModes) {
-      const offeredModes = new Set(this.choices(this.option("mode")).map((choice) => choice.id));
+      const offeredModes = new Set(this.choices(this.option(this.permissionModeId)).map((choice) => choice.id));
       this.info.capabilities.permissionModes = this.settings.permissionModes.filter((mode) =>
         offeredModes.has(this.settings.nativeModes![mode]!),
       );
@@ -259,7 +266,7 @@ export class AcpSessionSetup {
   private async selectPermissionMode() {
     if (this.settings.nativeModes && !this.info.capabilities.permissionModes?.includes(this.permissionMode))
       throw new HarnessError("capabilityUnavailable", 409);
-    await this.select("mode", this.settings.nativeModes?.[this.permissionMode] ?? "default");
+    await this.select(this.permissionModeId, this.settings.nativeModes?.[this.permissionMode] ?? "default");
   }
 
   private async select(configId: string, value: string) {

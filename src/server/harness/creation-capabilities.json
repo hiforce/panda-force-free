@@ -61,6 +61,14 @@
       "imageUnderstanding": true,
       "nativeImage": null,
       "nativeVideo": false
+    },
+    "minimax-code": {
+      "protocol": "acp/1",
+      "text": false,
+      "applicationTools": false,
+      "imageUnderstanding": false,
+      "nativeImage": null,
+      "nativeVideo": false
     }
   }
 }

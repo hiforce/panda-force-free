@@ -42,6 +42,7 @@ const launchEnvironment = new Set([
   "CLAUDE_CODE_EXECUTABLE",
   "CLAUDE_AGENT_ACP_PROTOCOL",
   "DISABLE_AUTOUPDATER",
+  "MINIMAX_DATA_DIR",
 ]);
 
 export function nativeLaunchEnvironment(env: NodeJS.ProcessEnv) {

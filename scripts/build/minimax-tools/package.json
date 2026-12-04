@@ -1,0 +1,7 @@
+{
+  "name": "panda-minimax-code-runtime",
+  "private": true,
+  "dependencies": {
+    "@minimax-ai/code": "0.8.2"
+  }
+}

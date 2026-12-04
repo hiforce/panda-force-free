@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, realpath } from "node:fs/promises";
+import { chmod, mkdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { isRecord } from "../../shared/records.js";
@@ -39,6 +39,18 @@ export function profileEnvironment(env: NodeJS.ProcessEnv, names: readonly strin
   const selected: NodeJS.ProcessEnv = {};
   for (const name of names) if (env[name]) selected[name] = env[name];
   return selected;
+}
+
+export async function assertPrivateAccountHome(home: string) {
+  const account = await stat(home).catch(() => null);
+  if (!account) throw new HarnessError("unavailable", 503);
+  if (
+    !account.isDirectory() ||
+    (account.mode & 0o077) !== 0 ||
+    (process.getuid && account.uid !== process.getuid()) ||
+    (await realpath(home)) !== home
+  )
+    throw new HarnessError("forbidden", 403);
 }
 
 export async function prepareProfileHome(stateRoot: string, ...scope: string[]) {

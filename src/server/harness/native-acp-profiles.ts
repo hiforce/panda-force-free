@@ -1,4 +1,3 @@
-import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { HARNESS_PERMISSION_MODES, HarnessError, type HarnessPermissionMode } from "../../shared/harness/contracts.js";
@@ -7,7 +6,13 @@ import { acpRecord } from "./adapters/acp.js";
 import { AcpSessionAgent } from "./adapters/acp-session.js";
 import { AntigravityHarnessAgent, antigravityApplicationAgent } from "./adapters/antigravity.js";
 import { remoteAcpLaunch } from "./auth/remote-acp.js";
-import { operatorPath, profileEntries, profileEnvironment, profileIdentity } from "./profile-configuration.js";
+import {
+  assertPrivateAccountHome,
+  operatorPath,
+  profileEntries,
+  profileEnvironment,
+  profileIdentity,
+} from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
 
 const claudeNativeModes = {
@@ -126,15 +131,7 @@ export function nativeAcpProfiles(env: NodeJS.ProcessEnv): HarnessProfile[] {
       isolatedApplicationWorkspace: true,
       factory: {
         create: async (_runtime, { cwd, application }) => {
-          const account = await stat(accountHome).catch(() => null);
-          if (!account) throw new HarnessError("unavailable", 503);
-          if (
-            !account.isDirectory() ||
-            (account.mode & 0o077) !== 0 ||
-            (process.getuid && account.uid !== process.getuid()) ||
-            (await realpath(accountHome)) !== accountHome
-          )
-            throw new HarnessError("forbidden", 403);
+          await assertPrivateAccountHome(accountHome);
           const nativeEnv: NodeJS.ProcessEnv = {
             ...profileEnvironment(env, ["PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"]),
             HOME: accountHome,

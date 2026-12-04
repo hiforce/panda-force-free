@@ -10,7 +10,7 @@ PandaForce 0.2.3 支持**多个 Harness Runtime**。运行实例决定原生引�
 
 ## 安装配套发行版
 
-从 `main` 分支获取安装配置，运行已发布的 `hiforceai/panda-force:0.2.11` 镜像：
+从 `main` 分支获取安装配置，运行已发布的 `hiforceai/panda-force:0.2.12` 镜像：
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -19,7 +19,7 @@ docker compose pull panda-force
 docker compose up -d --no-build
 ```
 
-打开 [http://localhost:8899](http://localhost:8899)，创建应用管理员，选择 SQLite 或配置 MySQL。应用账号登录与模型服务登录相互独立。镜像使用 **Rocky Linux 9**，已安装 Node.js、Bun、Codex CLI、Grok Build 和受维护的创作工具链。此安装方式只需 Docker/Compose，不要求宿主机 CLI 守护进程或 Kubernetes。
+打开 [http://localhost:8899](http://localhost:8899)，创建应用管理员，选择 SQLite 或配置 MySQL。应用账号登录与模型服务登录相互独立。镜像使用 **Rocky Linux 9**，已安装 Node.js、Bun、Codex CLI、Grok Build、ZCode、MiniMax Code 和受维护的创作工具链。此安装方式只需 Docker/Compose，不要求宿主机 CLI 守护进程或 Kubernetes。
 
 <div className="base-image-table">
 
@@ -31,7 +31,7 @@ docker compose up -d --no-build
 
 </div>
 
-公开镜像包含 Codex CLI、Grok Build 和 ZCode。Grok 的 Compose 叠加配置负责账户管理和续期。Antigravity 可以通过本地构建启用。
+公开镜像包含 Codex CLI、Grok Build、ZCode 和 MiniMax Code。Grok 的 Compose 叠加配置负责账户管理和续期。Antigravity 可以通过本地构建启用。
 
 ## 启用 Codex
 
@@ -78,7 +78,7 @@ docker compose exec panda-force panda-tools doctor
 
 ## ZCode
 
-0.2.11 镜像内置 ZCode CLI 0.17.1。ZCode 是实验性的会话 Harness，支持文字回复、可见的思考与工具进度、审批和会话续接。应用会根据上游返回的数据展示用量。ZCode 配置完成后在会话中使用，创作和 Bot 继续使用各自支持的 Harness。
+0.2.12 镜像内置 ZCode CLI 0.17.1。ZCode 是实验性的会话 Harness，支持文字回复、可见的思考与工具进度、审批和会话续接。应用会根据上游返回的数据展示用量。ZCode 配置完成后在会话中使用，创作和 Bot 继续使用各自支持的 Harness。
 
 1. 将 [Provider 示例](https://github.com/hiforce/panda-force-free/blob/v0.2.3/deploy/harness/zcode-provider.example.json) 复制到仓库外的私有位置，在副本中填入自己的 BigModel Coding Plan API Key。保留示例的 Provider ID 和模型 ID，或同时修改 Compose 配置与 Provider 文件。确保容器的运行用户能读取该文件。
 2. 从发行版目录运行以下命令，将路径改为自己的配置文件。升级已有安装时沿用原来的 Compose 项目名和数据卷。
@@ -125,23 +125,28 @@ Antigravity 默认会询问需要批准的工具操作。在会话设置中选�
 | ZCode | 使用 `docker-compose.zcode.yml`，挂载私有 Provider JSON。 | 用宿主机的 Provider 配置运行 `zcode app-server --stdio`，在配置档中填写对应的 `providerId` 和 `model`。 |
 | Antigravity | 使用 `docker-compose.antigravity.yml`，在独立账户目录中用 `agy` 完成 Google 登录。 | 使用 Google 登录时的 `HOME` 运行 `agy acp`。 |
 | Claude Code | 使用 `docker-compose.claude-code.yml`，提供原版 CLI、ACP 适配器和私有账户目录，在该目录下运行 `claude auth login`。 | 以已登录的 Linux 用户启动 ACP 适配器，`CLAUDE_CODE_EXECUTABLE` 指向原版 CLI，沿用既有的账户目录。 |
+| MiniMax Code | 镜像预装 CLI，使用 `docker-compose.minimax-code.yml` 启用，并使用独立账号目录。 | 以已登录用户通过私有 Unix socket 桥接 `mcode acp`。 |
 
-宿主机模式下，除 Codex 使用原生 socket 外，其他四种引擎用 `src/server/harness/host-cli.ts` 提供私有 Unix socket。`PANDA_FORCE_HOST_HARNESS_PROFILES` 是 JSON 数组，每条配置包括唯一的 `id`、显示用的 `name`、引擎 `kind` 和绝对 `socketPath`。`kind` 支持 `codex`、`grok-build`、`zcode`、`antigravity` 和 `claude-code`。用 `deploy/harness/docker-compose.host.yml` 只读挂载 socket 目录，并让宿主机与容器使用相同的工作区绝对路径。登录状态保存在原生 CLI 的宿主机环境里。请确保 PandaForce 的运行用户能连接该 socket。完整命令和配置示例在源码目录的 `deploy/harness/README.md` 中。
+宿主机模式下，除 Codex 使用原生 socket 外，其他引擎用 `src/server/harness/host-cli.ts` 提供私有 Unix socket。`PANDA_FORCE_HOST_HARNESS_PROFILES` 是 JSON 数组，每条配置包括唯一的 `id`、显示用的 `name`、引擎 `kind` 和绝对 `socketPath`。`kind` 支持 `codex`、`grok-build`、`zcode`、`antigravity`、`claude-code` 和 `minimax-code`。用 `deploy/harness/docker-compose.host.yml` 只读挂载 socket 目录，并让宿主机与容器使用相同的工作区绝对路径。登录状态保存在原生 CLI 的宿主机环境里。请确保 PandaForce 的运行用户能连接该 socket。完整命令和配置示例在源码目录的 `deploy/harness/README.md` 中。
 
 打开 **设置 → Harness Runtime**，添加配置档，先点**检查连接**，再到会话里选择对应实例。命名宿主机配置供管理员会话使用。宿主机 Antigravity 通过提示完成工具审批。收到登录提示时，在对应环境用原生 CLI 完成登录，再重试连接。
 
 Claude Code 的权限菜单显示手动审批、自动接受编辑、规划、Auto、拒绝未批准的操作和完全访问。运行实例只会启用原生接口提供的模式。完全访问对应 `bypassPermissions`，保存前需要确认。以 root 身份在沙箱外运行的 Claude 桥接不会开放此模式。推理滑杆会按选中的模型显示实际可用档位。切换运行实例时，PandaForce 保留可见历史，并为不同实例保留各自的原生会话绑定。
 
+## MiniMax Code
+
+通过 [MiniMax Code Compose 配置](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code) 启用镜像内的 `mcode`。中国大陆账号使用 `mcode login --region cn --no-browser`，国际站账号使用 `mcode login --region global --no-browser`。在浏览器打开 CLI 给出的地址完成授权。账号目录单独保存在持久卷。M4 支持模型默认档及五个显式推理档位 `low`、`medium`、`high`、`xhigh`、`max`。工具调用默认需人工确认。若在权限设置中启用完全访问，请在会话内选择并确认。
+
 ## 源码开发
 
-需要定制应用的开发者请参阅[容器构建指南](building.md#development-container)，其中包含 Grok 叠加配置。本文的安装与账户命令使用已发布的 `hiforceai/panda-force:0.2.11` 镜像。
+需要定制应用的开发者请参阅[容器构建指南](building.md#development-container)，其中包含 Grok 叠加配置。本文的安装与账户命令使用已发布的 `hiforceai/panda-force:0.2.12` 镜像。
 
 ## 可选的创作执行器
 
 需要配置创作执行器时，启动媒体、Harness 进程和终端工作服务。使用以下 Compose 扩展，并沿用已有安装的项目名称和数据卷。
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.11
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.12
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

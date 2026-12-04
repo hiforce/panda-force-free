@@ -1,0 +1,5 @@
+services:
+  panda-force:
+    environment:
+      PANDA_FORCE_MINIMAX_CODE_HARNESS_PROFILES: >-
+        [{"id":"minimax-code","name":"MiniMax Code","accountHome":"/var/lib/panda-force/minimax-account","deployment":"container"}]

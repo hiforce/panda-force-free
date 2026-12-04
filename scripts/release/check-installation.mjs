@@ -88,6 +88,15 @@ export function checkInstallation(root = process.cwd()) {
   for (const [argument, key] of [["BUILD_BASE", "buildBase"], ["RUNTIME_BASE", "runtimeBase"]])
     require(text("scripts/build/Dockerfile.antigravity-bases").split("\n").includes(`ARG ${argument}=${bases[key]}`),
       "Optional Antigravity base must match the public parent");
+  const minimax = parse(text("deploy/harness/docker-compose.minimax-code.yml")).services["panda-force"];
+  const [minimaxProfile] = JSON.parse(minimax.environment.PANDA_FORCE_MINIMAX_CODE_HARNESS_PROFILES);
+  const minimaxLock = "scripts/build/minimax-tools/package-lock.json";
+  require(!minimax.image && minimaxProfile.deployment === "container" &&
+    minimaxProfile.accountHome.startsWith(compose.services["panda-force"].environment.PANDA_FORCE_HOME + "/"),
+    "MiniMax Code must inherit the application image and keep its account under persistent state");
+  require(json(minimaxLock).packages["node_modules/@minimax-ai/code"].version === bases.engineVersions.minimaxCode &&
+    createHash("sha256").update(text(minimaxLock)).digest("hex") === bases.minimaxLockSha256,
+    "MiniMax Code lock differs from base metadata");
   const zcodeLock = json("scripts/build/zcode-runtime.lock.json");
   require(zcodeLock.cliVersion === bases.engineVersions.zcode &&
     createHash("sha256").update(text("scripts/build/zcode-runtime.lock.json")).digest("hex") ===

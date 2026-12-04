@@ -10,9 +10,9 @@ PandaForce 0.2.3 源码将可复用工具环境与应用代码分开。基础镜
 
 | 层                            | 内容                                                                            | 目的及获取方式                                                                                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 默认 Rocky 创作构建基础镜像   | Rocky Linux 9、三种 Harness CLI、原生编译工具、锁定的应用开发依赖和下表创作工具 | 已公开的 `hiforceai/panda-force-build-base:rocky9-creative-0.1.10`，源码 Dockerfile 与 Compose 构建叠加文件按不可变摘要选择。           |
-| 默认 Rocky 创作运行基础镜像   | Rocky Linux 9、三种 Harness CLI、应用生产依赖和相同创作工具                     | 已公开的 `hiforceai/panda-force-runtime-base:rocky9-creative-0.1.10`，使用自己的配套不可变摘要；任务直接使用预装工具。                  |
-| 应用镜像                      | 选定运行环境、应用源码、编译后的前端、CLI 和启动命令                            | 可直接运行的 `hiforceai/panda-force:0.2.11`，普通用户安装时拉取此镜像。                                                                                 |
+| 默认 Rocky 创作构建基础镜像   | Rocky Linux 9、四种 Harness CLI、原生编译工具、锁定的应用开发依赖和下表创作工具 | 已公开的 `hiforceai/panda-force-build-base:rocky9-creative-minimax-0.8.2-20261204`，源码 Dockerfile 与 Compose 构建叠加文件按不可变摘要选择。           |
+| 默认 Rocky 创作运行基础镜像   | Rocky Linux 9、四种 Harness CLI、应用生产依赖和相同创作工具                     | 已公开的 `hiforceai/panda-force-runtime-base:rocky9-creative-minimax-0.8.2-20261204`，使用自己的配套不可变摘要；任务直接使用预装工具。                  |
+| 应用镜像                      | 选定运行环境、应用源码、编译后的前端、CLI 和启动命令                            | 可直接运行的 `hiforceai/panda-force:0.2.12`，普通用户安装时拉取此镜像。                                                                                 |
 | 旧版 Debian 构建/运行基础镜像 | 原有锁定应用依赖、Harness 引擎、FFmpeg 与 Noto CJK 字体                         | `engines-20261120-b3302dd60ade` 配套镜像保留，供明确选用的兼容旧环境或已审核的 Debian Harness seed 使用；它不是 0.2.3 默认环境，也不包含完整创作工具。 |
 
 </div>
@@ -30,7 +30,7 @@ PandaForce 0.2.3 源码将可复用工具环境与应用代码分开。基础镜
 | 能力         | 预装内容                                                                                                                                        | 解决的问题                                                               |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | 通用环境     | Node.js、Bun、Python 3.11 独立虚拟环境、Git、OpenSSH 客户端、curl、ZIP 工具和 fontconfig                                                        | 执行脚本、查找工具、读取已授权资源和处理压缩包。                         |
-| Harness 引擎 | Codex CLI 与 Grok Build                                                                                                                         | 通过选定运行实例启动原生引擎会话；登录凭据和可变账户目录保存在镜像之外。 |
+| Harness 引擎 | Codex CLI、Grok Build、ZCode CLI、MiniMax Code CLI                                                                                                                         | 通过选定运行实例启动原生引擎会话；登录凭据和可变账户目录保存在镜像之外。 |
 | 幻灯片       | PptxGenJS、python-pptx、LibreOffice Impress、Poppler 的 pdfinfo/pdftotext/pdftoppm、pdf2image                                                   | 创建可编辑 PPTX，转换 PDF，检查页数与文字，生成预览。                    |
 | 图像         | Sharp、Pillow                                                                                                                                   | 缩放、合成、格式转换、图像检查与字体文字渲染。                           |
 | 研究         | Tesseract 英文/简中/繁中 OCR、PyMuPDF、pypdf、MarkItDown Office/PDF 读取器、httpx、Beautiful Soup、lxml、trafilatura、NumPy、pandas、Matplotlib | 读取材料、提取文字、分析表格并生成图表。                                 |
@@ -41,7 +41,7 @@ PandaForce 0.2.3 源码将可复用工具环境与应用代码分开。基础镜
 
 </div>
 
-已验证构建的实际版本包括 Rocky Linux **9.9**、Node.js **22.23.4**、Python **3.11.13**、LibreOffice **26.8.3.1**、FFmpeg **7.1.5**、Codex CLI **0.171.0**、Grok Build **1.0.89**、ZCode CLI **0.17.1** 和 PptxGenJS **4.0.1**。这些版本描述该次已验证构建；每次重建以安装后的 RPM 清单和 `panda-tools inventory` 为准，系统软件源更新可能改变 RPM 版本。
+已验证构建的实际版本包括 Rocky Linux **9.9**、Node.js **22.23.4**、Python **3.11.13**、LibreOffice **26.8.3.1**、FFmpeg **7.1.5**、Codex CLI **0.171.0**、Grok Build **1.0.89**、ZCode CLI **0.17.1**、MiniMax Code CLI **0.8.2** 和 PptxGenJS **4.0.1**。这些版本描述该次已验证构建；每次重建以安装后的 RPM 清单和 `panda-tools inventory` 为准，系统软件源更新可能改变 RPM 版本。
 
 配方从审核后的 seed 复制可移植的 Node/Bun/Harness 二进制和字体数据，再安装 Rocky RPM，并在 Rocky 上重新编译应用原生模块。系统依赖来自 Rocky/EPEL/CRB，视频编码使用校验过摘要的 RPM Fusion free 仓库安装包，LibreOffice 使用校验过摘要的官方 RPM 归档。Debian 原生 `node_modules` 不会复制到 Rocky。
 
@@ -117,3 +117,5 @@ Node 创作工具位于 `/opt/panda-creative/node/node_modules`，Python 虚拟�
 5. 向选定仓库发布新的不可变配套镜像，更新应用选择参数，逐个发布应用。凭据与旧版回退镜像单独保留。
 
 这是可维护的手动流程。应用启动和创作任务不会自动升级工具，源码也没有安装月度后台调度。可选的旧版 Debian 基础镜像配方见[源码构建](building.md)，可选静态资源分发见[CDN 构建](cdn-build.md)。
+
+发行版基础镜像通过 `scripts/build/Dockerfile.minimax-bases` 和 `scripts/build/minimax-tools/` 的锁定清单加入 MiniMax Code。Linux SQLite 绑定使用已校验的 Node 头文件和锁定源码编译。

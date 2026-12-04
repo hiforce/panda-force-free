@@ -3,18 +3,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.3"><img src="./panda-docs/static/img/readme-release-v0.2.3.svg" width="105" height="20" alt="Release v0.2.3" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.12"><img src="https://img.shields.io/badge/Release-v0.2.12-2496ED" width="105" height="20" alt="Release v0.2.12" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT license" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="Languages: TypeScript and JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub image for Linux amd64" /></a>
   <a href="./panda-docs/docs/harness-runtimes.md"><img src="https://img.shields.io/badge/Protocols-ACP%20%2B%20JSON--RPC-6E56CF" alt="Runtime protocols: ACP and JSON-RPC" /></a>
 </p>
 
-PandaForce is an open-source, self-hosted web workspace for **Codex**, **ZCode**, **Grok Build**, **[Google Antigravity CLI](./panda-docs/docs/harness-runtimes.md#antigravity-cli)**, and **[Claude Code](./panda-docs/docs/harness-runtimes.md#choose-host-or-container-mode)**. Open a project, choose a runtime and model, and work with your coding agent in the browser. Follow tool activity, review approvals, and resume earlier sessions. To enable Antigravity in Docker, follow the guide to build the optional image and sign in with Google. Claude Code uses an operator-installed CLI and ACP adapter.
+PandaForce is an open-source, self-hosted web workspace for **Codex**, **ZCode**, **Grok Build**, **[Google Antigravity CLI](./panda-docs/docs/harness-runtimes.md#antigravity-cli)**, **[Claude Code](./panda-docs/docs/harness-runtimes.md#choose-host-or-container-mode)**, and **[MiniMax Code](./panda-docs/docs/harness-runtimes.md#minimax-code)**. Open a project, choose a runtime and model, and work with your coding agent in the browser. Follow tool activity, review approvals, and resume earlier sessions. To enable Antigravity in Docker, follow the guide to build the optional image and sign in with Google. Claude Code uses an operator-installed CLI and ACP adapter.
 
 **Works in desktop and mobile browsers.** Use HTTPS and sign in to your own instance to pick up your work wherever you have a connection.
 
-[Install with Docker Compose](#install-0211) · [Panda CLI](#panda-cli) · [Set up Harness runtimes](./panda-docs/docs/harness-runtimes.md) · [Secure remote access](./panda-docs/docs/security.md) · [简体中文](./README-zh.md)
+[Install with Docker Compose](#install-0212) · [Panda CLI](#panda-cli) · [Set up Harness runtimes](./panda-docs/docs/harness-runtimes.md) · [Secure remote access](./panda-docs/docs/security.md) · [简体中文](./README-zh.md)
 
 ![PandaForce desktop conversation demo showing a request to add search to Trail Notes, the test command, and the Codex reply.](./panda-docs/static/img/conversation-en.webp)
 
@@ -29,11 +29,13 @@ _Simulated conversation captured in the real interface. The project, messages, a
 
 You can also [create illustrations, slides, web pages, and documents with skills](#create-something-fun) and [hand repeatable tasks off to Bots through the API](#meet-your-bot).
 
-> **PandaForce 0.2.11** includes Panda CLI 1.7.2, with scoped commands for projects, documents, skills, creations, assistants, sessions and publishing. [Install the release image →](#install-0211) · [Release notes →](./panda-docs/docs/releases.md#0211) · [CLI guide →](./panda-docs/docs/panda-cli.md)
+> **PandaForce 0.2.12** includes [MiniMax Code CLI 0.8.2](./panda-docs/docs/harness-runtimes.md#minimax-code) and fixes M4 reasoning in conversations. [Install the release image](#install-0212) · [Release notes](./panda-docs/docs/releases.md#0212)
+
+> **PandaForce 0.2.11** includes Panda CLI 1.7.2, with scoped commands for projects, documents, skills, creations, assistants, sessions and publishing. [Install the release image →](#install-0212) · [Release notes →](./panda-docs/docs/releases.md#0211) · [CLI guide →](./panda-docs/docs/panda-cli.md)
 >
 > New creations default to documents. On mobile, the media executor uses its own icon, and sending is disabled until a required executor is available.
 
-> **PandaForce 0.2.7** lets you send a follow-up while Codex is still working and resume eligible project chats on your shared Codex connection. Older Codex CLI conversations still open in the browser and each send shows once. This version includes geographic filters and grouping in the project memory atlas, memory recall before web lookup, configurable creation executors, and browsable storage connections. [Install the release image →](#install-0211) · [Release notes →](./panda-docs/docs/releases.md#027) · [Harness setup →](./panda-docs/docs/harness-runtimes.md)
+> **PandaForce 0.2.7** lets you send a follow-up while Codex is still working and resume eligible project chats on your shared Codex connection. Older Codex CLI conversations still open in the browser and each send shows once. This version includes geographic filters and grouping in the project memory atlas, memory recall before web lookup, configurable creation executors, and browsable storage connections. [Install the release image →](#install-0212) · [Release notes →](./panda-docs/docs/releases.md#027) · [Harness setup →](./panda-docs/docs/harness-runtimes.md)
 
 ## Project memory
 
@@ -185,13 +187,13 @@ PandaForce also includes streaming AI conversations and coding, a terminal for a
 
 ## Multiple Harness Runtimes
 
-The 0.2.11 image contains **Codex CLI 0.171.0**, **Grok Build 1.0.89**, and **ZCode CLI 0.17.1**. In conversations, assistants/Bots and supported creation settings, choose **Harness Runtime → model → reasoning level**. Finish the current turn before switching a conversation; selected context is handed over and files remain in the workspace. See the [multi-runtime guide](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes) for account isolation and the optional Antigravity setup.
+The 0.2.12 image contains **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, and **MiniMax Code CLI 0.8.2**. In conversations, assistants/Bots and supported creation settings, choose **Harness Runtime → model → reasoning level**. Finish the current turn before switching a conversation; selected context is handed over and files remain in the workspace. See the [multi-runtime guide](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes) for account isolation and the optional Antigravity setup.
 
 Codex starts through the application's app-server connection. Grok uses on-demand ACP processes; its optional account service handles native credential renewal. No host Grok/tmux session is required. Provider logins remain separate from the PandaForce administrator. [Container roles, login, persistence and recovery →](./panda-docs/docs/harness-runtimes.md)
 
-## Install 0.2.11
+## Install 0.2.12
 
-Clone the **`main` branch** for the installation configuration and run **`hiforceai/panda-force:0.2.11`** for **Linux amd64**. The image uses **Rocky Linux 9** and includes all three Harness CLIs, Bun, Node.js, Python, Office, PDF/OCR, fonts, image/research/writing libraries, Chromium and FFmpeg. The host needs Git and Docker with Compose. [Base image contents and purpose →](./panda-docs/docs/base-images.md)
+Clone the **`main` branch** for the installation configuration and run **`hiforceai/panda-force:0.2.12`** for **Linux amd64**. The image uses **Rocky Linux 9** and includes all four Harness CLIs, Bun, Node.js, Python, Office, PDF/OCR, fonts, image/research/writing libraries, Chromium and FFmpeg. The host needs Git and Docker with Compose. [Base image contents and purpose →](./panda-docs/docs/base-images.md)
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -219,7 +221,11 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
   run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-Open **Settings → Harness Runtimes**, check Grok Build, and select its model/effort. The explicit **hi** test sends a real small request using your model account. The application and Grok helper services use the same 0.2.11 image by default. [Detailed setup and account volumes →](./panda-docs/docs/harness-runtimes.md)
+Open **Settings → Harness Runtimes**, check Grok Build, and select its model/effort. The explicit **hi** test sends a real small request using your model account. The application and Grok helper services use the same 0.2.12 image by default. [Detailed setup and account volumes →](./panda-docs/docs/harness-runtimes.md)
+
+**MiniMax Code account**
+
+The image already includes `mcode` and `mcode-tools`. [Enable the Compose overlay and authorize your account](./panda-docs/docs/harness-runtimes.md#minimax-code) before selecting MiniMax Code in a conversation.
 
 **ZCode conversation runtime (experimental)**
 

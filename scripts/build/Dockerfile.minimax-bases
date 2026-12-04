@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:fdfc05069b26233b28c68a73ba1ea2a7a07dd29b7f9f20b8700d1db144f282b6
+ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:c8e0c1a4dc8dc3d10c81e5cfed5113a4e6b2c49bbb4a1b15a969c6355da15bfc
+
+FROM ${BUILD_BASE} AS minimax-tools
+USER root
+WORKDIR /opt/panda-minimax-code
+COPY scripts/build/minimax-tools/package.json scripts/build/minimax-tools/package-lock.json ./
+COPY LICENSES/minimax-code-MIT.txt ./LICENSE
+RUN test "$(uname -m)" = x86_64 && test "$(node --version)" = v22.23.4 \
+    && npm ci --include=optional --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ \
+    && curl --fail --silent --show-error --location --max-time 120 \
+      https://nodejs.org/dist/v22.23.4/node-v22.23.4-headers.tar.gz -o /tmp/minimax-node-headers.tgz \
+    && echo 'dc4028dc105e27e5295119dd9da076fca71d5216113e097813f0fb30f59241a5  /tmp/minimax-node-headers.tgz' | sha256sum --check \
+    && mkdir /tmp/minimax-node-headers \
+    && tar -xzf /tmp/minimax-node-headers.tgz -C /tmp/minimax-node-headers --strip-components=1
+# Compile the pinned SQLite binding on Rocky without native binary downloads or npm lifecycle hooks.
+RUN --network=none cd node_modules/better-sqlite3 \
+    && node "$(npm root -g)/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild --nodedir=/tmp/minimax-node-headers --jobs=2 \
+    && install -m 0755 build/Release/better_sqlite3.node /tmp/minimax-sqlite.node \
+    && rm -rf build \
+    && install -D -m 0755 /tmp/minimax-sqlite.node build/Release/better_sqlite3.node \
+    && cd /opt/panda-minimax-code \
+    && node node_modules/@minimax-ai/code/verify-native-install.mjs \
+    && test "$(node_modules/.bin/mcode --version)" = "$(node -p 'require("./package.json").dependencies["@minimax-ai/code"]')"
+
+FROM ${BUILD_BASE} AS build-base
+USER root
+COPY --link --from=minimax-tools /opt/panda-minimax-code /opt/panda-minimax-code
+RUN ln -s /opt/panda-minimax-code/node_modules/.bin/mcode /usr/local/bin/mcode \
+    && ln -s /opt/panda-minimax-code/node_modules/.bin/mcode-tools /usr/local/bin/mcode-tools
+
+FROM ${RUNTIME_BASE} AS runtime-base
+USER root
+COPY --link --from=minimax-tools /opt/panda-minimax-code /opt/panda-minimax-code
+RUN ln -s /opt/panda-minimax-code/node_modules/.bin/mcode /usr/local/bin/mcode \
+    && ln -s /opt/panda-minimax-code/node_modules/.bin/mcode-tools /usr/local/bin/mcode-tools \
+    && node /opt/panda-minimax-code/node_modules/@minimax-ai/code/verify-native-install.mjs

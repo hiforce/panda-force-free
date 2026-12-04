@@ -46,6 +46,16 @@ if (
     createHash("sha256").update(readFileSync("scripts/build/claude-tools/runtime.lock.json")).digest("hex")
 )
   throw new Error("Build base Claude runtime differs from the reviewed lock.");
+const minimaxLock = "/opt/panda-minimax-code/package-lock.json";
+const minimaxRuntimeLockSha256 = existsSync(minimaxLock)
+  ? createHash("sha256").update(readFileSync(minimaxLock)).digest("hex")
+  : undefined;
+if (
+  minimaxRuntimeLockSha256 &&
+  minimaxRuntimeLockSha256 !==
+    createHash("sha256").update(readFileSync("scripts/build/minimax-tools/package-lock.json")).digest("hex")
+)
+  throw new Error("Build base MiniMax Code runtime differs from the reviewed lock.");
 if (!["none", "full", "brand", "cdn"].includes(profile)) throw new Error("Unknown verification profile: " + profile);
 rmSync(".build-info", { recursive: true, force: true });
 const source = sourceIdentity();
@@ -74,6 +84,7 @@ writeFileSync(
         runtimeBase: process.env.PANDA_FORCE_RUNTIME_BASE || expected.runtimeBase,
         ...(creativeToolchain ? { creativeToolchain } : {}),
         ...(claudeRuntimeLockSha256 ? { claudeRuntimeLockSha256 } : {}),
+        ...(minimaxRuntimeLockSha256 ? { minimaxRuntimeLockSha256 } : {}),
       },
       verification:
         profile === "none"

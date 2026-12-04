@@ -135,3 +135,7 @@ Claude Code support uses the operator's original [Claude Code CLI](https://githu
 ## Executor provider icons
 
 The executor brand icons include artwork from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/05260484d9f4de68f90cc87a634ae68fa4043efd), copyright (c) 2023 LobeHub, under the MIT license. The full notice is retained in [LICENSES/lobe-icons-MIT.txt](./LICENSES/lobe-icons-MIT.txt).
+
+## MiniMax Code
+
+The Rocky build and runtime images include the official [MiniMax Code npm package](https://www.npmjs.com/package/@minimax-ai/code) (MIT). The package and native dependency versions and registry integrity hashes are recorded in `scripts/build/minimax-tools/package-lock.json`. The MiniMax Code [MIT notice](./LICENSES/minimax-code-MIT.txt), upstream third-party notices and installed dependency notices are retained under `/opt/panda-minimax-code`. The package includes an unmodified Cua driver from [trycua/cua](https://github.com/trycua/cua); the driver distributes its MIT and MPL 2.0 notices with the npm package. MiniMax account credentials are managed by the operator at runtime.

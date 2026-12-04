@@ -16,7 +16,7 @@ For a dedicated account, complete the official one-time device login through the
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-The `grok-auth` service owns the account directory. The application mounts only a named socket volume; this works with Docker Desktop as well as Linux and does not require a host daemon or Kubernetes. Private registries and explicit pull policies remain available through the normal image and pull-policy overrides. The application and both account helpers default to `hiforceai/panda-force:0.2.11`. For a local build or private registry, set `PANDA_FORCE_IMAGE` explicitly so all three services use the same selected image. When building locally, include `docker-compose.build.yml` and build `panda-force` before starting the overlay.
+The `grok-auth` service owns the account directory. The application mounts only a named socket volume; this works with Docker Desktop as well as Linux and does not require a host daemon or Kubernetes. Private registries and explicit pull policies remain available through the normal image and pull-policy overrides. The application and both account helpers default to `hiforceai/panda-force:0.2.12`. For a local build or private registry, set `PANDA_FORCE_IMAGE` explicitly so all three services use the same selected image. When building locally, include `docker-compose.build.yml` and build `panda-force` before starting the overlay.
 
 Before model discovery, connection tests and chat dispatch, the account service rereads the account file. Within five minutes of expiry it runs the installed native CLI's `models` command in an empty temporary directory, with stdin closed, automatic updates disabled and a private leader socket. This exercises native authentication without sending a model prompt. Concurrent refreshes coalesce; an account-side file lock serializes native refresh workers. The native CLI owns OAuth, its own interaction with other native CLI processes, and persistence of rotated credentials. The integration does not implement a separate OAuth client or overwrite the native account file.
 
@@ -156,6 +156,54 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.claude-cod
 ```
 
 Keep any other active Compose overlays in both commands. After starting PandaForce, open **Settings → Harness Runtimes**. Add the **Claude Code** profile if this is an existing instance, then check its connection. Choose it in a new or existing conversation. If the connection asks for sign-in again, repeat the native CLI login and retry the connection check.
+
+## MiniMax Code
+
+### Docker Compose
+
+The public Linux amd64 image includes MiniMax Code CLI. Add the Compose overlay to use the bundled CLI. It stores the native account separately under the persistent PandaForce state volume.
+
+```sh
+docker compose -f docker-compose.yml -f deploy/harness/docker-compose.minimax-code.yml up -d
+docker compose -f docker-compose.yml -f deploy/harness/docker-compose.minimax-code.yml \
+  exec -e MINIMAX_DATA_DIR=/var/lib/panda-force/minimax-account panda-force sh -ec '
+    umask 077
+    mkdir -p "$MINIMAX_DATA_DIR"
+    exec mcode login --region cn --no-browser
+  '
+```
+
+Open the link printed by the CLI and authorize your account. For an international account, use `--region global`. In **Settings → Harness Runtimes**, add **MiniMax Code** and check its connection. Select it in an administrator conversation. The M4 picker supports the model default and the five explicit levels `low`, `medium`, `high`, `xhigh`, and `max`. Keep using the same Compose overlays and state volume when restarting or upgrading.
+
+### Host CLI or custom container builds
+
+Install the official [MiniMax Code CLI](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/installation.md) for the account that will serve the ACP process. Create a dedicated account directory owned by that account with mode `0700`. Use the same directory for sign-in and for the process serving PandaForce.
+
+```sh
+export MINIMAX_DATA_DIR=/absolute/path/to/private/minimax-account
+install -d -m 0700 "$MINIMAX_DATA_DIR"
+mcode login --region cn --no-browser
+```
+
+Open the printed device authorization link to sign in. For an international account, use `--region global`. Keep the account directory on persistent storage.
+
+On Linux, use the existing private Unix socket bridge. Run the bridge as the signed-in user and give PandaForce access to the socket directory. Use the same absolute project paths in the two environments.
+
+```sh
+bun src/server/harness/host-cli.ts /run/panda-host-harness/minimax.sock -- /usr/local/bin/mcode acp
+```
+
+Add the MiniMax entry to the existing `PANDA_FORCE_HOST_HARNESS_PROFILES` array. Use the socket path that PandaForce sees.
+
+```json
+{"id":"minimax-code","name":"MiniMax Code","kind":"minimax-code","socketPath":"/run/panda-host-harness/minimax.sock"}
+```
+
+For a local or container-installed CLI, set `PANDA_FORCE_MINIMAX_CODE_HARNESS_PROFILES` to an array of profiles with `id`, `name`, an absolute `accountHome`, optional absolute `command` (default `/usr/local/bin/mcode`), and optional `deployment` (`local` or `container`). With a separate Harness process worker, use an image with the same CLI, mount the account in the worker, and add the command to the worker's existing `PANDA_FORCE_HARNESS_PROCESS_COMMANDS` list.
+
+In **Settings → Harness Runtimes**, add the MiniMax Code profile and select **Check connection**. Choose it in an administrator conversation. The model picker shows the native thinking levels for each model.
+
+New conversations start with manual tool approval. If MiniMax Code offers Full access, administrators can enable it in permissions settings, then select and confirm it for the conversation. PandaForce applies the selected mode when it opens or resumes the native session.
 
 ## Host and container modes
 
