@@ -12,14 +12,14 @@ PandaForce 0.2.3 源码将可复用工具环境与应用代码分开。基础镜
 | ----------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 默认 Rocky 创作构建基础镜像   | Rocky Linux 9、五种 Harness CLI、原生编译工具、锁定的应用开发依赖和下表创作工具 | 已公开的 `hiforceai/panda-force-build-base:rocky9-creative-qwen-0.29.6-20261208`，源码 Dockerfile 与 Compose 构建叠加文件按不可变摘要选择。           |
 | 默认 Rocky 创作运行基础镜像   | Rocky Linux 9、五种 Harness CLI、应用生产依赖和相同创作工具                     | 已公开的 `hiforceai/panda-force-runtime-base:rocky9-creative-qwen-0.29.6-20261208`，使用自己的配套不可变摘要；任务直接使用预装工具。                  |
-| 应用镜像                      | 选定运行环境、应用源码、编译后的前端、CLI 和启动命令                            | 可直接运行的 `hiforceai/panda-force:0.2.13`，普通用户安装时拉取此镜像。                                                                                 |
+| 应用镜像                      | 选定运行环境、应用源码、编译后的前端、CLI 和启动命令                            | 可直接运行的 `hiforceai/panda-force:0.2.14`，普通用户安装时拉取此镜像。                                                                                 |
 | 旧版 Debian 构建/运行基础镜像 | 原有锁定应用依赖、Harness 引擎、FFmpeg 与 Noto CJK 字体                         | `engines-20261120-b3302dd60ade` 配套镜像保留，供明确选用的兼容旧环境或已审核的 Debian Harness seed 使用；它不是 0.2.3 默认环境，也不包含完整创作工具。 |
 
 </div>
 
 公开的构建和运行基础镜像都在 `/opt/panda-claude-setup` 提供 Claude Code 安装脚本和固定版本的依赖锁。可按需运行安装脚本，也可接入宿主机已安装的 CLI。参见 [Harness 配置指南](harness-runtimes.md#选择宿主机模式或容器模式)。
 
-稳定版 0.2.13 应用镜像和默认配套的两种 Rocky 创作基础镜像均已公开，平台为 **Linux amd64**。使用配套的 `v0.2.13` 源码和安装文件。Dockerfile、Compose 与 `scripts/build/base-images.json` 固定实际公开的构建/运行摘要，两种用途分别引用各自镜像；安装清单与审核过的创作输入一致。[Codex 与 Grok 容器配置](harness-runtimes.md)说明账户服务和登录。
+稳定版 0.2.14 应用镜像和默认配套的两种 Rocky 创作基础镜像均已公开，平台为 **Linux amd64**。使用配套的 `v0.2.14` 源码和安装文件。Dockerfile、Compose 与 `scripts/build/base-images.json` 固定实际公开的构建/运行摘要，两种用途分别引用各自镜像；安装清单与审核过的创作输入一致。[Codex 与 Grok 容器配置](harness-runtimes.md)说明账户服务和登录。
 
 容器用户空间独立于宿主机发行版。Rocky 宿主机可以运行两种配套环境；需要 Rocky 用户空间和完整创作工具时选择 Rocky 配方。当前配方面向 **Linux amd64**。
 

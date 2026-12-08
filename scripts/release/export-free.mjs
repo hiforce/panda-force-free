@@ -20,11 +20,15 @@ export function isPublicSourcePath(path) {
   if (
     /^(?:docs\/|scripts\/internal\/|tests\/ops\/)/.test(path) ||
     path === "tests/unit/nj-build-dependencies.test.ts" ||
+    /^(?:deploy\/panda-force\/|scripts\/build\/spark-cdn-)/.test(path) ||
+    path === "tests/unit/spark-cdn-build.test.ts" ||
     /(?:^|[/.])private(?:[/.]|$)/i.test(path)
   )
     return false;
   return (
-    /^(?:src|tests|patches|scripts|panda-docs|release\/community|public|LICENSES|deploy|examples)\//.test(path) ||
+    /^(?:src|plugins|tests|patches|scripts|panda-docs|release\/community|public|LICENSES|deploy|examples)\//.test(
+      path,
+    ) ||
     /^(?:package\.json|bun\.lock|eslint\.config\.mjs|prettier\.config\.mjs|tsconfig(?:\.(?:strict|contracts|tooling))?\.json|docker-compose(?:\.[a-z-]+)*\.yml)$/.test(
       path,
     )

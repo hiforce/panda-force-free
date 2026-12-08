@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "category": "connector",
+  "typeId": "git-repository",
+  "revision": 4,
+  "adapterId": "git-repository",
+  "order": 0,
+  "data": {
+    "title": {
+      "en": "Git repository",
+      "zh-CN": "Git 仓库",
+      "zh-HK": "Git 儲存庫",
+      "zh-TW": "Git 存放庫"
+    },
+    "description": {
+      "en": "Connect a specific Git repository using a repository-scoped credential and verified SSH host identity.",
+      "zh-CN": "使用仓库级凭证和已验证的 SSH 主机身份连接指定 Git 仓库。",
+      "zh-HK": "使用儲存庫專用憑證及已驗證的 SSH 主機身份連接指定 Git 儲存庫。",
+      "zh-TW": "使用存放庫專用憑證及已驗證的 SSH 主機身分連線至指定 Git 存放庫。"
+    },
+    "fields": [
+      {
+        "id": "repository",
+        "label": {
+          "en": "Repository URL",
+          "zh-CN": "仓库地址",
+          "zh-HK": "儲存庫網址",
+          "zh-TW": "存放庫網址"
+        },
+        "kind": "text",
+        "group": "settings",
+        "required": true
+      },
+      {
+        "id": "method",
+        "label": {
+          "en": "Authentication",
+          "zh-CN": "认证方式",
+          "zh-HK": "驗證方式",
+          "zh-TW": "驗證方式"
+        },
+        "kind": "select",
+        "group": "settings",
+        "required": true,
+        "options": [
+          {
+            "value": "ssh",
+            "label": {
+              "en": "SSH key",
+              "zh-CN": "SSH 密钥",
+              "zh-HK": "SSH 密鑰",
+              "zh-TW": "SSH 金鑰"
+            }
+          },
+          {
+            "value": "https",
+            "label": {
+              "en": "HTTPS token",
+              "zh-CN": "HTTPS 令牌",
+              "zh-HK": "HTTPS 權杖",
+              "zh-TW": "HTTPS 權杖"
+            }
+          }
+        ]
+      },
+      {
+        "id": "hostKey",
+        "label": {
+          "en": "SSH host public key",
+          "zh-CN": "SSH 主机公钥",
+          "zh-HK": "SSH 主機公鑰",
+          "zh-TW": "SSH 主機公鑰"
+        },
+        "kind": "multiline",
+        "group": "settings",
+        "required": true,
+        "when": {
+          "field": "method",
+          "equals": "ssh"
+        },
+        "hint": {
+          "en": "Read and review the offered SSH host fingerprint before saving.",
+          "zh-CN": "保存前读取并确认 SSH 主机指纹。",
+          "zh-HK": "儲存前讀取及確認 SSH 主機指紋。",
+          "zh-TW": "儲存前讀取並確認 SSH 主機指紋。"
+        }
+      },
+      {
+        "id": "fingerprint",
+        "label": {
+          "en": "Approved host fingerprint",
+          "zh-CN": "已确认主机指纹",
+          "zh-HK": "已確認主機指紋",
+          "zh-TW": "已確認主機指紋"
+        },
+        "kind": "text",
+        "group": "settings",
+        "required": true,
+        "when": {
+          "field": "method",
+          "equals": "ssh"
+        }
+      },
+      {
+        "id": "username",
+        "label": {
+          "en": "Git username",
+          "zh-CN": "Git 用户名",
+          "zh-HK": "Git 使用者名稱",
+          "zh-TW": "Git 使用者名稱"
+        },
+        "kind": "text",
+        "group": "settings",
+        "required": true,
+        "when": {
+          "field": "method",
+          "equals": "https"
+        }
+      },
+      {
+        "id": "privateKey",
+        "label": {
+          "en": "Repository private key",
+          "zh-CN": "仓库私钥",
+          "zh-HK": "儲存庫私鑰",
+          "zh-TW": "存放庫私鑰"
+        },
+        "kind": "multiline",
+        "group": "credentials",
+        "required": true,
+        "when": {
+          "field": "method",
+          "equals": "ssh"
+        }
+      },
+      {
+        "id": "passphrase",
+        "label": {
+          "en": "Key passphrase (optional)",
+          "zh-CN": "密钥口令（可选）",
+          "zh-HK": "密鑰密碼（選填）",
+          "zh-TW": "金鑰密碼（選填）"
+        },
+        "kind": "password",
+        "group": "credentials",
+        "required": false,
+        "when": {
+          "field": "method",
+          "equals": "ssh"
+        }
+      },
+      {
+        "id": "token",
+        "label": {
+          "en": "Access token",
+          "zh-CN": "访问令牌",
+          "zh-HK": "存取權杖",
+          "zh-TW": "存取權杖"
+        },
+        "kind": "password",
+        "group": "credentials",
+        "required": true,
+        "when": {
+          "field": "method",
+          "equals": "https"
+        }
+      }
+    ],
+    "actions": ["observe-ssh-host-key", "checkout-project-code"]
+  }
+}

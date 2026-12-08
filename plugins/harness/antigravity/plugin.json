@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "antigravity",
+  "revision": 1,
+  "adapterId": "antigravity",
+  "order": 3,
+  "data": {
+    "name": "Antigravity",
+    "protocol": "acp/1",
+    "sources": [
+      "host",
+      "process"
+    ]
+  }
+}

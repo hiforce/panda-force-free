@@ -77,5 +77,7 @@
   "settings": "Conversation settings",
   "settingsSummary": "Conversation settings: {model} · {effort}",
   "executionPermissions": "Execution permissions",
-  "managedPermissions": "Managed by this creation task"
+  "managedPermissions": "Managed by this creation task",
+  "addConnector": "Add connector",
+  "addConnectorHint": "Prepare a project repository"
 }

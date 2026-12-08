@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "installed-cli",
+  "revision": 1,
+  "adapterId": "media-cli",
+  "order": 1000,
+  "data": {
+    "protocol": "panda.media-cli/v1",
+    "registration": "reviewed-manifest"
+  }
+}

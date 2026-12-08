@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "stability-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 4,
+  "data": {
+    "id": "stability-image",
+    "provider": "stability",
+    "version": 1,
+    "name": "Stable Image",
+    "kind": "image",
+    "models": [
+      {
+        "id": "core",
+        "name": "Stable Image Core"
+      },
+      {
+        "id": "ultra",
+        "name": "Stable Image Ultra"
+      },
+      {
+        "id": "sd3.5-large",
+        "name": "Stable Diffusion 3.5 Large"
+      },
+      {
+        "id": "sd3.5-large-turbo",
+        "name": "Stable Diffusion 3.5 Large Turbo"
+      },
+      {
+        "id": "sd3.5-medium",
+        "name": "Stable Diffusion 3.5 Medium"
+      },
+      {
+        "id": "sd3.5-flash",
+        "name": "Stable Diffusion 3.5 Flash"
+      }
+    ],
+    "baseUrl": "https://api.stability.ai",
+    "downloadHosts": []
+  }
+}

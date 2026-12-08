@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "grok-build",
+  "revision": 1,
+  "adapterId": "grok-build",
+  "order": 1,
+  "data": {
+    "name": "Grok Build",
+    "protocol": "acp/1",
+    "sources": [
+      "host",
+      "process",
+      "remote"
+    ]
+  }
+}

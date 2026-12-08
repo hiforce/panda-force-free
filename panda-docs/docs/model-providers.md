@@ -4,6 +4,12 @@ title: Model providers
 
 PandaForce 0.2.3 supports Codex and Grok Build through separate Harness Runtimes. [Container setup](harness-runtimes.md) explains runtime selection and Grok login/renewal. This page covers the Codex-compatible provider configuration; configure that CLI before choosing its model in the browser. Website sign-in and model-provider authentication are separate. This guide covers Zhipu GLM, Ollama and DeepSeek. Run `codex --version` in the execution environment to check its CLI version.
 
+
+## Independent runtime model connectors
+
+In 0.2.14, administrators can register a verified provider under **Tools → Connectors**, then select it when creating a compatible named Codex Responses or Qwen Chat Completions runtime. Approved base URLs are set through `PANDA_FORCE_MODEL_CONNECTOR_URLS`; keep API credentials in the connector store, not in repository files. Existing account-backed runtime profiles continue to work. Model reasoning and input capabilities depend on the selected provider and CLI.
+
+
 ## Configuration directory
 
 `CODEX_HOME` is the absolute path to the directory containing Codex configuration, credentials and session state. The standard container uses:
@@ -75,7 +81,7 @@ spec:
     fsGroup: 1000
   containers:
     - name: panda-force
-      image: hiforceai/panda-force:0.2.13
+      image: hiforceai/panda-force:0.2.14
       env:
         - name: CODEX_HOME
           value: /home/codex/.codex

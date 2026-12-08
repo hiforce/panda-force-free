@@ -77,5 +77,7 @@
   "settings": "對話設定",
   "settingsSummary": "對話設定：{model} · {effort}",
   "executionPermissions": "執行權限",
-  "managedPermissions": "權限由創作任務管理"
+  "managedPermissions": "權限由創作任務管理",
+  "addConnector": "新增連接器",
+  "addConnectorHint": "準備專案程式碼存放庫"
 }

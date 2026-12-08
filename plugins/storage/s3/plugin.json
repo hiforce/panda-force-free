@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "category": "storage",
+  "typeId": "s3",
+  "revision": 1,
+  "adapterId": "object-s3",
+  "order": 0,
+  "data": {
+    "label": "storageConnections.s3Compatible",
+    "icon": "database",
+    "scope": "registered",
+    "defaultEndpoint": "https://s3.{region}.amazonaws.com",
+    "allowPathStyle": true
+  }
+}

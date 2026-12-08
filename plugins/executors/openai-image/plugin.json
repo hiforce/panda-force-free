@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "openai-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 0,
+  "data": {
+    "id": "openai-image",
+    "provider": "openai",
+    "version": 1,
+    "name": "GPT Image",
+    "kind": "image",
+    "models": [
+      {
+        "id": "gpt-image-2.5-sunburst",
+        "name": "GPT Image 2.5 Sunburst"
+      },
+      {
+        "id": "gpt-image-2.5-flare",
+        "name": "GPT Image 2.5 Flare"
+      },
+      {
+        "id": "gpt-image-2.6-sunburst",
+        "name": "GPT Image 2.6 Sunburst"
+      },
+      {
+        "id": "gpt-image-2.6-flare",
+        "name": "GPT Image 2.6 Flare"
+      }
+    ],
+    "baseUrl": "https://api.openai.com/v1",
+    "downloadHosts": []
+  }
+}

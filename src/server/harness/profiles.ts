@@ -18,6 +18,10 @@ import { claudeAgent, nativeAcpProfiles } from "./native-acp-profiles.js";
 import { operatorSocketPath, profileEntries, profileIdentity } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
 import { zcodeProfiles, zcodeSelection } from "./zcode-profile.js";
+import type { HarnessModelConnections } from "./model-connections.js";
+import { connectedQwenProfile } from "./connected-qwen-profile.js";
+import { connectedCodexProfile } from "./connected-codex-profile.js";
+import { installedHarnessType } from "../plugins/harness-types.js";
 
 function codexSocketFactory(
   socketPath: string,
@@ -68,6 +72,7 @@ export function harnessProfiles(
   stateRoot: string,
   driver: EngineDriver,
   env: NodeJS.ProcessEnv = process.env,
+  modelConnections?: HarnessModelConnections,
 ): HarnessProfile[] {
   const managedCodex = managedCodexFactory(stateRoot, driver, env);
   const connection = resolveAppServerConnection(env, env.HOME || homedir());
@@ -75,9 +80,10 @@ export function harnessProfiles(
   const profiles: HarnessProfile[] = [
     {
       id: "codex",
-      name: "Codex",
+      name: installedHarnessType("codex").name,
       kind: "codex",
       deployment: "local",
+      connectionSource: sharedSocket ? "host" : "process",
       applicationScopes: ["project-memory"],
       factory: {
         create(runtime, scope) {
@@ -94,6 +100,7 @@ export function harnessProfiles(
       ...profileIdentity(profile),
       kind: "codex",
       deployment: "local",
+      connectionSource: "host",
       conversationOnly: true,
       applicationScopes: ["bots", "creation", "project-memory"],
       applicationEngine: codexSocketApplication(socketPath),
@@ -161,5 +168,19 @@ export function harnessProfiles(
     });
   }
   profiles.push(...grokProfiles(stateRoot, env));
+  if (modelConnections) {
+    const connected = [
+      connectedCodexProfile(stateRoot, modelConnections, env),
+      connectedQwenProfile(stateRoot, modelConnections, env),
+    ];
+    for (const profile of connected) if (profile) profiles.push(profile);
+  }
+  for (const profile of profiles)
+    installedHarnessType(
+      profile.kind,
+      profile.hostSocket
+        ? "host"
+        : (profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process")),
+    );
   return profiles;
 }

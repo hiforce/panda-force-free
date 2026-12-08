@@ -1,8 +1,4 @@
-import {
-  googleStorageCallbackPath,
-  storageProviders,
-  type StorageProvider,
-} from "../../shared/workspace-tools/storage.js";
+import { googleStorageCallbackPath, type StorageProvider } from "../../shared/workspace-tools/storage.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml } from "../../shared/html.js";
 import { codexIcon } from "../core/codex-icons.js";
@@ -13,7 +9,7 @@ import { storageConnectionsApi } from "./storage-api.js";
 import { StorageConnectionError } from "../storage-connections/request.js";
 import { storageProviderLabel } from "../storage-connections/providers.js";
 
-export function openStorageConnectionEditor(t: Translate, onSaved: () => void) {
+export function openStorageConnectionEditor(t: Translate, onSaved: () => void, providers: readonly StorageProvider[]) {
   const dialog = document.createElement("dialog");
   const returnFocus = document.activeElement;
   const msg = (id: MessageId) => messageHtml(id, undefined, t);
@@ -29,7 +25,7 @@ export function openStorageConnectionEditor(t: Translate, onSaved: () => void) {
         <fieldset data-storage-editor-fields>
           <legend class="sr-only">${msg("storageConnections.add")}</legend>
           <label class="wb-field"><span>${msg("storageConnections.provider")}</span><select name="storage-provider" autofocus>
-            ${storageProviders.map((provider) => `<option value="${provider}">${msg(storageProviderLabel[provider])}</option>`).join("")}
+            ${providers.map((provider) => `<option value="${provider}">${msg(storageProviderLabel[provider])}</option>`).join("")}
           </select></label>
           ${input("name", "storageConnections.name", 'required maxlength="120" autocomplete="off"')}
           <fieldset class="storage-provider-fields" data-storage-object>

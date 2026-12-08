@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "category": "storage",
+  "typeId": "google-drive",
+  "revision": 1,
+  "adapterId": "google-drive",
+  "order": 2,
+  "data": {
+    "label": "storageConnections.googleDrive",
+    "icon": "folderOpen",
+    "scope": "registered"
+  }
+}

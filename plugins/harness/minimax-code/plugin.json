@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "minimax-code",
+  "revision": 1,
+  "adapterId": "minimax-code",
+  "order": 5,
+  "data": {
+    "name": "MiniMax Code",
+    "protocol": "acp/1",
+    "sources": [
+      "host",
+      "process"
+    ]
+  }
+}

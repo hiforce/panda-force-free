@@ -265,7 +265,10 @@
     "browser/project-memory-privacy.e2e.mjs",
     "browser/project-memory-team.e2e.mjs",
     "browser/project-memory.e2e.mjs",
-    "browser/session-memory-inspector.e2e.mjs"
+    "browser/session-memory-inspector.e2e.mjs",
+    "browser/harness-settings-visual.e2e.mjs",
+    "browser/system-connectors.e2e.mjs",
+    "browser/project-git-connectors.e2e.mjs"
   ],
   "groups": {
     "runtime": [
@@ -449,6 +452,36 @@
     {
       "file": "tooling/harness-native-sessions.e2e.mjs",
       "requires": "An explicitly installed Codex CLI. Uses disposable Codex and Panda homes and a deterministic loopback provider to verify native session persistence and isolation.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/harness-connected-codex.e2e.mjs",
+      "requires": "An explicitly installed Codex CLI. Uses disposable state and loopback provider to verify native model connector execution without production credentials.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/harness-connected-qwen.e2e.mjs",
+      "requires": "An explicitly installed Qwen Code CLI. Uses disposable state and loopback provider to verify native model connector execution without production credentials.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/git-workspace-connectors.e2e.mjs",
+      "requires": "Git and OpenSSH; local generated SSH keys, bare repository and approved loopback listener.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/git-workspace-http.e2e.mjs",
+      "requires": "Git http-backend, OpenSSL and Bun TLS. Uses generated loopback certificate and repositories only.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/project-git-checkouts.e2e.mjs",
+      "requires": "Git and OpenSSH; disposable project code workspaces and loopback Git repository fixtures.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/harness-host-qwen.e2e.mjs",
+      "requires": "Reviewed native Qwen Code CLI, private Unix socket, disposable shared workspace and loopback model fixture.",
       "timeoutMs": 120000
     }
   ]

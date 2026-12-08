@@ -1,4 +1,10 @@
 {
+  "settingsDescription": "管理运行实例的连接、默认模型及使用范围。",
+  "editRuntime": "运行实例设置",
+  "sectionConnection": "连接配置",
+  "sectionModel": "模型与推理",
+  "sectionAvailability": "使用范围",
+  "moreActions": "更多操作",
   "title": "运行实例",
   "select": "切换 Harness",
   "default": "默认 Harness Runtime",
@@ -95,5 +101,19 @@
   "selectionHint": "先选择运行实例，再选择模型和思考强度。应用于下一条消息或任务。",
   "selectionUnavailable": "已保存的选择当前不可用，修改前会保留原值。",
   "selectionError": "该运行实例、模型或思考强度不可用，请检查选择后重试。",
-  "mediaHint": "创作由所选运行实例处理。PandaForce 保存该实例返回的原件。"
+  "mediaHint": "创作由所选运行实例处理。PandaForce 保存该实例返回的原件。",
+  "edit": "编辑",
+  "enable": "启用",
+  "disable": "禁用",
+  "disabled": "已禁用",
+  "sourceHost": "宿主机连接",
+  "sourceProcess": "Panda 本地进程 / 容器",
+  "sourceRemote": "远程连接",
+  "sourceHint": "选择已安装的连接。可以为同一连接创建多个运行实例；宿主机连接由管理员批准后提供。",
+  "modelApiProfile": "{name}（模型 API）",
+  "modelConnector": "模型服务连接器",
+  "chooseModelConnector": "选择已验证的连接器",
+  "modelConnectorUnavailable": "连接器不可用或已停用",
+  "modelConnectorHint": "先在连接器中添加并测试兼容的模型服务连接器。运行实例不保存 API 密钥。",
+  "modelConnectorImmutable": "此运行实例的模型连接固定。在连接器中轮换凭证；更换服务商或模型请新增运行实例。"
 }

@@ -11,7 +11,11 @@ export function assertReleasePath(path) {
   if (path.includes("\\") || path.split("/").some((p) => !p || p === "." || p === ".."))
     throw new Error("Unsafe release path: " + path);
   const parts = path.split("/");
-  if (/^(?:docs\/|scripts\/internal\/|tests\/ops\/)/.test(path) || /(?:^|[/.])private(?:[/.]|$)/i.test(path))
+  if (
+    /^(?:docs\/|scripts\/internal\/|tests\/ops\/|deploy\/panda-force\/|scripts\/build\/spark-cdn-)/.test(path) ||
+    path === "tests/unit/spark-cdn-build.test.ts" ||
+    /(?:^|[/.])private(?:[/.]|$)/i.test(path)
+  )
     throw new Error("Internal release path: " + path);
   if (/^(?:release\/community|panda-docs)\/(?:\.gitignore|\.dockerignore|\.env.example)$/.test(path)) return;
   const permittedDot = [".gitignore", ".dockerignore", ".env.example"].includes(path);

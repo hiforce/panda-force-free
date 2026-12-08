@@ -4,6 +4,8 @@ import type { CreationMediaCliRegistration } from "../../../../shared/creation/m
 import { FilePackageContent } from "../../../packages/content-store.js";
 import { MediaExecutorError } from "../../media-executors/contracts.js";
 import { creationDigest, creationInteger, creationRecord, creationText } from "../../validation.js";
+import { systemPluginCatalog } from "../../../plugins/system-catalog.js";
+import { cliExecutorDefinition } from "./presets.js";
 import { installedMediaCli } from "./cli-provider.js";
 
 type CliPackage = ReturnType<typeof installedMediaCli> & { preRegistered: boolean };
@@ -18,6 +20,7 @@ export class MediaCliRegistry {
   private readonly approvals: FilePackageContent<Approval>;
 
   constructor(root: string, env: NodeJS.ProcessEnv) {
+    cliExecutorDefinition(systemPluginCatalog().require("executor", "installed-cli"));
     const load = (value: string | undefined, preRegistered: boolean) => {
       const paths: unknown = JSON.parse(value || "[]");
       if (!Array.isArray(paths) || paths.length > 16) throw new MediaExecutorError("invalidInput");

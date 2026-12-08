@@ -1,0 +1,170 @@
+import { createHash } from "node:crypto";
+import { utils } from "ssh2";
+import type { ConnectorSettings } from "../../shared/connectors/contracts.js";
+import { normalizedSshKey } from "../connections/adapters/ssh-key-policy.js";
+import { ConnectorError } from "./errors.js";
+
+export interface GitEndpoint {
+  method: "ssh" | "https";
+  host: string;
+  port: number;
+  username?: string;
+  path: string;
+  repository: string;
+}
+const hostName = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
+const userName = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
+const pathPart = /^[a-zA-Z0-9_.-]{1,255}$/;
+const defaults = [
+  "e.coding.net:22",
+  "e.coding.net:443",
+  "github.com:22",
+  "github.com:443",
+  "gitlab.com:22",
+  "gitlab.com:443",
+  "cnb.cool:22",
+  "cnb.cool:443",
+];
+
+function endpointHost(value: string) {
+  return hostName.test(value) && !value.includes("..");
+}
+export interface GitRelay {
+  host: string;
+  port: number;
+}
+export class GitEndpointPolicy {
+  private readonly permitted: Set<string>;
+  private readonly relays: ReadonlyMap<string, GitRelay>;
+  constructor(env: NodeJS.ProcessEnv = process.env) {
+    const approved: unknown = JSON.parse(env.PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS || JSON.stringify(defaults));
+    if (
+      !Array.isArray(approved) ||
+      approved.length > 128 ||
+      !approved.every((item) => {
+        if (typeof item !== "string") return false;
+        const match = /^([a-z0-9.-]+):(\d{1,5})$/.exec(item);
+        return !!match && endpointHost(match[1]) && +match[2] >= 1 && +match[2] <= 65535;
+      })
+    )
+      throw new Error("Invalid approved Git endpoints");
+    this.permitted = new Set(approved);
+    const raw: unknown = JSON.parse(env.PANDA_FORCE_GIT_CONNECTOR_SSH_RELAYS || "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).length > 32)
+      throw new Error("Invalid approved Git relays");
+    const entries = Object.entries(raw).map(([key, value]) => {
+      if (
+        !this.permitted.has(key) ||
+        !value ||
+        typeof value !== "object" ||
+        Object.keys(value).length !== 2 ||
+        typeof value.host !== "string" ||
+        !endpointHost(value.host) ||
+        !Number.isSafeInteger(value.port) ||
+        value.port < 1 ||
+        value.port > 65535
+      )
+        throw new Error("Invalid approved Git relay");
+      return [key, { host: value.host, port: value.port }] as const;
+    });
+    this.relays = new Map(entries);
+  }
+  allows(target: GitEndpoint) {
+    if (!this.permitted.has(target.host + ":" + target.port)) throw new ConnectorError("forbidden");
+  }
+  relay(target: GitEndpoint) {
+    this.allows(target);
+    return target.method === "ssh" ? this.relays.get(target.host + ":" + target.port) : undefined;
+  }
+}
+
+export function parseGitEndpoint(value: unknown): GitEndpoint {
+  if (typeof value !== "string" || value.length > 2048 || /[^\x21-\x7e]/.test(value))
+    throw new ConnectorError("invalidInput");
+  let target: GitEndpoint;
+  if (value.startsWith("ssh://") || value.startsWith("https://")) {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new ConnectorError("invalidInput");
+    }
+    const method = url.protocol === "ssh:" ? "ssh" : "https";
+    if (
+      url.password ||
+      url.hash ||
+      url.search ||
+      !endpointHost(url.hostname) ||
+      (method === "ssh" ? !userName.test(url.username) : !!url.username)
+    )
+      throw new ConnectorError("invalidInput");
+    target = {
+      method,
+      host: url.hostname,
+      port: url.port ? Number(url.port) : method === "ssh" ? 22 : 443,
+      ...(method === "ssh" ? { username: url.username } : {}),
+      path: url.pathname.replace(/^\//, ""),
+      repository: value,
+    };
+    // Reject URL normalization of dot/traversal segments or a backslash before credentials are applied.
+    if (value.includes("\\") || /(?:^|\/)\.{1,2}(?:\/|$)/.test(value) || value.includes("%"))
+      throw new ConnectorError("invalidInput");
+  } else {
+    const match = /^([a-zA-Z0-9][a-zA-Z0-9_.-]{0,63})@([a-z0-9.-]+):([a-zA-Z0-9_./-]+)$/.exec(value);
+    if (!match || !endpointHost(match[2])) throw new ConnectorError("invalidInput");
+    target = { method: "ssh", username: match[1], host: match[2], port: 22, path: match[3], repository: value };
+  }
+  if (
+    !Number.isSafeInteger(target.port) ||
+    target.port < 1 ||
+    target.port > 65535 ||
+    !target.path ||
+    target.path.split("/").some((part) => !pathPart.test(part) || part === "." || part === "..")
+  )
+    throw new ConnectorError("invalidInput");
+  return target;
+}
+export function trustedHostKey(publicKey: unknown, expected: unknown) {
+  if (
+    typeof publicKey !== "string" ||
+    typeof expected !== "string" ||
+    publicKey.length > 8192 ||
+    !/^SHA256:[A-Za-z0-9+/]{43}$/.test(expected)
+  )
+    throw new ConnectorError("invalidInput");
+  const components = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2})$/.exec(
+    publicKey.trim(),
+  );
+  if (!components) throw new ConnectorError("invalidInput");
+  const parsed = utils.parseKey(components[1] + " " + components[2]);
+  if (parsed instanceof Error || Array.isArray(parsed) || parsed.isPrivateKey() || parsed.type !== components[1])
+    throw new ConnectorError("invalidInput");
+  const bytes = parsed.getPublicSSH();
+  const fingerprint = "SHA256:" + createHash("sha256").update(bytes).digest("base64").replace(/=+$/, "");
+  if (fingerprint !== expected) throw new ConnectorError("hostKeyMismatch");
+  return { hostKey: components[1] + " " + bytes.toString("base64"), fingerprint };
+}
+
+export function gitSettings(policy: GitEndpointPolicy, values: ConnectorSettings): ConnectorSettings {
+  const endpoint = parseGitEndpoint(values.repository);
+  policy.allows(endpoint);
+  if (values.method !== endpoint.method) throw new ConnectorError("invalidInput");
+  if (endpoint.method === "ssh") {
+    const trust = trustedHostKey(values.hostKey, values.fingerprint);
+    return { repository: endpoint.repository, method: "ssh", ...trust };
+  }
+  if (typeof values.username !== "string" || !userName.test(values.username)) throw new ConnectorError("invalidInput");
+  return { repository: endpoint.repository, method: "https", username: values.username };
+}
+export function gitCredentials(settings: ConnectorSettings, values: ConnectorSettings): ConnectorSettings {
+  if (settings.method === "ssh") {
+    if (!values.privateKey) throw new ConnectorError("credentialRequired");
+    try {
+      return { privateKey: normalizedSshKey(values.privateKey, values.passphrase ?? "") };
+    } catch {
+      throw new ConnectorError("invalidInput");
+    }
+  }
+  if (!values.token || !/^[\x21-\x7e]+$/.test(values.token)) throw new ConnectorError("invalidInput");
+  return { token: values.token };
+}

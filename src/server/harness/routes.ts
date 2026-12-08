@@ -70,7 +70,7 @@ export function harnessRoutes(options: {
       },
     },
     route(
-      (path) => /^\/api\/harness-runtimes(?:\/[^/]+(?:\/(?:probe|ping))?)?$/.test(path),
+      (path) => /^\/api\/harness-runtimes(?:\/[^/]+(?:\/(?:probe|ping|enabled))?)?$/.test(path),
       ["GET", "POST", "PATCH", "DELETE"],
       async (context, principal) => {
         const segments = context.url.pathname.split("/").filter(Boolean),
@@ -84,6 +84,16 @@ export function harnessRoutes(options: {
           return options.registry.probe(principal, id!, options.defaultCwd);
         }
         const input = await readJsonBody(context.req);
+        if (segments[3] === "enabled") {
+          if (
+            context.req.method !== "PATCH" ||
+            !id ||
+            !Number.isSafeInteger(input.revision) ||
+            typeof input.enabled !== "boolean"
+          )
+            throw new HarnessError("invalidInput");
+          return options.registry.setEnabled(principal, id, Number(input.revision), input.enabled);
+        }
         if (context.req.method === "DELETE") {
           if (!id || segments[3] || !Number.isSafeInteger(input.revision)) throw new HarnessError("invalidInput");
           return options.registry.remove(principal, id, Number(input.revision));

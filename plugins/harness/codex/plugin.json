@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "codex",
+  "revision": 2,
+  "adapterId": "codex",
+  "order": 0,
+  "data": {
+    "name": "Codex",
+    "protocol": "codex-app-server/model-list",
+    "sources": [
+      "host",
+      "process"
+    ],
+    "modelConnectorProtocol": "responses"
+  }
+}

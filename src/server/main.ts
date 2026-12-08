@@ -15,12 +15,16 @@ import { runApplication } from "./application/run.js";
 import { createApplicationShutdown } from "./application/shutdown.js";
 import { createApplicationWorkspace } from "./application/workspace.js";
 import { assertStartupAuth, config } from "./config.js";
+import { installedHarnessTypes } from "./plugins/harness-types.js";
+import { installedStorageTypes } from "./plugins/storage-types.js";
 import type { ApplicationRuntimePort } from "./engines/application-tools/runtime-port.js";
 
 /**
  * Composition root for one application lifetime. Shared native daemons outlive browser clients
  * and workers. Persistent metadata, model state and workspaces have distinct storage owners.
  */
+installedHarnessTypes();
+installedStorageTypes();
 const mediaConfig = readMediaWorkerConfig();
 const native = await resolveNativeWorkspace(config);
 const platform = await createApplicationPlatform(config, assertStartupAuth);

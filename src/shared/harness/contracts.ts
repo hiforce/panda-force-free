@@ -4,6 +4,7 @@ import type { TokenUsage } from "../engine/types.js";
 export type HarnessKind =
   "codex" | "grok-build" | "zcode" | "antigravity" | "claude-code" | "minimax-code" | "qwen-code";
 export type HarnessDeployment = "local" | "container" | "remote";
+export type HarnessConnectionSource = "host" | "process" | "remote";
 export type HarnessStatus = "unknown" | "connecting" | "ready" | "authentication" | "unavailable";
 export type HarnessProtocol = "codex-app-server/model-list" | "acp/1" | "zcode-app-server/session-workspace";
 export const HARNESS_PERMISSION_MODES = [
@@ -23,6 +24,8 @@ export interface HarnessRuntime {
   name: string;
   kind: HarnessKind;
   profileId: string;
+  modelConnectorId?: string;
+  modelConnectorScope?: string;
   enabled: boolean;
   botEnabled?: boolean;
   archivedAt?: number;
@@ -56,6 +59,7 @@ export interface HarnessRuntimeView extends HarnessRuntime {
   botSupported?: boolean;
   creationCapabilities?: import("../creation/media-executors.js").HarnessCreationCapabilities;
   deployment: HarnessDeployment;
+  connectionSource?: HarnessConnectionSource;
   status: HarnessStatus;
   isDefault: boolean;
   models: HarnessModel[];
@@ -63,17 +67,26 @@ export interface HarnessRuntimeView extends HarnessRuntime {
   protocol?: HarnessProtocol;
   error?: HarnessErrorCode;
 }
+export interface HarnessModelConnection {
+  id: string;
+  name: string;
+  model: string;
+  protocol: "responses" | "chat-completions";
+}
 export interface HarnessProfileView {
   id: string;
   name: string;
   kind: HarnessKind;
   deployment: HarnessDeployment;
+  connectionSource?: HarnessConnectionSource;
+  modelConnectorProtocol?: HarnessModelConnection["protocol"];
 }
 export interface HarnessCatalog {
   revision: number;
   defaultRuntimeId: string;
   runtimes: HarnessRuntimeView[];
   profiles: HarnessProfileView[];
+  modelConnections?: HarnessModelConnection[];
   canManage: boolean;
   creationScope?: string;
 }

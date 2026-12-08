@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "category": "storage",
+  "typeId": "sftp-site",
+  "revision": 1,
+  "adapterId": "publication-sftp",
+  "order": 4,
+  "data": {
+    "label": "",
+    "icon": "folderOpen",
+    "scope": "publication"
+  }
+}

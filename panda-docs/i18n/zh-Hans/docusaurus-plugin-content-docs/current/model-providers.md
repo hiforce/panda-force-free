@@ -4,6 +4,12 @@ title: 模型服务配置
 
 PandaForce 0.2.3 通过不同 Harness Runtime 支持 Codex 和 Grok Build；[容器配置](harness-runtimes.md)说明运行实例选择及 Grok 登录/续期。本文介绍 Codex 兼容服务的配置，请先配置实际运行的 Codex CLI，再在网页选择对应模型。网页账号登录与模型服务的密钥认证相互独立。本文介绍智谱 GLM、Ollama 和 DeepSeek。请在实际执行环境中使用 `codex --version` 查看命令行版本。
 
+
+## 独立模型连接器
+
+0.2.14 支持管理员在 **工具 → 连接器** 登记并验证独立模型服务，创建兼容的 Codex Responses 或 Qwen Chat Completions 运行实例时选择该连接器。通过 `PANDA_FORCE_MODEL_CONNECTOR_URLS` 配置安装管理员允许的服务地址，API 密钥保存在连接器凭证库，不写入项目代码。已有账户型运行实例配置仍然可用，模型推理及输入能力取决于实际服务和 CLI。
+
+
 ## 配置目录
 
 `CODEX_HOME` 是保存 Codex 配置、凭据和会话状态的目录绝对路径。标准容器使用以下路径：
@@ -75,7 +81,7 @@ spec:
     fsGroup: 1000
   containers:
     - name: panda-force
-      image: hiforceai/panda-force:0.2.13
+      image: hiforceai/panda-force:0.2.14
       env:
         - name: CODEX_HOME
           value: /home/codex/.codex

@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "category": "connector",
+  "typeId": "model-provider",
+  "revision": 1,
+  "adapterId": "model-provider",
+  "order": 1,
+  "data": {
+    "title": {
+      "en": "Model API provider",
+      "zh-CN": "模型 API 服务商",
+      "zh-HK": "模型 API 服務供應商",
+      "zh-TW": "模型 API 服務供應商"
+    },
+    "description": {
+      "en": "A separately authorized API endpoint and credential for a compatible Harness runtime.",
+      "zh-CN": "为兼容的 Harness 运行实例提供独立授权的 API 地址和凭证。",
+      "zh-HK": "為兼容的 Harness 執行個體提供獨立授權的 API 網址及憑證。",
+      "zh-TW": "為相容的 Harness 執行個體提供獨立授權的 API 網址與憑證。"
+    },
+    "fields": [
+      {
+        "id": "baseUrl",
+        "label": {
+          "en": "API base URL",
+          "zh-CN": "API 基础地址",
+          "zh-HK": "API 基礎網址",
+          "zh-TW": "API 基礎網址"
+        },
+        "kind": "url",
+        "group": "settings",
+        "required": true
+      },
+      {
+        "id": "protocol",
+        "label": {
+          "en": "Protocol",
+          "zh-CN": "协议",
+          "zh-HK": "協議",
+          "zh-TW": "通訊協定"
+        },
+        "kind": "select",
+        "group": "settings",
+        "required": true,
+        "options": [
+          {
+            "value": "responses",
+            "label": {
+              "en": "OpenAI Responses",
+              "zh-CN": "OpenAI Responses",
+              "zh-HK": "OpenAI Responses",
+              "zh-TW": "OpenAI Responses"
+            }
+          },
+          {
+            "value": "chat-completions",
+            "label": {
+              "en": "OpenAI Chat Completions",
+              "zh-CN": "OpenAI Chat Completions",
+              "zh-HK": "OpenAI Chat Completions",
+              "zh-TW": "OpenAI Chat Completions"
+            }
+          }
+        ]
+      },
+      {
+        "id": "model",
+        "label": {
+          "en": "Model ID",
+          "zh-CN": "模型 ID",
+          "zh-HK": "模型 ID",
+          "zh-TW": "模型 ID"
+        },
+        "kind": "text",
+        "group": "settings",
+        "required": true
+      },
+      {
+        "id": "apiKey",
+        "label": {
+          "en": "API key",
+          "zh-CN": "API 密钥",
+          "zh-HK": "API 密鑰",
+          "zh-TW": "API 金鑰"
+        },
+        "kind": "password",
+        "group": "credentials",
+        "required": true
+      }
+    ]
+  }
+}

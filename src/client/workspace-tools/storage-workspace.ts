@@ -1,5 +1,9 @@
 import { storageBrowserPath } from "../../shared/workspace-tools/storage-browser.js";
-import { storageToolsPath, type RegisteredStorageConnection } from "../../shared/workspace-tools/storage.js";
+import {
+  storageToolsPath,
+  type RegisteredStorageConnection,
+  type StorageProvider,
+} from "../../shared/workspace-tools/storage.js";
 import { escapeHtml } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { busyIndicator } from "../ui/busy-indicator.js";
@@ -23,6 +27,7 @@ export function createStorageWorkspace(t: Translate) {
   let section: HTMLElement | null = null,
     request: AbortController | null = null,
     closeEditor: (() => void) | null = null;
+  let providers: readonly StorageProvider[] = [];
   const msg = (id: MessageId) => messageHtml(id, undefined, t);
   const actionAttributes = (id: MessageId) =>
     `${messageAttributes("aria-label", id, undefined, t)} ${messageAttributes("title", id, undefined, t)}`;
@@ -38,6 +43,7 @@ export function createStorageWorkspace(t: Translate) {
     closeEditor?.();
     closeEditor = null;
     section = null;
+    providers = [];
   }
   function row(connection: RegisteredStorageConnection) {
     const provider = connection.provider,
@@ -86,8 +92,10 @@ export function createStorageWorkspace(t: Translate) {
     retry.hidden = true;
     setMessageHtml(status, `${busyIndicator}<span class="sr-only">${msg("storageConnections.loading")}</span>`);
     try {
-      const { connections } = await storageConnectionsApi.list(current.signal);
+      const catalog = await storageConnectionsApi.list(current.signal);
+      const { connections } = catalog;
       if (current.signal.aborted) return;
+      providers = catalog.providers;
       setMessageHtml(list, connections.map(row).join(""));
       for (const button of list.querySelectorAll<HTMLButtonElement>("[data-storage-details-id]")) {
         const connection = connections.find((value) => value.id === button.dataset.storageDetailsId);
@@ -101,7 +109,7 @@ export function createStorageWorkspace(t: Translate) {
           });
         };
       }
-      add.disabled = false;
+      add.disabled = !providers.length;
       status.hidden = connections.length > 0;
       if (!status.hidden) localizeText(status, "storageConnections.empty", undefined, t);
     } catch (error) {
@@ -140,13 +148,18 @@ export function createStorageWorkspace(t: Translate) {
     }
     const add = requireElement("[data-storage-tools-add]", active) as HTMLButtonElement;
     add.onclick = () => {
+      if (!providers.length) return;
       requireElement("[data-storage-tools-result]", active).hidden = true;
-      closeEditor = openStorageConnectionEditor(t, () => {
-        if (section !== active) return;
-        closeEditor = null;
-        announce(active, "storageConnections.saved");
-        void refresh();
-      });
+      closeEditor = openStorageConnectionEditor(
+        t,
+        () => {
+          if (section !== active) return;
+          closeEditor = null;
+          announce(active, "storageConnections.saved");
+          void refresh();
+        },
+        providers,
+      );
     };
     (requireElement("[data-storage-tools-retry]", active) as HTMLButtonElement).onclick = () => void refresh();
     void refresh();

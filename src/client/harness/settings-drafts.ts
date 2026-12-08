@@ -4,6 +4,7 @@ import { changeRuntimeSelection } from "../../shared/harness/runtime-selection.j
 export interface RuntimeDraft {
   name: string;
   profileId: string;
+  modelConnectorId?: string;
   model: string;
   effort: string;
   enabled: boolean;
@@ -49,6 +50,7 @@ export class RuntimeSettingsDrafts {
       value = {
         name: runtime?.name ?? "",
         profileId: runtime?.profileId ?? catalog.profiles[0]?.id ?? "",
+        modelConnectorId: runtime?.modelConnectorId,
         model: runtime?.defaultModel ?? "",
         effort: runtime?.defaultEffort ?? "",
         enabled: runtime?.enabled ?? true,

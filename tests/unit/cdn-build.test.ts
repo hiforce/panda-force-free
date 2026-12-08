@@ -210,3 +210,22 @@ test("CDN verification fails closed when browser CORS headers are missing", asyn
     globalThis.fetch = original;
   }
 });
+
+test("CDN verification requires immutable viewer cache headers", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("test", {
+      headers: {
+        "content-type": "text/javascript",
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=31536000, immutable",
+      },
+    })) as typeof fetch;
+  try {
+    await expect(
+      verifyCdn("https://cdn.example.com/test.js", Buffer.from("test"), "text/javascript"),
+    ).resolves.toBeUndefined();
+  } finally {
+    globalThis.fetch = original;
+  }
+});

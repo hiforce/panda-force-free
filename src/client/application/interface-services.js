@@ -117,6 +117,7 @@ export function assembleUploads({
         available: () => Boolean(activeCreation()?.executorPicker.available()),
         open: (trigger) => activeCreation()?.executorPicker.open(trigger),
       },
+      projectConnectors: { available: () => !creationSessionRoute() },
       input: $("#attachmentInput"),
       t,
       project: () =>

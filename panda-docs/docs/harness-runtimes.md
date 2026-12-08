@@ -10,7 +10,7 @@ For task runtimes, editable documents and media outputs, see [Creation on a self
 
 ## Install the matching release
 
-Get the installation configuration from the `main` branch and run the published `hiforceai/panda-force:0.2.13` image:
+Get the installation configuration from the `main` branch and run the published `hiforceai/panda-force:0.2.14` image:
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -70,7 +70,7 @@ docker compose exec panda-force grok --no-auto-update --version
 docker compose exec panda-force panda-tools doctor
 ```
 
-The 0.2.13 image uses Codex CLI **0.171.0**, Grok Build **1.0.89** ZCode CLI **0.17.1**, MiniMax Code CLI **0.8.2**, and Qwen Code CLI **0.29.6**. The image already provides Office, PDF/OCR, fonts, browser, image, writing, research and video tools; [contents and purpose](base-images.md) explains the matched build/runtime bases.
+The 0.2.14 image uses Codex CLI **0.171.0**, Grok Build **1.0.89** ZCode CLI **0.17.1**, MiniMax Code CLI **0.8.2**, and Qwen Code CLI **0.29.6**. The image already provides Office, PDF/OCR, fonts, browser, image, writing, research and video tools; [contents and purpose](base-images.md) explains the matched build/runtime bases.
 
 `PANDA_FORCE_IMAGE` overrides the application and Grok helpers together, including a private registry or digest. Keep their selected version compatible. `PANDA_FORCE_PULL_POLICY` controls pulls; registry credentials remain in your registry tooling. Before upgrading, check your `.env` for an old image override and preserve the existing Compose project name and volume names. `docker compose down` preserves named volumes; back up application, Codex, Grok-account and workspace storage before changing versions. The socket volume contains communication state, not the account backup.
 
@@ -78,7 +78,7 @@ Switch an existing conversation after the current turn finishes. PandaForce hand
 
 ## ZCode
 
-The 0.2.13 image includes ZCode CLI 0.17.1. The experimental conversation runtime supports text streaming, visible thinking and tool activity, approvals, and resuming sessions. Usage is shown when the runtime reports it. Creation and Bots use their own supported runtimes.
+The 0.2.14 image includes ZCode CLI 0.17.1. The experimental conversation runtime supports text streaming, visible thinking and tool activity, approvals, and resuming sessions. Usage is shown when the runtime reports it. Creation and Bots use their own supported runtimes.
 
 1. Copy the [example provider file](https://github.com/hiforce/panda-force-free/blob/v0.2.3/deploy/harness/zcode-provider.example.json) to a private location outside the checkout and enter your own BigModel Coding Plan key there. Keep the IDs used in the example, or update the Compose profile and provider file together. Give the container user read access to this file.
 2. Run the following from the release checkout. Replace the example path with the path to your configured file. Keep your existing Compose project and volumes when upgrading.
@@ -148,16 +148,22 @@ The image includes Qwen Code CLI 0.29.6. Use the [Qwen Compose overlay](https://
 
 The native session reports the models, image capability and available reasoning levels. Provider-reported reasoning is displayed as expandable conversation activity. Use manual approval by default; the shared Full access setting requires explicit conversation confirmation and is offered only when the CLI supports it. Qwen currently serves administrator conversations; creation media and Bots use supported runtimes.
 
+## Runtime instances and connectors
+
+Use **Settings → Harness Runtimes** to review connection source, default model, status and the default runtime. Select **Add runtime** and a discovered profile; host-socket, application-process/container and remote profiles are available when configured by the administrator. Edit connection defaults, model/reasoning and availability in grouped settings. The message test is a real small provider request; the default runtime cannot be disabled or deleted.
+
+For independent Codex Responses or Qwen Chat Completions model access, open **Tools → Connectors** (`/tools/connectors`), register and test an approved model service, then select its compatible connector when adding the runtime. Connection endpoints are installation-admin allowlisted; never embed provider keys in source. Git connectors support HTTPS and SSH (review the observed host key before saving). In a project conversation choose **Add → Add connector** to prepare the approved repository under the project's own code directory; existing work is preserved. See the [configuration examples](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#multiple-named-instances-and-system-connectors).
+
 ## Source development
 
-Developers customizing the application can follow the [container build guide](building.md#development-container), including its Grok overlay instructions. The installation and account commands on this page use the published `hiforceai/panda-force:0.2.13` image.
+Developers customizing the application can follow the [container build guide](building.md#development-container), including its Grok overlay instructions. The installation and account commands on this page use the published `hiforceai/panda-force:0.2.14` image.
 
 ## Optional creation executors
 
 Run the media, Harness process and terminal workers when you want to configure creation executors. Use the following overlays with the same Compose project and state volumes as your existing installation.
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.13
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.14
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

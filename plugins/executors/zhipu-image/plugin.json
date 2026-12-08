@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "zhipu-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 2,
+  "data": {
+    "id": "zhipu-image",
+    "provider": "zhipu",
+    "version": 1,
+    "name": "智谱 CogView",
+    "kind": "image",
+    "models": [
+      {
+        "id": "cogView-4-250304",
+        "name": "CogView-4"
+      }
+    ],
+    "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+    "downloadHosts": [
+      "aigc-files.bigmodel.cn",
+      "cdn.bigmodel.cn"
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "recraft-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 7,
+  "data": {
+    "id": "recraft-image",
+    "provider": "recraft",
+    "version": 1,
+    "name": "Recraft",
+    "kind": "image",
+    "models": [
+      {
+        "id": "recraftv4_1",
+        "name": "Recraft V4.1"
+      },
+      {
+        "id": "recraftv4_1_pro",
+        "name": "Recraft V4.1 Pro"
+      },
+      {
+        "id": "recraftv4_1_flash_v2",
+        "name": "Recraft V4.1 Flash V2"
+      },
+      {
+        "id": "recraftv4",
+        "name": "Recraft V4"
+      },
+      {
+        "id": "recraftv3",
+        "name": "Recraft V3"
+      }
+    ],
+    "baseUrl": "https://external.api.recraft.ai/v1",
+    "downloadHosts": []
+  }
+}

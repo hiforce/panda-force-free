@@ -3,10 +3,18 @@ import { isRuntimeCreationScope } from "../../shared/harness/runtime-creation.js
 import type { Translate } from "../../shared/i18n/messages.js";
 import { closestElement, findElement } from "../core/dom.js";
 import { confirmAction } from "../ui/confirmation-dialog.js";
+import { createAnchoredMenu } from "../ui/anchored-menu.js";
 import { captureRuntimeDraft, renderHarnessSettings } from "./settings-view.js";
 import { RuntimeSettingsDrafts } from "./settings-drafts.js";
 import { harnessSettingsApi } from "./settings-api.js";
 import { RuntimeCreationSession } from "./settings-creation.js";
+import {
+  bindHarnessSettingsInteractions,
+  bindHarnessMenuActions,
+  toggleHarnessMenu,
+  focusHarnessHeading,
+  focusHarnessList,
+} from "./settings-interactions.js";
 
 interface MountedSettings {
   host: HTMLElement;
@@ -17,6 +25,7 @@ interface MountedSettings {
   testing?: string;
   message: string;
   creation: RuntimeCreationSession;
+  menu: ReturnType<typeof createAnchoredMenu>;
 }
 
 /** Request IDs survive panel changes so an uncertain diagnostic has an explicit recovery action. */
@@ -43,11 +52,18 @@ class HarnessSettings {
       busy: false,
       message: "",
       creation: new RuntimeCreationSession(globalThis.__pandaForceIdentityKey ?? "local", this.api, this.t),
+      menu: createAnchoredMenu(),
     };
     if (page.creation.pending && (this.drafts.selection === null || this.drafts.creating))
       this.drafts.create(page.creation.pending.draft);
     this.mounted = page;
-    this.bind(page);
+    bindHarnessSettingsInteractions(page, {
+      click: (event) => this.click(page, event),
+      capture: () => this.capture(page),
+      render: () => this.render(page),
+      save: () => this.save(page),
+      drafts: this.drafts,
+    });
     this.localeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
     void this.load(page);
   }
@@ -57,6 +73,7 @@ class HarnessSettings {
     if (!page) return;
     if (!page.busy) this.capture(page);
     this.mounted = undefined;
+    page.menu.dispose();
     page.lifetime.abort();
     this.localeObserver.disconnect();
   }
@@ -83,6 +100,7 @@ class HarnessSettings {
   }
 
   private render(page: MountedSettings) {
+    page.menu.close();
     renderHarnessSettings(page.host, this.t, {
       catalog: page.catalog,
       edit: this.drafts.edit(page.catalog),
@@ -96,6 +114,7 @@ class HarnessSettings {
         result: this.receipts.get(id)?.result,
       }),
     });
+    bindHarnessMenuActions(page.host, (event) => this.click(page, event));
   }
 
   private redrawLocale() {
@@ -111,49 +130,38 @@ class HarnessSettings {
     return edit;
   }
 
-  private bind(page: MountedSettings) {
-    const signal = page.lifetime.signal;
-    page.host.addEventListener("click", (event) => this.click(page, event), { signal });
-    page.host.addEventListener(
-      "input",
-      (event) => {
-        if (!page.busy && closestElement(".harness-form", event.target)) this.capture(page);
-      },
-      { signal },
-    );
-    page.host.addEventListener(
-      "change",
-      (event) => {
-        if (page.busy || !closestElement('select[name="model"]', event.target)) return;
-        const edit = this.capture(page);
-        if (edit?.runtime) this.drafts.changeModel(edit.runtime, edit.value);
-        this.render(page);
-      },
-      { signal },
-    );
-    page.host.addEventListener(
-      "submit",
-      (event) => {
-        if (!closestElement(".harness-form", event.target)) return;
-        event.preventDefault();
-        if (!page.busy) this.save(page);
-      },
-      { signal },
-    );
-  }
-
   private click(page: MountedSettings, event: MouseEvent) {
     const button = closestElement("button", event.target);
     if (!button || button.disabled || page.busy) return;
-    const { runtimeId, harnessPing } = button.dataset;
-    if (runtimeId) return this.select(page, runtimeId);
+    const { runtimeId, runtimeEdit, harnessPing, harnessToggle, harnessDelete, harnessMore } = button.dataset;
+    if (harnessMore) return toggleHarnessMenu(page.host, page.menu, button, harnessMore);
+    if (harnessToggle || harnessDelete) {
+      page.menu.close(true);
+      const runtime = page.catalog?.runtimes.find((item) => item.id === (harnessToggle || harnessDelete));
+      if (!runtime || runtime.isDefault) return;
+      if (harnessDelete) return void this.remove(page, runtime, true);
+      return void this.operate(page, async () => {
+        const catalog = await this.api.setEnabled(runtime, !runtime.enabled);
+        return () => this.updated(page, catalog, runtime.id, "harness.saved");
+      });
+    }
+    if (runtimeId || runtimeEdit) return this.select(page, (runtimeId || runtimeEdit)!);
     if (harnessPing) return void this.ping(page, harnessPing);
     if (button.matches("[data-harness-add]")) {
       this.drafts.create(page.creation.pending?.draft);
       page.message = "";
-      return this.render(page);
+      this.render(page);
+      focusHarnessHeading(page.host);
+      return;
     }
-    if (button.matches("[data-harness-back]")) return this.select(page, null);
+    if (button.matches("[data-harness-cancel]") && !(this.drafts.creating && page.creation.pending)) {
+      const previous = this.drafts.selection;
+      if (previous !== null) this.drafts.committed(previous);
+      page.message = "";
+      this.render(page);
+      return focusHarnessList(page.host, previous);
+    }
+    if (button.matches("[data-harness-back], [data-harness-cancel]")) return this.select(page, null);
     if (button.matches("[data-harness-retry]")) return void this.load(page);
     const runtime = this.drafts.runtime(page.catalog);
     if (!runtime) return;
@@ -171,9 +179,12 @@ class HarnessSettings {
 
   private select(page: MountedSettings, runtime: string | null) {
     this.capture(page);
+    const previous = this.drafts.selection;
     this.drafts.selection = runtime;
     page.message = "";
     this.render(page);
+    if (runtime) focusHarnessHeading(page.host);
+    else focusHarnessList(page.host, previous);
   }
 
   private async operate(page: MountedSettings, run: () => Promise<() => void>, finish?: () => void) {
@@ -215,7 +226,7 @@ class HarnessSettings {
     );
   }
 
-  private async remove(page: MountedSettings, runtime: HarnessRuntimeView) {
+  private async remove(page: MountedSettings, runtime: HarnessRuntimeView, fromList = false) {
     if (runtime.isDefault) return;
     const confirmed = await confirmAction({
       title: "harness.remove",
@@ -224,9 +235,20 @@ class HarnessSettings {
       confirmText: "harness.remove",
       cancelText: "common.cancel",
       signal: page.lifetime.signal,
-      returnFocus: () => (page === this.mounted ? findElement("button[data-harness-remove]", page.host) : null),
+      returnFocus: () =>
+        page === this.mounted
+          ? findElement(
+              fromList ? `button[data-harness-more="${CSS.escape(runtime.id)}"]` : "button[data-harness-remove]",
+              page.host,
+            )
+          : null,
     });
-    if (!confirmed || this.drafts.selection !== runtime.id) return;
+    if (
+      !confirmed ||
+      page !== this.mounted ||
+      (fromList ? this.drafts.selection !== null : this.drafts.selection !== runtime.id)
+    )
+      return;
     await this.operate(page, async () => {
       const catalog = await this.api.remove(runtime);
       return () => this.updated(page, catalog, runtime.id, "harness.removed");

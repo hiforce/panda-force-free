@@ -9,6 +9,7 @@ import {
   settingsDestination,
   settingsProjection,
   settingsRedirect,
+  settingsReturnDestination,
   settingsRoutePage,
   type SettingsPage,
 } from "./navigation-model.js";
@@ -184,11 +185,8 @@ class SettingsShell {
 
   close() {
     if (!settingsRoutePage()) return this.hide();
-    if (typeof history.state?.codexSettingsReturnPath === "string") {
-      history.back();
-      return;
-    }
-    history.replaceState({}, "", "/workspace");
+    const destination = settingsReturnDestination(history.state?.codexSettingsReturnPath);
+    history.replaceState({ pandaForce: true }, "", destination);
     this.hide();
     dispatchEvent(new PopStateEvent("popstate"));
   }

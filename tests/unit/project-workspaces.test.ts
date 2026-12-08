@@ -26,6 +26,25 @@ async function fixture() {
   };
 }
 const details = { name: "Managed project", code: "managed-project", description: "Project workspace" };
+test("credential-broker workspace verification never provisions missing directories or accepts a replaced marker", async () => {
+  const f = await fixture();
+  try {
+    expect(await f.service.verifiedReady("unknown")).toBeUndefined();
+    await expect(stat(f.workspaces)).rejects.toMatchObject({ code: "ENOENT" });
+    const created = await f.service.create(details, 0, "create-verify");
+    const project = created.projects[0]!;
+    const path = project.workspace!.path,
+      marker = join(path, ".panda-workspace.json");
+    expect(await f.service.verifiedReady(project.id)).toBe(path);
+    await writeFile(marker, "{}");
+    await expect(f.service.verifiedReady(project.id)).rejects.toThrow();
+    await rm(path, { recursive: true });
+    await expect(f.service.verifiedReady(project.id)).rejects.toThrow();
+    await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await f.close();
+  }
+});
 test("project creation owns a real code folder, retries once and locks the code without locking the name", async () => {
   const f = await fixture();
   try {

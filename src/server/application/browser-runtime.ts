@@ -65,7 +65,7 @@ export function createApplicationBrowserRuntime({
   } = workspace;
   const { browserWire, clients, sseClients, pendingEngineRequests, broadcast } = realtime;
   const {
-    conversations: { harness, memory },
+    conversations: { harness, memory, connectors },
     content,
     runtime,
     media,
@@ -151,7 +151,7 @@ export function createApplicationBrowserRuntime({
     documentOwner: (context) => publicationOwner(authState, context),
     notifications,
     remote: { registry: remoteRegistry, sessions: remoteSessions, hostKeys: remoteHostKeys },
-    conversations: { harness, memory, images: engineImages },
+    conversations: { harness, memory, connectors, images: engineImages },
     engines: { runtime, runtimeOwner: (context) => runtimeAuthority.forRequest(context).owner, media: media.executors },
     management: {
       accounts: localAccountFeature,

@@ -12,6 +12,7 @@ const output = ".artifacts/settings-shell-runtime";
 await mkdir(output, { recursive: true });
 const secondAccount = { username: "alternate-admin@example.test", password: "fixture-access-only" };
 const app = await createAppFixture({
+  startupTimeoutMs: 60000,
   async prepareState({ stateRoot }) {
     const users = new SQLiteLocalUsers(join(stateRoot, "data", "users.sqlite"));
     const now = Date.now();
@@ -205,7 +206,26 @@ try {
       assert.equal(deletes, 0);
       const bounds = await dialog.boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
-      await dialog.locator("#closeSettingsNav").evaluate((button) => button.click());
+      // The previous entry is another settings page; the explicit application destination must win.
+      await page.evaluate(() =>
+        history.replaceState(
+          { pandaForceSettings: true, codexSettingsReturnPath: "/projects?settings-return=1#return" },
+          "",
+          location.href,
+        ),
+      );
+      if (width < 700 && !(await dialog.locator("#closeSettingsNav").isVisible()))
+        await dialog.locator(".settings-mobile-back:visible").first().click();
+      await dialog.locator("#closeSettingsNav").click();
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(new URL(page.url()).pathname, "/projects");
+      assert.equal(new URL(page.url()).search, "?settings-return=1");
+      assert.equal(new URL(page.url()).hash, "#return");
+      // Direct-entry settings and stale settings return markers still have a working exit.
+      await navigate("/settings/agent");
+      if (width < 700 && !(await dialog.locator("#closeSettingsNav").isVisible()))
+        await dialog.locator(".settings-mobile-back:visible").first().click();
+      await dialog.locator("#closeSettingsNav").click();
       await dialog.waitFor({ state: "hidden" });
       assert.equal(new URL(page.url()).pathname, "/workspace");
 
@@ -293,8 +313,22 @@ try {
       const updated = await editing;
       assert.equal(updated.status(), 200, await updated.text());
       assert.equal(updated.request().postDataJSON().revision, saved.revision);
-      await row.filter({ hasText: runtimeName + " updated" }).click();
-      await dialog.locator("[data-harness-remove]").click();
+      await row.filter({ hasText: runtimeName + " updated" }).waitFor();
+      const toggle = dialog.locator(`[data-harness-toggle="${saved.id}"]`);
+      const pingControl = dialog.locator(`[data-harness-ping="${saved.id}"]`);
+      const disabling = mutation("PATCH", path + "/enabled");
+      await dialog.locator(`[data-harness-more="${saved.id}"]`).click();
+      await toggle.click();
+      assert.equal((await disabling).status(), 200);
+      await pingControl.waitFor();
+      assert.equal(await pingControl.isDisabled(), true);
+      const enabling = mutation("PATCH", path + "/enabled");
+      await dialog.locator(`[data-harness-more="${saved.id}"]`).click();
+      await toggle.click();
+      assert.equal((await enabling).status(), 200);
+      await page.waitForFunction((id) => !document.querySelector(`[data-harness-ping="${id}"]`)?.disabled, saved.id);
+      await dialog.locator(`[data-harness-more="${saved.id}"]`).click();
+      await dialog.locator(`[data-harness-delete="${saved.id}"]`).click();
       const removing = mutation("DELETE", path);
       await confirmation.locator("button.danger").click();
       const removed = await removing;

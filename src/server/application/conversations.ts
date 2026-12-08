@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { join, relative, isAbsolute, sep } from "node:path";
+import { realpathSync } from "node:fs";
 import type { EngineDriver } from "../../shared/engine/contracts.js";
 import type { CreationMaterialPort } from "../creation/materials.js";
 import type { RecordStore } from "../storage-records/contracts.js";
@@ -6,6 +7,7 @@ import { createHarnessFeature, type HarnessFeatureOptions } from "../harness/fea
 import { HarnessMaterials } from "../harness/materials.js";
 import { readHarnessSourcePage } from "../harness/source-history.js";
 import { harnessHistoryLookupCommand } from "../harness/history-lookup-command.js";
+import { HarnessModelConnections } from "../harness/model-connections.js";
 import { harnessProfiles } from "../harness/profiles.js";
 import { createHarnessWorkspace, resolveHarnessWorkspaceDirectory } from "../harness/workspaces.js";
 import { attachmentInstructions } from "../workspace/attachment-workspace.js";
@@ -15,6 +17,12 @@ import { SQLiteHarnessMetadata } from "../harness/storage/sqlite.js";
 import { createProjectMemoryFeature, type ProjectMemoryFeatureOptions } from "./project-memory.js";
 import { memorySessionOperations } from "../project-memory/session-operations.js";
 import { memorySessionHttp } from "../project-memory/integration/session-http.js";
+import { ProjectGitCheckouts } from "../system-connectors/project-git-checkouts.js";
+import { projectGitRoutes } from "../system-connectors/project-git-routes.js";
+import { GitEndpointPolicy } from "../system-connectors/git-settings.js";
+import { createGitWorkspaceFeature } from "../system-connectors/git-workspace-feature.js";
+import { gitWorkspaceRoutes } from "../system-connectors/git-workspace-routes.js";
+import { createSystemConnectorFeature } from "../system-connectors/feature.js";
 
 type Options = Omit<
   HarnessFeatureOptions,
@@ -28,6 +36,8 @@ type Options = Omit<
     browseRoots: readonly string[];
     driver: EngineDriver;
     metadata?: RecordStore;
+    gitProjectRoot(owner: string, project: string, prepare: boolean): Promise<string | undefined>;
+    gitProjectPath(project: string): Promise<string | undefined>;
     materials(): CreationMaterialPort;
     remoteMaterial?(url: string): Promise<{ bytes: Uint8Array; canonicalUrl: string }>;
   };
@@ -36,6 +46,8 @@ type Options = Omit<
 export async function createApplicationConversationFeatures(options: Options) {
   const metadata = options.metadata ?? new SQLiteHarnessMetadata(join(options.stateRoot, "data", "harness.sqlite"));
   const { principal } = options;
+  const connectors = createSystemConnectorFeature({ stateRoot: options.stateRoot, metadata, principal });
+  const modelConnections = new HarnessModelConnections(connectors.registry);
   const materials = new HarnessMaterials({
     roots: options.browseRoots,
     allows: (path) => options.directoryPolicy.allowsPath(path),
@@ -70,7 +82,8 @@ export async function createApplicationConversationFeatures(options: Options) {
     materials,
     memory: projectMemory.service,
     memoryVisuals: projectMemory.visuals,
-    profiles: harnessProfiles(options.stateRoot, options.driver),
+    modelConnections,
+    profiles: harnessProfiles(options.stateRoot, options.driver, process.env, modelConnections),
     historyCommand: harnessHistoryLookupCommand,
     workspaces: {
       resolveDirectory: resolveHarnessWorkspaceDirectory,
@@ -81,7 +94,46 @@ export async function createApplicationConversationFeatures(options: Options) {
   const sessions = memorySessionOperations(projectMemory.service, metadata, (...args) =>
     harness.conversations.memoryAuthority(...args),
   );
+  const allowsGitPath = (path: string) => {
+    if (!options.directoryPolicy.allowsPath(path)) return false;
+    return options.browseRoots.some((root) => {
+      try {
+        const suffix = relative(realpathSync(root), path);
+        return suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(".." + sep));
+      } catch {
+        return false;
+      }
+    });
+  };
+  const gitWorkspaces = await createGitWorkspaceFeature({
+    metadata,
+    cipher: connectors.cipher,
+    registry: connectors.registry,
+    allows: allowsGitPath,
+    async projectMatches(project, workspace, relativePath) {
+      const root = await options.gitProjectPath(project);
+      return !!root && join(root, relativePath) === workspace;
+    },
+  });
+  const projectGit = new ProjectGitCheckouts(
+    metadata,
+    connectors.registry,
+    gitWorkspaces.bindings,
+    () => gitWorkspaces.available,
+    options.gitProjectRoot,
+    allowsGitPath,
+    new GitEndpointPolicy(),
+  );
+  if (gitWorkspaces.available) await projectGit.recover();
   return {
+    connectors: {
+      ...connectors,
+      routes: [
+        ...connectors.routes,
+        ...gitWorkspaceRoutes(gitWorkspaces, principal),
+        ...projectGitRoutes(projectGit, principal),
+      ],
+    },
     harness: { ...harness, routes: harness.routes(memorySessionHttp(sessions)) },
     memory: { ...projectMemory, sessions },
     start() {
@@ -91,6 +143,8 @@ export async function createApplicationConversationFeatures(options: Options) {
     },
     async close() {
       await harness.close();
+      await projectGit.close();
+      await gitWorkspaces.close();
       await projectMemory.native.close();
       await projectMemory.service.close();
       await historyMaintenance.close();

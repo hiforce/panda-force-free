@@ -133,7 +133,7 @@
   padding-block-start: var(--pf-space-2);
   border-top: 1px solid var(--pf-line);
 }
-.composer-add-sources :is(.gadget-document-skill, [data-add-documents], [data-add-executors]),
+.composer-add-sources :is(.gadget-document-skill, [data-add-documents], [data-add-executors], [data-add-connectors]),
 .composer-add-document-row {
   display: flex;
   align-items: center;
@@ -150,12 +150,14 @@
   font-size: var(--pf-text-body);
   cursor: pointer;
 }
-.composer-add-sources :is(.gadget-document-skill, [data-add-documents], [data-add-executors]) > span:not(.icon-slot),
+.composer-add-sources
+  :is(.gadget-document-skill, [data-add-documents], [data-add-executors], [data-add-connectors])
+  > span:not(.icon-slot),
 .composer-add-document-row > span {
   flex: 1;
   min-width: 0;
 }
-.composer-add-sources [data-add-executors][hidden] {
+.composer-add-sources :is([data-add-executors], [data-add-connectors])[hidden] {
   display: none;
 }
 .composer-add-sources .icon-slot,
@@ -885,4 +887,29 @@
   .harness-trigger > :last-child {
     display: none;
   }
+}
+
+.project-connector-content h3 {
+  margin-block: var(--pf-space-3) var(--pf-space-2);
+  color: var(--pf-ink);
+  font-size: var(--pf-text-body);
+}
+.project-connector-binding-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--pf-space-2);
+  justify-content: space-between;
+  margin-block: var(--pf-space-1) var(--pf-space-2);
+  color: var(--pf-muted);
+}
+.project-connector-selection {
+  margin-block-start: var(--pf-space-3);
+}
+.project-connector-selection p {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.project-connector-content .wb-help {
+  overflow-wrap: anywhere;
 }

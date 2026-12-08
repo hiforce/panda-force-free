@@ -55,6 +55,7 @@ export async function createAppFixture({
   workspaceDirectory = /** @type {string | null} */ (null),
   prepareState = /** @type {(context: {dir: string; stateRoot: string}) => Promise<void>} */ (async () => {}),
   startupTimeoutMs = 20000,
+  serverEntry = "src/server/main.ts",
   extraEnvironment = /** @type {(context: {base: string; dir: string}) => NodeJS.ProcessEnv} */ (() => ({})),
 } = {}) {
   // Keep the project inside the application's existing folder-browsing boundary.
@@ -686,7 +687,7 @@ else createInterface({input:process.stdin}).on('line',handleLine);
         daemon = Bun.spawn([join(dir, "codex")], { cwd: dir, stdout: "ignore", stderr: "pipe" });
         await waitFor(() => existsSync(join(dir, "daemon.sock")));
       }
-      proc = Bun.spawn(["bun", "run", "src/server/main.ts"], {
+      proc = Bun.spawn(["bun", "run", serverEntry], {
         cwd: new URL("../..", import.meta.url).pathname,
         env: {
           ...Object.fromEntries(
@@ -697,6 +698,8 @@ else createInterface({input:process.stdin}).on('line',handleLine);
           PANDA_FORCE_ATTACHMENT_STORAGE: "local",
           PANDA_FORCE_ATTACHMENT_ROOT: join(dir, "panda-state", "attachments"),
           PANDA_FORCE_PROJECTS_ROOT: join(dir, "panda-state", "projects"),
+          PANDA_FORCE_GIT_HTTP_PORT: "0",
+          PANDA_FORCE_GIT_SSH_PORT: "0",
           PANDA_FORCE_APP_SERVER_MODE: sharedApprovals ? "shared" : "isolated",
           ...(sharedApprovals ? { PANDA_FORCE_APP_SERVER_SOCKET: join(dir, "daemon.sock") } : {}),
           SHELL: "/bin/bash",

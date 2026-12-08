@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.13` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.14` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,18 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.14
+
+Use Git tag `v0.2.14` and image `hiforceai/panda-force:0.2.14` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Redesigned Harness Runtime settings: connection source, model, status, default instance, compact desktop/mobile actions, and grouped add/edit forms.
+- Register independent runtimes using approved host, application-process or remote profiles; manage their default model, reasoning and availability, and test a connection or a small model message.
+- Add reviewed Git repository and model provider connectors, with explicit endpoint allowlists, encrypted credentials and observed SSH host-key confirmation.
+- Bind Codex Responses and Qwen Chat Completions runtimes to compatible independent model provider connectors; add Git repositories to project workspaces without overwriting existing changes.
+- Discover reviewed built-in system plugin definitions for Harness, executor, connector and storage types. Restore the saved application route when leaving Settings.
+- Retains the matching public Rocky Linux 9 base images and bundled Qwen Code 0.29.6, MiniMax Code 0.8.2, Codex, Grok Build and ZCode.
+
 
 ## 0.2.13
 

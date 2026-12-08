@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "seedream-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 6,
+  "data": {
+    "id": "seedream-image",
+    "provider": "volcengine",
+    "version": 1,
+    "name": "Seedream",
+    "kind": "image",
+    "models": [
+      {
+        "id": "doubao-seedream-5-5-261028",
+        "name": "Seedream 5.5"
+      },
+      {
+        "id": "doubao-seedream-5-0-pro-260628",
+        "name": "Seedream 5.0 Pro"
+      },
+      {
+        "id": "doubao-seedream-5-0-flash-260915",
+        "name": "Seedream 5.0 Flash"
+      }
+    ],
+    "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+    "downloadHosts": []
+  }
+}

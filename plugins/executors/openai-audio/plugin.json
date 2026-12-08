@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "openai-audio",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 12,
+  "data": {
+    "id": "openai-audio",
+    "provider": "openai",
+    "version": 1,
+    "name": "OpenAI Audio",
+    "kind": "audio",
+    "models": [
+      {
+        "id": "gpt-audio-1.5",
+        "name": "GPT Audio 1.5"
+      }
+    ],
+    "baseUrl": "https://api.openai.com/v1",
+    "downloadHosts": []
+  }
+}

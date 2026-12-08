@@ -45,12 +45,13 @@ export class CodexHarnessAgent implements HarnessAgent {
     private readonly driver: EngineDriver,
     private readonly disposeDriver?: () => void | Promise<void>,
     private readonly persistent = false,
+    private readonly fixedConnectorModel?: string,
   ) {
     this.unsubscribe = driver.subscribe((event) => this.event(event));
   }
   async initialize(): Promise<HarnessAgentInfo> {
     const result = record(await this.driver.execute("model.list", {}));
-    return {
+    const info: HarnessAgentInfo = {
       ...(Array.isArray(result.data) ? { protocol: "codex-app-server/model-list" as const } : {}),
       capabilities: {
         text: true,
@@ -58,7 +59,7 @@ export class CodexHarnessAgent implements HarnessAgent {
         fileInput: true,
         tools: true,
         permissions: true,
-        permissionModes: ["ask", "full-access"],
+        permissionModes: this.fixedConnectorModel ? ["ask"] : ["ask", "full-access"],
         load: this.persistent,
         models: true,
         imageGeneration: "unknown",
@@ -78,8 +79,20 @@ export class CodexHarnessAgent implements HarnessAgent {
             .map((effort) => ({ id: text(effort.reasoningEffort), name: text(effort.reasoningEffort) })),
         })),
     };
+    if (this.fixedConnectorModel) {
+      const matching = info.models.find((model) => model.id === this.fixedConnectorModel);
+      info.models = [
+        {
+          ...(matching ?? { id: this.fixedConnectorModel, name: this.fixedConnectorModel, efforts: [] }),
+          isDefault: true,
+        },
+      ];
+      info.currentModel = this.fixedConnectorModel;
+    }
+    return info;
   }
   private async open(cwd: string, id?: string, permissionMode: HarnessPermissionMode = "ask") {
+    if (this.fixedConnectorModel && permissionMode !== "ask") throw new HarnessError("capabilityUnavailable");
     if (permissionMode !== "ask" && permissionMode !== "full-access") throw new HarnessError("capabilityUnavailable");
     this.permissionMode = permissionMode;
     const result = id
@@ -92,6 +105,9 @@ export class CodexHarnessAgent implements HarnessAgent {
           record(
             await this.driver.execute("session.create", {
               cwd,
+              ...(this.fixedConnectorModel
+                ? { model: this.fixedConnectorModel, modelProvider: "panda_connector" }
+                : {}),
               ephemeral: !this.persistent,
               approvalPolicy: permissionMode === "full-access" ? "never" : "on-request",
               sandbox: permissionMode === "full-access" ? "danger-full-access" : "workspace-write",
@@ -176,6 +192,8 @@ export class CodexHarnessAgent implements HarnessAgent {
     this.notifications.catch((error) => this.completion?.reject(error));
   }
   async prompt(session: HarnessNativeSession, input: HarnessPrompt, emit: (event: HarnessAgentEvent) => Promise<void>) {
+    if (this.fixedConnectorModel && input.model && input.model !== this.fixedConnectorModel)
+      throw new HarnessError("invalidInput");
     if (this.emitter || session.id !== this.session?.id) throw new HarnessError("busy", 409);
     if (this.cancelled) return { stopReason: "cancelled" as const };
     this.terminal = null;
@@ -200,7 +218,7 @@ export class CodexHarnessAgent implements HarnessAgent {
               url: `data:${item.mimeType};base64,${item.base64}`,
             })),
           ],
-          ...(input.model ? { model: input.model } : {}),
+          ...(this.fixedConnectorModel || input.model ? { model: this.fixedConnectorModel || input.model } : {}),
           ...(input.effort ? { effort: input.effort } : {}),
           approvalPolicy: this.permissionMode === "full-access" ? "never" : "on-request",
           approvalsReviewer: "user",

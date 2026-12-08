@@ -19,10 +19,11 @@ function decode(raw: string | null): PendingRuntimeCreation | undefined {
     !isRecord(value.draft)
   )
     throw Error("Invalid runtime creation recovery");
-  const { name, profileId, model, effort, enabled, botEnabled, makeDefault } = value.draft;
+  const { name, profileId, modelConnectorId, model, effort, enabled, botEnabled, makeDefault } = value.draft;
   if (
     typeof name !== "string" ||
     typeof profileId !== "string" ||
+    (modelConnectorId !== undefined && typeof modelConnectorId !== "string") ||
     typeof model !== "string" ||
     typeof effort !== "string" ||
     typeof enabled !== "boolean" ||
@@ -33,7 +34,16 @@ function decode(raw: string | null): PendingRuntimeCreation | undefined {
   return {
     operationId: value.operationId,
     scope: value.scope,
-    draft: { name, profileId, model, effort, enabled, botEnabled, makeDefault },
+    draft: {
+      name,
+      profileId,
+      ...(typeof modelConnectorId === "string" ? { modelConnectorId } : {}),
+      model,
+      effort,
+      enabled,
+      botEnabled,
+      makeDefault,
+    },
   };
 }
 
@@ -96,7 +106,8 @@ export class RuntimeCreationSession {
       return result;
     } catch (error) {
       if (!lifetime.aborted && definitelyRejectedRuntimeCreation(error)) this.settle(pending.operationId);
-      if (isRecord(error) && error.deliveryUncertain === true) throw Error(this.t("harness.creationResultUnavailable"));
+      if (isRecord(error) && error.deliveryUncertain === true)
+        throw Error(this.t("harness.creationResultUnavailable"), { cause: error });
       throw error;
     }
   }

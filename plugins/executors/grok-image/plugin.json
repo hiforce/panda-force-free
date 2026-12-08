@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "grok-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 1,
+  "data": {
+    "id": "grok-image",
+    "provider": "xai",
+    "version": 1,
+    "name": "Grok Image",
+    "kind": "image",
+    "models": [
+      {
+        "id": "grok-imagine-image-2.0",
+        "name": "Grok Imagine Image 2.0"
+      }
+    ],
+    "baseUrl": "https://api.x.ai/v1",
+    "downloadHosts": []
+  }
+}

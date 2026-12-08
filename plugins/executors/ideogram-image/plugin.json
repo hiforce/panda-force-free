@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "ideogram-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 8,
+  "data": {
+    "id": "ideogram-image",
+    "provider": "ideogram",
+    "version": 1,
+    "name": "Ideogram",
+    "kind": "image",
+    "models": [
+      {
+        "id": "ideogram-4-6",
+        "name": "Ideogram 4.6"
+      },
+      {
+        "id": "ideogram-4-5",
+        "name": "Ideogram 4.5"
+      },
+      {
+        "id": "ideogram-4",
+        "name": "Ideogram 4.0"
+      }
+    ],
+    "baseUrl": "https://api.ideogram.ai/v2",
+    "downloadHosts": [
+      "ideogram.ai"
+    ]
+  }
+}

@@ -6,6 +6,7 @@ import { localizeAttribute, localizeText, messageAttributes, messageHtml, setMes
 import { STORAGE_KEYS, storage } from "../core/storage.js";
 import { createRemoteWorkspace } from "./remote-workspace.js";
 import { createStorageWorkspace } from "./storage-workspace.js";
+import { createConnectorWorkspace } from "./connector-workspace.js";
 import { createWorkspaceToolRegistry, type WorkspaceTool } from "./registry.js";
 
 type ToolLink = { id: string; name: string; href: string };
@@ -49,6 +50,13 @@ export function createWorkspaceToolNavigation(
       icon: "database",
       available: () => !principal().restricted,
       create: createStorageWorkspace,
+    },
+    {
+      id: "connectors",
+      label: "connectors.title",
+      icon: "link",
+      available: () => !principal().restricted,
+      create: createConnectorWorkspace,
     },
   ]);
   const nav = document.createElement("nav");

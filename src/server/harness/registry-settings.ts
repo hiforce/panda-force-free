@@ -15,6 +15,7 @@ export interface RuntimeSettings {
   revision?: number;
   name: string;
   profileId: string;
+  modelConnectorId?: string;
   enabled: boolean;
   botEnabled?: boolean;
   defaultModel: string | null;
@@ -58,6 +59,7 @@ function creationIntent({ owner, operationId }: CreationRequest, input: RuntimeS
     digest: hash({
       name: input.name.trim(),
       profileId: input.profileId,
+      modelConnectorId: input.modelConnectorId,
       enabled: input.enabled,
       botEnabled: input.botEnabled ?? true,
       defaultModel: input.defaultModel,
@@ -116,6 +118,7 @@ function configuredRuntime(
   input: RuntimeSettings,
   profile: HarnessProfileView,
   previous: HarnessRuntime | null,
+  connectorScope?: string,
 ): HarnessRuntime {
   const now = Date.now();
   return {
@@ -123,6 +126,9 @@ function configuredRuntime(
     name: input.name.trim(),
     profileId: profile.id,
     kind: profile.kind,
+    ...(input.modelConnectorId && connectorScope
+      ? { modelConnectorId: input.modelConnectorId, modelConnectorScope: connectorScope }
+      : {}),
     enabled: input.enabled,
     botEnabled: input.botEnabled ?? previous?.botEnabled ?? true,
     defaultModel: input.defaultModel,
@@ -138,14 +144,15 @@ interface RuntimeConfiguration {
   metadata: HarnessMetadata;
   profiles: ReadonlyMap<string, HarnessProfileView>;
   observe(id: string, revision: number): HarnessAgentInfo | undefined;
+  connectorScope?(id: string, protocol: NonNullable<HarnessProfileView["modelConnectorProtocol"]>): Promise<string>;
 }
 type ConfigurationOutcome =
   | { kind: "replay"; receipt: RuntimeCreationReceipt }
   | { kind: "written"; id: string; revision: number; observation?: HarnessAgentInfo; receipt?: RuntimeCreationReceipt };
 
 /** A successful creation reserves its receipt in the same native transaction as the runtime and defaults. */
-export function writeRuntimeSettings(
-  { metadata, profiles, observe }: RuntimeConfiguration,
+export async function writeRuntimeSettings(
+  { metadata, profiles, observe, connectorScope }: RuntimeConfiguration,
   input: RuntimeSettings,
   request?: CreationRequest,
 ) {
@@ -157,6 +164,13 @@ export function writeRuntimeSettings(
     validateRuntimeSettings(input, id);
   }
   const intent = request ? creationIntent(request, input) : undefined;
+  let newBinding: string | undefined;
+  const selected = profiles.get(input.profileId);
+  if (!input.id && selected?.modelConnectorProtocol && input.modelConnectorId && connectorScope) {
+    // A replay must remain recoverable even if its connector was later revoked.
+    if (!intent || !(await metadata.read(intent.key)))
+      newBinding = await connectorScope(input.modelConnectorId, selected.modelConnectorProtocol);
+  }
   return metadata.transaction<ConfigurationOutcome>(async (tx) => {
     const received = intent && (await replay(tx, intent));
     if (received) return { kind: "replay", receipt: received };
@@ -167,11 +181,17 @@ export function writeRuntimeSettings(
     if (previous?.archivedAt) throw new HarnessError("notFound", 404);
     if ((previous?.revision ?? 0) !== revision || (previous && previous.profileId !== profile.id))
       throw new HarnessError("conflict", 409);
+    if (previous && previous.modelConnectorId !== input.modelConnectorId) throw new HarnessError("conflict", 409);
+    if (!!profile.modelConnectorProtocol !== !!input.modelConnectorId) throw new HarnessError("invalidInput");
+    // Connector identity cannot be retargeted underneath prior native threads. The caller validates
+    // the new binding before entering this metadata transaction (both registries share a store).
+    const modelScope = previous?.modelConnectorScope ?? newBinding;
+    if (input.modelConnectorId && !modelScope) throw new HarnessError("invalidInput");
     const observation = observe(id, revision);
     validateDefaultModel(input, observation?.models ?? []);
     const defaults = decode<Defaults>(await tx.get("defaults"))!;
     if (!input.enabled && (defaults.runtimeId === id || input.makeDefault)) throw new HarnessError("conflict", 409);
-    const runtime = configuredRuntime(id, input, profile, previous);
+    const runtime = configuredRuntime(id, input, profile, previous, modelScope);
     await save(tx, runtimeKey(id), "runtime", "application", runtime);
     if (input.makeDefault) defaults.runtimeId = id;
     defaults.revision++;

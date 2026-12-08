@@ -1,6 +1,6 @@
 # Configure Harness Runtimes
 
-Use the 0.2.7 release checkout and application image. Combine the normal Compose file and this overlay:
+Use the 0.2.14 release checkout and application image. Combine the normal Compose file and this overlay:
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d
@@ -16,7 +16,7 @@ For a dedicated account, complete the official one-time device login through the
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-The `grok-auth` service owns the account directory. The application mounts only a named socket volume; this works with Docker Desktop as well as Linux and does not require a host daemon or Kubernetes. Private registries and explicit pull policies remain available through the normal image and pull-policy overrides. The application and both account helpers default to `hiforceai/panda-force:0.2.13`. For a local build or private registry, set `PANDA_FORCE_IMAGE` explicitly so all three services use the same selected image. When building locally, include `docker-compose.build.yml` and build `panda-force` before starting the overlay.
+The `grok-auth` service owns the account directory. The application mounts only a named socket volume; this works with Docker Desktop as well as Linux and does not require a host daemon or Kubernetes. Private registries and explicit pull policies remain available through the normal image and pull-policy overrides. The application and both account helpers default to `hiforceai/panda-force:0.2.14`. For a local build or private registry, set `PANDA_FORCE_IMAGE` explicitly so all three services use the same selected image. When building locally, include `docker-compose.build.yml` and build `panda-force` before starting the overlay.
 
 Before model discovery, connection tests and chat dispatch, the account service rereads the account file. Within five minutes of expiry it runs the installed native CLI's `models` command in an empty temporary directory, with stdin closed, automatic updates disabled and a private leader socket. This exercises native authentication without sending a model prompt. Concurrent refreshes coalesce; an account-side file lock serializes native refresh workers. The native CLI owns OAuth, its own interaction with other native CLI processes, and persistence of rotated credentials. The integration does not implement a separate OAuth client or overwrite the native account file.
 
@@ -304,3 +304,11 @@ For an application using the separate Harness process worker, configure `PANDA_F
 A host CLI can also use `kind: "qwen-code"` in `PANDA_FORCE_HOST_HARNESS_PROFILES` with an operator-managed, non-root native host bridge running `/usr/local/bin/qwen --acp --safe-mode --approval-mode default`. Supply its private Qwen configuration and credential in that host environment.
 
 After startup, in **Settings → Harness Runtimes**, add the Qwen Code profile, check the connection, and select it in a conversation. First send a short text question, then attach a small image and ask it to identify its color. If the image input capability is not reported, verify the selected provider's image modality; never silently route a local image to a cloud provider. New conversations default to manual approval. Provider/model names and credentials remain administrator-owned.
+
+## Multiple named instances and system connectors
+
+The Runtime instances settings page groups discovered sources (Panda process/container, configured host socket, remote). Add multiple instances from an available profile, choose their names and defaults, and use their connection test, edit, enable/disable and delete actions. Existing registered instances remain intact. Runtime discovery is an operator permission boundary: install the native CLI or register its private host socket before adding an instance through the browser.
+
+For a separate Codex Responses or Qwen Chat Completions model service, first add and test a Model provider in Tools → Connectors. Select the compatible connector when creating the native runtime instance. The process profiles are offered only when the reviewed CLI is installed and the application can supply its private loopback model gateway. Use the approved model base URL configuration documented in `plugins/connectors/README.md`.
+
+For repository credentials, add a Git repository connector in Tools → Connectors, confirm the observed SSH host identity if applicable and test it. In a project conversation, select Add → Add connector to prepare a checkout under its managed `code/<repository>` directory. Repeat to add additional repositories. Existing matching source is reused without overwriting local changes. Ordinary Git operations are supported in the application-local network namespace; a native host bridge and a container in a separate VM/network namespace do not automatically share this transport or the project paths. Do not mount host SSH credentials into the application or expose the private broker to work around this boundary.

@@ -109,6 +109,16 @@ export function settingsRoutePage(pathname = location.pathname): SettingsPage | 
   return match ? normalizeSettingsPage(match[1]) : null;
 }
 
+/** The close action targets the saved application route, not an assumed browser-history entry. */
+export function settingsReturnDestination(value: unknown, origin = location.origin) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return "/workspace";
+  try {
+    const url = new URL(value, origin);
+    if (url.origin === origin && !settingsRoutePage(url.pathname)) return url.pathname + url.search + url.hash;
+  } catch {}
+  return "/workspace";
+}
+
 export function settingsDestination(page: SettingsPage, project?: string | null) {
   return `/settings/${page}${page === "memory-settings" && project ? "?" + new URLSearchParams({ project }) : ""}`;
 }

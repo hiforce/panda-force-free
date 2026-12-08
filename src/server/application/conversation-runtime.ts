@@ -71,6 +71,16 @@ export async function createApplicationConversationRuntime({
       await contentAccess.require(owner, project, "contribute");
       return projectWorkspaces.ensure(project);
     },
+    async gitProjectRoot(owner, project, prepare) {
+      await contentAccess.require(owner, project, "contribute");
+      await catalog.project(project);
+      if (prepare) return (await projectWorkspaces.ensure(project)).path;
+      return projectWorkspaces.verifiedReady(project).catch(() => undefined);
+    },
+    async gitProjectPath(project) {
+      await catalog.project(project);
+      return projectWorkspaces.verifiedReady(project);
+    },
     authorizeProject: async (owner, project, access = "read") => {
       if (project !== "personal") await catalog.project(project);
       await contentAccess.require(owner, project, access);

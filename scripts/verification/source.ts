@@ -14,6 +14,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 const roots = [
   "src",
+  "plugins",
   "public",
   "scripts",
   "tests",

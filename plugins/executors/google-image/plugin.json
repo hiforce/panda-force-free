@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "google-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 3,
+  "data": {
+    "id": "google-image",
+    "provider": "google",
+    "version": 1,
+    "name": "Nano Banana",
+    "kind": "image",
+    "models": [
+      {
+        "id": "gemini-nano-banana-2.1",
+        "name": "Nano Banana 2.1"
+      },
+      {
+        "id": "gemini-3.1-flash-lite-image",
+        "name": "Nano Banana 2 Lite"
+      },
+      {
+        "id": "gemini-3.1-flash-image",
+        "name": "Nano Banana 2"
+      },
+      {
+        "id": "gemini-3-pro-image",
+        "name": "Nano Banana Pro"
+      }
+    ],
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+    "downloadHosts": []
+  }
+}

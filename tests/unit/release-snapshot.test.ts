@@ -148,6 +148,9 @@ test("public inventory rejects internal operations and retains portable deployme
     "docs/internal/design.html",
     "scripts/internal/release.py",
     "tests/ops/release.py",
+    "scripts/build/spark-cdn-source.ts",
+    "deploy/panda-force/publish-oss.js",
+    "tests/unit/spark-cdn-build.test.ts",
     "deployment.private.json",
   ]) {
     expect(isPublicSourcePath(path)).toBe(false);
@@ -155,6 +158,7 @@ test("public inventory rejects internal operations and retains portable deployme
   }
   for (const path of [
     "public/gadget.css",
+    "plugins/harness/qwen-code/plugin.json",
     "public/template-previews/journal-home.webp",
     "deploy/documents/executor/Dockerfile",
     "examples/gadget/demo/frontend.ts",

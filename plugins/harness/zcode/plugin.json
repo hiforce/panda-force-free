@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "zcode",
+  "revision": 1,
+  "adapterId": "zcode",
+  "order": 2,
+  "data": {
+    "name": "ZCode",
+    "protocol": "zcode-app-server/session-workspace",
+    "sources": [
+      "host",
+      "process"
+    ]
+  }
+}

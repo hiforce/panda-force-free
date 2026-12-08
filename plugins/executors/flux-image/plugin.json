@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "flux-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 5,
+  "data": {
+    "id": "flux-image",
+    "provider": "black-forest-labs",
+    "version": 1,
+    "name": "FLUX.2",
+    "kind": "image",
+    "models": [
+      {
+        "id": "flux-2-pro",
+        "name": "FLUX.2 [pro]"
+      },
+      {
+        "id": "flux-2-max",
+        "name": "FLUX.2 [max]"
+      },
+      {
+        "id": "flux-2-flex",
+        "name": "FLUX.2 [flex]"
+      },
+      {
+        "id": "flux-2-klein-9b",
+        "name": "FLUX.2 [klein] 9B"
+      },
+      {
+        "id": "flux-2-klein-4b",
+        "name": "FLUX.2 [klein] 4B"
+      }
+    ],
+    "baseUrl": "https://api.bfl.ai/v1",
+    "downloadHosts": []
+  }
+}

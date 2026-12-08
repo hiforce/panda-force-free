@@ -5,6 +5,7 @@ import { harnessSummary } from "../../shared/harness/presentation.js";
 import { errorCode } from "../../shared/errors.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { isRecord } from "../../shared/records.js";
+import type { HarnessModelConnections } from "./model-connections.js";
 import type { HarnessHistory, HarnessMetadata } from "./ports.js";
 import type { SessionHistory } from "../conversation-history/ports.js";
 import type { ProjectDirectoryPolicy } from "../projects/directory-policy.js";
@@ -18,6 +19,7 @@ export interface HarnessFeatureOptions {
   defaultCwd: string;
   sharedCodex?: boolean;
   profiles: readonly HarnessProfile[];
+  modelConnections?: HarnessModelConnections;
   historyCommand(): readonly string[];
   workspaces: {
     resolveDirectory(path: string): Promise<string>;
@@ -40,7 +42,7 @@ export interface HarnessFeatureOptions {
 
 export async function createHarnessFeature(options: HarnessFeatureOptions) {
   const { metadata, history, materials, principal } = options;
-  const registry = new HarnessRegistry(metadata, options.profiles);
+  const registry = new HarnessRegistry(metadata, options.profiles, options.modelConnections);
   await registry.initialize();
   // Native execution IDs remain hidden after a restart as well as while the process that created them is alive.
   const { rememberApplicationSession } = await import("../engines/application-tools/sessions.js");

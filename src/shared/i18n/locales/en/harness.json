@@ -1,4 +1,10 @@
 {
+  "settingsDescription": "Manage connections, default models and runtime availability.",
+  "editRuntime": "Runtime settings",
+  "sectionConnection": "Connection",
+  "sectionModel": "Model & reasoning",
+  "sectionAvailability": "Availability",
+  "moreActions": "More actions",
   "title": "Harness Runtimes",
   "select": "Switch Harness",
   "default": "Default Harness Runtime",
@@ -95,5 +101,19 @@
   "selectionHint": "Choose a runtime first, then its model and reasoning level. Applies to the next message or task.",
   "selectionUnavailable": "The saved selection is unavailable. It is preserved until you change it.",
   "selectionError": "This runtime, model or reasoning level is unavailable. Check your selection and retry.",
-  "mediaHint": "Creation uses the selected runtime. PandaForce saves finished files returned by that runtime."
+  "mediaHint": "Creation uses the selected runtime. PandaForce saves finished files returned by that runtime.",
+  "edit": "Edit",
+  "enable": "Enable",
+  "disable": "Disable",
+  "disabled": "Disabled",
+  "sourceHost": "Host connection",
+  "sourceProcess": "Panda local process / container",
+  "sourceRemote": "Remote connection",
+  "sourceHint": "Choose an installed connection. Multiple runtime instances may use the same connection; host connections are discovered from administrator-approved profiles.",
+  "modelApiProfile": "{name} (Model API)",
+  "modelConnector": "Model service connector",
+  "chooseModelConnector": "Choose a verified connector",
+  "modelConnectorUnavailable": "Unavailable or disabled",
+  "modelConnectorHint": "Create and test a compatible model service connector in Connectors first. The API key is never stored in the runtime.",
+  "modelConnectorImmutable": "The model connection is fixed for this runtime. Rotate credentials in Connectors; use a new runtime for a different provider or model."
 }

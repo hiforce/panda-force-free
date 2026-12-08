@@ -957,3 +957,84 @@
     font-size: var(--pf-text-meta);
   }
 }
+
+/* Connector instance actions reuse the workspace list and form control tokens. */
+.connector-node-actions {
+  flex-wrap: wrap;
+}
+.connector-node-actions .wb-button {
+  white-space: nowrap;
+}
+.connector-editor .remote-editor-body {
+  display: flex;
+  flex-direction: column;
+}
+.connector-editor .remote-editor-body > * {
+  flex: none;
+}
+.connector-editor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.connector-editor legend {
+  font-weight: 650;
+  margin-block-end: var(--pf-space-2);
+  color: var(--pf-ink);
+}
+.connector-workspace .remote-heading {
+  align-items: start;
+}
+.connector-workspace .remote-heading p {
+  color: var(--pf-muted);
+  font-size: var(--pf-text-body);
+  margin-block: var(--pf-space-2) 0;
+}
+.connector-workspace [data-connector-add] {
+  flex: none;
+  white-space: nowrap;
+}
+.connector-editor [data-connector-settings-fields],
+.connector-editor [data-connector-credential-fields] {
+  display: grid;
+  gap: var(--pf-space-3);
+}
+.connector-editor textarea {
+  resize: vertical;
+}
+.connector-editor [data-connector-host-key-action] {
+  min-inline-size: 0;
+}
+.connector-editor [data-connector-host-observation] {
+  margin-block-start: var(--pf-space-2);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  .connector-workspace .remote-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--pf-space-2);
+  }
+  .connector-workspace .remote-heading > div {
+    display: contents;
+  }
+  .connector-workspace .remote-heading p {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-block-start: 0;
+  }
+  .connector-workspace [data-connector-add] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .connector-connection-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .connector-node-actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-content: flex-start;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "category": "storage",
+  "typeId": "local-site",
+  "revision": 1,
+  "adapterId": "publication-local",
+  "order": 3,
+  "data": {
+    "label": "",
+    "icon": "folderOpen",
+    "scope": "publication"
+  }
+}

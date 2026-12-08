@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "wan-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 9,
+  "data": {
+    "id": "wan-image",
+    "provider": "alibaba-cloud",
+    "version": 1,
+    "name": "Wan",
+    "kind": "image",
+    "models": [
+      {
+        "id": "wan2.7-image",
+        "name": "Wan 2.7"
+      },
+      {
+        "id": "wan2.7-image-pro",
+        "name": "Wan 2.7 Pro"
+      }
+    ],
+    "baseUrl": "https://dashscope.aliyuncs.com/api/v1",
+    "downloadHosts": [
+      "dashscope-result-bj.oss-cn-beijing.aliyuncs.com"
+    ]
+  }
+}

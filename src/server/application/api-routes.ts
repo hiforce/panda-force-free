@@ -34,7 +34,12 @@ interface RoutesOptions {
     sessions: Parameters<typeof remoteConnectionRoutes>[1];
     hostKeys: Parameters<typeof remoteConnectionRoutes>[2];
   };
-  conversations: { harness: RouteGroup; memory: RouteGroup; images: Parameters<typeof engineImageRoutes>[0] };
+  conversations: {
+    harness: RouteGroup;
+    memory: RouteGroup;
+    connectors: RouteGroup;
+    images: Parameters<typeof engineImageRoutes>[0];
+  };
   engines: {
     runtime: Parameters<typeof applicationRuntimeRoutes>[0];
     runtimeOwner: Parameters<typeof applicationRuntimeRoutes>[1];
@@ -95,6 +100,7 @@ export function createApplicationApiDispatch(options: RoutesOptions) {
     ...notificationRoutes(notifications, owner),
     ...remoteConnectionRoutes(remote.registry, remote.sessions, remote.hostKeys, owner),
     ...conversations.harness.routes,
+    ...conversations.connectors.routes,
     ...conversations.memory.routes,
     ...applicationRuntimeRoutes(
       engines.runtime,

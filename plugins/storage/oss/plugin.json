@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "category": "storage",
+  "typeId": "oss",
+  "revision": 1,
+  "adapterId": "object-s3",
+  "order": 1,
+  "data": {
+    "label": "storageConnections.aliyunOss",
+    "icon": "cloud",
+    "scope": "registered",
+    "defaultEndpoint": "https://s3.oss-{region}.aliyuncs.com",
+    "allowPathStyle": false
+  }
+}

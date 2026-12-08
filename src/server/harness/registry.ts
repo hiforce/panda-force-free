@@ -16,6 +16,7 @@ import {
   type HarnessRuntimeView,
   type HarnessProfileView,
 } from "../../shared/harness/contracts.js";
+import type { HarnessModelConnections } from "./model-connections.js";
 import type { HarnessAgentFactory, HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
 import { decode, save } from "./records.js";
 import { openRegistryAgent, RuntimeObservations } from "./registry-agents.js";
@@ -58,6 +59,7 @@ export class HarnessRegistry {
   constructor(
     readonly metadata: HarnessMetadata,
     profiles: readonly HarnessProfile[],
+    private readonly modelConnections?: HarnessModelConnections,
   ) {
     for (const profile of profiles) {
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(profile.id) || this.profiles.has(profile.id))
@@ -69,19 +71,21 @@ export class HarnessRegistry {
     await this.metadata.transaction(async (tx) => {
       if (await tx.get("defaults")) return;
       const now = Date.now();
-      const defaults: HarnessRuntime[] = [...this.profiles.values()].map((profile) => ({
-        id: profile.id,
-        name: profile.name,
-        kind: profile.kind,
-        profileId: profile.id,
-        enabled: true,
-        revision: 1,
-        defaultModel: null,
-        defaultEffort: null,
-        access: "administrators",
-        createdAt: now,
-        updatedAt: now,
-      }));
+      const defaults: HarnessRuntime[] = [...this.profiles.values()]
+        .filter((profile) => !profile.modelConnectorProtocol)
+        .map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+          kind: profile.kind,
+          profileId: profile.id,
+          enabled: true,
+          revision: 1,
+          defaultModel: null,
+          defaultEffort: null,
+          access: "administrators",
+          createdAt: now,
+          updatedAt: now,
+        }));
       if (!defaults.length) throw new HarnessError("unavailable", 503);
       for (const value of defaults) await save(tx, runtimeKey(value.id), "runtime", "application", value);
       await save(tx, "defaults", "defaults", "application", { runtimeId: defaults[0]!.id, revision: 1 });
@@ -110,12 +114,20 @@ export class HarnessRegistry {
               applicationScopes: _applicationScopes,
               isolatedApplicationWorkspace: _isolated,
               applicationEngine: _applicationEngine,
-              hostSocket: _socket,
+              hostSocket: socket,
               creationImage: _creationImage,
               ...view
-            }) => view,
+            }) => ({
+              ...view,
+              connectionSource: socket
+                ? "host"
+                : (view.connectionSource ?? (view.deployment === "remote" ? "remote" : "process")),
+            }),
           )
         : [],
+      ...(principal.administrator && this.modelConnections
+        ? { modelConnections: await this.modelConnections.catalog(principal) }
+        : {}),
       runtimes: values
         .filter(
           (runtime) =>
@@ -160,6 +172,13 @@ export class HarnessRegistry {
       botEnabled: runtime.botEnabled !== false,
       botSupported: this.supportsApplication(runtime.profileId, "bots"),
       deployment: profile?.deployment ?? "local",
+      ...(profile
+        ? ({
+            connectionSource: profile.hostSocket
+              ? "host"
+              : (profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process")),
+          } as const)
+        : {}),
       isDefault: runtime.id === defaultId,
       status: error ?? (profile ? (info ? "ready" : "unknown") : "unavailable"),
       capabilities: info?.capabilities ?? null,
@@ -188,6 +207,9 @@ export class HarnessRegistry {
         metadata: this.metadata,
         profiles: this.profiles,
         observe: (id, revision) => this.observations.read(id, revision)?.info,
+        connectorScope: this.modelConnections
+          ? (id, protocol) => this.modelConnections!.binding(principal, id, protocol)
+          : undefined,
       },
       input,
       operationId === undefined ? undefined : { owner: principal.owner, operationId },

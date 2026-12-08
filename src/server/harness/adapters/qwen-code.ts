@@ -13,13 +13,14 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
   constructor(
     launch: AcpLaunchOptions,
     private readonly cleanup?: () => Promise<void>,
+    restricted = false,
   ) {
     super(launch, {
       args: ["--acp", "--safe-mode", "--approval-mode", "default"],
       effortId: "reasoning_effort",
       permissionMode: "ask",
-      permissionModes: ["ask", "accept-edits", "plan", "full-access"],
-      nativeModes,
+      permissionModes: restricted ? ["ask", "plan"] : ["ask", "accept-edits", "plan", "full-access"],
+      nativeModes: restricted ? { ask: "default", plan: "plan" } : nativeModes,
       visibleThoughts: true,
     });
   }

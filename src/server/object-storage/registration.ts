@@ -9,6 +9,7 @@ import type { PrivateStorageFiles } from "./private-files.js";
 import { PrivateS3Client, validateS3Connection, validateS3Credentials } from "./s3.js";
 import { storageCredentials, storageInteger, storageOperationId, storageRecord } from "./config-codec.js";
 import { storageSha256 } from "./sigv4.js";
+import { installedStorageType } from "../plugins/storage-types.js";
 
 export function invalidRegistration(): never {
   throw new ObjectStorageError("storageInvalidConfiguration");
@@ -228,21 +229,20 @@ export class StorageRegistration {
 
   async addObjectStorage(input: unknown) {
     const { id, name, value, field } = registrationFields(input);
-    const provider = value.provider;
-    if (provider !== "s3" && provider !== "oss") return invalidRegistration();
+    const type = installedStorageType(value.provider);
+    if (type.adapter !== "object-s3") return invalidRegistration();
+    const provider = type.id;
     const bucket = field("bucket", 63),
       region = field("region", 64),
       prefix = field("prefix", 768, true),
-      endpoint =
-        field("endpoint", 2048, true) ||
-        (provider === "oss" ? `https://s3.oss-${region}.aliyuncs.com` : `https://s3.${region}.amazonaws.com`);
+      endpoint = field("endpoint", 2048, true) || type.defaultEndpoint.replace("{region}", region);
     if (prefix && prefix.split("/").some((part) => !part || part === "." || part === ".." || part.includes("\\")))
       return invalidRegistration();
     const connection = validateS3Connection({
       endpoint,
       region,
       bucket,
-      forcePathStyle: provider === "s3" && value.forcePathStyle === true,
+      forcePathStyle: type.allowPathStyle && value.forcePathStyle === true,
     });
     const sessionToken = field("sessionToken", 16384, true);
     const secret = validateS3Credentials({

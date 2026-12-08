@@ -2,7 +2,12 @@ import { requestJson } from "../core/http-json.js";
 import { isRecord } from "../../shared/records.js";
 import { isMessageId } from "../../shared/i18n/message-id.js";
 import type { MessageId } from "../../shared/i18n/messages.js";
-import { storageConnectionsPath, type RegisteredStorageConnection } from "../../shared/storage/connection-catalog.js";
+import {
+  storageConnectionsPath,
+  storageProviders,
+  type StorageProvider,
+  type RegisteredStorageConnection,
+} from "../../shared/storage/connection-catalog.js";
 
 const messages = new Set<MessageId>([
   "storageConnections.administrator",
@@ -34,6 +39,21 @@ export class StorageConnectionError extends Error {
   }
 }
 
-export function listStorageConnections(signal: AbortSignal): Promise<{ connections: RegisteredStorageConnection[] }> {
-  return storageRequest(undefined, signal);
+export async function listStorageConnections(
+  signal: AbortSignal,
+): Promise<{ connections: RegisteredStorageConnection[]; providers: StorageProvider[] }> {
+  const value = await storageRequest<{ connections: RegisteredStorageConnection[]; providers?: unknown }>(
+    undefined,
+    signal,
+    (result) => isRecord(result) && Array.isArray(result.connections),
+  );
+  // Older server versions omit the catalog. A present (even empty) catalog is authoritative.
+  const providers = value.providers === undefined ? [...storageProviders] : value.providers;
+  if (
+    !Array.isArray(providers) ||
+    !providers.every((provider) => storageProviders.some((item) => item === provider)) ||
+    new Set(providers).size !== providers.length
+  )
+    throw new StorageConnectionError("storageConnections.unavailable");
+  return { connections: value.connections, providers };
 }

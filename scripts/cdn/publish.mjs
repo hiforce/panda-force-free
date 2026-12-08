@@ -191,9 +191,10 @@ export async function verifyCdn(url, expected, type) {
         throw new Error("content");
       if (response.headers.get("content-type")?.split(";")[0] !== type.split(";")[0]) throw new Error("MIME");
       if (response.headers.get("access-control-allow-origin") !== "*") throw new Error("CORS");
+      if (!response.headers.get("cache-control")?.includes("immutable")) throw new Error("cache control");
       return;
     } catch {
-      if (attempt === 2) throw new Error("CDN byte, MIME or CORS verification failed: " + url);
+      if (attempt === 2) throw new Error("CDN byte, MIME, cache or CORS verification failed: " + url);
       await Bun.sleep(500 * 2 ** attempt);
     }
   }

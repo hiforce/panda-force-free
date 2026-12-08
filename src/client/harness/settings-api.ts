@@ -24,6 +24,12 @@ export function harnessSettingsApi(t: Translate) {
     probe(runtime: HarnessRuntimeView) {
       return request<HarnessCatalog>(`${runtimePath(runtime.id)}/probe`, "POST", {});
     },
+    setEnabled(runtime: HarnessRuntimeView, enabled: boolean) {
+      return request<HarnessCatalog>(`${runtimePath(runtime.id)}/enabled`, "PATCH", {
+        revision: runtime.revision,
+        enabled,
+      });
+    },
     remove(runtime: HarnessRuntimeView) {
       return request<HarnessCatalog>(runtimePath(runtime.id), "DELETE", { revision: runtime.revision });
     },
@@ -49,6 +55,7 @@ function mutation(value: RuntimeDraft) {
   return {
     name: value.name,
     profileId: value.profileId,
+    ...(value.modelConnectorId ? { modelConnectorId: value.modelConnectorId } : {}),
     enabled: value.enabled,
     botEnabled: value.botEnabled,
     access: "administrators",

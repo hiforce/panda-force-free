@@ -5,6 +5,8 @@ export function runtimeSettingsInput(input: Record<string, unknown>, id?: string
   if (
     typeof input.name !== "string" ||
     typeof input.profileId !== "string" ||
+    (input.modelConnectorId !== undefined &&
+      (typeof input.modelConnectorId !== "string" || !/^[a-f0-9-]{36}$/.test(input.modelConnectorId))) ||
     typeof input.enabled !== "boolean" ||
     (input.botEnabled !== undefined && typeof input.botEnabled !== "boolean") ||
     (input.access !== "administrators" && input.access !== "members") ||
@@ -19,6 +21,7 @@ export function runtimeSettingsInput(input: Record<string, unknown>, id?: string
     revision: Number(input.revision) || 0,
     name: input.name,
     profileId: input.profileId,
+    modelConnectorId: input.modelConnectorId as string | undefined,
     enabled: input.enabled,
     botEnabled: input.botEnabled,
     access: input.access,

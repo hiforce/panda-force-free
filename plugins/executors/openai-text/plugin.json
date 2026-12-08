@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "openai-text",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 13,
+  "data": {
+    "id": "openai-text",
+    "provider": "openai",
+    "version": 1,
+    "name": "OpenAI",
+    "kind": "text",
+    "models": [
+      {
+        "id": "gpt-6.2-sol",
+        "name": "GPT-6.2 Sol"
+      },
+      {
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+      }
+    ],
+    "baseUrl": "https://api.openai.com/v1",
+    "downloadHosts": []
+  }
+}

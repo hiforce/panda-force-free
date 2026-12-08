@@ -1,205 +1,95 @@
-import type { CreationMediaPreset } from "../../../../shared/creation/media-executors.js";
+import {
+  isExecutorKind,
+  type CreationMediaPreset,
+  type ExecutorProvider,
+} from "../../../../shared/creation/media-executors.js";
+import { isRecord } from "../../../../shared/records.js";
+import { systemPluginCatalog, type SystemPluginDefinition } from "../../../plugins/system-catalog.js";
 
 export interface ApiMediaPreset extends CreationMediaPreset {
   baseUrl: string;
   downloadHosts: readonly string[];
 }
 
-export const apiMediaPresets: readonly ApiMediaPreset[] = [
-  {
-    id: "openai-image",
-    provider: "openai",
-    version: 1,
-    name: "GPT Image",
-    kind: "image",
-    models: [
-      { id: "gpt-image-2.5-sunburst", name: "GPT Image 2.5 Sunburst" },
-      { id: "gpt-image-2.5-flare", name: "GPT Image 2.5 Flare" },
-      { id: "gpt-image-2.6-sunburst", name: "GPT Image 2.6 Sunburst" },
-      { id: "gpt-image-2.6-flare", name: "GPT Image 2.6 Flare" },
-    ],
-    baseUrl: "https://api.openai.com/v1",
-    downloadHosts: [],
-  },
-  {
-    id: "grok-image",
-    provider: "xai",
-    version: 1,
-    name: "Grok Image",
-    kind: "image",
-    models: [{ id: "grok-imagine-image-2.0", name: "Grok Imagine Image 2.0" }],
-    baseUrl: "https://api.x.ai/v1",
-    downloadHosts: [],
-  },
-  {
-    id: "zhipu-image",
-    provider: "zhipu",
-    version: 1,
-    name: "智谱 CogView",
-    kind: "image",
-    models: [{ id: "cogView-4-250304", name: "CogView-4" }],
-    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
-    downloadHosts: ["aigc-files.bigmodel.cn", "cdn.bigmodel.cn"],
-  },
-  {
-    id: "google-image",
-    provider: "google",
-    version: 1,
-    name: "Nano Banana",
-    kind: "image",
-    models: [
-      { id: "gemini-nano-banana-2.1", name: "Nano Banana 2.1" },
-      { id: "gemini-3.1-flash-lite-image", name: "Nano Banana 2 Lite" },
-      { id: "gemini-3.1-flash-image", name: "Nano Banana 2" },
-      { id: "gemini-3-pro-image", name: "Nano Banana Pro" },
-    ],
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    downloadHosts: [],
-  },
-  {
-    id: "stability-image",
-    provider: "stability",
-    version: 1,
-    name: "Stable Image",
-    kind: "image",
-    models: [
-      { id: "core", name: "Stable Image Core" },
-      { id: "ultra", name: "Stable Image Ultra" },
-      { id: "sd3.5-large", name: "Stable Diffusion 3.5 Large" },
-      { id: "sd3.5-large-turbo", name: "Stable Diffusion 3.5 Large Turbo" },
-      { id: "sd3.5-medium", name: "Stable Diffusion 3.5 Medium" },
-      { id: "sd3.5-flash", name: "Stable Diffusion 3.5 Flash" },
-    ],
-    baseUrl: "https://api.stability.ai",
-    downloadHosts: [],
-  },
-  {
-    id: "flux-image",
-    provider: "black-forest-labs",
-    version: 1,
-    name: "FLUX.2",
-    kind: "image",
-    models: [
-      { id: "flux-2-pro", name: "FLUX.2 [pro]" },
-      { id: "flux-2-max", name: "FLUX.2 [max]" },
-      { id: "flux-2-flex", name: "FLUX.2 [flex]" },
-      { id: "flux-2-klein-9b", name: "FLUX.2 [klein] 9B" },
-      { id: "flux-2-klein-4b", name: "FLUX.2 [klein] 4B" },
-    ],
-    baseUrl: "https://api.bfl.ai/v1",
-    downloadHosts: [],
-  },
-  {
-    id: "seedream-image",
-    provider: "volcengine",
-    version: 1,
-    name: "Seedream",
-    kind: "image",
-    models: [
-      { id: "doubao-seedream-5-5-261028", name: "Seedream 5.5" },
-      { id: "doubao-seedream-5-0-pro-260628", name: "Seedream 5.0 Pro" },
-      { id: "doubao-seedream-5-0-flash-260915", name: "Seedream 5.0 Flash" },
-    ],
-    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-    downloadHosts: [],
-  },
-  {
-    id: "recraft-image",
-    provider: "recraft",
-    version: 1,
-    name: "Recraft",
-    kind: "image",
-    models: [
-      { id: "recraftv4_1", name: "Recraft V4.1" },
-      { id: "recraftv4_1_pro", name: "Recraft V4.1 Pro" },
-      { id: "recraftv4_1_flash_v2", name: "Recraft V4.1 Flash V2" },
-      { id: "recraftv4", name: "Recraft V4" },
-      { id: "recraftv3", name: "Recraft V3" },
-    ],
-    baseUrl: "https://external.api.recraft.ai/v1",
-    downloadHosts: [],
-  },
-  {
-    id: "ideogram-image",
-    provider: "ideogram",
-    version: 1,
-    name: "Ideogram",
-    kind: "image",
-    models: [
-      { id: "ideogram-4-6", name: "Ideogram 4.6" },
-      { id: "ideogram-4-5", name: "Ideogram 4.5" },
-      { id: "ideogram-4", name: "Ideogram 4.0" },
-    ],
-    baseUrl: "https://api.ideogram.ai/v2",
-    downloadHosts: ["ideogram.ai"],
-  },
-  {
-    id: "wan-image",
-    provider: "alibaba-cloud",
-    version: 1,
-    name: "Wan",
-    kind: "image",
-    models: [
-      { id: "wan2.7-image", name: "Wan 2.7" },
-      { id: "wan2.7-image-pro", name: "Wan 2.7 Pro" },
-    ],
-    baseUrl: "https://dashscope.aliyuncs.com/api/v1",
-    downloadHosts: ["dashscope-result-bj.oss-cn-beijing.aliyuncs.com"],
-  },
-  {
-    id: "fal-image",
-    provider: "fal",
-    version: 1,
-    name: "fal.ai",
-    kind: "image",
-    models: [
-      { id: "fal-ai/flux-1/schnell", name: "FLUX.1 [schnell]" },
-      { id: "fal-ai/flux-2-pro", name: "FLUX.2 [pro]" },
-      { id: "fal-ai/flux-2-max", name: "FLUX.2 [max]" },
-      { id: "bytedance/seedream/v5.5/text-to-image", name: "Seedream 5.5" },
-      { id: "ideogram/v4.6", name: "Ideogram 4.6" },
-    ],
-    baseUrl: "https://fal.run",
-    downloadHosts: ["v3.fal.media", "v3b.fal.media"],
-  },
-  {
-    id: "seedance-video",
-    provider: "volcengine",
-    version: 1,
-    name: "Seedance",
-    kind: "video",
-    models: [
-      { id: "doubao-seedance-2-0-260128", name: "Seedance 2.0" },
-      { id: "doubao-seedance-2-0-fast-260128", name: "Seedance 2.0 Fast" },
-      { id: "doubao-seedance-2-0-mini-260615", name: "Seedance 2.0 Mini" },
-    ],
-    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-    downloadHosts: [
-      "ark-content-generation-cn-beijing.tos-cn-beijing.volces.com",
-      "ark-acg-cn-beijing.tos-cn-beijing.volces.com",
-    ],
-  },
-  {
-    id: "openai-audio",
-    provider: "openai",
-    version: 1,
-    name: "OpenAI Audio",
-    kind: "audio",
-    models: [{ id: "gpt-audio-1.5", name: "GPT Audio 1.5" }],
-    baseUrl: "https://api.openai.com/v1",
-    downloadHosts: [],
-  },
-  {
-    id: "openai-text",
-    provider: "openai",
-    version: 1,
-    name: "OpenAI",
-    kind: "text",
-    models: [
-      { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
-      { id: "gpt-6-luna", name: "GPT-6 Luna" },
-    ],
-    baseUrl: "https://api.openai.com/v1",
-    downloadHosts: [],
-  },
+const providers: readonly ExecutorProvider[] = [
+  "openai",
+  "xai",
+  "zhipu",
+  "volcengine",
+  "google",
+  "stability",
+  "black-forest-labs",
+  "recraft",
+  "ideogram",
+  "alibaba-cloud",
+  "fal",
 ];
+function text(value: unknown, limit: number): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= limit && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value);
+}
+function httpsEndpoint(value: unknown): value is string {
+  if (!text(value, 2048)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+function apiPreset(definition: SystemPluginDefinition): ApiMediaPreset {
+  const p = definition.data;
+  const allowed = ["id", "provider", "version", "name", "kind", "models", "baseUrl", "downloadHosts", "fixedEndpoint"];
+  if (
+    Object.keys(p).some((key) => !allowed.includes(key)) ||
+    p.id !== definition.typeId ||
+    p.version !== definition.revision ||
+    !text(p.name, 120) ||
+    !isExecutorKind(p.kind) ||
+    !providers.some((provider) => provider === p.provider) ||
+    !httpsEndpoint(p.baseUrl) ||
+    (p.fixedEndpoint !== undefined && p.fixedEndpoint !== true) ||
+    !Array.isArray(p.models) ||
+    !p.models.length ||
+    p.models.length > 128 ||
+    !p.models.every((m) => isRecord(m) && Object.keys(m).length === 2 && text(m.id, 200) && text(m.name, 120)) ||
+    new Set(p.models.map((m) => m.id)).size !== p.models.length ||
+    !Array.isArray(p.downloadHosts) ||
+    p.downloadHosts.length > 64 ||
+    !p.downloadHosts.every((host) => typeof host === "string" && /^[a-z0-9][a-z0-9.-]{0,252}$/.test(host))
+  )
+    throw new Error("Invalid media executor plugin: " + definition.typeId);
+  return {
+    id: definition.typeId,
+    version: definition.revision,
+    name: p.name,
+    kind: p.kind,
+    provider: p.provider as ExecutorProvider,
+    models: p.models,
+    baseUrl: p.baseUrl,
+    downloadHosts: p.downloadHosts,
+    ...(p.fixedEndpoint ? { fixedEndpoint: true as const } : {}),
+  };
+}
+export function cliExecutorDefinition(definition: SystemPluginDefinition) {
+  const data = definition.data;
+  if (
+    definition.typeId !== "installed-cli" ||
+    definition.adapterId !== "media-cli" ||
+    definition.revision !== 1 ||
+    !isRecord(data) ||
+    data.protocol !== "panda.media-cli/v1" ||
+    data.registration !== "reviewed-manifest" ||
+    Object.keys(data).length !== 2
+  )
+    throw new Error("Invalid installed CLI executor plugin");
+  return null;
+}
+export const apiMediaPresets: readonly ApiMediaPreset[] = systemPluginCatalog()
+  .bind<ApiMediaPreset | null>(
+    "executor",
+    new Map<string, (definition: SystemPluginDefinition) => ApiMediaPreset | null>([
+      ["media-api", apiPreset],
+      ["media-cli", cliExecutorDefinition],
+    ]),
+  )
+  .filter((preset): preset is ApiMediaPreset => preset !== null);

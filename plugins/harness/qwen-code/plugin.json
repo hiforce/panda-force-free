@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "qwen-code",
+  "revision": 2,
+  "adapterId": "qwen-code",
+  "order": 6,
+  "data": {
+    "name": "Qwen Code",
+    "protocol": "acp/1",
+    "sources": [
+      "host",
+      "process"
+    ],
+    "modelConnectorProtocol": "chat-completions"
+  }
+}

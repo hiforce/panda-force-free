@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "category": "harness",
+  "typeId": "claude-code",
+  "revision": 1,
+  "adapterId": "claude-code",
+  "order": 4,
+  "data": {
+    "name": "Claude Code",
+    "protocol": "acp/1",
+    "sources": [
+      "host",
+      "process",
+      "remote"
+    ]
+  }
+}

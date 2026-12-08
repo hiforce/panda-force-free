@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "category": "executor",
+  "typeId": "fal-image",
+  "revision": 1,
+  "adapterId": "media-api",
+  "order": 10,
+  "data": {
+    "id": "fal-image",
+    "provider": "fal",
+    "version": 1,
+    "name": "fal.ai",
+    "kind": "image",
+    "models": [
+      {
+        "id": "fal-ai/flux-1/schnell",
+        "name": "FLUX.1 [schnell]"
+      },
+      {
+        "id": "fal-ai/flux-2-pro",
+        "name": "FLUX.2 [pro]"
+      },
+      {
+        "id": "fal-ai/flux-2-max",
+        "name": "FLUX.2 [max]"
+      },
+      {
+        "id": "bytedance/seedream/v5.5/text-to-image",
+        "name": "Seedream 5.5"
+      },
+      {
+        "id": "ideogram/v4.6",
+        "name": "Ideogram 4.6"
+      }
+    ],
+    "baseUrl": "https://fal.run",
+    "downloadHosts": [
+      "v3.fal.media",
+      "v3b.fal.media"
+    ]
+  }
+}

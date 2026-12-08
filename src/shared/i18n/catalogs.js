@@ -11,40 +11,41 @@ import m0_7 from "./locales/en/codeBlocks.json";
 import m0_8 from "./locales/en/common.json";
 import m0_9 from "./locales/en/composer.json";
 import m0_10 from "./locales/en/connections.json";
-import m0_11 from "./locales/en/creation.json";
-import m0_12 from "./locales/en/creative.json";
-import m0_13 from "./locales/en/database.json";
-import m0_14 from "./locales/en/delivery.json";
-import m0_15 from "./locales/en/documents.json";
-import m0_16 from "./locales/en/editorial.json";
-import m0_17 from "./locales/en/errors.json";
-import m0_18 from "./locales/en/files.json";
-import m0_19 from "./locales/en/gadget.json";
-import m0_20 from "./locales/en/goals.json";
-import m0_21 from "./locales/en/harness.json";
-import m0_22 from "./locales/en/knowledge.json";
-import m0_23 from "./locales/en/notifications.json";
-import m0_24 from "./locales/en/plugins.json";
-import m0_25 from "./locales/en/previews.json";
-import m0_26 from "./locales/en/projects.json";
-import m0_27 from "./locales/en/publishing.json";
-import m0_28 from "./locales/en/remoteTools.json";
-import m0_29 from "./locales/en/search.json";
-import m0_30 from "./locales/en/sessions.json";
-import m0_31 from "./locales/en/sessionview.json";
-import m0_32 from "./locales/en/settings.json";
-import m0_33 from "./locales/en/shell.json";
-import m0_34 from "./locales/en/skillWorkspace.json";
-import m0_35 from "./locales/en/skills.json";
-import m0_36 from "./locales/en/social.json";
-import m0_37 from "./locales/en/sources.json";
-import m0_38 from "./locales/en/storage.json";
-import m0_39 from "./locales/en/storageBrowser.json";
-import m0_40 from "./locales/en/storageConnections.json";
-import m0_41 from "./locales/en/templates.json";
-import m0_42 from "./locales/en/usage.json";
-import m0_43 from "./locales/en/users.json";
-import m0_44 from "./locales/en/workbench.json";
+import m0_11 from "./locales/en/connectors.json";
+import m0_12 from "./locales/en/creation.json";
+import m0_13 from "./locales/en/creative.json";
+import m0_14 from "./locales/en/database.json";
+import m0_15 from "./locales/en/delivery.json";
+import m0_16 from "./locales/en/documents.json";
+import m0_17 from "./locales/en/editorial.json";
+import m0_18 from "./locales/en/errors.json";
+import m0_19 from "./locales/en/files.json";
+import m0_20 from "./locales/en/gadget.json";
+import m0_21 from "./locales/en/goals.json";
+import m0_22 from "./locales/en/harness.json";
+import m0_23 from "./locales/en/knowledge.json";
+import m0_24 from "./locales/en/notifications.json";
+import m0_25 from "./locales/en/plugins.json";
+import m0_26 from "./locales/en/previews.json";
+import m0_27 from "./locales/en/projects.json";
+import m0_28 from "./locales/en/publishing.json";
+import m0_29 from "./locales/en/remoteTools.json";
+import m0_30 from "./locales/en/search.json";
+import m0_31 from "./locales/en/sessions.json";
+import m0_32 from "./locales/en/sessionview.json";
+import m0_33 from "./locales/en/settings.json";
+import m0_34 from "./locales/en/shell.json";
+import m0_35 from "./locales/en/skillWorkspace.json";
+import m0_36 from "./locales/en/skills.json";
+import m0_37 from "./locales/en/social.json";
+import m0_38 from "./locales/en/sources.json";
+import m0_39 from "./locales/en/storage.json";
+import m0_40 from "./locales/en/storageBrowser.json";
+import m0_41 from "./locales/en/storageConnections.json";
+import m0_42 from "./locales/en/templates.json";
+import m0_43 from "./locales/en/usage.json";
+import m0_44 from "./locales/en/users.json";
+import m0_45 from "./locales/en/workbench.json";
 export const englishMessages = {
   "accounts": m0_0,
   "approvals": m0_1,
@@ -57,38 +58,39 @@ export const englishMessages = {
   "common": m0_8,
   "composer": m0_9,
   "connections": m0_10,
-  "creation": m0_11,
-  "creative": m0_12,
-  "database": m0_13,
-  "delivery": m0_14,
-  "documents": m0_15,
-  "editorial": m0_16,
-  "errors": m0_17,
-  "files": m0_18,
-  "gadget": m0_19,
-  "goals": m0_20,
-  "harness": m0_21,
-  "knowledge": m0_22,
-  "notifications": m0_23,
-  "plugins": m0_24,
-  "previews": m0_25,
-  "projects": m0_26,
-  "publishing": m0_27,
-  "remoteTools": m0_28,
-  "search": m0_29,
-  "sessions": m0_30,
-  "sessionview": m0_31,
-  "settings": m0_32,
-  "shell": m0_33,
-  "skillWorkspace": m0_34,
-  "skills": m0_35,
-  "social": m0_36,
-  "sources": m0_37,
-  "storage": m0_38,
-  "storageBrowser": m0_39,
-  "storageConnections": m0_40,
-  "templates": m0_41,
-  "usage": m0_42,
-  "users": m0_43,
-  "workbench": m0_44,
+  "connectors": m0_11,
+  "creation": m0_12,
+  "creative": m0_13,
+  "database": m0_14,
+  "delivery": m0_15,
+  "documents": m0_16,
+  "editorial": m0_17,
+  "errors": m0_18,
+  "files": m0_19,
+  "gadget": m0_20,
+  "goals": m0_21,
+  "harness": m0_22,
+  "knowledge": m0_23,
+  "notifications": m0_24,
+  "plugins": m0_25,
+  "previews": m0_26,
+  "projects": m0_27,
+  "publishing": m0_28,
+  "remoteTools": m0_29,
+  "search": m0_30,
+  "sessions": m0_31,
+  "sessionview": m0_32,
+  "settings": m0_33,
+  "shell": m0_34,
+  "skillWorkspace": m0_35,
+  "skills": m0_36,
+  "social": m0_37,
+  "sources": m0_38,
+  "storage": m0_39,
+  "storageBrowser": m0_40,
+  "storageConnections": m0_41,
+  "templates": m0_42,
+  "usage": m0_43,
+  "users": m0_44,
+  "workbench": m0_45,
 };

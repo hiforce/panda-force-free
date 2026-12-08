@@ -92,6 +92,14 @@ export class ProjectWorkspaceService<C extends WorkspaceCatalog = WorkspaceCatal
       return this.catalog.snapshot();
     });
   }
+  /** A credential broker may verify an existing reservation, but must never provision or repair one. */
+  async verifiedReady(projectId: string) {
+    if (!this.available) return undefined;
+    const binding = await this.repository.get(projectId);
+    if (!binding || binding.state !== "ready") return undefined;
+    await this.directory.prepare(binding);
+    return binding.path;
+  }
   async ensure(projectId: string) {
     return this.exclusive(async () => {
       if (!(await this.repository.get(projectId)))

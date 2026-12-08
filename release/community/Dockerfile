@@ -12,6 +12,7 @@ COPY patches ./patches
 RUN node /opt/panda-force-dependencies.mjs verify /app /tmp/panda-force-base-dependencies.json \
     && rm /tmp/panda-force-base-dependencies.json
 COPY --link src ./src
+COPY --link plugins ./plugins
 COPY --link public ./public
 COPY --link scripts ./scripts
 COPY --link tests ./tests
@@ -63,10 +64,11 @@ RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(f
 RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(fs.readFileSync("build-info.json")),p="/opt/panda-minimax-code/package-lock.json";const digest=fs.existsSync(p)?c.createHash("sha256").update(fs.readFileSync(p)).digest("hex"):undefined;if(digest!==i.bases.minimaxRuntimeLockSha256)throw Error("Build and runtime bases must provide the same reviewed MiniMax Code runtime");'
 RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(fs.readFileSync("build-info.json")),p="/opt/panda-qwen/package-lock.json";const digest=fs.existsSync(p)?c.createHash("sha256").update(fs.readFileSync(p)).digest("hex"):undefined;if(digest!==i.bases.qwenRuntimeLockSha256)throw Error("Build and runtime bases must provide the same reviewed Qwen Code runtime");'
 COPY --link src ./src
+COPY --link plugins ./plugins
 COPY scripts/start.ts ./scripts/start.ts
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --link LICENSES ./LICENSES
-RUN find /app/src /app/public /app/scripts /app/LICENSES \( ! -perm -a=r -o \( -type d ! -perm -a=x \) -o \( -perm /111 ! -perm -a=x \) \) -exec chmod a+rX {} + \
+RUN find /app/src /app/public /app/scripts /app/LICENSES /app/plugins \( ! -perm -a=r -o \( -type d ! -perm -a=x \) -o \( -perm /111 ! -perm -a=x \) \) -exec chmod a+rX {} + \
     && mkdir -p /usr/local/lib/panda \
     && bun build src/cli/main.ts --target=node --outfile=/usr/local/lib/panda/panda.mjs \
     && chmod 0755 /usr/local/lib/panda/panda.mjs \
