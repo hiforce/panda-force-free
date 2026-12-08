@@ -54,6 +54,14 @@
       "nativeImage": null,
       "nativeVideo": false
     },
+    "qwen-code": {
+      "protocol": "acp/1",
+      "text": false,
+      "applicationTools": false,
+      "imageUnderstanding": false,
+      "nativeImage": null,
+      "nativeVideo": false
+    },
     "claude-code": {
       "protocol": "acp/1",
       "text": true,

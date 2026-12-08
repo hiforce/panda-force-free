@@ -16,7 +16,7 @@ For a dedicated account, complete the official one-time device login through the
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-The `grok-auth` service owns the account directory. The application mounts only a named socket volume; this works with Docker Desktop as well as Linux and does not require a host daemon or Kubernetes. Private registries and explicit pull policies remain available through the normal image and pull-policy overrides. The application and both account helpers default to `hiforceai/panda-force:0.2.12`. For a local build or private registry, set `PANDA_FORCE_IMAGE` explicitly so all three services use the same selected image. When building locally, include `docker-compose.build.yml` and build `panda-force` before starting the overlay.
+The `grok-auth` service owns the account directory. The application mounts only a named socket volume; this works with Docker Desktop as well as Linux and does not require a host daemon or Kubernetes. Private registries and explicit pull policies remain available through the normal image and pull-policy overrides. The application and both account helpers default to `hiforceai/panda-force:0.2.13`. For a local build or private registry, set `PANDA_FORCE_IMAGE` explicitly so all three services use the same selected image. When building locally, include `docker-compose.build.yml` and build `panda-force` before starting the overlay.
 
 Before model discovery, connection tests and chat dispatch, the account service rereads the account file. Within five minutes of expiry it runs the installed native CLI's `models` command in an empty temporary directory, with stdin closed, automatic updates disabled and a private leader socket. This exercises native authentication without sending a model prompt. Concurrent refreshes coalesce; an account-side file lock serializes native refresh workers. The native CLI owns OAuth, its own interaction with other native CLI processes, and persistence of rotated credentials. The integration does not implement a separate OAuth client or overwrite the native account file.
 
@@ -282,3 +282,25 @@ When changing the operating-system user, sign in with `claude auth login` under 
 Use `scripts/build/claude-tools/runtime.lock.json` to prepare the original Linux amd64 CLI and the pinned ACP dependency tree once. Run `node scripts/build/claude-runtime.mjs prepare /path/to/new/context/tools` with Node.js 22 or later and place `scripts/build/claude-runtime.mjs` beside the `tools` directory. Build both targets of `scripts/build/Dockerfile.claude-bases` with the same reviewed Rocky build and runtime parents, using that context and `--network=none`. Publish the pair to your designated registry and select both immutable digests together. The recipe preserves the original executable and contains no account data.
 
 In an application built with the pair, set the Claude Code profile's `command` to `/usr/local/bin/claude-agent-acp` and `claudeCommand` to `/usr/local/bin/claude`. Mount the native account home and complete sign-in there. A host socket profile continues to use the host's own CLI. The application packages its frontend once and uses those bundles to prepare the CDN output. BuildKit keeps independent source and asset copy layers reusable when another directory changes.
+
+## Qwen Code
+
+Qwen Code 0.29.6 speaks native ACP directly (`qwen --acp`); there is no adapter shim. The reviewed profile uses an isolated native home per runtime, owner and conversation, exposes only native model/effort choices, and permits manual approval, plan, accept-edits and native Full access when offered by the CLI. Full access uses Qwen's native `yolo` mode after the same explicit conversation confirmation used by the other Harness Runtimes. The managed launch uses native safe mode and disables automatic updates, telemetry, peer messaging and workflows. ACP images and text are streamed to the chosen model; the runtime can resume native sessions. This first release is conversation-only: creation/Bots and native image generation are not advertised.
+
+Use the new paired base images produced from `scripts/build/Dockerfile.qwen-bases`, with the dependency tree installed using `npm ci --ignore-scripts` from `scripts/build/qwen-tools/package-lock.json`. Both images provide the original Qwen CLI plus a small credential-file launcher at `/usr/local/bin/qwen`. The application build and runtime must select the same reviewed pair. No credentials or model weights are in these base images.
+
+Create an administrator-owned settings file from `qwen-code-provider.example.json` and a separate read-only file containing only the API key. The provider settings must refer to `QWEN_CODE_API_KEY`; do not put the key in the settings JSON. Set the `baseUrl` to an authenticated OpenAI-compatible endpoint reachable from the **actual CLI process**, not the browser. A loopback address on the host is not automatically reachable inside a container. For the Qwen4 Q6 endpoint the context is 32,768 and the profile presents native none/low/high reasoning choices and image input.
+
+For direct Compose mode:
+
+```sh
+export PANDA_FORCE_QWEN_CODE_PROVIDER_FILE=/absolute/path/provider.json
+export PANDA_FORCE_QWEN_CODE_API_KEY_HOST=/absolute/path/api-key
+docker compose -f docker-compose.yml -f deploy/harness/docker-compose.qwen-code.yml up -d
+```
+
+For an application using the separate Harness process worker, configure `PANDA_FORCE_QWEN_CODE_HARNESS_PROFILES` on the application using the same profile JSON, and mount only the non-secret provider settings there. Include `/usr/local/bin/qwen` in the worker's existing `PANDA_FORCE_HARNESS_PROCESS_COMMANDS` allowlist and mount the API key **only** on the worker, setting its `PANDA_FORCE_QWEN_CODE_API_KEY_FILE`. Preserve the shared private scratch and workspace mounts. The key never traverses the launch protocol. Do not open a model API to the public network for this integration.
+
+A host CLI can also use `kind: "qwen-code"` in `PANDA_FORCE_HOST_HARNESS_PROFILES` with an operator-managed, non-root native host bridge running `/usr/local/bin/qwen --acp --safe-mode --approval-mode default`. Supply its private Qwen configuration and credential in that host environment.
+
+After startup, in **Settings → Harness Runtimes**, add the Qwen Code profile, check the connection, and select it in a conversation. First send a short text question, then attach a small image and ask it to identify its color. If the image input capability is not reported, verify the selected provider's image modality; never silently route a local image to a cloud provider. New conversations default to manual approval. Provider/model names and credentials remain administrator-owned.

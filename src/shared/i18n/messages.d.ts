@@ -2942,6 +2942,7 @@ export interface MessageParameters {
   "harness.mediaHint": {  };
   "harness.model": {  };
   "harness.name": {  };
+  "harness.permissionAcceptEditsDescription": {  };
   "harness.permissionAlways": {  };
   "harness.permissionAlwaysDescription": {  };
   "harness.permissionAsk": {  };

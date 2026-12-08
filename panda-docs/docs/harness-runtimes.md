@@ -10,7 +10,7 @@ For task runtimes, editable documents and media outputs, see [Creation on a self
 
 ## Install the matching release
 
-Get the installation configuration from the `main` branch and run the published `hiforceai/panda-force:0.2.12` image:
+Get the installation configuration from the `main` branch and run the published `hiforceai/panda-force:0.2.13` image:
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -70,7 +70,7 @@ docker compose exec panda-force grok --no-auto-update --version
 docker compose exec panda-force panda-tools doctor
 ```
 
-The 0.2.12 image uses Codex CLI **0.171.0**, Grok Build **1.0.89** ZCode CLI **0.17.1**, and MiniMax Code CLI **0.8.2**. The image already provides Office, PDF/OCR, fonts, browser, image, writing, research and video tools; [contents and purpose](base-images.md) explains the matched build/runtime bases.
+The 0.2.13 image uses Codex CLI **0.171.0**, Grok Build **1.0.89** ZCode CLI **0.17.1**, MiniMax Code CLI **0.8.2**, and Qwen Code CLI **0.29.6**. The image already provides Office, PDF/OCR, fonts, browser, image, writing, research and video tools; [contents and purpose](base-images.md) explains the matched build/runtime bases.
 
 `PANDA_FORCE_IMAGE` overrides the application and Grok helpers together, including a private registry or digest. Keep their selected version compatible. `PANDA_FORCE_PULL_POLICY` controls pulls; registry credentials remain in your registry tooling. Before upgrading, check your `.env` for an old image override and preserve the existing Compose project name and volume names. `docker compose down` preserves named volumes; back up application, Codex, Grok-account and workspace storage before changing versions. The socket volume contains communication state, not the account backup.
 
@@ -78,7 +78,7 @@ Switch an existing conversation after the current turn finishes. PandaForce hand
 
 ## ZCode
 
-The 0.2.12 image includes ZCode CLI 0.17.1. The experimental conversation runtime supports text streaming, visible thinking and tool activity, approvals, and resuming sessions. Usage is shown when the runtime reports it. Creation and Bots use their own supported runtimes.
+The 0.2.13 image includes ZCode CLI 0.17.1. The experimental conversation runtime supports text streaming, visible thinking and tool activity, approvals, and resuming sessions. Usage is shown when the runtime reports it. Creation and Bots use their own supported runtimes.
 
 1. Copy the [example provider file](https://github.com/hiforce/panda-force-free/blob/v0.2.3/deploy/harness/zcode-provider.example.json) to a private location outside the checkout and enter your own BigModel Coding Plan key there. Keep the IDs used in the example, or update the Compose profile and provider file together. Give the container user read access to this file.
 2. Run the following from the release checkout. Replace the example path with the path to your configured file. Keep your existing Compose project and volumes when upgrading.
@@ -125,9 +125,10 @@ These options apply to a PandaForce build with host Harness profile support. Use
 | ZCode | `docker-compose.zcode.yml` with the private provider JSON. | Run `zcode app-server --stdio` with the host provider files. The host profile sets `providerId` and `model`. |
 | Antigravity | `docker-compose.antigravity.yml`, with a dedicated account home and Google sign-in using `agy`. | Run `agy acp` with the `HOME` used for the host Google login. |
 | Claude Code | `docker-compose.claude-code.yml` with an original Claude CLI, the ACP adapter, and a private account home. Sign in using `claude auth login` with that home. | Run the ACP adapter as the user who already signed in to Claude Code. Point `CLAUDE_CODE_EXECUTABLE` at the original CLI and use its existing account home. |
+| Qwen Code | Bundled CLI with a private provider JSON and key mount. | Start the native ACP CLI under an operator-managed account and private bridge. |
 | MiniMax Code | Bundled CLI, enabled with `docker-compose.minimax-code.yml` and a dedicated account directory. | Run `mcode acp` through the private Unix socket bridge as the signed-in user. |
 
-For host mode, the stdio engines use the private Unix socket provided by `src/server/harness/host-cli.ts`. Set `PANDA_FORCE_HOST_HARNESS_PROFILES` to an array of profiles with distinct `id`, `name`, `kind` and absolute `socketPath` fields. Valid values for `kind` are `codex`, `grok-build`, `zcode`, `antigravity`, `claude-code` and `minimax-code`. Use `deploy/harness/docker-compose.host.yml` to mount the socket directory read-only and the shared workspace at the same absolute path on both sides. The CLI keeps the login on the host, and the PandaForce service user needs permission to connect to the socket. The **Host and container modes** section of `deploy/harness/README.md` in your checkout contains the full commands and example profiles.
+For host mode, the stdio engines use the private Unix socket provided by `src/server/harness/host-cli.ts`. Set `PANDA_FORCE_HOST_HARNESS_PROFILES` to an array of profiles with distinct `id`, `name`, `kind` and absolute `socketPath` fields. Valid values for `kind` are `codex`, `grok-build`, `zcode`, `antigravity`, `claude-code`, `minimax-code`, and `qwen-code`. Use `deploy/harness/docker-compose.host.yml` to mount the socket directory read-only and the shared workspace at the same absolute path on both sides. The CLI keeps the login on the host, and the PandaForce service user needs permission to connect to the socket. The **Host and container modes** section of `deploy/harness/README.md` in your checkout contains the full commands and example profiles.
 
 In **Settings → Harness Runtimes**, add the profile, choose **Check connection**, then select it in a conversation. The named host profiles serve administrator conversations. Host Antigravity uses tool approval prompts. When a runtime needs sign-in again, open that runtime's native CLI in the selected environment, complete sign-in, and retry the connection check.
 
@@ -137,16 +138,26 @@ The runtime supplies the models and the reasoning slider's available levels. For
 
 Use the bundled `mcode` in the [MiniMax Code Compose setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code). Run `mcode login --region cn --no-browser` for mainland China or `mcode login --region global --no-browser` for international accounts. Complete the authorization in your browser. The account stays in its own directory on persistent storage. The M4 picker offers the model default and five explicit settings `low`, `medium`, `high`, `xhigh`, and `max`. Tool approval is manual by default. If you enable Full access in permissions settings, select and confirm it for the conversation.
 
+## Qwen Code
+
+The image includes Qwen Code CLI 0.29.6. Use the [Qwen Compose overlay](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code) with your OpenAI-compatible model provider. Keep the provider JSON and API key in private, separate, read-only mounts. The provider endpoint must be reachable from the CLI container.
+
+1. Copy the example provider JSON from `deploy/harness/qwen-code-provider.example.json` to a private location and configure your model endpoint and ID.
+2. Set `PANDA_FORCE_QWEN_CODE_PROVIDER_FILE` to that file and `PANDA_FORCE_QWEN_CODE_API_KEY_HOST` to the file holding your provider key. Use `docker compose -f docker-compose.yml -f deploy/harness/docker-compose.qwen-code.yml up -d --no-build` with your existing project and volumes.
+3. In **Settings → Harness Runtimes**, add Qwen Code, check the connection and select it in a conversation.
+
+The native session reports the models, image capability and available reasoning levels. Provider-reported reasoning is displayed as expandable conversation activity. Use manual approval by default; the shared Full access setting requires explicit conversation confirmation and is offered only when the CLI supports it. Qwen currently serves administrator conversations; creation media and Bots use supported runtimes.
+
 ## Source development
 
-Developers customizing the application can follow the [container build guide](building.md#development-container), including its Grok overlay instructions. The installation and account commands on this page use the published `hiforceai/panda-force:0.2.12` image.
+Developers customizing the application can follow the [container build guide](building.md#development-container), including its Grok overlay instructions. The installation and account commands on this page use the published `hiforceai/panda-force:0.2.13` image.
 
 ## Optional creation executors
 
 Run the media, Harness process and terminal workers when you want to configure creation executors. Use the following overlays with the same Compose project and state volumes as your existing installation.
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.12
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.13
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

@@ -139,3 +139,12 @@ The executor brand icons include artwork from [Lobe Icons](https://github.com/lo
 ## MiniMax Code
 
 The Rocky build and runtime images include the official [MiniMax Code npm package](https://www.npmjs.com/package/@minimax-ai/code) (MIT). The package and native dependency versions and registry integrity hashes are recorded in `scripts/build/minimax-tools/package-lock.json`. The MiniMax Code [MIT notice](./LICENSES/minimax-code-MIT.txt), upstream third-party notices and installed dependency notices are retained under `/opt/panda-minimax-code`. The package includes an unmodified Cua driver from [trycua/cua](https://github.com/trycua/cua); the driver distributes its MIT and MPL 2.0 notices with the npm package. MiniMax account credentials are managed by the operator at runtime.
+
+## Optional Qwen Code runtime
+
+The reviewed Qwen Code base-image layer uses the original
+[@qwen-code/qwen-code 0.29.6](https://github.com/QwenLM/qwen-code)
+CLI under Apache-2.0 through its public ACP interface. Its upstream license
+and the installed dependency notices remain with the pinned npm packages in
+/opt/panda-qwen/node_modules. Qwen and Qwen Code marks belong to their
+respective owners; this is an independent integration.

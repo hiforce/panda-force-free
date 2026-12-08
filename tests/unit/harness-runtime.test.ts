@@ -1313,6 +1313,89 @@ test("streamed text flushes by elapsed time and UTF-8 bytes before a later tool 
   await eventually(async () => (await snapshot()).run?.status === "complete");
 });
 
+test("Qwen ACP thought chunks stream into expandable reasoning activity, not final answers or handoffs", async () => {
+  const { AcpTurnEvents } = await import("../../src/server/harness/adapters/acp.js");
+  const { harnessPresentation } = await import("../../src/shared/harness/presentation.js");
+  const { projectHarnessHistory } = await import("../../src/server/harness/conversation-read.js");
+  const { handoffContext } = await import("../../src/server/harness/context.js");
+  const started = Promise.withResolvers<(event: HarnessAgentEvent) => Promise<void>>();
+  const complete = Promise.withResolvers<void>();
+  const events = new AcpTurnEvents(true);
+  const f = await fixture({
+    reply: async (emit) => {
+      started.resolve(emit);
+      await complete.promise;
+      await events.finishThoughts("complete");
+    },
+  });
+  const id = (await f.conversations.create(administrator, {})).conversation.id;
+  const snapshot = () => f.conversations.snapshot(administrator, id);
+  await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Show progress" });
+  try {
+    const emit = await started.promise;
+    const thought = (text: string) =>
+      events.update(
+        {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text },
+        },
+        emit,
+      );
+    await thought("分析 ");
+    await thought("测试");
+    await eventually(async () =>
+      (await snapshot()).messages.some(
+        (message) => message.activity?.kind === "reasoning" && message.text === "分析 测试",
+      ),
+    );
+    const live = await snapshot();
+    expect(live.messages.find((message) => message.role === "assistant")?.text).toBe("");
+    expect(harnessPresentation(live).turns[0]!.items).toContainEqual(
+      expect.objectContaining({ type: "reasoning", status: "inProgress", summary: "分析 测试" }),
+    );
+    await events.update(
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Final answer" } },
+      emit,
+    );
+    await eventually(async () =>
+      (await snapshot()).messages.some(
+        (message) => message.activity?.kind === "reasoning" && message.status === "complete",
+      ),
+    );
+    // A second thought segment must be a new progress item; the end of the turn settles it too.
+    await thought("Second step");
+  } finally {
+    complete.resolve();
+  }
+  await eventually(async () => (await snapshot()).run?.status === "complete");
+  const settled = await snapshot();
+  const reasoning = harnessPresentation(settled).turns[0]!.items.filter((item) => item.type === "reasoning");
+  expect(reasoning.map((item) => ({ summary: item.summary, status: item.status }))).toEqual([
+    { summary: "分析 测试", status: "completed" },
+    { summary: "Second step", status: "completed" },
+  ]);
+  expect(settled.messages.find((message) => message.role === "assistant")?.text).toBe("Final answer");
+  const clipped = [
+    {
+      type: "text" as const,
+      seq: 99,
+      messageId: "reasoning-delta",
+      text: "Provider display thought",
+      activity: { kind: "reasoning" as const },
+    },
+  ];
+  expect(projectHarnessHistory(clipped, true)[0]).toMatchObject({ role: "tool", activity: { kind: "reasoning" } });
+  expect(handoffContext(clipped, { afterSeq: 0, exclude: [], earlierHistoryOmitted: true }).messages).toEqual([]);
+  const hidden: HarnessAgentEvent[] = [];
+  await new AcpTurnEvents(false).update(
+    { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Other provider thought" } },
+    async (event) => {
+      hidden.push(event);
+    },
+  );
+  expect(hidden).toEqual([{ type: "activity" }]);
+});
+
 test("project archives preview changes, migrate across stores, recall with opt-in and withdraw package evidence", async () => {
   const origin = await fixture({ memory: true });
   const target = await fixture({ memory: true });
@@ -2942,4 +3025,125 @@ describe("Codex Harness adapter lifecycle", () => {
     expect(calls).toEqual(["input.start"]);
     await agent.close();
   });
+});
+
+test("Qwen Code native ACP profile isolates settings, discovers image and reasoning, and resumes", async () => {
+  const directory = await temporary();
+  const settingsFile = join(directory, "provider.json");
+  const settings = {
+    permissionFixture: true,
+    modelProviders: { openai: [{ id: "qwen4-local", envKey: "QWEN_CODE_API_KEY" }] },
+  };
+  await writeFile(settingsFile, JSON.stringify(settings), { mode: 0o600 });
+  const { harnessProfiles } = await import("../../src/server/harness/profiles.js");
+  const profiles = harnessProfiles(directory, {} as Parameters<typeof harnessProfiles>[1], {
+    PATH: process.env.PATH,
+    PANDA_FORCE_QWEN_CODE_HARNESS_PROFILES: JSON.stringify([
+      {
+        id: "qwen-local",
+        name: "Qwen Local",
+        command: join(import.meta.dir, "../support/qwen-acp-fixture.mjs"),
+        settingsFile,
+      },
+    ]),
+  });
+  const metadata = new SQLiteHarnessMetadata(join(directory, "qwen.sqlite"));
+  cleanups.push(async () => metadata.close());
+  const registry = new HarnessRegistry(metadata, profiles);
+  await registry.initialize();
+  expect(registry.supportsApplication("qwen-local")).toBe(false);
+  expect((await registry.catalog({ owner: "member", administrator: false })).runtimes).toEqual([]);
+  const image = join(directory, "fixture.png");
+  await writeFile(image, Buffer.from("image fixture"));
+  const first = await registry.agent(administrator, "qwen-local", "scope-one", directory);
+  let sessionId: string;
+  try {
+    expect((await first.agent.initialize()).capabilities.imageInput).toBe(true);
+    const session = await first.agent.create(directory, { permissionMode: "ask", discoverModels: true });
+    sessionId = session.id;
+    expect(session.info?.models[0]?.id).toBe("qwen4-local(openai)");
+    expect(session.info?.models[0]?.efforts.map(({ id }) => id)).toEqual(["none", "low", "high"]);
+    expect(session.info?.capabilities.permissionModes).toEqual(["ask", "accept-edits", "plan", "full-access"]);
+    const events: HarnessAgentEvent[] = [];
+    const result = await first.agent.prompt(
+      session,
+      {
+        text: "Describe this image",
+        attachments: [
+          { id: "image", name: "fixture.png", path: image, mimeType: "image/png", kind: "image", bytes: 13 },
+        ],
+        model: "qwen4-local(openai)",
+        effort: "high",
+        operationId: "fixture",
+      },
+      async (event) => {
+        events.push(event);
+      },
+    );
+    expect(result.stopReason).toBe("complete");
+    const thought = events.find((event) => event.type === "progress" && event.activity.kind === "reasoning");
+    expect(thought).toMatchObject({
+      type: "progress",
+      activity: { kind: "reasoning" },
+      status: "running",
+      delta: "Model reasoning fixture",
+    });
+    expect(events).toContainEqual({
+      type: "progress",
+      id: thought && "id" in thought ? thought.id : undefined,
+      activity: { kind: "reasoning" },
+      status: "complete",
+    });
+    expect(events).toContainEqual({ type: "text", text: "Image received" });
+  } finally {
+    await first.agent.close();
+  }
+  const planner = await registry.agent(administrator, "qwen-local", "scope-one", directory);
+  try {
+    const session = await planner.agent.load(sessionId!, directory, { permissionMode: "plan" });
+    expect(session.id).toBe(sessionId!);
+  } finally {
+    await planner.agent.close();
+  }
+  const second = await registry.agent(administrator, "qwen-local", "scope-one", directory);
+  try {
+    const session = await second.agent.load(sessionId!, directory, { permissionMode: "full-access" });
+    expect(session.id).toBe(sessionId!);
+    const events: HarnessAgentEvent[] = [];
+    const result = await second.agent.prompt(
+      session,
+      { text: "Report fixture mode", attachments: [], model: null, effort: "low", operationId: "fixture-full" },
+      async (event) => {
+        events.push(event);
+      },
+    );
+    expect(result.stopReason).toBe("complete");
+    expect(events).toContainEqual({ type: "text", text: "Qwen mode: yolo" });
+  } finally {
+    await second.agent.close();
+  }
+  const third = await registry.agent(administrator, "qwen-local", "scope-one", directory);
+  try {
+    const session = await third.agent.load(sessionId!, directory, { permissionMode: "ask" });
+    const events: HarnessAgentEvent[] = [];
+    await third.agent.prompt(
+      session,
+      { text: "Report restored fixture mode", attachments: [], model: null, effort: "low", operationId: "fixture-ask" },
+      async (event) => {
+        events.push(event);
+      },
+    );
+    expect(events).toContainEqual({ type: "text", text: "Qwen mode: default" });
+  } finally {
+    await third.agent.close();
+  }
+  await writeFile(settingsFile, JSON.stringify({ ...settings, hideFullAccess: true }), { mode: 0o600 });
+  const restricted = await registry.agent(administrator, "qwen-local", "scope-restricted", directory);
+  try {
+    await expect(restricted.agent.create(directory, { permissionMode: "full-access" })).rejects.toMatchObject({
+      code: "capabilityUnavailable",
+    });
+  } finally {
+    await restricted.agent.close();
+  }
 });

@@ -78,7 +78,9 @@ export class HarnessPermissionPreferences {
     const [label, description] =
       mode === "always-approve" && claude
         ? (["harness.permissionClaudeAuto", "harness.permissionClaudeAutoDescription"] as const)
-        : permissionMessages[mode];
+        : mode === "accept-edits" && !claude
+          ? (["harness.permissionClaudeEdit", "harness.permissionAcceptEditsDescription"] as const)
+          : permissionMessages[mode];
     const fullAccessBlocked = mode === "full-access" && !allowFullAccess;
     const reason = !offered
       ? "harness.permissionClaudeNotOffered"

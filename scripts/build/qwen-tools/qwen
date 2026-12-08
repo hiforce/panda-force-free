@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+umask 077
+if [ -n "${PANDA_FORCE_QWEN_CODE_API_KEY_FILE:-}" ]; then
+  test -r "$PANDA_FORCE_QWEN_CODE_API_KEY_FILE" || { echo "Qwen Code credential file unavailable" >&2; exit 1; }
+  QWEN_CODE_API_KEY=$(cat "$PANDA_FORCE_QWEN_CODE_API_KEY_FILE")
+  test -n "$QWEN_CODE_API_KEY" || { echo "Qwen Code credential file empty" >&2; exit 1; }
+  export QWEN_CODE_API_KEY
+fi
+exec /opt/panda-qwen/node_modules/.bin/qwen "$@"

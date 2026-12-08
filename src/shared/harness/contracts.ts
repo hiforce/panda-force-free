@@ -1,7 +1,8 @@
 import type { TokenUsage } from "../engine/types.js";
 
 /** Runtime instances are deployment identities; conversations and model choices have separate lifetimes. */
-export type HarnessKind = "codex" | "grok-build" | "zcode" | "antigravity" | "claude-code" | "minimax-code";
+export type HarnessKind =
+  "codex" | "grok-build" | "zcode" | "antigravity" | "claude-code" | "minimax-code" | "qwen-code";
 export type HarnessDeployment = "local" | "container" | "remote";
 export type HarnessStatus = "unknown" | "connecting" | "ready" | "authentication" | "unavailable";
 export type HarnessProtocol = "codex-app-server/model-list" | "acp/1" | "zcode-app-server/session-workspace";
@@ -168,7 +169,7 @@ export interface HarnessRun {
 }
 export type HarnessHistoryEvent = (
   | { type: "message"; seq: number; message: HarnessMessage }
-  | { type: "text"; seq: number; messageId: string; text: string }
+  | { type: "text"; seq: number; messageId: string; text: string; activity?: HarnessActivity }
   | {
       type: "status";
       seq: number;

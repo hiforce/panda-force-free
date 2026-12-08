@@ -18,7 +18,7 @@ export type { AcpLaunchOptions } from "./acp-session-setup.js";
 /** Owns ACP turn dispatch, steering and the active approval lifetime. */
 export class AcpSessionAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
-  private readonly events = new AcpTurnEvents();
+  private readonly events: AcpTurnEvents;
   private readonly setup: AcpSessionSetup;
   private emit: AcpEmit | null = null;
   private promptEpoch = 0;
@@ -42,6 +42,7 @@ export class AcpSessionAgent implements HarnessAgent {
   ) {
     if ("remoteEndpoint" in launch && (settings.applicationTransport === "http" || settings.application?.nativeOutput))
       throw new HarnessError("capabilityUnavailable", 409);
+    this.events = new AcpTurnEvents(settings.visibleThoughts === true);
     this.transport = new HarnessStdioTransport({
       ...("command" in launch ? { ...launch, args: settings.args } : launch),
       onNotification: (method, params) => this.notification(method, params),
@@ -84,6 +85,7 @@ export class AcpSessionAgent implements HarnessAgent {
     if (input.continuation) this.cancelled = false;
     this.promptEpoch++;
     this.emit = emit;
+    let thoughtStatus: "complete" | "error" = "error";
     try {
       let prompt: Awaited<ReturnType<typeof acpPrompt>>;
       try {
@@ -119,6 +121,7 @@ export class AcpSessionAgent implements HarnessAgent {
           reasoningOutputTokens: reported.thoughtTokens,
         },
       })?.total;
+      thoughtStatus = "complete";
       return { stopReason: "complete" as const, usage };
     } catch (error) {
       if (error instanceof Error && "nativeCode" in error && error.nativeCode === -32800)
@@ -129,8 +132,12 @@ export class AcpSessionAgent implements HarnessAgent {
       await this.supplementResponse?.catch(() => {});
       this.supplementResponse = null;
       this.promptStarted = false;
-      this.emit = null;
-      this.events.cancelPermissions();
+      try {
+        await this.events.finishThoughts(thoughtStatus);
+      } finally {
+        this.emit = null;
+        this.events.cancelPermissions();
+      }
     }
   }
 

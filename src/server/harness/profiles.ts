@@ -8,6 +8,8 @@ import { createCodexDriver } from "../engines/codex.js";
 import { AntigravityHarnessAgent } from "./adapters/antigravity.js";
 import { CodexHarnessAgent } from "./adapters/codex.js";
 import { GrokHarnessAgent } from "./adapters/grok.js";
+import { QwenCodeHarnessAgent } from "./adapters/qwen-code.js";
+import { qwenCodeProfiles } from "./qwen-code-profile.js";
 import { ZCodeHarnessAgent } from "./adapters/zcode.js";
 import { managedCodexFactory } from "./codex-profile.js";
 import { grokProfiles } from "./grok-profile.js";
@@ -98,7 +100,12 @@ export function harnessProfiles(
       factory: codexSocketFactory(socketPath, sharedSocket, managedCodex),
     });
   }
-  profiles.push(...zcodeProfiles(stateRoot, env), ...nativeAcpProfiles(env), ...minimaxProfiles(env));
+  profiles.push(
+    ...zcodeProfiles(stateRoot, env),
+    ...nativeAcpProfiles(env),
+    ...minimaxProfiles(env),
+    ...qwenCodeProfiles(stateRoot, env),
+  );
   for (const profile of profileEntries(env.PANDA_FORCE_HOST_HARNESS_PROFILES)) {
     const { kind } = profile;
     const socketPath = operatorSocketPath(profile.socketPath);
@@ -118,6 +125,9 @@ export function harnessProfiles(
         break;
       case "claude-code":
         factory = { create: async (_runtime, { cwd, application }) => claudeAgent({ socketPath, cwd }, application) };
+        break;
+      case "qwen-code":
+        factory = { create: async (_runtime, { cwd }) => new QwenCodeHarnessAgent({ socketPath, cwd }) };
         break;
       case "minimax-code":
         factory = { create: async (_runtime, { cwd }) => minimaxAgent({ socketPath, cwd }) };

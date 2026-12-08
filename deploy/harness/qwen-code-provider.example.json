@@ -1,0 +1,24 @@
+{
+  "modelProviders": {
+    "openai": [
+      {
+        "id": "qwen4-35b-a3b-local",
+        "name": "Qwen4-35B-A3B Local Q6",
+        "envKey": "QWEN_CODE_API_KEY",
+        "baseUrl": "http://127.0.0.1:18180/v1",
+        "capabilities": {
+          "reasoning": { "profile": "openai-effort", "efforts": ["low", "high"], "defaultEffort": "high" }
+        },
+        "generationConfig": {
+          "timeout": 900000,
+          "streamIdleTimeoutMs": 600000,
+          "contextWindowSize": 32768,
+          "modalities": { "image": true },
+          "samplingParams": { "temperature": 0.2, "max_tokens": 16384 }
+        }
+      }
+    ]
+  },
+  "security": { "auth": { "selectedType": "openai" } },
+  "model": { "name": "qwen4-35b-a3b-local" }
+}

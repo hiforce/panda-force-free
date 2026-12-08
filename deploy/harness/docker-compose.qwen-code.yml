@@ -1,0 +1,21 @@
+# Use with docker-compose.yml and a PandaForce image containing the pinned Qwen Code layer.
+# Direct local process mode. For the separate Harness process-worker, mount the key there instead.
+services:
+  panda-force:
+    environment:
+      PANDA_FORCE_QWEN_CODE_HARNESS_PROFILES: >-
+        [{"id":"qwen-code-local","name":"Qwen Code","command":"/usr/local/bin/qwen","settingsFile":"/run/panda-qwen/provider.json","deployment":"container"}]
+      PANDA_FORCE_QWEN_CODE_API_KEY_FILE: /run/panda-qwen/api-key
+    volumes:
+      - type: bind
+        source: ${PANDA_FORCE_QWEN_CODE_PROVIDER_FILE:?Set the private provider configuration file}
+        target: /run/panda-qwen/provider.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PANDA_FORCE_QWEN_CODE_API_KEY_HOST:?Set the private API key file}
+        target: /run/panda-qwen/api-key
+        read_only: true
+        bind:
+          create_host_path: false

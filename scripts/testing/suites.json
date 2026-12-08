@@ -236,6 +236,8 @@
     "browser/creation-saved-artifacts.e2e.mjs",
     "browser/creation-workspace-output.e2e.mjs",
     "browser/harness-zcode-progress.e2e.mjs",
+    "browser/harness-qwen-progress.e2e.mjs",
+    "browser/harness-qwen-permissions.e2e.mjs",
     "browser/mobile-menu-viewport.e2e.mjs",
     "browser/notification-center.e2e.mjs",
     "browser/project-document-files-recovery.e2e.mjs",

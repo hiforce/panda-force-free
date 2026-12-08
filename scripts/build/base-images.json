@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "inputsSha256": "f0d8f4b3ef3e1c13140d56e844ff4d6c21314bcf0483fc76f871d03bc81d66a9",
-  "baseTag": "rocky9-creative-minimax-0.8.2-20261204",
+  "baseTag": "rocky9-creative-qwen-0.29.6-20261208",
   "platform": "linux/amd64",
-  "buildBase": "hiforceai/panda-force-build-base@sha256:a581bd9bba20f2d2241692d003fa28d55112f7ff94775572adb63a7cea7a49b5",
-  "runtimeBase": "hiforceai/panda-force-runtime-base@sha256:e774fb39ffdd270c2d13f0dbc13249ef78b43763af7d766f25ab41065796a3eb",
+  "buildBase": "hiforceai/panda-force-build-base@sha256:e1941580cc020c033aa9687147ac57a310863bddbb3638ca479544fadec84684",
+  "runtimeBase": "hiforceai/panda-force-runtime-base@sha256:ef4b3c1de5b72401504ae250b15550f6a391cc446e93c1bbe450747a794d53ed",
   "coreBaseTag": "deps-7fc21178477adfc2",
   "coreBuildBase": "hiforceai/panda-force-build-base:deps-7fc21178477adfc2@sha256:d1b3e34b9afe1405a52181f54b233e2ad1eedc7eb45babfd58548afbdaf6adf5",
   "coreRuntimeBase": "hiforceai/panda-force-runtime-base:deps-7fc21178477adfc2@sha256:7d5b745416b1321c73ebd6cf1b08535d3757de8ddb63c7bdf67a6312265c32c8",
@@ -18,7 +18,8 @@
     "codex": "0.171.0",
     "grok": "1.0.89",
     "zcode": "0.17.1",
-    "minimaxCode": "0.8.2"
+    "minimaxCode": "0.8.2",
+    "qwenCode": "0.29.6"
   },
   "legacyEngineBaseTag": "engines-20261120-b3302dd60ade",
   "legacyEngineBuildBase": "hiforceai/panda-force-build-base@sha256:66696cf2668c2b2e017d9f106533bdd016ac2a5d5a4c0f593ee59e8f36b75e5e",
@@ -26,5 +27,9 @@
   "defaultProfile": "rocky9-creative",
   "creativeInputsSha256": "14a4a23a90dee89956da2e8fded97130659c5d58fae295aa148a9fe82e18219c",
   "zcodeLockSha256": "cb440e932823be672766ddda60cbf6fc5015feea75beaf64e0778de342711955",
-  "minimaxLockSha256": "f2db61c3247b3b8381a2df22ed2f892b11cce4773ba40c7886b5c27926ddc0f1"
+  "minimaxLockSha256": "f2db61c3247b3b8381a2df22ed2f892b11cce4773ba40c7886b5c27926ddc0f1",
+  "qwenParentBuildBase": "hiforceai/panda-force-build-base@sha256:a581bd9bba20f2d2241692d003fa28d55112f7ff94775572adb63a7cea7a49b5",
+  "qwenParentRuntimeBase": "hiforceai/panda-force-runtime-base@sha256:e774fb39ffdd270c2d13f0dbc13249ef78b43763af7d766f25ab41065796a3eb",
+  "qwenLockSha256": "32ed240720b3636483eefa78c1af737cd132a229133011138af30f65787ecbc3",
+  "qwenRecipeSha256": "2937450c3b6d6483a7e7b6127ea112c2e04265433ba3b4f7a0363ff5e97718d9"
 }

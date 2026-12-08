@@ -3,18 +3,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.12"><img src="https://img.shields.io/badge/Release-v0.2.12-2496ED" width="105" height="20" alt="发行版 v0.2.12" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.13"><img src="https://img.shields.io/badge/Release-v0.2.13-2496ED" width="105" height="20" alt="发行版 v0.2.13" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT 许可证" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="开发语言：TypeScript 和 JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub 镜像，支持 Linux amd64" /></a>
   <a href="./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md"><img src="https://img.shields.io/badge/Protocols-ACP%20%2B%20JSON--RPC-6E56CF" alt="运行协议：ACP 和 JSON-RPC" /></a>
 </p>
 
-PandaForce 是一个可自行部署的开源 Web 工作台，支持 **Codex**、**ZCode**、**Grok Build**、**[Google Antigravity CLI](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#antigravity-cli)**及 **[Claude Code](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#选择宿主机模式或容器模式)** 和 **[MiniMax Code](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code)**。在浏览器里打开项目，选择运行实例和模型，向编码代理发送任务、查看工具执行进度、处理审批，并继续之前的会话。如果用 Docker 启用 Antigravity，需要按指南构建可选镜像，再完成 Google 登录。Claude Code 使用部署者安装的 CLI 和 ACP 适配器。
+PandaForce 是一个可自行部署的开源 Web 工作台，支持 **Codex**、**ZCode**、**Grok Build**、**[Google Antigravity CLI](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#antigravity-cli)**及 **[Claude Code](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#选择宿主机模式或容器模式)**、**[MiniMax Code](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code)** 和 **[Qwen Code](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#qwen-code)**。在浏览器里打开项目，选择运行实例和模型，向编码代理发送任务、查看工具执行进度、处理审批，并继续之前的会话。如果用 Docker 启用 Antigravity，需要按指南构建可选镜像，再完成 Google 登录。Claude Code 使用部署者安装的 CLI 和 ACP 适配器。
 
 **支持电脑和手机浏览器。** 通过 HTTPS 访问自己的实例并登录账号，有网络时就能随时随地继续工作。
 
-[Docker Compose 安装](#安装-0212) · [Panda CLI](#panda-cli) · [配置 Harness 运行实例](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md) · [远程访问与安全](./panda-docs/docs/security.md) · [English](./README.md)
+[Docker Compose 安装](#安装-0213) · [Panda CLI](#panda-cli) · [配置 Harness 运行实例](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md) · [远程访问与安全](./panda-docs/docs/security.md) · [English](./README.md)
 
 ![PandaForce 桌面对话演示。用户请 Codex 为徒步笔记添加搜索，界面显示测试命令和代理回复。](./panda-docs/static/img/conversation-zh-CN.webp)
 
@@ -29,13 +29,15 @@ _模拟对话截图。截图来自实际界面，项目、消息和测试结果�
 
 也可以[用技能创作插画、幻灯片、网页或文档](#先来做点好玩的)，以及[通过 Bot API 交给助理处理重复任务](#认识你的-bot)。
 
-> **PandaForce 0.2.12** 预装 [MiniMax Code CLI 0.8.2](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code)，修复了会话的 M4 推理配置。[安装发行镜像](#安装-0212) · [版本说明](./panda-docs/docs/releases.md#0212)
+> **PandaForce 0.2.13** 新增 [Qwen Code CLI 0.29.6](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#qwen-code)，支持原生 ACP、多模态会话、可见思考及统一权限设置。[安装发行镜像](#安装-0213) · [版本说明](./panda-docs/docs/releases.md#0213)
 
-> **PandaForce 0.2.11** 内置 Panda CLI 1.7.2，支持按权限操作项目、文档、技能、创作、助理、会话和发布。[安装发行镜像 →](#安装-0212) · [发行说明 →](./panda-docs/docs/releases.md#0211) · [CLI 指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md)
+> **PandaForce 0.2.12** 预装 [MiniMax Code CLI 0.8.2](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code)，修复了会话的 M4 推理配置。[版本说明](./panda-docs/docs/releases.md#0212)
+
+> **PandaForce 0.2.11** 内置 Panda CLI 1.7.2，支持按权限操作项目、文档、技能、创作、助理、会话和发布。[安装发行镜像 →](#安装-0213) · [发行说明 →](./panda-docs/docs/releases.md#0211) · [CLI 指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/panda-cli.md)
 >
 > 创作默认选中文档，类型菜单只显示具体类型。手机端使用独立执行器图标，缺少必需的执行器时，发送按钮不可用。
 
-> **PandaForce 0.2.7** Codex 正在处理时可以补充消息，符合条件的旧项目会话可以接回共享 Codex。支持按地点筛选和分组项目记忆，联网补充前先取用相关记忆，并包含可配置的创作执行器和可浏览的存储连接。旧版 Codex CLI 会话可以打开和翻阅，发送一条只显示一次。[安装发行镜像 →](#安装-0212) · [发行说明 →](./panda-docs/docs/releases.md#027) · [Harness 配置 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
+> **PandaForce 0.2.7** Codex 正在处理时可以补充消息，符合条件的旧项目会话可以接回共享 Codex。支持按地点筛选和分组项目记忆，联网补充前先取用相关记忆，并包含可配置的创作执行器和可浏览的存储连接。旧版 Codex CLI 会话可以打开和翻阅，发送一条只显示一次。[安装发行镜像 →](#安装-0213) · [发行说明 →](./panda-docs/docs/releases.md#027) · [Harness 配置 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
 ## 项目记忆
 
@@ -187,13 +189,13 @@ curl --fail-with-body --silent --show-error \
 
 ## 多个 Harness Runtime
 
-0.2.12 镜像包含 **Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1** 和 **MiniMax Code CLI 0.8.2**。会话、助理/Bot 和支持的创作设置统一按 **Harness Runtime → 模型 → 推理强度**选择。当前轮完成后可以切换会话引擎，交接选定上下文，文件继续保留在工作区。[多实例配置指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#同时使用多个命名实例)介绍独立账户与可选的 Antigravity 配置。
+0.2.13 镜像包含 **Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1** 、**MiniMax Code CLI 0.8.2** 和 **Qwen Code CLI 0.29.6**。会话、助理/Bot 和支持的创作设置统一按 **Harness Runtime → 模型 → 推理强度**选择。当前轮完成后可以切换会话引擎，交接选定上下文，文件继续保留在工作区。[多实例配置指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#同时使用多个命名实例)介绍独立账户与可选的 Antigravity 配置。
 
 Codex 使用应用的 app-server 连接，Grok 使用按需启动的 ACP 进程；可选账户服务负责原生命令行凭据续期，无需在宿主机保持 Grok/tmux 会话。模型账户与 PandaForce 管理员相互独立。[容器分工、登录、持久化与恢复 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
-## 安装 0.2.12
+## 安装 0.2.13
 
-从 **`main` 分支**获取安装配置，运行镜像 **`hiforceai/panda-force:0.2.12`**，平台为 **Linux amd64**。镜像采用 **Rocky Linux 9**，包含四种 Harness CLI、Bun、Node.js、Python、Office、PDF/OCR、字体、图像/研究/写作库、Chromium 和 FFmpeg。宿主机准备 Git、Docker 和 Compose 即可。[基础镜像的内容与用途 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md)
+从 **`main` 分支**获取安装配置，运行镜像 **`hiforceai/panda-force:0.2.13`**，平台为 **Linux amd64**。镜像采用 **Rocky Linux 9**，包含五种 Harness CLI、Bun、Node.js、Python、Office、PDF/OCR、字体、图像/研究/写作库、Chromium 和 FFmpeg。宿主机准备 Git、Docker 和 Compose 即可。[基础镜像的内容与用途 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md)
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -221,11 +223,15 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
   run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-打开 **设置 → Harness Runtime** 检查 Grok Build，然后选择模型与强度。明确的 **hi** 测试会使用你的模型账户发送一次真实小型请求。应用与 Grok 辅助服务默认使用同一份 0.2.12 镜像。[完整配置与账户卷说明 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
+打开 **设置 → Harness Runtime** 检查 Grok Build，然后选择模型与强度。明确的 **hi** 测试会使用你的模型账户发送一次真实小型请求。应用与 Grok 辅助服务默认使用同一份 0.2.13 镜像。[完整配置与账户卷说明 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md)
 
 **MiniMax Code 账号**
 
 镜像已包含 `mcode` 和 `mcode-tools`。[启用 Compose 配置并完成账号授权](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code) 后，即可在会话中选择 MiniMax Code。
+
+**Qwen Code 会话运行环境**
+
+镜像内置 `qwen`。[配置模型 Provider 并启用 Compose 扩展](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#qwen-code)，然后在 Harness Runtime 设置中添加 Qwen Code。图片输入和可用推理档位取决于所选模型。
 
 **ZCode 会话运行环境（实验性）**
 

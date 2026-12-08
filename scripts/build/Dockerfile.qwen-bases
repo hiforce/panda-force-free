@@ -1,0 +1,26 @@
+# Offline layer for the reviewed, exact Qwen Code runtime dependency tree.
+ARG BUILD_BASE
+ARG RUNTIME_BASE
+
+FROM ${RUNTIME_BASE} AS qwen-tools
+USER root
+COPY tools/ /opt/panda-qwen/
+RUN test "$(uname -m)" = x86_64 \
+    && test "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 \
+    && test "$(node -p 'require("/opt/panda-qwen/node_modules/@qwen-code/qwen-code/package.json").version')" = "$(node -p 'require("/opt/panda-qwen/package.json").dependencies["@qwen-code/qwen-code"]')" \
+    && chmod -R a+rX /opt/panda-qwen \
+    && chmod 0755 /opt/panda-qwen/qwen \
+    && HOME=/tmp /opt/panda-qwen/qwen --version | grep -Fx "$(node -p 'require("/opt/panda-qwen/package.json").dependencies["@qwen-code/qwen-code"]')" \
+    && HOME=/tmp /opt/panda-qwen/qwen --help | grep -q -- '--acp'
+
+FROM ${BUILD_BASE} AS build-base
+USER root
+COPY --from=qwen-tools /opt/panda-qwen /opt/panda-qwen
+RUN ln -s /opt/panda-qwen/qwen /usr/local/bin/qwen
+LABEL org.pandaforce.qwen-code.version="0.29.6"
+
+FROM ${RUNTIME_BASE} AS runtime-base
+USER root
+COPY --from=qwen-tools /opt/panda-qwen /opt/panda-qwen
+RUN ln -s /opt/panda-qwen/qwen /usr/local/bin/qwen
+LABEL org.pandaforce.qwen-code.version="0.29.6"

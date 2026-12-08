@@ -56,6 +56,22 @@ if (
     createHash("sha256").update(readFileSync("scripts/build/minimax-tools/package-lock.json")).digest("hex")
 )
   throw new Error("Build base MiniMax Code runtime differs from the reviewed lock.");
+if (
+  expected.qwenRecipeSha256 &&
+  createHash("sha256").update(readFileSync("scripts/build/Dockerfile.qwen-bases")).digest("hex") !==
+    expected.qwenRecipeSha256
+)
+  throw new Error("Qwen Code base recipe changed; publish and select matching bases before packaging.");
+const qwenLock = "/opt/panda-qwen/package-lock.json";
+const qwenRuntimeLockSha256 = existsSync(qwenLock)
+  ? createHash("sha256").update(readFileSync(qwenLock)).digest("hex")
+  : undefined;
+if (
+  qwenRuntimeLockSha256 &&
+  qwenRuntimeLockSha256 !==
+    createHash("sha256").update(readFileSync("scripts/build/qwen-tools/package-lock.json")).digest("hex")
+)
+  throw new Error("Build base Qwen Code runtime differs from the reviewed lock.");
 if (!["none", "full", "brand", "cdn"].includes(profile)) throw new Error("Unknown verification profile: " + profile);
 rmSync(".build-info", { recursive: true, force: true });
 const source = sourceIdentity();
@@ -85,6 +101,7 @@ writeFileSync(
         ...(creativeToolchain ? { creativeToolchain } : {}),
         ...(claudeRuntimeLockSha256 ? { claudeRuntimeLockSha256 } : {}),
         ...(minimaxRuntimeLockSha256 ? { minimaxRuntimeLockSha256 } : {}),
+        ...(qwenRuntimeLockSha256 ? { qwenRuntimeLockSha256 } : {}),
       },
       verification:
         profile === "none"

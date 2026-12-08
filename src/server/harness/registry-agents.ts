@@ -31,7 +31,10 @@ export class RuntimeObservations {
 
   opened(runtime: HarnessRuntime, info: HarnessAgentInfo, discoverModels: boolean): void {
     const usesAcpSession =
-      runtime.kind === "claude-code" || runtime.kind === "antigravity" || runtime.kind === "minimax-code";
+      runtime.kind === "claude-code" ||
+      runtime.kind === "antigravity" ||
+      runtime.kind === "minimax-code" ||
+      runtime.kind === "qwen-code";
     // A live ACP session can report just its selected model. Preserve the full probed catalog.
     if (!usesAcpSession || discoverModels || !this.read(runtime.id, runtime.revision)?.info)
       this.update(runtime.id, runtime.revision, { info: structuredClone(info), error: undefined });

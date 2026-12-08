@@ -29,6 +29,7 @@ export interface AcpSessionOptions {
   permissionModes: HarnessPermissionMode[];
   nativeModes?: Readonly<Partial<Record<HarnessPermissionMode, string>>>;
   checkAuthStatus?: boolean;
+  visibleThoughts?: boolean;
   supportsConcurrentPromptSteering?(agent: Record<string, unknown>): boolean;
   application?: HarnessApplicationPolicy;
   applicationTransport?: "http";

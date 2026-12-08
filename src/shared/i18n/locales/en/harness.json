@@ -79,6 +79,7 @@
   "permissionClaudeAutoDescription": "Claude evaluates tool actions for you and may still ask you to confirm sensitive actions.",
   "permissionClaudeEdit": "Accept edits",
   "permissionClaudeEditDescription": "Approve file edits in the working directory automatically. Other actions follow Claude’s permission rules.",
+  "permissionAcceptEditsDescription": "Approve file edits automatically. Other actions follow the runtime’s permission rules.",
   "permissionClaudePlan": "Plan mode",
   "permissionClaudePlanDescription": "Explore and draft a plan. Editing waits until you select an execution mode.",
   "permissionClaudeDeny": "Deny unapproved actions",

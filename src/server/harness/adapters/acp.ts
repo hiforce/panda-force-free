@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { HarnessError, type HarnessCapabilities } from "../../../shared/harness/contracts.js";
 import { recordOrEmpty as acpRecord, textOrEmpty as acpText } from "../../../shared/records.js";
 import type { HarnessAgentEvent, HarnessPrompt } from "../ports.js";
+import { AcpThoughtProgress } from "./acp-thought-progress.js";
 
 export { acpRecord, acpText };
 export type AcpEmit = (event: HarnessAgentEvent) => Promise<void>;
@@ -12,12 +13,28 @@ export type AcpEmit = (event: HarnessAgentEvent) => Promise<void>;
 export class AcpTurnEvents {
   private readonly permissions = new Map<string, { options: Set<string>; resolve(value: unknown): void }>();
 
+  private readonly thoughts?: AcpThoughtProgress;
+
+  constructor(visibleThoughts = false) {
+    if (visibleThoughts) this.thoughts = new AcpThoughtProgress();
+  }
+
+  finishThoughts(status: "complete" | "error") {
+    return this.thoughts?.finish(status);
+  }
+
   async update(update: Record<string, unknown>, emit: AcpEmit) {
     const kind = update.sessionUpdate;
-    if (kind === "agent_thought_chunk") await emit({ type: "activity" });
-    else if (kind === "agent_message_chunk" && acpRecord(update.content).type === "text")
+    if (kind === "agent_thought_chunk") {
+      const content = acpRecord(update.content);
+      const thought = content.type === "text" ? acpText(content.text) : "";
+      if (this.thoughts && thought) await this.thoughts.append(thought, emit);
+      else if (!this.thoughts?.active) await emit({ type: "activity" });
+    } else if (kind === "agent_message_chunk" && acpRecord(update.content).type === "text") {
+      await this.finishThoughts("complete");
       await emit({ type: "text", text: acpText(acpRecord(update.content).text) });
-    else if (kind === "tool_call" || kind === "tool_call_update") {
+    } else if (kind === "tool_call" || kind === "tool_call_update") {
+      await this.finishThoughts("complete");
       const status = update.status === "completed" ? "complete" : update.status === "failed" ? "error" : "running";
       await emit({
         type: "tool",
@@ -37,6 +54,7 @@ export class AcpTurnEvents {
       .filter((value) => typeof value.optionId === "string" && value.optionId)
       .map((value) => ({ id: acpText(value.optionId), name: acpText(value.name), kind: acpText(value.kind) }));
     if (!options.length) return { outcome: { outcome: "cancelled" } };
+    await this.finishThoughts("complete");
     const id = randomUUID();
     const response = new Promise<unknown>((resolve) =>
       this.permissions.set(id, { resolve, options: new Set(options.map((option) => option.id)) }),

@@ -9,7 +9,11 @@ import { inputDigest } from "../build/creative-tools.mjs";
 export function checkInstallation(root = process.cwd()) {
   const text = (path) => readFileSync(resolve(root, path), "utf8");
   const json = (path) => JSON.parse(text(path));
-  const { version, installationVersion = version, installationBranch = "main" } = json("release/community/edition.json");
+  const {
+    version,
+    installationVersion = version,
+    installationBranch = "main",
+  } = json("release/community/edition.json");
   const image = `hiforceai/panda-force:${installationVersion}`;
   const installClone = `git clone --branch ${installationBranch} --depth 1 https://github.com/hiforce/panda-force-free.git`;
   const bases = json("scripts/build/base-images.json");
@@ -69,34 +73,67 @@ export function checkInstallation(root = process.cwd()) {
     provider.config.access.apiKey === "", "ZCode example must match the profile and omit credentials");
   const named = parse(text("deploy/harness/docker-compose.zcode-multiple.example.yml")).services["panda-force"];
   const namedProfiles = JSON.parse(named.environment.PANDA_FORCE_ZCODE_HARNESS_PROFILES);
-  require(namedProfiles.length === 2 && new Set(namedProfiles.map((profile) => profile.id)).size === 2 &&
-    namedProfiles[0].id === zcodeProfile.id && namedProfiles[0].providerConfig === zcodeProfile.providerConfig &&
+  require(namedProfiles.length === 2 &&
+    new Set(namedProfiles.map((profile) => profile.id)).size === 2 &&
+    namedProfiles[0].id === zcodeProfile.id &&
+    namedProfiles[0].providerConfig === zcodeProfile.providerConfig &&
     namedProfiles[1].providerConfig !== zcodeProfile.providerConfig &&
-    named.volumes.some((volume) => volume.target === namedProfiles[1].providerConfig &&
-      volume.read_only === true && volume.bind?.create_host_path === false),
-    "Second ZCode profile must have a distinct ID and private provider file");
+    named.volumes.some(
+      (volume) =>
+        volume.target === namedProfiles[1].providerConfig &&
+        volume.read_only === true &&
+        volume.bind?.create_host_path === false,
+    ), "Second ZCode profile must have a distinct ID and private provider file");
   const antigravity = parse(text("deploy/harness/docker-compose.antigravity.yml")).services["panda-force"];
   const [googleProfile] = JSON.parse(antigravity.environment.PANDA_FORCE_ANTIGRAVITY_HARNESS_PROFILES);
-  require(!antigravity.image && antigravity.volumes.some(
-    (volume) => volume.target === googleProfile.accountHome && volume.read_only !== true &&
-      volume.bind?.create_host_path === false,
-  ), "Antigravity must inherit the operator image and use a dedicated writable account mount");
+  require(!antigravity.image &&
+    antigravity.volumes.some(
+      (volume) =>
+        volume.target === googleProfile.accountHome &&
+        volume.read_only !== true &&
+        volume.bind?.create_host_path === false,
+    ), "Antigravity must inherit the operator image and use a dedicated writable account mount");
   const googleLock = json("scripts/build/antigravity-runtime.lock.json");
-  require(googleLock.platform === bases.platform && /^[a-f0-9]{128}$/.test(googleLock.sha512) &&
-    googleLock.url.startsWith("https://storage.googleapis.com/antigravity-public/"),
-  "Antigravity must use a locked vendor archive for the selected platform");
-  for (const [argument, key] of [["BUILD_BASE", "buildBase"], ["RUNTIME_BASE", "runtimeBase"]])
-    require(text("scripts/build/Dockerfile.antigravity-bases").split("\n").includes(`ARG ${argument}=${bases[key]}`),
-      "Optional Antigravity base must match the public parent");
+  require(googleLock.platform === bases.platform &&
+    /^[a-f0-9]{128}$/.test(googleLock.sha512) &&
+    googleLock.url.startsWith(
+      "https://storage.googleapis.com/antigravity-public/",
+    ), "Antigravity must use a locked vendor archive for the selected platform");
+  for (const [argument, key] of [
+    ["BUILD_BASE", "buildBase"],
+    ["RUNTIME_BASE", "runtimeBase"],
+  ])
+    require(text("scripts/build/Dockerfile.antigravity-bases")
+      .split("\n")
+      .includes(`ARG ${argument}=${bases[key]}`), "Optional Antigravity base must match the public parent");
   const minimax = parse(text("deploy/harness/docker-compose.minimax-code.yml")).services["panda-force"];
   const [minimaxProfile] = JSON.parse(minimax.environment.PANDA_FORCE_MINIMAX_CODE_HARNESS_PROFILES);
   const minimaxLock = "scripts/build/minimax-tools/package-lock.json";
-  require(!minimax.image && minimaxProfile.deployment === "container" &&
-    minimaxProfile.accountHome.startsWith(compose.services["panda-force"].environment.PANDA_FORCE_HOME + "/"),
-    "MiniMax Code must inherit the application image and keep its account under persistent state");
+  require(!minimax.image &&
+    minimaxProfile.deployment === "container" &&
+    minimaxProfile.accountHome.startsWith(
+      compose.services["panda-force"].environment.PANDA_FORCE_HOME + "/",
+    ), "MiniMax Code must inherit the application image and keep its account under persistent state");
   require(json(minimaxLock).packages["node_modules/@minimax-ai/code"].version === bases.engineVersions.minimaxCode &&
-    createHash("sha256").update(text(minimaxLock)).digest("hex") === bases.minimaxLockSha256,
-    "MiniMax Code lock differs from base metadata");
+    createHash("sha256").update(text(minimaxLock)).digest("hex") ===
+      bases.minimaxLockSha256, "MiniMax Code lock differs from base metadata");
+  const qwen = parse(text("deploy/harness/docker-compose.qwen-code.yml")).services["panda-force"];
+  const [qwenProfile] = JSON.parse(qwen.environment.PANDA_FORCE_QWEN_CODE_HARNESS_PROFILES);
+  const qwenLock = "scripts/build/qwen-tools/package-lock.json";
+  const qwenProvider = json("deploy/harness/qwen-code-provider.example.json").modelProviders.openai[0];
+  require(!qwen.image &&
+    qwenProfile.deployment === "container" &&
+    qwenProfile.command === "/usr/local/bin/qwen" &&
+    [qwenProfile.settingsFile, qwen.environment.PANDA_FORCE_QWEN_CODE_API_KEY_FILE].every((target) =>
+      qwen.volumes.some(
+        (volume) => volume.target === target && volume.read_only === true && volume.bind?.create_host_path === false,
+      ),
+    ), "Qwen Code must inherit the application image and use private read-only provider/key files");
+  require(qwenProvider.envKey === "QWEN_CODE_API_KEY" &&
+    !qwenProvider.apiKey &&
+    json(qwenLock).packages["node_modules/@qwen-code/qwen-code"].version === bases.engineVersions.qwenCode &&
+    createHash("sha256").update(text(qwenLock)).digest("hex") ===
+      bases.qwenLockSha256, "Qwen Code lock or example differs from base metadata");
   const zcodeLock = json("scripts/build/zcode-runtime.lock.json");
   require(zcodeLock.cliVersion === bases.engineVersions.zcode &&
     createHash("sha256").update(text("scripts/build/zcode-runtime.lock.json")).digest("hex") ===
@@ -142,6 +179,7 @@ export function checkInstallation(root = process.cwd()) {
     matchedBaseSelectors: 4,
     grokHelpers: 2,
     zcodeProviderMount: true,
+    qwenProviderMounts: true,
     kubernetesModes: 3,
   };
 }

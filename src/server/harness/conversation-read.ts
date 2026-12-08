@@ -30,7 +30,8 @@ export function projectHarnessHistory(events: readonly HarnessHistoryEvent[], pa
         message = {
           id: event.messageId,
           seq: event.seq,
-          role: "assistant",
+          role: event.activity ? "tool" : "assistant",
+          ...(event.activity ? { activity: event.activity } : {}),
           runtimeId: event.runtimeId ?? "earlier",
           model: null,
           text: "",

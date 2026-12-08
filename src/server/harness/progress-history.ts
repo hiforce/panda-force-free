@@ -42,7 +42,7 @@ export function recordHarnessProgress(
       },
     });
   } else {
-    if (chunk) events.push({ type: "text", seq: ++lastSeq, messageId: id, text: chunk });
+    if (chunk) events.push({ type: "text", seq: ++lastSeq, messageId: id, text: chunk, activity: event.activity });
     if (previous.status !== event.status)
       events.push({ type: "status", seq: ++lastSeq, messageId: id, status: event.status, activity: event.activity });
   }

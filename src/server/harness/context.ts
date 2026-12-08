@@ -36,7 +36,7 @@ export function handoffContext(
     if (event.type === "message") messages.set(event.message.id, { ...event.message });
     else {
       let message = messages.get(event.messageId);
-      if (!message && event.type === "text") {
+      if (!message && event.type === "text" && !event.activity) {
         message = {
           id: event.messageId,
           seq: event.seq,

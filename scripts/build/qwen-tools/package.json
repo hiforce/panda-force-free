@@ -1,0 +1,7 @@
+{
+  "name": "panda-qwen-code-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned Qwen Code CLI and native runtime dependencies",
+  "dependencies": { "@qwen-code/qwen-code": "0.29.6" }
+}

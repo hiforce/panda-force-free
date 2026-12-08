@@ -50,7 +50,6 @@ export type HarnessAgentEvent =
       finalText?: string;
     }
   | { type: "text"; text: string }
-  | { type: "thought"; text: string }
   | { type: "tool"; id: string; name: string; status: "running" | "complete" | "error"; text?: string }
   | { type: "permission"; id: string; title: string; options: Array<{ id: string; name: string; kind: string }> };
 export interface HarnessPrompt {

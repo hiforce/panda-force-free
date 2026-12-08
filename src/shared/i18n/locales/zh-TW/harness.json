@@ -79,6 +79,7 @@
   "permissionClaudeAutoDescription": "由 Claude 評估是否核准工具操作。敏感操作仍可能需要你確認。",
   "permissionClaudeEdit": "自動接受編輯",
   "permissionClaudeEditDescription": "自動核准工作目錄內的檔案編輯。其他操作依 Claude 的權限規則處理。",
+  "permissionAcceptEditsDescription": "自動核准檔案編輯。其他操作依目前執行個體的權限規則處理。",
   "permissionClaudePlan": "規劃模式",
   "permissionClaudePlanDescription": "先檢視專案並擬定計畫，切換至執行模式後才會編輯。",
   "permissionClaudeDeny": "拒絕未核准的操作",
