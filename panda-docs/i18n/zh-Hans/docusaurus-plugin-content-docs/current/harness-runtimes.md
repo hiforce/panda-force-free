@@ -10,7 +10,7 @@ PandaForce 0.2.3 支持**多个 Harness Runtime**。运行实例决定原生引�
 
 ## 安装配套发行版
 
-从 `main` 分支获取安装配置，运行已发布的 `hiforceai/panda-force:0.2.16` 镜像：
+从 `main` 分支获取安装配置，运行已发布的 `hiforceai/panda-force:0.2.17` 镜像：
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -78,7 +78,7 @@ docker compose exec panda-force panda-tools doctor
 
 ## ZCode
 
-0.2.16 镜像内置 ZCode CLI 0.17.1。ZCode 是实验性的会话 Harness，支持文字回复、可见的思考与工具进度、审批和会话续接。应用会根据上游返回的数据展示用量。ZCode 配置完成后在会话中使用，创作和 Bot 继续使用各自支持的 Harness。
+0.2.17 镜像内置 ZCode CLI 0.17.1。ZCode 是实验性的会话 Harness，支持文字回复、可见的思考与工具进度、审批和会话续接。应用会根据上游返回的数据展示用量。ZCode 配置完成后在会话中使用，创作和 Bot 继续使用各自支持的 Harness。
 
 1. 将 [Provider 示例](https://github.com/hiforce/panda-force-free/blob/v0.2.3/deploy/harness/zcode-provider.example.json) 复制到仓库外的私有位置，在副本中填入自己的 BigModel Coding Plan API Key。保留示例的 Provider ID 和模型 ID，或同时修改 Compose 配置与 Provider 文件。确保容器的运行用户能读取该文件。
 2. 从发行版目录运行以下命令，将路径改为自己的配置文件。升级已有安装时沿用原来的 Compose 项目名和数据卷。
@@ -160,16 +160,32 @@ Claude Code 的权限菜单显示手动审批、自动接受编辑、规划、Au
 
 创作通过受控应用工具制作文档、幻灯片和网页。原生图片、视频生成仍需要已验证的渲染能力或单独配置的媒体执行器。无法访问本地受控 MCP 端点的宿主机 socket 或跨进程转发配置仍仅用于普通会话。点击主导航的「创作」会开始空白创作，历史返回和提交未确认时继续保留草稿。
 
+## Qwen 本地模型用量 FAQ
+
+对接本地 OpenAI 兼容服务时，参考 [Provider 配置示例](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/qwen-code-provider.example.json)，填写实际可访问的 `baseUrl`（包含 `/v1`）、服务端真实模型 ID，将 API Key 单独保存至私有文件，在 PandaForce 中选择该运行实例与模型。模型的上下文窗口、最大输出预算和实际 token 用量是不同概念。
+
+Qwen Code 0.29.6 已自动发送 `stream: true` 和 `stream_options: { "include_usage": true }`。兼容的模型服务或代理应返回实际计数，例如在流结束前发送的最后一个 SSE 数据块中：
+
+```json
+{"choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":100,"total_tokens":1300}}
+```
+
+中间网关需要保留该数据块，以及服务端提供的缓存与推理计数。PandaForce 接收 Qwen 的 ACP 用量通知，并累计同一轮中已完成的模型请求；不会把瞬时上下文占用重复计入，也不会与最终总量重复累计。无须开启遥测。
+
+若用量缺失，先在包含该修复的新版本完成一轮会话，再检查模型服务返回及代理是否过滤了用量字段。模型服务的性能监控／指标可独立开启，用于排查时延与排队，并非会话 token 统计的前提。不要记录私有提示词或 API Key。之前没有记录的历史轮次不会自动补算，除非另行依据可信的原生记录核对恢复。
+
+首次图片问答可能更慢，因为模型需要对系统指令、工具定义、图片和会话上下文做预填充。首 token 延迟和用量缺失是两个问题，应根据服务端实际计时区分排队、预填充及生成耗时后，再考虑调整模型上下文或 GPU 配置。
+
 ## 源码开发
 
-需要定制应用的开发者请参阅[容器构建指南](building.md#development-container)，其中包含 Grok 叠加配置。本文的安装与账户命令使用已发布的 `hiforceai/panda-force:0.2.16` 镜像。
+需要定制应用的开发者请参阅[容器构建指南](building.md#development-container)，其中包含 Grok 叠加配置。本文的安装与账户命令使用已发布的 `hiforceai/panda-force:0.2.17` 镜像。
 
 ## 可选的创作执行器
 
 需要配置创作执行器时，启动媒体、Harness 进程和终端工作服务。使用以下 Compose 扩展，并沿用已有安装的项目名称和数据卷。
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.16
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.17
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

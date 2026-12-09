@@ -1,5 +1,6 @@
 import { HarnessError, HarnessPromptError } from "../../../shared/harness/contracts.js";
-import { tokenUsage } from "../../../shared/engine/usage.js";
+import { addTokenCounts, tokenUsage } from "../../../shared/engine/usage.js";
+import type { TokenCount } from "../../../shared/engine/types.js";
 import type {
   HarnessAgent,
   HarnessNativeSession,
@@ -15,6 +16,20 @@ import { AcpSessionSetup, type AcpLaunchOptions, type AcpSessionOptions } from "
 
 export type { AcpLaunchOptions } from "./acp-session-setup.js";
 
+function acpReportedUsage(value: unknown): TokenCount | undefined {
+  const reported = record(value);
+  return tokenUsage({
+    total: {
+      inputTokens: reported.inputTokens,
+      outputTokens: reported.outputTokens,
+      totalTokens: reported.totalTokens,
+      cachedInputTokens: reported.cachedReadTokens,
+      cacheWriteInputTokens: reported.cachedWriteTokens,
+      reasoningOutputTokens: reported.thoughtTokens,
+    },
+  })?.total;
+}
+
 /** Owns ACP turn dispatch, steering and the active approval lifetime. */
 export class AcpSessionAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
@@ -26,6 +41,7 @@ export class AcpSessionAgent implements HarnessAgent {
   private cancelled = false;
   private promptDispatched = false;
   private promptStarted = false;
+  private turnUsage: { total?: TokenCount } | null = null;
   private supplementResponse: Promise<Record<string, unknown>> | null = null;
   readonly steering: HarnessSteering = {
     ready: () =>
@@ -67,6 +83,10 @@ export class AcpSessionAgent implements HarnessAgent {
     if (method !== "session/update" || !this.setup.current || params.sessionId !== this.setup.current.id) return;
     const update = record(params.update);
     if (!this.setup.apply(update) && this.emit) {
+      if (this.turnUsage && this.settings.reportedUsageFromUpdate) {
+        const usage = acpReportedUsage(this.settings.reportedUsageFromUpdate(update));
+        if (usage) this.turnUsage.total = addTokenCounts(this.turnUsage.total, usage);
+      }
       if (
         this.setup.steeringMode === "concurrentPrompt" &&
         this.promptDispatched &&
@@ -100,6 +120,7 @@ export class AcpSessionAgent implements HarnessAgent {
         );
       }
       if (this.cancelled) return { stopReason: "cancelled" as const };
+      this.turnUsage = {};
       this.promptDispatched = true;
       const initial = record(
         await this.transport.request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000),
@@ -110,17 +131,8 @@ export class AcpSessionAgent implements HarnessAgent {
       const result = supplemental?.stopReason === "end_turn" ? supplemental : initial;
       if (result.stopReason === "cancelled") return { stopReason: "cancelled" as const };
       if (result.stopReason !== "end_turn") throw new HarnessError("deliveryUncertain", 409);
-      const reported = record(result.usage);
-      const usage = tokenUsage({
-        total: {
-          inputTokens: reported.inputTokens,
-          outputTokens: reported.outputTokens,
-          totalTokens: reported.totalTokens,
-          cachedInputTokens: reported.cachedReadTokens,
-          cacheWriteInputTokens: reported.cachedWriteTokens,
-          reasoningOutputTokens: reported.thoughtTokens,
-        },
-      })?.total;
+      // A terminal turn total takes precedence; notification counters are the fallback, never an additional total.
+      const usage = acpReportedUsage(result.usage) ?? this.turnUsage.total;
       thoughtStatus = "complete";
       return { stopReason: "complete" as const, usage };
     } catch (error) {
@@ -132,6 +144,7 @@ export class AcpSessionAgent implements HarnessAgent {
       await this.supplementResponse?.catch(() => {});
       this.supplementResponse = null;
       this.promptStarted = false;
+      this.turnUsage = null;
       try {
         await this.events.finishThoughts(thoughtStatus);
       } finally {

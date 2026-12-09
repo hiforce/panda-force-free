@@ -3027,6 +3027,78 @@ describe("Codex Harness adapter lifecycle", () => {
   });
 });
 
+test("Qwen ACP usage persists once per model request, ignores replay and prefers a terminal turn total", async () => {
+  const directory = await temporary();
+  const settingsFile = join(directory, "provider.json");
+  await writeFile(
+    settingsFile,
+    JSON.stringify({
+      usageFixture: true,
+      modelProviders: { openai: [{ id: "qwen4-local", envKey: "QWEN_CODE_API_KEY" }] },
+    }),
+    { mode: 0o600 },
+  );
+  const { qwenCodeProfiles } = await import("../../src/server/harness/qwen-code-profile.js");
+  const metadata = new SQLiteHarnessMetadata(join(directory, "qwen-usage.sqlite"));
+  const registry = new HarnessRegistry(
+    metadata,
+    qwenCodeProfiles(directory, {
+      PATH: process.env.PATH,
+      PANDA_FORCE_QWEN_CODE_HARNESS_PROFILES: JSON.stringify([
+        {
+          id: "qwen-usage",
+          name: "Qwen usage fixture",
+          command: join(import.meta.dir, "../support/qwen-acp-fixture.mjs"),
+          settingsFile,
+        },
+      ]),
+    }),
+  );
+  await registry.initialize();
+  const conversations = new HarnessConversations({
+    metadata,
+    history: new JsonlHarnessHistory(join(directory, "history")),
+    registry,
+    workspace: async () => directory,
+    authorize: async () => {},
+    attachments: async () => [],
+  });
+  cleanups.push(async () => {
+    await conversations.close();
+    await metadata.close();
+  });
+  const id = (await conversations.create(administrator, { runtimeId: "qwen-usage" })).conversation.id;
+  const submit = async (text: string) => {
+    const run = await conversations.submit(administrator, id, { requestId: randomUUID(), text });
+    await eventually(async () => {
+      const s = await conversations.snapshot(administrator, id);
+      return s.run?.id === run.runId && s.run?.status === "complete";
+    });
+    return conversations.snapshot(administrator, id);
+  };
+  const first = await submit("Measure multiple model requests");
+  expect(first.tokenUsage?.total).toEqual({
+    inputTokens: 300,
+    outputTokens: 30,
+    totalTokens: 330,
+    cachedInputTokens: 15,
+    reasoningOutputTokens: 6,
+  });
+  expect(first.messages.filter((message) => message.role === "assistant").map((message) => message.text)).toEqual([
+    "Qwen reply",
+  ]);
+  const second = await submit("Terminal receipt");
+  expect(second.tokenUsage?.total).toEqual({
+    inputTokens: 600,
+    outputTokens: 60,
+    totalTokens: 660,
+    cachedInputTokens: 30,
+    reasoningOutputTokens: 12,
+  });
+  const third = await submit("No measured usage");
+  expect(third.tokenUsage?.total).toEqual(second.tokenUsage?.total);
+}, 20000);
+
 test("Qwen Code native ACP profile isolates settings, discovers image and reasoning, and resumes", async () => {
   const directory = await temporary();
   const settingsFile = join(directory, "provider.json");

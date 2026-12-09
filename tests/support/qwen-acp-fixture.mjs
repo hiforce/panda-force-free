@@ -39,6 +39,8 @@ const options = () => [
   },
 ];
 const update = (update) => output({ method: "session/update", params: { sessionId: session.id, update } });
+const reportedUsage = (usage) =>
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "" }, _meta: { usage } });
 async function waitForMarker(name) {
   if (!config.progressDirectory) return;
   const deadline = Date.now() + 45000;
@@ -68,6 +70,8 @@ for await (const line of createInterface({ input: process.stdin })) {
         ? { id: randomUUID(), mode: "default", effort: config.progressDirectory ? "high" : "low", cwd: params.cwd }
         : JSON.parse(readFileSync(join(process.env.HOME, params.sessionId), "utf8"));
     writeFileSync(join(process.env.HOME, session.id), JSON.stringify(session));
+    // Real Qwen can replay transcript usage on resume; it must not become a new turn charge.
+    if (config.usageFixture && method === "session/resume") reportedUsage({ inputTokens: 9000, totalTokens: 9000 });
     output({ id, result: { sessionId: session.id, configOptions: options() } });
   } else if (method === "session/set_config_option") {
     if (params.configId === "mode") session.mode = params.value;
@@ -140,6 +144,21 @@ for await (const line of createInterface({ input: process.stdin })) {
         text: hasImage ? "Image received" : config.permissionFixture ? "Qwen mode: " + session.mode : "Qwen reply",
       },
     });
-    output({ id, result: { stopReason: "end_turn", usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 } } });
+    if (config.usageFixture) {
+      const promptText = params.prompt.find((item) => item.type === "text")?.text ?? "";
+      if (!promptText.includes("No measured usage")) {
+        reportedUsage({ inputTokens: 100, outputTokens: 10, totalTokens: 110, cachedReadTokens: 5, thoughtTokens: 2 });
+        // Context occupancy is an instantaneous gauge, not an additional token charge.
+        update({ sessionUpdate: "usage_update", used: 13169, size: 262144 });
+        reportedUsage({ inputTokens: "invalid", outputTokens: -1 });
+        reportedUsage({ inputTokens: 200, outputTokens: 20, totalTokens: 220, cachedReadTokens: 10, thoughtTokens: 4 });
+      }
+      const usage = promptText.includes("Terminal receipt")
+        ? { inputTokens: 300, outputTokens: 30, totalTokens: 330, cachedReadTokens: 15, thoughtTokens: 6 }
+        : undefined;
+      output({ id, result: { stopReason: "end_turn", ...(usage ? { usage } : {}) } });
+    } else {
+      output({ id, result: { stopReason: "end_turn", usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 } } });
+    }
   } else if (id !== undefined) output({ id, error: { code: -32601, message: "Unsupported fixture method" } });
 }

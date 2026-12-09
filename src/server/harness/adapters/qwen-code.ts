@@ -119,6 +119,9 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
       permissionModes: scoped ? ["ask", "plan"] : ["ask", "accept-edits", "plan", "full-access"],
       nativeModes: scoped ? { ask: "default", plan: "plan" } : nativeModes,
       visibleThoughts: true,
+      // Qwen Code 0.29.6 reports each model response in the transcript extension, not in session/prompt.
+      reportedUsageFromUpdate: (update) =>
+        update.sessionUpdate === "agent_message_chunk" ? acpRecord(update._meta).usage : undefined,
       ...(application
         ? {
             application,

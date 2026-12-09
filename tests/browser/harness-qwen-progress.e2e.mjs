@@ -23,6 +23,7 @@ for (const [engine, width, locale, thinking] of [
         settingsFile,
         JSON.stringify({
           progressDirectory,
+          usageFixture: true,
           modelProviders: { openai: [{ id: "qwen-local", envKey: "QWEN_CODE_API_KEY" }] },
         }),
         { mode: 0o600 },
@@ -82,6 +83,23 @@ for (const [engine, width, locale, thinking] of [
     await settled.click();
     await text.filter({ hasText: "Model reasoning fixture — more reasoning" }).waitFor({ state: "visible" });
     await page.screenshot({ path: `${out}/expanded-${locale}-${width}.png`, scale: "css" });
+    await page.waitForFunction(
+      () => document.querySelector("#sessionUsageView .session-usage-total strong")?.getAttribute("title") === "330",
+    );
+    await page.reload();
+    await page.waitForFunction(
+      () => document.querySelector("#sessionUsageView .session-usage-total strong")?.getAttribute("title") === "330",
+    );
+    const usageButton =
+      width < 768
+        ? page.locator('#sessionMobileSummary [data-session-action="usage"]')
+        : page.locator('#sessionInspector [data-session-action="usage"]');
+    if (width >= 768 && !(await usageButton.isVisible())) await page.locator("#sessionInfoButton").click();
+    await usageButton.click();
+    const detail = await page.locator("#sessionUsageDialogContent").innerText();
+    assert.match(detail, /300/);
+    assert.match(detail, /30/);
+    await page.screenshot({ path: `${out}/usage-${locale}-${width}.png`, scale: "css" });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     assert.deepEqual(errors, []);
     records.push({
@@ -91,6 +109,7 @@ for (const [engine, width, locale, thinking] of [
       continuedDelta: true,
       reload: true,
       expandedAfterCompletion: true,
+      measuredUsageAndReload: true,
     });
   } finally {
     await browser.close();

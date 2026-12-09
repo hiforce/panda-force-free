@@ -17,6 +17,7 @@ const admin = { owner: "fixture-owner", administrator: true };
 const model = "fixture-model";
 const tool = "panda_creation_probe";
 let modelCalls = 0;
+let ordinaryUsageProbe = false;
 let providerFailure;
 const provider = Bun.serve({
   hostname: "127.0.0.1",
@@ -30,11 +31,15 @@ const provider = Bun.serve({
       const input = await request.json();
       assert.equal(input.model, model);
       const tools = input.tools?.map((entry) => entry.function.name) ?? [];
-      assert.equal(tools.length, 1, "Only the application tool may be advertised, got " + tools.join(", "));
-      assert(tools[0].endsWith(tool));
+      assert.equal(input.stream, true);
+      assert.equal(input.stream_options?.include_usage, true);
+      if (!ordinaryUsageProbe) {
+        assert.equal(tools.length, 1, "Only the application tool may be advertised, got " + tools.join(", "));
+        assert(tools[0].endsWith(tool));
+      }
       const id = "fixture-" + ++modelCalls;
       const envelope = { id, object: "chat.completion.chunk", created: 1, model };
-      const reply = input.messages.some((message) => message.role === "tool");
+      const reply = ordinaryUsageProbe || input.messages.some((message) => message.role === "tool");
       const chunks = reply
         ? [
             { delta: { role: "assistant", content: "Creation receipt acknowledged." }, finish_reason: null },
@@ -228,6 +233,35 @@ try {
   const connectedView = await port.discover(admin.owner, receipt.runtimeId, "creation");
   await execute(connectedView);
   console.log("Native connector Qwen creation used the same scoped tool path through the registered model gateway.");
+  // An ordinary native ACP turn receives usage in streaming metadata, not its terminal reply.
+  ordinaryUsageProbe = true;
+  const ordinary = await registry.agent(admin, runtime.id, "usage-probe-" + randomUUID(), scratchRoot);
+  try {
+    await ordinary.agent.initialize();
+    const session = await ordinary.agent.create(scratchRoot);
+    const before = modelCalls;
+    const response = await ordinary.agent.prompt(
+      session,
+      {
+        text: "Reply with a simple acknowledgement.",
+        attachments: [],
+        model: null,
+        effort: null,
+        operationId: randomUUID(),
+      },
+      async () => {},
+    );
+    const requests = modelCalls - before;
+    if (providerFailure) throw providerFailure;
+    assert.equal(response.stopReason, "complete");
+    assert(requests > 0 && requests <= 4);
+    assert.equal(response.usage?.inputTokens, requests * 10);
+    assert.equal(response.usage?.outputTokens, requests * 5);
+    assert.equal(response.usage?.totalTokens, requests * 15);
+    console.log("Native Qwen streaming usage was captured without enabling telemetry.");
+  } finally {
+    await ordinary.agent.close();
+  }
 } finally {
   provider.stop(true);
   await store.close();

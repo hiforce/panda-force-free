@@ -30,6 +30,8 @@ export interface AcpSessionOptions {
   nativeModes?: Readonly<Partial<Record<HarnessPermissionMode, string>>>;
   checkAuthStatus?: boolean;
   visibleThoughts?: boolean;
+  /** Optional per-provider-request counters delivered through live ACP notifications. */
+  reportedUsageFromUpdate?(update: Record<string, unknown>): unknown;
   supportsConcurrentPromptSteering?(agent: Record<string, unknown>): boolean;
   application?: HarnessApplicationPolicy;
   applicationAgentSupported?(agent: Record<string, unknown>): boolean;

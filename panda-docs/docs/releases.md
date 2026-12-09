@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.16` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.17` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,16 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.17
+
+Use Git tag `v0.2.17` and image `hiforceai/panda-force:0.2.17` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Capture measured token usage from Qwen Code 0.29.6 ACP streaming notifications, including input, output, cached and reasoning counters when available.
+- Sum measured provider requests within a turn, exclude transcript replay and context occupancy, and prefer the terminal total when provided without double-counting.
+- Preserve usage across conversation reloads. No telemetry opt-in or additional PandaForce switch is required; the OpenAI-compatible server and gateway must return real usage counters.
+- Add a bilingual README FAQ and detailed [local model usage guide](harness-runtimes.md#qwen-local-model-usage-faq).
+- Keep the existing pinned Rocky Linux 9 bases and database schema.
 
 ## 0.2.16
 
