@@ -16,6 +16,9 @@ import {
   type HarnessStdioTransport,
 } from "./stdio.js";
 
+import type { AcpQueuedSteeringProtocol } from "./acp-queued-steering.js";
+import type { AcpSteeringMode } from "./acp-steering.js";
+
 export type AcpLaunchOptions =
   | Pick<HarnessStdioOptions, "command" | "cwd" | "env">
   | { socketPath: string; cwd: string }
@@ -32,6 +35,8 @@ export interface AcpSessionOptions {
   visibleThoughts?: boolean;
   /** Optional per-provider-request counters delivered through live ACP notifications. */
   reportedUsageFromUpdate?(update: Record<string, unknown>): unknown;
+  queuedSteering?: AcpQueuedSteeringProtocol;
+  supportsLegacyExplicitSteering?(agent: Record<string, unknown>): boolean;
   supportsConcurrentPromptSteering?(agent: Record<string, unknown>): boolean;
   application?: HarnessApplicationPolicy;
   applicationAgentSupported?(agent: Record<string, unknown>): boolean;
@@ -40,24 +45,19 @@ export interface AcpSessionOptions {
   allowApplicationTool?(tool: Record<string, unknown>): boolean | Promise<boolean>;
 }
 
-function supportsExplicitActiveSteering(result: Record<string, unknown>) {
+function supportsExplicitActiveSteering(result: Record<string, unknown>, settings: AcpSessionOptions) {
   const steering = record(record(result._meta).steering);
-  if (steering.supported !== true) return false;
-  if (steering.idleBehavior === "promptRequired") return true;
-  const agent = record(result.agentInfo);
-  if (agent.name !== "@agentclientprotocol/claude-agent-acp") return false;
-  const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(text(agent.version));
-  if (!version) return false;
-  const major = Number(version[1]),
-    minor = Number(version[2]),
-    patch = Number(version[3]);
-  // Older extension versions may start a detached turn if the current turn has already settled.
-  return major > 0 || minor > 110 || (minor === 110 && patch >= 1);
+  return (
+    steering.supported === true &&
+    (steering.idleBehavior === "promptRequired" ||
+      settings.supportsLegacyExplicitSteering?.(record(result.agentInfo)) === true)
+  );
 }
 
 /** Owns native negotiation, configuration and the verified session binding. */
 export class AcpSessionSetup {
   private readonly info: HarnessAgentInfo = {
+    catalogPhase: "probe",
     capabilities: {
       text: true,
       imageInput: false,
@@ -82,7 +82,7 @@ export class AcpSessionSetup {
   private permissionMode: HarnessPermissionMode = "ask";
   private readonly permissionModeId: string;
   readonly mcpServerId = randomUUID();
-  private steering: "extension" | "concurrentPrompt" | null = null;
+  private steering: AcpSteeringMode = null;
 
   constructor(
     private readonly transport: Pick<HarnessStdioTransport, "request">,
@@ -124,7 +124,8 @@ export class AcpSessionSetup {
       this.info.protocol = "acp/1";
       const capabilities = record(result.agentCapabilities);
       if (!this.settings.application) {
-        if (supportsExplicitActiveSteering(result)) this.steering = "extension";
+        if (supportsExplicitActiveSteering(result, this.settings)) this.steering = "extension";
+        else if (this.settings.queuedSteering?.supports(record(result.agentInfo))) this.steering = "queued";
         else if (this.settings.supportsConcurrentPromptSteering?.(record(result.agentInfo)))
           this.steering = "concurrentPrompt";
       }

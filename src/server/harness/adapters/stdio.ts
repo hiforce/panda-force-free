@@ -24,7 +24,57 @@ export class HarnessTransportError extends HarnessError {
 }
 /** Resolves a reply against live state immediately before writing it to the transport. */
 export class DeferredHarnessReply {
-  constructor(readonly resolve: () => unknown) {}
+  constructor(
+    readonly resolve: () => unknown,
+    readonly written?: () => void,
+    readonly failed?: () => void,
+  ) {}
+}
+
+type ReplyCompletion = (error?: Error | null) => void;
+
+/** Server-initiated requests reconcile deferred replies with actual transport writes. */
+async function dispatchHarnessReply(
+  id: string | number,
+  request: () => Promise<unknown> | undefined,
+  write: (frame: object, completion?: ReplyCompletion) => void,
+  active: () => boolean,
+  fail: () => void,
+) {
+  if (!active()) return;
+  let deferred: DeferredHarnessReply | undefined;
+  try {
+    const pending = request();
+    if (!pending) throw new HarnessError("capabilityUnavailable");
+    const reply = await pending;
+    if (reply instanceof DeferredHarnessReply) deferred = reply;
+    write(
+      { id, result: (deferred ? deferred.resolve() : reply) ?? null },
+      deferred && (deferred.written || deferred.failed)
+        ? (error) => {
+            if (error) {
+              deferred?.failed?.();
+              fail();
+            } else deferred?.written?.();
+          }
+        : undefined,
+    );
+  } catch (error) {
+    deferred?.failed?.();
+    if (active()) {
+      try {
+        write({
+          id,
+          error: {
+            code: error instanceof HarnessError && error.code === "capabilityUnavailable" ? -32601 : -32603,
+            message: "Client request unavailable",
+          },
+        });
+      } catch {
+        fail();
+      }
+    }
+  }
 }
 
 interface TransportEvents {
@@ -49,7 +99,7 @@ interface Pending {
   timer: ReturnType<typeof setTimeout> | null;
   dispatched: boolean;
 }
-const MAX_FRAME_BYTES = 4 * 1024 * 1024;
+export const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 /** Bounded bidirectional JSON-RPC; inbound request IDs never collide with outbound response pairing. */
 export class HarnessStdioTransport {
   private local: OwnedProcessLifecycle | null = null;
@@ -266,24 +316,16 @@ export class HarnessStdioTransport {
       typeof code === "number" ? code : undefined,
     );
   }
-  private async reply(id: string | number, method: string, params: Record<string, unknown>) {
-    if (this.closing || this.failure) return;
-    try {
-      if (!this.options.onRequest) throw new HarnessError("capabilityUnavailable");
-      const reply = await this.options.onRequest(method, params);
-      this.write({ id, result: (reply instanceof DeferredHarnessReply ? reply.resolve() : reply) ?? null });
-    } catch (error) {
-      if (!this.closing && !this.failure)
-        this.write({
-          id,
-          error: {
-            code: error instanceof HarnessError && error.code === "capabilityUnavailable" ? -32601 : -32603,
-            message: "Client request unavailable",
-          },
-        });
-    }
+  private reply(id: string | number, method: string, params: Record<string, unknown>) {
+    return dispatchHarnessReply(
+      id,
+      () => this.options.onRequest?.(method, params),
+      (frame, completion) => this.write(frame, completion),
+      () => !this.closing && !this.failure,
+      () => this.fail(new HarnessTransportError("deliveryUncertain", true)),
+    );
   }
-  private write(frame: object) {
+  private write(frame: object, completion?: ReplyCompletion) {
     const writer = this.remote ?? this.socket ?? this.local?.child.stdin;
     if (!writer || this.failure || this.closing) throw this.failure ?? new HarnessTransportError("unavailable", false);
     const bytes =
@@ -293,10 +335,11 @@ export class HarnessStdioTransport {
     if (this.remote) {
       this.remote.send(bytes, (error) => {
         if (error) this.fail(new HarnessTransportError("deliveryUncertain", true));
+        completion?.(error);
       });
       return;
     }
-    (this.socket ?? this.local?.child.stdin)!.write(bytes);
+    (this.socket ?? this.local?.child.stdin)!.write(bytes, completion);
   }
   async request(
     method: string,

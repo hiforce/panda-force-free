@@ -1,5 +1,5 @@
 import { HarnessError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
-import type { HarnessApplicationPolicy } from "../ports.js";
+import type { HarnessApplicationPolicy, HarnessOpenOptions } from "../ports.js";
 import { acpRecord } from "./acp.js";
 import { AcpSessionAgent, type AcpLaunchOptions } from "./acp-session.js";
 
@@ -92,7 +92,7 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
     launch: AcpLaunchOptions,
     private readonly cleanup?: () => Promise<void>,
     restricted = false,
-    application?: HarnessApplicationPolicy,
+    private readonly application?: HarnessApplicationPolicy,
   ) {
     if (application && (application.scope !== "creation" || !("command" in launch)))
       throw new HarnessError("capabilityUnavailable", 409);
@@ -119,6 +119,25 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
       permissionModes: scoped ? ["ask", "plan"] : ["ask", "accept-edits", "plan", "full-access"],
       nativeModes: scoped ? { ask: "default", plan: "plan" } : nativeModes,
       visibleThoughts: true,
+      // The reviewed Qwen version implements pull-based input, not concurrent session/prompt.
+      queuedSteering: {
+        supports: (agent) => agent.name === "qwen-code" && agent.version === "0.29.6",
+        signalMethod: "craft/midTurnSendNow",
+        drainMethod: "craft/drainMidTurnQueue",
+        // Qwen's mid-turn parser accepts inline images, but silently drops resource_link blocks.
+        accepts: (content) =>
+          content.every(
+            (block) =>
+              (block.type === "text" && typeof block.text === "string") ||
+              (block.type === "image" &&
+                typeof block.mimeType === "string" &&
+                block.mimeType.startsWith("image/") &&
+                typeof block.data === "string"),
+          ),
+        // Ordinary ACP prompts have no daemon/background prompt identifier.
+        matchesDrain: (sessionId, params) => params.sessionId === sessionId && params.promptId === undefined,
+        reply: (content) => ({ items: content ? [{ content }] : [], hasQueuedPrompt: false }),
+      },
       // Qwen Code 0.29.6 reports each model response in the transcript extension, not in session/prompt.
       reportedUsageFromUpdate: (update) =>
         update.sessionUpdate === "agent_message_chunk" ? acpRecord(update._meta).usage : undefined,
@@ -135,6 +154,13 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
           }
         : {}),
     });
+  }
+
+  override async create(cwd: string, options?: HarnessOpenOptions) {
+    const session = await super.create(cwd, options);
+    // The native HTTP MCP catalogue is enumerated asynchronously after session/new.
+    await this.application?.waitForToolDiscovery?.();
+    return session;
   }
 
   override async close() {

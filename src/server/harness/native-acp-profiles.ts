@@ -35,6 +35,16 @@ export function claudeAgent(
     permissionModes: [...HARNESS_PERMISSION_MODES],
     nativeModes: claudeNativeModes,
     checkAuthStatus: true,
+    supportsLegacyExplicitSteering: (agent) => {
+      if (agent.name !== "@agentclientprotocol/claude-agent-acp" || typeof agent.version !== "string") return false;
+      const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(agent.version);
+      if (!version) return false;
+      const major = Number(version[1]),
+        minor = Number(version[2]),
+        patch = Number(version[3]);
+      // Older Claude extension versions may start a detached turn if the original has settled.
+      return major > 0 || minor > 110 || (minor === 110 && patch >= 1);
+    },
     application,
     ...(application
       ? {

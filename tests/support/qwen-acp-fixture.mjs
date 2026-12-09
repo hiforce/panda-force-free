@@ -21,6 +21,9 @@ if (
   throw Error("Missing managed Qwen policy");
 const modelId = config.modelProviders.openai[0].id + "(openai)";
 let session;
+let heldPrompt;
+let drainId = 1000;
+let steeringDrains = new Set();
 const output = (body) => console.log(JSON.stringify({ jsonrpc: "2.0", ...body }));
 const options = () => [
   { id: "model", currentValue: modelId, options: [{ value: modelId, name: "Qwen Local" }] },
@@ -51,12 +54,33 @@ async function waitForMarker(name) {
 }
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, id, params } = JSON.parse(line);
+  if (steeringDrains.delete(id) && !method) {
+    const value = JSON.parse(line);
+    const content = value.result?.items?.flatMap((item) => item.content) ?? [];
+    if (content.length && heldPrompt) {
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: {
+          type: "text",
+          text:
+            "Applied: " + content.find((block) => block.type === "text")?.text.split("\n\n<panda_session_skills>")[0],
+        },
+      });
+      // A second drain for the same turn must not return the supplement a second time.
+      const original = heldPrompt;
+      heldPrompt = undefined;
+      steeringDrains.add(++drainId);
+      output({ id: drainId, method: "craft/drainMidTurnQueue", params: { sessionId: session.id } });
+      output({ id: original, result: { stopReason: "end_turn" } });
+    }
+    continue;
+  }
   if (method === "initialize")
     output({
       id,
       result: {
         protocolVersion: 1,
-        agentInfo: { name: "qwen-code", version: "0.29.6" },
+        agentInfo: { name: "qwen-code", version: config.steeringVersion ?? "0.29.6" },
         agentCapabilities: {
           sessionCapabilities: { resume: {} },
           promptCapabilities: { image: true, embeddedContext: true },
@@ -78,7 +102,26 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (params.configId === "reasoning_effort") session.effort = params.value;
     writeFileSync(join(process.env.HOME, session.id), JSON.stringify(session));
     output({ id, result: { configOptions: options() } });
+  } else if (method === "craft/midTurnSendNow" && config.steeringFixture) {
+    if (!heldPrompt) throw Error("Signal outside original turn");
+    output({ id, result: {} });
+    steeringDrains.add(++drainId);
+    output({ id: drainId, method: "craft/drainMidTurnQueue", params: { sessionId: session.id } });
+  } else if (method === "session/cancel" && config.steeringFixture) {
+    const original = heldPrompt;
+    heldPrompt = undefined;
+    if (original) output({ id: original, result: { stopReason: "cancelled" } });
   } else if (method === "session/prompt") {
+    if (
+      config.steeringFixture === true ||
+      (typeof config.steeringFixture === "string" &&
+        params.prompt.some((part) => part.type === "text" && part.text.includes(config.steeringFixture)))
+    ) {
+      if (heldPrompt) throw Error("Concurrent session/prompt would cancel Qwen");
+      heldPrompt = id;
+      update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Original Qwen turn" } });
+      continue;
+    }
     const hasImage = params.prompt.some((item) => item.type === "image" && item.mimeType === "image/png" && item.data);
     if (config.deliverableFixture && !hasImage) {
       const prompt = params.prompt.find((item) => item.type === "text").text;

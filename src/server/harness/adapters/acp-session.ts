@@ -10,8 +10,9 @@ import type {
   HarnessSteeringInput,
 } from "../ports.js";
 import { AcpTurnEvents, acpPrompt, acpRecord as record, acpText as text, type AcpEmit } from "./acp.js";
+import { AcpSteering } from "./acp-steering.js";
 import { activeToolPermission } from "./active-tool-permission.js";
-import { HarnessStdioTransport, HarnessTransportError } from "./stdio.js";
+import { HarnessStdioTransport } from "./stdio.js";
 import { AcpSessionSetup, type AcpLaunchOptions, type AcpSessionOptions } from "./acp-session-setup.js";
 
 export type { AcpLaunchOptions } from "./acp-session-setup.js";
@@ -35,21 +36,15 @@ export class AcpSessionAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
   private readonly events: AcpTurnEvents;
   private readonly setup: AcpSessionSetup;
+  private readonly turnSteering: AcpSteering;
   private emit: AcpEmit | null = null;
   private promptEpoch = 0;
   private closing = false;
   private cancelled = false;
   private promptDispatched = false;
-  private promptStarted = false;
   private turnUsage: { total?: TokenCount } | null = null;
-  private supplementResponse: Promise<Record<string, unknown>> | null = null;
   readonly steering: HarnessSteering = {
-    ready: () =>
-      this.promptDispatched &&
-      !this.cancelled &&
-      !this.closing &&
-      (this.setup.steeringMode === "extension" ||
-        (this.setup.steeringMode === "concurrentPrompt" && this.promptStarted && !this.supplementResponse)),
+    ready: () => this.promptDispatched && !this.cancelled && !this.closing && this.turnSteering.ready(),
     send: (session, input) => this.steer(session, input),
   };
   constructor(
@@ -65,6 +60,12 @@ export class AcpSessionAgent implements HarnessAgent {
       onRequest: (method, params) => this.request(method, params),
     });
     this.setup = new AcpSessionSetup(this.transport, launch, settings);
+    this.turnSteering = new AcpSteering(
+      this.transport,
+      () => this.setup.steeringMode,
+      () => this.setup.disableSteering(),
+      settings.queuedSteering,
+    );
   }
 
   initialize() {
@@ -82,20 +83,12 @@ export class AcpSessionAgent implements HarnessAgent {
   private async notification(method: string, params: Record<string, unknown>) {
     if (method !== "session/update" || !this.setup.current || params.sessionId !== this.setup.current.id) return;
     const update = record(params.update);
+    this.turnSteering.observe(update);
     if (!this.setup.apply(update) && this.emit) {
       if (this.turnUsage && this.settings.reportedUsageFromUpdate) {
         const usage = acpReportedUsage(this.settings.reportedUsageFromUpdate(update));
         if (usage) this.turnUsage.total = addTokenCounts(this.turnUsage.total, usage);
       }
-      if (
-        this.setup.steeringMode === "concurrentPrompt" &&
-        this.promptDispatched &&
-        !this.promptStarted &&
-        ["agent_thought_chunk", "agent_message_chunk", "tool_call", "tool_call_update"].includes(
-          text(update.sessionUpdate),
-        )
-      )
-        this.promptStarted = true;
       await this.events.update(update, this.emit);
     }
   }
@@ -122,13 +115,12 @@ export class AcpSessionAgent implements HarnessAgent {
       if (this.cancelled) return { stopReason: "cancelled" as const };
       this.turnUsage = {};
       this.promptDispatched = true;
+      this.turnSteering.begin(session.id);
       const initial = record(
         await this.transport.request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000),
       );
       this.promptDispatched = false;
-      // Concurrent prompts share the notification stream. Keep it open through the final response.
-      const supplemental = await this.supplementResponse?.catch(() => null);
-      const result = supplemental?.stopReason === "end_turn" ? supplemental : initial;
+      const result = await this.turnSteering.settle(initial);
       if (result.stopReason === "cancelled") return { stopReason: "cancelled" as const };
       if (result.stopReason !== "end_turn") throw new HarnessError("deliveryUncertain", 409);
       // A terminal turn total takes precedence; notification counters are the fallback, never an additional total.
@@ -141,9 +133,7 @@ export class AcpSessionAgent implements HarnessAgent {
       throw error;
     } finally {
       this.promptDispatched = false;
-      await this.supplementResponse?.catch(() => {});
-      this.supplementResponse = null;
-      this.promptStarted = false;
+      await this.turnSteering.finish();
       this.turnUsage = null;
       try {
         await this.events.finishThoughts(thoughtStatus);
@@ -163,52 +153,13 @@ export class AcpSessionAgent implements HarnessAgent {
     });
     if (!this.steering.ready() || this.promptEpoch !== epoch || session.id !== this.setup.current?.id)
       throw new HarnessPromptError("busy", false, 409);
-    if (this.setup.steeringMode === "concurrentPrompt") {
-      const response = this.transport
-        .request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000)
-        .then(record);
-      this.supplementResponse = response;
-      try {
-        const result = await response;
-        if (result.stopReason !== "end_turn") throw new HarnessPromptError("deliveryUncertain", true, 409);
-      } catch (error) {
-        if (error instanceof HarnessTransportError) {
-          if (error.nativeCode === -32602) throw new HarnessPromptError("invalidInput", false, 409);
-          if (!error.dispatched) throw new HarnessPromptError(error.code, false, 409);
-        }
-        throw new HarnessPromptError("deliveryUncertain", true, 409);
-      }
-      return;
-    }
-    let result: Record<string, unknown>;
-    try {
-      result = record(
-        await this.transport.request(
-          "_session/steering",
-          {
-            sessionId: session.id,
-            prompt,
-            _meta: { steering: { idleBehavior: "promptRequired" } },
-          },
-          20000,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof HarnessTransportError && error.nativeCode === -32601) {
-        this.setup.disableSteering();
-        throw new HarnessPromptError("capabilityUnavailable", false, 409);
-      }
-      if (error instanceof HarnessTransportError && error.nativeCode === -32602)
-        throw new HarnessPromptError("invalidInput", false, 409);
-      throw new HarnessPromptError("deliveryUncertain", true, 409);
-    }
-    if (result.outcome === "promptRequired") throw new HarnessPromptError("busy", false, 409);
-    if (result.outcome !== "injected") throw new HarnessPromptError("deliveryUncertain", true, 409);
+    return this.turnSteering.send(session.id, prompt);
   }
 
   async cancel(session: HarnessNativeSession) {
     if (session.id !== this.setup.current?.id) throw new HarnessError("notFound", 404);
     this.cancelled = true;
+    this.turnSteering.stop();
     this.events.cancelPermissions();
     await this.transport.notify("session/cancel", { sessionId: session.id });
   }
@@ -219,7 +170,12 @@ export class AcpSessionAgent implements HarnessAgent {
 
   private async request(method: string, params: Record<string, unknown>) {
     const application = this.settings.application;
-    if (!application) return this.events.request(method, params, this.setup.current?.id, this.emit);
+    if (!application) {
+      const callback = this.turnSteering.callback(method, params);
+      if (callback) return callback;
+      const request = () => this.events.request(method, params, this.setup.current?.id, this.emit);
+      return method === "session/request_permission" ? this.turnSteering.permission(request) : request();
+    }
     if (method === "session/request_permission") {
       const epoch = this.promptEpoch;
       const allow = (Array.isArray(params.options) ? params.options : [])
@@ -271,6 +227,7 @@ export class AcpSessionAgent implements HarnessAgent {
 
   async close() {
     this.closing = true;
+    this.turnSteering.stop();
     this.events.cancelPermissions();
     await this.transport.close();
   }

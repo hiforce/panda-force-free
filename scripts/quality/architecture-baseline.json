@@ -274,7 +274,7 @@
       "complexity": 21
     },
     "[\"server/harness/adapters/stdio.ts\",[\"class\",\"HarnessStdioTransport\",1]]": {
-      "lines": 316,
+      "lines": 309,
       "methods": 12,
       "dependencies": 1,
       "fields": 13,

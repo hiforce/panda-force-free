@@ -28,6 +28,8 @@ export type { ConversationHistory as HarnessHistory } from "../conversation-hist
 
 export interface HarnessAgentInfo {
   protocol?: HarnessProtocol;
+  /** Complete model catalogue phase; absence means session discovery, while probe runtimes may report partial live info. */
+  catalogPhase?: "initialize" | "session" | "probe";
   capabilities: HarnessCapabilities;
   models: HarnessModel[];
   currentModel: string | null;
@@ -112,5 +114,7 @@ export interface HarnessApplicationPolicy {
   scope?: import("../engines/application-tools/runtime-port.js").ApplicationRuntimeScope;
   nativeOutput?: boolean;
   toolNames?: readonly string[];
+  /** Optional application readiness fence for adapters with asynchronous native tool discovery. */
+  waitForToolDiscovery?(): Promise<void>;
   mcpServer: { type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> };
 }

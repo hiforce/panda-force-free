@@ -93,7 +93,7 @@ async function probeRuntime(
     );
     agent = opened.agent;
     if (opened.runtime.revision !== configured.revision) throw new HarnessError("conflict", 409);
-    if (opened.runtime.kind !== "codex") await agent.create(cwd, { discoverModels: true });
+    if ((await agent.initialize()).catalogPhase !== "initialize") await agent.create(cwd, { discoverModels: true });
   } finally {
     try {
       await agent?.close();

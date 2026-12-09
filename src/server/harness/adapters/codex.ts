@@ -24,6 +24,13 @@ function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments">) {
     ),
   ];
 }
+function codexCatalogMetadata(data: unknown): Pick<HarnessAgentInfo, "protocol" | "catalogPhase"> {
+  return {
+    catalogPhase: "initialize",
+    ...(Array.isArray(data) ? { protocol: "codex-app-server/model-list" as const } : {}),
+  };
+}
+
 /** Adapts the existing Codex driver without creating or stopping the application's shared daemon. */
 export class CodexHarnessAgent implements HarnessAgent {
   private session: HarnessNativeSession | null = null;
@@ -52,7 +59,7 @@ export class CodexHarnessAgent implements HarnessAgent {
   async initialize(): Promise<HarnessAgentInfo> {
     const result = record(await this.driver.execute("model.list", {}));
     const info: HarnessAgentInfo = {
-      ...(Array.isArray(result.data) ? { protocol: "codex-app-server/model-list" as const } : {}),
+      ...codexCatalogMetadata(result.data),
       capabilities: {
         text: true,
         imageInput: true,

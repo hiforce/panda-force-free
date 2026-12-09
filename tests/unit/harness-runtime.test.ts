@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { activeToolPermission } from "../../src/server/harness/adapters/active-tool-permission.js";
-import { AcpSessionAgent } from "../../src/server/harness/adapters/acp-session.js";
+import { claudeAgent } from "../../src/server/harness/native-acp-profiles.js";
 import { AntigravityHarnessAgent } from "../../src/server/harness/adapters/antigravity.js";
 import { ZCodeHarnessAgent } from "../../src/server/harness/adapters/zcode.js";
 import { HarnessRegistry } from "../../src/server/harness/registry.js";
@@ -853,20 +853,17 @@ test("an advertised ACP steering implementation uses the shared interface and ne
   const command = join(import.meta.dir, "../support/antigravity-acp-fixture.mjs");
   await writeFile(join(directory, "signed-in"), "");
   await writeFile(join(directory, "enable-steering"), "");
-  const agent = new AcpSessionAgent(
-    {
-      command,
-      cwd: directory,
-      env: {
-        HOME: directory,
-        PATH: process.env.PATH,
-        CLAUDE_CODE_EXECUTABLE: "fixture",
-        CLAUDE_CONFIG_DIR: join(directory, ".claude"),
-        CLAUDE_AGENT_ACP_PROTOCOL: "v1",
-      },
+  const agent = claudeAgent({
+    command,
+    cwd: directory,
+    env: {
+      HOME: directory,
+      PATH: process.env.PATH,
+      CLAUDE_CODE_EXECUTABLE: "fixture",
+      CLAUDE_CONFIG_DIR: join(directory, ".claude"),
+      CLAUDE_AGENT_ACP_PROTOCOL: "v1",
     },
-    { args: [], effortId: "effort", permissionMode: "ask", permissionModes: ["ask"] },
-  );
+  });
   cleanups.push(() => agent.close());
   const session = await agent.create(directory);
   const events: HarnessAgentEvent[] = [];
@@ -3219,3 +3216,138 @@ test("Qwen Code native ACP profile isolates settings, discovers image and reason
     await restricted.agent.close();
   }
 });
+
+test("ACP pull steering accepts only a matching native drain write, and fences duplicate, cancelled and stale callbacks", async () => {
+  const { AcpQueuedSteering } = await import("../../src/server/harness/adapters/acp-queued-steering.js");
+  const calls: string[] = [];
+  const queue = new AcpQueuedSteering(
+    {
+      supports: () => true,
+      signalMethod: "fixture/signal",
+      drainMethod: "fixture/drain",
+      accepts: (content) => content.every((block) => block.type === "text"),
+      matchesDrain: (id, params) => params.sessionId === id && !params.promptId,
+      reply: (content) => ({ items: content ? [{ content }] : [] }),
+    },
+    {
+      request: async (method) => {
+        calls.push(method);
+        return {};
+      },
+    },
+    () => {},
+  );
+  const content = [{ type: "text", text: "Correct the original answer" }];
+  queue.begin("native");
+  let accepted = false;
+  const delivery = queue.send("native", content).then(() => {
+    accepted = true;
+  });
+  await Promise.resolve();
+  expect(calls).toEqual(["fixture/signal"]);
+  expect(accepted).toBe(false);
+  expect(queue.ready()).toBe(false);
+  expect(queue.drain({ sessionId: "other" }).resolve()).toEqual({ items: [] });
+  expect(queue.drain({ sessionId: "native", promptId: "background" }).resolve()).toEqual({ items: [] });
+  const first = queue.drain({ sessionId: "native" });
+  const duplicate = queue.drain({ sessionId: "native" });
+  expect(first.resolve()).toEqual({ items: [{ content }] });
+  expect(duplicate.resolve()).toEqual({ items: [] });
+  expect(accepted).toBe(false);
+  first.written?.();
+  await delivery;
+  expect(accepted).toBe(true);
+  expect(queue.ready()).toBe(true);
+  expect(queue.drain({ sessionId: "native" }).resolve()).toEqual({ items: [] });
+
+  queue.update({ sessionUpdate: "tool_call", toolCallId: "tool", status: "in_progress" });
+  const pending = queue.send("native", content);
+  void pending.catch(() => {});
+  expect(calls).toEqual(["fixture/signal"]); // The active tool is not interrupted.
+  const stale = queue.drain({ sessionId: "native" });
+  queue.finish();
+  await expect(pending).rejects.toMatchObject({ code: "busy", dispatched: false });
+  queue.begin("native");
+  const next = queue.send("native", content);
+  void next.catch(() => {});
+  expect(stale.resolve()).toEqual({ items: [] });
+  stale.written?.();
+  const ambiguous = queue.drain({ sessionId: "native" });
+  expect(ambiguous.resolve()).toEqual({ items: [{ content }] });
+  queue.finish(); // Delivery had begun but the write had not been confirmed.
+  await expect(next).rejects.toMatchObject({ code: "deliveryUncertain", dispatched: true });
+  ambiguous.written?.();
+  expect(queue.ready()).toBe(false);
+
+  queue.begin("native");
+  await expect(queue.send("native", [{ type: "resource_link", uri: "file:///fixture" }])).rejects.toMatchObject({
+    code: "capabilityUnavailable",
+    dispatched: false,
+  });
+  const failed = queue.send("native", content);
+  void failed.catch(() => {});
+  const reply = queue.drain({ sessionId: "native" });
+  expect(reply.resolve()).toEqual({ items: [{ content }] });
+  reply.failed?.();
+  await expect(failed).rejects.toMatchObject({ code: "deliveryUncertain", dispatched: true });
+  queue.finish();
+});
+
+test("Qwen ACP steering uses the shared conversation receipt and original run, never a second prompt", async () => {
+  const directory = await temporary();
+  const settingsFile = join(directory, "provider.json");
+  await writeFile(
+    settingsFile,
+    JSON.stringify({
+      steeringFixture: true,
+      modelProviders: { openai: [{ id: "qwen-local", envKey: "QWEN_CODE_API_KEY" }] },
+    }),
+    { mode: 0o600 },
+  );
+  const { qwenCodeProfiles } = await import("../../src/server/harness/qwen-code-profile.js");
+  const metadata = new SQLiteHarnessMetadata(join(directory, "qwen-steering.sqlite"));
+  const registry = new HarnessRegistry(
+    metadata,
+    qwenCodeProfiles(directory, {
+      PATH: process.env.PATH,
+      PANDA_FORCE_QWEN_CODE_HARNESS_PROFILES: JSON.stringify([
+        {
+          id: "qwen-steer",
+          name: "Qwen steering fixture",
+          command: join(import.meta.dir, "../support/qwen-acp-fixture.mjs"),
+          settingsFile,
+        },
+      ]),
+    }),
+  );
+  await registry.initialize();
+  const conversations = new HarnessConversations({
+    metadata,
+    history: new JsonlHarnessHistory(join(directory, "history")),
+    registry,
+    workspace: async () => directory,
+    authorize: async () => {},
+    attachments: async () => [],
+  });
+  cleanups.push(async () => {
+    await conversations.close();
+    await metadata.close();
+  });
+  const id = (await conversations.create(administrator, { runtimeId: "qwen-steer" })).conversation.id;
+  const started = await conversations.submit(administrator, id, { requestId: randomUUID(), text: "Original question" });
+  await eventually(async () => (await conversations.snapshot(administrator, id)).canSteer === true);
+  const command = { requestId: randomUUID(), expectedTurnId: started.runId, text: "Additional context" };
+  expect(await conversations.steer(administrator, id, command)).toMatchObject({ runId: started.runId, replay: false });
+  await eventually(async () => (await conversations.snapshot(administrator, id)).run?.status === "complete");
+  expect(await conversations.steer(administrator, id, command)).toMatchObject({ replay: true });
+  const snapshot = await conversations.snapshot(administrator, id);
+  expect(Boolean(snapshot.canSteer)).toBe(false);
+  expect(snapshot.messages.filter((message) => message.steered)).toHaveLength(1);
+  expect(snapshot.messages.find((message) => message.steered)).toMatchObject({
+    text: command.text,
+    runId: started.runId,
+  });
+  expect(snapshot.messages.filter((message) => message.role === "assistant").map((message) => message.text)).toEqual([
+    "Applied: Additional context",
+  ]);
+}, 20000);

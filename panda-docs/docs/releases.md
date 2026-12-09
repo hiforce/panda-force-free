@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.17` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.18` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,15 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.18
+
+Use Git tag `v0.2.18` and image `hiforceai/panda-force:0.2.18` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Enable native mid-turn text steering for verified Qwen Code 0.29.6 ordinary conversations. Supplements use the active ACP turn, not a second prompt.
+- Wait for the runtime's safe drain boundary during observed tools or permission requests. Commit one steering receipt after the native reply is written; do not automatically replay uncertain deliveries.
+- Separate shared ACP steering strategies, provider-specific compatibility and model discovery, and scoped application tool readiness behind the common Harness contract.
+- Verify native Qwen text steering, tool approval, scoped creation, measured usage, and desktop/mobile conversation recovery. Keep the existing pinned Rocky Linux 9 bases and database schema.
 
 ## 0.2.17
 
