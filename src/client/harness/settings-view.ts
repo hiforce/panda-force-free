@@ -89,5 +89,9 @@ export function captureRuntimeDraft(host: HTMLElement, draft: RuntimeDraft) {
   draft.effort = form.querySelector<HTMLInputElement>('[name="effort"]')!.value;
   draft.enabled = form.querySelector<HTMLInputElement>('[name="enabled"]')!.checked;
   draft.botEnabled = form.querySelector<HTMLInputElement>('[name="botEnabled"]')!.checked;
+  const creation = form.querySelector<HTMLInputElement>('[name="creationEnabled"]');
+  const image = form.querySelector<HTMLInputElement>('[name="creationImageUnderstanding"]');
+  draft.creationEnabled = creation && !creation.disabled ? creation.checked : undefined;
+  draft.creationImageUnderstanding = image && !image.disabled ? image.checked : undefined;
   draft.makeDefault = form.querySelector<HTMLInputElement>('[name="makeDefault"]')!.checked;
 }

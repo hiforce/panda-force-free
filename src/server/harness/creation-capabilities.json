@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "version": 1,
-  "reviewedOn": "2026-11-27",
+  "version": 2,
+  "reviewedOn": "2026-12-08",
   "scope": "creation",
   "harnesses": {
     "codex": {
@@ -56,9 +56,9 @@
     },
     "qwen-code": {
       "protocol": "acp/1",
-      "text": false,
-      "applicationTools": false,
-      "imageUnderstanding": false,
+      "text": true,
+      "applicationTools": true,
+      "imageUnderstanding": true,
       "nativeImage": null,
       "nativeVideo": false
     },

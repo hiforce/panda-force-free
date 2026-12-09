@@ -2994,9 +2994,20 @@ export interface MessageParameters {
   "harness.chooseModelConnector": {  };
   "harness.connecting": {  };
   "harness.connectionHint": {  };
+  "harness.creationCapabilityTitle": {  };
+  "harness.creationEnabled": {  };
+  "harness.creationEnabledHint": {  };
+  "harness.creationImageUnderstanding": {  };
+  "harness.creationImageUnderstandingHint": {  };
+  "harness.creationMediaHint": {  };
+  "harness.creationOff": {  };
+  "harness.creationOn": {  };
   "harness.creationPending": {  };
   "harness.creationRecoveryUnavailable": {  };
   "harness.creationResultUnavailable": {  };
+  "harness.creationSupported": {  };
+  "harness.creationUnavailable": {  };
+  "harness.creationUnsupportedHint": {  };
   "harness.default": {  };
   "harness.defaultHint": {  };
   "harness.disable": {  };
@@ -3079,6 +3090,7 @@ export interface MessageParameters {
   "harness.save": {  };
   "harness.saved": {  };
   "harness.sectionAvailability": {  };
+  "harness.sectionCapabilities": {  };
   "harness.sectionConnection": {  };
   "harness.sectionModel": {  };
   "harness.select": {  };

@@ -37,6 +37,48 @@
 [role="switch"][aria-checked="true"] > .pf-switch-track::after {
   background: #fff;
 }
+/* A native form checkbox may use the same switch track as command controls. */
+.pf-switch-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-block-size: var(--pf-touch-target);
+}
+.pf-switch-control > input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.pf-switch-control > .pf-switch-track {
+  inline-size: 36px;
+  block-size: 20px;
+  background: color-mix(in srgb, var(--pf-muted) 40%, var(--pf-card));
+}
+.pf-switch-control > .pf-switch-track::after {
+  inline-size: 16px;
+  block-size: 16px;
+  background: var(--pf-muted);
+}
+.pf-switch-control > input:checked + .pf-switch-track {
+  justify-content: flex-end;
+  background: var(--pf-accent);
+}
+.pf-switch-control > input:checked + .pf-switch-track::after {
+  background: var(--pf-card);
+}
+.pf-switch-control > input:focus-visible + .pf-switch-track {
+  outline: 2px solid var(--pf-accent);
+  outline-offset: 3px;
+}
+.pf-switch-control > input:disabled + .pf-switch-track {
+  opacity: 0.5;
+}
+
 .busy-indicator {
   display: inline-block;
   inline-size: var(--busy-indicator-size, var(--pf-space-5));

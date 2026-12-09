@@ -115,6 +115,9 @@ async function runNativeApplication(
     const native = await agent.create(cwd, {
       permissionMode: scopeName === "project-memory" ? "ask" : "always-approve",
     });
+    // Native Qwen discovers its HTTP MCP tools asynchronously after session/new.
+    // Do not dispatch the model prompt before it has enumerated the task's tools.
+    if (runtime.kind === "qwen-code" && input.tools.length) await bridge.waitForTools(signal);
     signal.throwIfAborted();
     const { model, effort } = await request.resolve();
     signal.throwIfAborted();

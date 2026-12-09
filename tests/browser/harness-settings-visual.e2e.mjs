@@ -25,6 +25,8 @@ const catalog = {
       kind: id,
       deployment: "local",
       connectionSource: source,
+      creationSupported: id !== "minimax-code",
+      creationDefaultEnabled: id !== "qwen-code" && id !== "minimax-code",
     })),
     {
       id: "codex-api",
@@ -33,6 +35,8 @@ const catalog = {
       deployment: "local",
       connectionSource: "process",
       modelConnectorProtocol: "responses",
+      creationSupported: true,
+      creationDefaultEnabled: true,
     },
   ],
   modelConnections: [{ id: "fixture-model", name: "OpenAI compatible", model: "Fixture model", protocol: "responses" }],
@@ -47,6 +51,8 @@ const catalog = {
     enabled: id !== "antigravity",
     botEnabled: id !== "qwen-code",
     botSupported: id !== "qwen-code",
+    creationSupported: id !== "minimax-code",
+    creationEnabled: id !== "qwen-code" && id !== "minimax-code",
     isDefault: id === "codex",
     defaultModel: model,
     defaultEffort: model ? "high" : null,
@@ -147,16 +153,32 @@ try {
       assert.equal(await form.locator('[name="runtimeName"]').inputValue(), "Qwen Code · Local A800");
       assert.equal(await form.locator('[name="profileId"]').isDisabled(), true);
       assert.equal(await form.locator('[name="model"]').inputValue(), "Qwen4-35B-A3B Q6");
-      assert.equal(await form.locator(".harness-form-section").count(), 3);
+      assert.equal(await form.locator(".harness-form-section").count(), 4);
+      const capability = form.locator('[name="creationEnabled"]');
+      assert.equal(await capability.isChecked(), false);
+      await capability.check();
+      assert.equal(await capability.isChecked(), true);
+      if (engine === chromium) {
+        await capability.focus();
+        await page.keyboard.press("Space");
+        assert.equal(await capability.isChecked(), false);
+        await page.keyboard.press("Space");
+        assert.equal(await capability.isChecked(), true);
+      }
+      await form.locator('[name="creationImageUnderstanding"]').uncheck();
+      await form.locator(".harness-capability-card").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${output}/capabilities-${locale}-${width}-${theme}.png`, scale: "css" });
       await noOverflow();
       await page.screenshot({ path: `${output}/edit-${locale}-${width}-${theme}.png`, scale: "css" });
       await form.locator('[name="runtimeName"]').fill("Qwen draft");
       await root.locator("[data-harness-back]").click();
       await root.locator('[data-runtime-id="qwen-code"]').click();
       assert.equal(await form.locator('[name="runtimeName"]').inputValue(), "Qwen draft");
+      assert.equal(await capability.isChecked(), true);
       await root.locator("[data-harness-cancel]").click();
       await root.locator('[data-runtime-id="qwen-code"]').click();
       assert.equal(await form.locator('[name="runtimeName"]').inputValue(), "Qwen Code · Local A800");
+      assert.equal(await capability.isChecked(), false);
       await root.locator("[data-harness-back]").click();
       await root.locator("[data-harness-add]").click();
       await form.locator('[name="profileId"]').selectOption("codex-api");

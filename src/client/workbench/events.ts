@@ -14,6 +14,7 @@ interface WorkbenchEventsOptions {
   t: Translate;
   navigate(path: string, options?: { replace?: boolean }): void;
   openSession(id: string): void;
+  startCreation(): void;
   routes: Pick<WorkbenchRoutes, "startNewTask">;
   projects: ProjectActions;
   sessions: Pick<WorkbenchSessionList, "openSessionMenu" | "toggleProjectPinned">;
@@ -35,6 +36,7 @@ export function bindWorkbenchEvents({
   t,
   navigate,
   openSession,
+  startCreation,
   routes,
   projects,
   sessions,
@@ -50,7 +52,8 @@ export function bindWorkbenchEvents({
     [
       "route",
       ({ dataset }) => {
-        if (dataset.route) navigate(dataset.route);
+        if (dataset.route === "create") startCreation();
+        else if (dataset.route) navigate(dataset.route);
       },
     ],
     [

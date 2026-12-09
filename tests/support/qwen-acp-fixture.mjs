@@ -3,9 +3,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-if (process.argv.slice(2).join(" ") !== "--acp --safe-mode --approval-mode default")
-  throw Error("Unexpected Qwen launch");
 const config = JSON.parse(readFileSync(join(process.env.HOME, ".qwen/settings.json"), "utf8"));
+const args = process.argv.slice(2);
+const scoped = args.includes("--allowed-mcp-server-names");
+if (
+  args.slice(0, 4).join(" ") !== "--acp --safe-mode --approval-mode default" ||
+  (args.length !== 4 && (!scoped || !config.creationCapabilityFixture))
+)
+  throw Error("Unexpected Qwen launch");
 if (config.env || !config.modelProviders.openai[0]) throw Error("Unexpected provider settings");
 if (
   config.general?.enableAutoUpdate !== false ||
@@ -53,6 +58,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         agentCapabilities: {
           sessionCapabilities: { resume: {} },
           promptCapabilities: { image: true, embeddedContext: true },
+          ...(scoped ? { mcpCapabilities: { http: true } } : {}),
         },
       },
     });

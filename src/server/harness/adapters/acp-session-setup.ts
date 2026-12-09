@@ -32,6 +32,7 @@ export interface AcpSessionOptions {
   visibleThoughts?: boolean;
   supportsConcurrentPromptSteering?(agent: Record<string, unknown>): boolean;
   application?: HarnessApplicationPolicy;
+  applicationAgentSupported?(agent: Record<string, unknown>): boolean;
   applicationTransport?: "http";
   applicationMeta?: Record<string, unknown>;
   allowApplicationTool?(tool: Record<string, unknown>): boolean | Promise<boolean>;
@@ -116,6 +117,8 @@ export class AcpSessionSetup {
         }),
       );
       if (result.protocolVersion !== 1) throw new HarnessError("invalidProtocol", 503);
+      if (this.settings.applicationAgentSupported && !this.settings.applicationAgentSupported(record(result.agentInfo)))
+        throw new HarnessError("capabilityUnavailable", 409);
       this.info.protocol = "acp/1";
       const capabilities = record(result.agentCapabilities);
       if (!this.settings.application) {

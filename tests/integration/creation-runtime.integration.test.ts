@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { creationFileDocuments } from "../../src/server/creation/integration/file-document-revisions.js";
 import { creationAppFixture, creationAppWithDatabase } from "../support/creation-app.js";
+import { applicationMcp } from "../../src/server/harness/application-mcp.js";
 import { CreationMessages } from "../../src/server/creation/messages/service.js";
 
 test("real HTTP creation, durable questions and saving use scoped engine callbacks; a waiting task releases inference capacity", async () => {
@@ -193,7 +194,37 @@ test("a creation can clarify, answer a follow-up without saving, then revise the
         } else {
           expect(input.prompt).toContain("The first draft used the classification from its brief.");
         }
-        expect((await turn("deliver", "")).success).toBe(true);
+        if (input.prompt.startsWith("Prepare")) {
+          // Exercise the HTTP MCP transport used by Qwen Code, including the formerly rejected optional text.
+          const bridge = await applicationMcp(input.tools, callbacks, () => scope);
+          try {
+            const invoke = async (id: number, args: unknown) =>
+              (
+                await fetch(bridge.mcpServer.url, {
+                  method: "POST",
+                  headers: Object.fromEntries(bridge.mcpServer.headers.map(({ name, value }) => [name, value])),
+                  body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id,
+                    method: "tools/call",
+                    params: { name: "panda_creation_turn", arguments: args },
+                  }),
+                })
+              ).json();
+            const invalid = await invoke(1, { action: "deliver", text: {} });
+            expect(invalid.result.isError).toBe(true);
+            expect(JSON.parse(invalid.result.content[0].text)).toMatchObject({
+              error: "invalidInput",
+              retryable: true,
+            });
+            const delivered = await invoke(2, { action: "deliver", text: "I will prepare the requested guide." });
+            expect(delivered.result.isError).toBe(false);
+          } finally {
+            await bridge.close();
+          }
+        } else {
+          expect((await turn("deliver")).success).toBe(true);
+        }
         expect(
           (
             await callbacks.call({
@@ -263,6 +294,61 @@ test("a creation can clarify, answer a follow-up without saving, then revise the
     await f.close();
   }
 }, 150000);
+
+test("repeated invalid creation delivery choices interrupt inference without saving or retrying automatically", async () => {
+  const f = await creationAppFixture();
+  try {
+    let stopped = false;
+    f.onRun(async (_input, callbacks, scope) => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const failed =
+          attempt % 2 === 0
+            ? await f.save(callbacks, scope, "This must never be saved before delivery.")
+            : await callbacks.call({
+                ...scope,
+                callId: randomUUID(),
+                name: "panda_creation_turn",
+                arguments: { action: "deliver", text: 42 },
+              });
+        expect(failed.success).toBe(false);
+        expect(JSON.parse(failed.text)).toMatchObject({
+          error: attempt % 2 === 0 ? "deliveryRequired" : "invalidInput",
+          retryable: attempt < 3,
+        });
+        expect(callbacks.signal.aborted).toBe(attempt === 3);
+      }
+      stopped = callbacks.signal.aborted;
+      await expect(f.save(callbacks, scope)).rejects.toThrow();
+      callbacks.signal.throwIfAborted();
+    });
+    const { body } = await f.files.call("/api/document-creations/options");
+    const id = randomUUID();
+    expect(
+      (
+        await f.files.call("/api/document-creations", "POST", {
+          id,
+          projectId: "project-1",
+          treeVersion: 0,
+          parentId: null,
+          locale: "en",
+          prompt: "Create an editable classification guide.",
+          profileId: "codex",
+          selections: [body.defaultWorkflow],
+          dialogue: true,
+          outputType: "document",
+        })
+      ).status,
+    ).toBe(202);
+    const failed = await f.until(id, (task) => task.state === "failed");
+    expect(stopped).toBe(true);
+    expect(failed.failure).toBe("invalidOutput");
+    expect(failed.artifact).toBeNull();
+    expect(f.runs()).toBe(1);
+    expect((await f.files.application().navigation.tree("project-1")).nodes).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+}, 60000);
 
 test("closing the feature drains a slow list projection when a sibling fails", async () => {
   const slowStarted = Promise.withResolvers<void>();

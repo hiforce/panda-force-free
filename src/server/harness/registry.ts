@@ -30,6 +30,8 @@ import {
 export interface HarnessProfile extends HarnessProfileView {
   factory: HarnessAgentFactory;
   conversationOnly?: boolean;
+  /** Newly reviewed application adapters require the operator to opt in. */
+  creationRequiresOptIn?: boolean;
   applicationScopes?: readonly ApplicationRuntimeScope[];
   isolatedApplicationWorkspace?: boolean;
   applicationEngine?(
@@ -111,6 +113,7 @@ export class HarnessRegistry {
             ({
               factory: _factory,
               conversationOnly: _scope,
+              creationRequiresOptIn: optIn,
               applicationScopes: _applicationScopes,
               isolatedApplicationWorkspace: _isolated,
               applicationEngine: _applicationEngine,
@@ -119,6 +122,8 @@ export class HarnessRegistry {
               ...view
             }) => ({
               ...view,
+              creationSupported: this.supportsApplication(view.id, "creation"),
+              creationDefaultEnabled: this.supportsApplication(view.id, "creation") && !optIn,
               connectionSource: socket
                 ? "host"
                 : (view.connectionSource ?? (view.deployment === "remote" ? "remote" : "process")),
@@ -147,7 +152,12 @@ export class HarnessRegistry {
     );
   }
   allowsApplication(runtime: HarnessRuntime, scope?: ApplicationRuntimeScope) {
-    return this.supportsApplication(runtime.profileId, scope) && (scope !== "bots" || runtime.botEnabled !== false);
+    return (
+      this.supportsApplication(runtime.profileId, scope) &&
+      (scope !== "bots" || runtime.botEnabled !== false) &&
+      (scope !== "creation" ||
+        (runtime.creationEnabled ?? !this.profiles.get(runtime.profileId)?.creationRequiresOptIn))
+    );
   }
   hasCreationImage() {
     return [...this.profiles.values()].some((profile) => !!profile.creationImage);
@@ -171,6 +181,8 @@ export class HarnessRegistry {
       ...runtime,
       botEnabled: runtime.botEnabled !== false,
       botSupported: this.supportsApplication(runtime.profileId, "bots"),
+      creationSupported: this.supportsApplication(runtime.profileId, "creation"),
+      creationEnabled: this.allowsApplication(runtime, "creation"),
       deployment: profile?.deployment ?? "local",
       ...(profile
         ? ({
@@ -207,6 +219,7 @@ export class HarnessRegistry {
         metadata: this.metadata,
         profiles: this.profiles,
         observe: (id, revision) => this.observations.read(id, revision)?.info,
+        supportsCreation: (id) => this.supportsApplication(id, "creation"),
         connectorScope: this.modelConnections
           ? (id, protocol) => this.modelConnections!.binding(principal, id, protocol)
           : undefined,

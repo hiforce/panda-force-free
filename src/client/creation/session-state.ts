@@ -25,6 +25,12 @@ export class CreationSessionState {
   historyFailed = false;
   readonly previous = new Map<string, { task: CreationTaskDetail; at: number }>();
 
+  freshDraftKey() {
+    const route = this.route;
+    if (!route || route.id || this.pending || this.sending.has(route.key)) return;
+    return route.key;
+  }
+
   discardConversationHistory() {
     this.historyController.abort();
     this.historyController = new AbortController();

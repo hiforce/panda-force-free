@@ -18,6 +18,8 @@ export interface RuntimeSettings {
   modelConnectorId?: string;
   enabled: boolean;
   botEnabled?: boolean;
+  creationEnabled?: boolean;
+  creationImageUnderstanding?: boolean;
   defaultModel: string | null;
   defaultEffort: string | null;
   access: HarnessRuntime["access"];
@@ -62,6 +64,10 @@ function creationIntent({ owner, operationId }: CreationRequest, input: RuntimeS
       modelConnectorId: input.modelConnectorId,
       enabled: input.enabled,
       botEnabled: input.botEnabled ?? true,
+      ...(input.creationEnabled === undefined ? {} : { creationEnabled: input.creationEnabled }),
+      ...(input.creationImageUnderstanding === undefined
+        ? {}
+        : { creationImageUnderstanding: input.creationImageUnderstanding }),
       defaultModel: input.defaultModel,
       defaultEffort: input.defaultEffort,
       access: input.access,
@@ -98,6 +104,8 @@ function validateRuntimeSettings(input: RuntimeSettings, id: string) {
     input.access !== "administrators" ||
     typeof input.enabled !== "boolean" ||
     (input.botEnabled !== undefined && typeof input.botEnabled !== "boolean") ||
+    (input.creationEnabled !== undefined && typeof input.creationEnabled !== "boolean") ||
+    (input.creationImageUnderstanding !== undefined && typeof input.creationImageUnderstanding !== "boolean") ||
     !/^[a-zA-Z0-9-]{1,64}$/.test(id)
   )
     throw new HarnessError("invalidInput");
@@ -131,6 +139,12 @@ function configuredRuntime(
       : {}),
     enabled: input.enabled,
     botEnabled: input.botEnabled ?? previous?.botEnabled ?? true,
+    ...(input.creationEnabled === undefined && previous?.creationEnabled === undefined
+      ? {}
+      : { creationEnabled: input.creationEnabled ?? previous?.creationEnabled }),
+    ...(input.creationImageUnderstanding === undefined && previous?.creationImageUnderstanding === undefined
+      ? {}
+      : { creationImageUnderstanding: input.creationImageUnderstanding ?? previous?.creationImageUnderstanding }),
     defaultModel: input.defaultModel,
     defaultEffort: input.defaultEffort,
     access: input.access,
@@ -144,6 +158,7 @@ interface RuntimeConfiguration {
   metadata: HarnessMetadata;
   profiles: ReadonlyMap<string, HarnessProfileView>;
   observe(id: string, revision: number): HarnessAgentInfo | undefined;
+  supportsCreation?(profileId: string): boolean;
   connectorScope?(id: string, protocol: NonNullable<HarnessProfileView["modelConnectorProtocol"]>): Promise<string>;
 }
 type ConfigurationOutcome =
@@ -152,7 +167,7 @@ type ConfigurationOutcome =
 
 /** A successful creation reserves its receipt in the same native transaction as the runtime and defaults. */
 export async function writeRuntimeSettings(
-  { metadata, profiles, observe, connectorScope }: RuntimeConfiguration,
+  { metadata, profiles, observe, connectorScope, supportsCreation }: RuntimeConfiguration,
   input: RuntimeSettings,
   request?: CreationRequest,
 ) {
@@ -177,6 +192,8 @@ export async function writeRuntimeSettings(
     const profile = legacyProfile ?? profiles.get(input.profileId);
     if (!profile) throw new HarnessError("invalidInput");
     if (intent) validateRuntimeSettings(input, id);
+    if (input.creationEnabled === true && supportsCreation && !supportsCreation(profile.id))
+      throw new HarnessError("capabilityUnavailable", 409);
     const previous = decode<HarnessRuntime>(await tx.get(runtimeKey(id)));
     if (previous?.archivedAt) throw new HarnessError("notFound", 404);
     if ((previous?.revision ?? 0) !== revision || (previous && previous.profileId !== profile.id))

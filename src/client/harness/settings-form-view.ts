@@ -68,7 +68,27 @@ function modelFields(t: Translate, { runtime, value }: RuntimeEdit) {
 }
 
 function choice(t: Translate, name: keyof RuntimeDraft, label: MessageId, checked: boolean, hint?: MessageId) {
-  return `<label class="wb-choice harness-choice"><span><strong>${e(t(label))}</strong>${hint ? `<small>${e(t(hint))}</small>` : ""}</span><input type="checkbox" name="${name}" ${checked ? "checked" : ""}></label>`;
+  const switchControl = name === "creationEnabled" || name === "creationImageUnderstanding";
+  const input = `<input type="checkbox" ${switchControl ? 'role="switch"' : ""} name="${name}" ${checked ? "checked" : ""}>`;
+  return `<label class="wb-choice harness-choice"><span><strong>${e(t(label))}</strong>${hint ? `<small>${e(t(hint))}</small>` : ""}</span>${switchControl ? `<span class="pf-switch-control">${input}<span class="pf-switch-track" aria-hidden="true"></span></span>` : input}</label>`;
+}
+
+function capabilityFields(t: Translate, catalog: HarnessCatalog, { runtime, value }: RuntimeEdit) {
+  const profile = catalog.profiles.find((entry) => entry.id === value.profileId);
+  const supported = runtime?.creationSupported ?? profile?.creationSupported ?? false;
+  const enabled = value.creationEnabled ?? runtime?.creationEnabled ?? profile?.creationDefaultEnabled ?? false;
+  const badge = (label: MessageId, supported: boolean) =>
+    `<span class="harness-capability-badge" data-supported="${supported}">${e(t(label))}</span>`;
+  if (!supported)
+    return `<div class="harness-capability-card"><div class="harness-capability-heading"><strong>${e(t("harness.creationEnabled"))}</strong>${badge("harness.creationUnavailable", false)}</div><p class="harness-field-hint">${e(t("harness.creationUnsupportedHint"))}</p></div>`;
+  return `<div class="harness-capability-card">
+    <div class="harness-capability-heading"><strong>${e(t("harness.creationCapabilityTitle"))}</strong>${badge("harness.creationSupported", true)}</div>
+    <div class="harness-choice-list">
+      ${choice(t, "creationEnabled", "harness.creationEnabled", enabled, "harness.creationEnabledHint")}
+      ${choice(t, "creationImageUnderstanding", "harness.creationImageUnderstanding", value.creationImageUnderstanding !== false, "harness.creationImageUnderstandingHint")}
+    </div>
+    <div class="harness-capability-note">${codexIcon("info")}<span>${e(t("harness.creationMediaHint"))}</span></div>
+  </div>`;
 }
 
 function availabilityFields(t: Translate, { runtime, value }: RuntimeEdit) {
@@ -81,6 +101,7 @@ export function runtimeForm(t: Translate, catalog: HarnessCatalog, edit: Runtime
     <div class="harness-form-panel">
       ${section(t, "harness.sectionConnection", "plug", connectionFields(t, catalog, edit))}
       ${section(t, "harness.sectionModel", "slidersHorizontal", modelFields(t, edit))}
+      ${section(t, "harness.sectionCapabilities", "sparkles", capabilityFields(t, catalog, edit))}
       ${section(t, "harness.sectionAvailability", "shield", availabilityFields(t, edit))}
     </div>
     <div class="harness-form-footer">

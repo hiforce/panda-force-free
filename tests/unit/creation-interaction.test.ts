@@ -1,10 +1,39 @@
 import { expect, test } from "bun:test";
 import { applicationVisibleEvents } from "../../src/shared/engine/application-visible-events.js";
 import type { ApplicationVisibleEvent } from "../../src/shared/engine/application-tools.js";
+import { creationDialogue } from "../../src/server/creation/runtime/dialogue.js";
 import { CreationRunSteering } from "../../src/server/creation/runtime/steering.js";
 import type { CreationMessagePayload, CreationMessageRecord } from "../../src/server/creation/messages/contracts.js";
 import type { CreationLease } from "../../src/server/creation/contracts.js";
 import { creationDraftAfterAcknowledgement } from "../../src/client/creation/submitted-draft.js";
+
+test("delivery accepts optional bounded explanatory text without recording it as a conversational answer", async () => {
+  for (const text of [undefined, "", "I will prepare the requested document.\nNext I will save it."]) {
+    let stopped = false;
+    const dialogue = creationDialogue(true, () => {
+      stopped = true;
+    });
+    const ask = async () => {
+      throw new Error("Unexpected clarification");
+    };
+    const receipt = () => ({ ready: true });
+    expect(dialogue.blockedDelivery()?.success).toBe(false);
+    for (const invalid of [
+      { action: "deliver", text: null },
+      { action: "deliver", text: "a".repeat(6001) },
+    ]) {
+      const result = await dialogue.call(invalid, ask, receipt);
+      expect(JSON.parse(result.text)).toMatchObject({ error: "invalidInput", retryable: true });
+      expect(dialogue.delivering()).toBe(false);
+    }
+    const selected = await dialogue.call({ action: "deliver", ...(text === undefined ? {} : { text }) }, ask, receipt);
+    expect(selected.success).toBe(true);
+    expect(dialogue.delivering()).toBe(true);
+    expect(dialogue.blockedDelivery()).toBeUndefined();
+    expect(dialogue.answer()).toBeUndefined();
+    expect(stopped).toBe(false);
+  }
+});
 
 test("an acknowledgement preserves new text, new uploads and changed skill choices", () => {
   const draft = {

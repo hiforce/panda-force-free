@@ -42,10 +42,13 @@ export function connectedQwenProfile(
     connectionSource: "process",
     modelConnectorProtocol: definition.modelConnectorProtocol,
     conversationOnly: true,
+    applicationScopes: ["creation"],
+    creationRequiresOptIn: true,
+    isolatedApplicationWorkspace: true,
     factory: {
       async create(runtime, scope) {
         if (
-          scope.application ||
+          (scope.application && scope.application.scope !== "creation") ||
           (scope.permissionMode && scope.permissionMode !== "ask" && scope.permissionMode !== "plan")
         )
           throw new HarnessError("capabilityUnavailable");
@@ -111,9 +114,11 @@ export function connectedQwenProfile(
             },
             async () => {
               gateway.close();
-              if (/^(catalog|ping|probe)-/.test(scope.scopeId)) await rm(home, { recursive: true, force: true });
+              if (/^(catalog|ping|probe|application)-/.test(scope.scopeId))
+                await rm(home, { recursive: true, force: true });
             },
             true,
+            scope.application,
           );
         } catch (error) {
           gateway.close();

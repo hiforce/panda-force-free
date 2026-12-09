@@ -337,3 +337,18 @@ test("a retry failure appears only in the creation session that sent it", async 
     dom.window.close();
   }
 });
+
+test("starting a fresh creation cannot discard a pending submission or a task draft", () => {
+  const state = new CreationSessionState();
+  expect(state.freshDraftKey()).toBeUndefined();
+  state.route = { id: "", scope: "personal", key: "creation:personal:new" };
+  expect(state.freshDraftKey()).toBe(state.route.key);
+  state.sending.add(state.route.key);
+  expect(state.freshDraftKey()).toBeUndefined();
+  state.sending.clear();
+  state.pending = { id: "fixture", request: { prompt: "Retain uncertain request" } };
+  expect(state.freshDraftKey()).toBeUndefined();
+  state.pending = undefined;
+  state.route = { id: "task", scope: "personal", key: "creation:personal:task" };
+  expect(state.freshDraftKey()).toBeUndefined();
+});

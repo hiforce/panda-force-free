@@ -19,7 +19,18 @@ function decode(raw: string | null): PendingRuntimeCreation | undefined {
     !isRecord(value.draft)
   )
     throw Error("Invalid runtime creation recovery");
-  const { name, profileId, modelConnectorId, model, effort, enabled, botEnabled, makeDefault } = value.draft;
+  const {
+    name,
+    profileId,
+    modelConnectorId,
+    model,
+    effort,
+    enabled,
+    botEnabled,
+    creationEnabled,
+    creationImageUnderstanding,
+    makeDefault,
+  } = value.draft;
   if (
     typeof name !== "string" ||
     typeof profileId !== "string" ||
@@ -28,6 +39,8 @@ function decode(raw: string | null): PendingRuntimeCreation | undefined {
     typeof effort !== "string" ||
     typeof enabled !== "boolean" ||
     typeof botEnabled !== "boolean" ||
+    (creationEnabled !== undefined && typeof creationEnabled !== "boolean") ||
+    (creationImageUnderstanding !== undefined && typeof creationImageUnderstanding !== "boolean") ||
     typeof makeDefault !== "boolean"
   )
     throw Error("Invalid runtime creation draft");
@@ -42,6 +55,8 @@ function decode(raw: string | null): PendingRuntimeCreation | undefined {
       effort,
       enabled,
       botEnabled,
+      ...(creationEnabled === undefined ? {} : { creationEnabled }),
+      ...(creationImageUnderstanding === undefined ? {} : { creationImageUnderstanding }),
       makeDefault,
     },
   };

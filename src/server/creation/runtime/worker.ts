@@ -68,7 +68,7 @@ export class CreationWorker {
     try {
       let execution: Awaited<ReturnType<CreationWorker["execute"]>>;
       try {
-        execution = await this.execute(claim, lease, signal, permit, progress, steering);
+        execution = await this.execute(claim, lease, controller, permit, progress, steering);
       } catch (error) {
         if (!signal.aborted) diagnostic(error);
         await outcome.engineFailed(lease, shutdown, signal, error);
@@ -91,12 +91,13 @@ export class CreationWorker {
   private async execute(
     claim: CreationClaim,
     lease: CreationLease,
-    signal: AbortSignal,
+    controller: AbortController,
     permit: CreationRunPermit,
     progress: CreationRunProgress,
     steering: CreationRunSteering,
   ) {
     const { authorize, inputs, workspaces, questions, goals, engines, tooling } = this.options;
+    const signal = controller.signal;
     let waiting = 0;
     signal.throwIfAborted();
     await authorize(lease.owner, claim.task.spec.projectId);
@@ -106,7 +107,7 @@ export class CreationWorker {
       history = await questions.history(lease.owner, lease.taskId),
       initialGoal = await goals?.read(lease.owner, lease.taskId),
       engine = engines.select(input.profile, lease.owner),
-      dialogue = creationDialogue(input.dialogue === true),
+      dialogue = creationDialogue(input.dialogue === true, () => controller.abort(new CreationError("invalidOutput"))),
       scoped = await tooling.open(lease, claim.task.spec, input, signal, dialogue),
       ask = async (scope: { sessionId: string; runId: string }, values: EngineQuestion[]) => {
         const bound = scoped.binding(scope);

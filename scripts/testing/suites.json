@@ -269,6 +269,7 @@
     "browser/project-memory.e2e.mjs",
     "browser/session-memory-inspector.e2e.mjs",
     "browser/harness-settings-visual.e2e.mjs",
+    "browser/creation-runtime-capabilities.e2e.mjs",
     "browser/system-connectors.e2e.mjs",
     "browser/project-git-connectors.e2e.mjs"
   ],
@@ -454,6 +455,11 @@
     {
       "file": "tooling/harness-native-sessions.e2e.mjs",
       "requires": "An explicitly installed Codex CLI. Uses disposable Codex and Panda homes and a deterministic loopback provider to verify native session persistence and isolation.",
+      "timeoutMs": 120000
+    },
+    {
+      "file": "tooling/harness-qwen-creation.e2e.mjs",
+      "requires": "Pinned Qwen Code 0.29.6 CLI with disposable state and loopback provider; verifies scoped creation tool isolation.",
       "timeoutMs": 120000
     },
     {

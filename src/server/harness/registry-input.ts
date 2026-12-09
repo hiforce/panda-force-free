@@ -9,6 +9,8 @@ export function runtimeSettingsInput(input: Record<string, unknown>, id?: string
       (typeof input.modelConnectorId !== "string" || !/^[a-f0-9-]{36}$/.test(input.modelConnectorId))) ||
     typeof input.enabled !== "boolean" ||
     (input.botEnabled !== undefined && typeof input.botEnabled !== "boolean") ||
+    (input.creationEnabled !== undefined && typeof input.creationEnabled !== "boolean") ||
+    (input.creationImageUnderstanding !== undefined && typeof input.creationImageUnderstanding !== "boolean") ||
     (input.access !== "administrators" && input.access !== "members") ||
     (input.revision !== undefined && !Number.isSafeInteger(input.revision)) ||
     (input.makeDefault !== undefined && typeof input.makeDefault !== "boolean") ||
@@ -24,6 +26,8 @@ export function runtimeSettingsInput(input: Record<string, unknown>, id?: string
     modelConnectorId: input.modelConnectorId as string | undefined,
     enabled: input.enabled,
     botEnabled: input.botEnabled,
+    creationEnabled: input.creationEnabled,
+    creationImageUnderstanding: input.creationImageUnderstanding,
     access: input.access,
     defaultModel: input.defaultModel,
     defaultEffort: input.defaultEffort,

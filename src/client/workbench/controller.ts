@@ -232,6 +232,10 @@ export function createWorkbench({
     t,
     navigate,
     openSession,
+    startCreation: () => {
+      navigate("create");
+      creationWorkspace.startFresh();
+    },
     routes,
     projects,
     sessions,

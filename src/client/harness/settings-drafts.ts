@@ -9,6 +9,8 @@ export interface RuntimeDraft {
   effort: string;
   enabled: boolean;
   botEnabled: boolean;
+  creationEnabled?: boolean;
+  creationImageUnderstanding?: boolean;
   makeDefault: boolean;
 }
 
@@ -55,6 +57,8 @@ export class RuntimeSettingsDrafts {
         effort: runtime?.defaultEffort ?? "",
         enabled: runtime?.enabled ?? true,
         botEnabled: runtime?.botEnabled !== false,
+        creationEnabled: runtime?.creationEnabled,
+        creationImageUnderstanding: runtime?.creationImageUnderstanding,
         makeDefault: runtime?.isDefault ?? false,
       };
       this.values.set(this.selection, value);

@@ -1332,6 +1332,9 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.harness-runtime-creation[data-enabled="true"] {
+  color: var(--pf-success);
+}
 .harness-runtime-model::before,
 .harness-detail-meta > span + span:not(.harness-runtime-default)::before {
   content: "·";
@@ -1610,7 +1613,7 @@
 .harness-choice + .harness-choice {
   border-block-start: 1px solid var(--pf-line);
 }
-.harness-choice > span {
+.harness-choice > span:first-child {
   display: grid;
   gap: var(--pf-space-1);
   min-width: 0;
@@ -1621,6 +1624,52 @@
 .harness-choice small {
   color: var(--pf-muted);
   font-size: var(--pf-text-label);
+}
+/* Runtime capabilities are instance choices, separate from the observed connection status. */
+.harness-capability-card {
+  display: grid;
+  min-width: 0;
+  gap: var(--pf-space-3);
+  padding: var(--pf-space-3);
+  border: 1px solid var(--pf-line);
+  border-radius: var(--pf-radius);
+  background: var(--pf-soft);
+}
+.harness-capability-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--pf-space-2);
+}
+.harness-capability-heading strong {
+  font-size: var(--pf-control-text);
+  font-weight: 650;
+}
+.harness-capability-badge {
+  padding: var(--pf-space-1) var(--pf-space-2);
+  border-radius: var(--pf-radius-sm);
+  border: 1px solid var(--pf-line);
+  color: var(--pf-muted);
+  font-size: var(--pf-text-label);
+}
+.harness-capability-badge[data-supported="true"] {
+  color: var(--pf-success);
+}
+.harness-capability-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pf-space-2);
+  padding-block-start: var(--pf-space-2);
+  border-block-start: 1px solid var(--pf-line);
+  color: var(--pf-muted);
+  font-size: var(--pf-text-label);
+  line-height: 1.6;
+}
+.harness-capability-note svg {
+  flex: 0 0 16px;
+  inline-size: 16px;
+  block-size: 16px;
 }
 .harness-form-footer {
   display: flex;

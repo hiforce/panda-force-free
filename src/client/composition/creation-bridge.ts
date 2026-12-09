@@ -45,6 +45,16 @@ export function createCreationBridge({
     cwd,
     clear,
     restoreDraft: () => composer.restoreComposerDraft(),
+    resetDraft(key) {
+      composer.setComposerDraft(key, {
+        text: "",
+        attachments: [],
+        mentions: [],
+        skills: [],
+        creationSkillsVersion: 1,
+      });
+      composer.restoreComposerDraft();
+    },
     focusInput: () => composer.focusComposerInput(),
     saveDraft: (scope) => composer.saveComposerDraft(scope),
     accepted: (scope, nextScope, prompt, materialIds, selections) =>

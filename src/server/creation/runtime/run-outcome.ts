@@ -94,7 +94,11 @@ export class CreationRunOutcome {
       return;
     }
     if (signal.aborted && signal.reason instanceof CreationError && signal.reason.code === "leaseLost") return;
-    await this.queue.fail(lease, signal.aborted ? "interrupted" : failure, this.now());
+    const abortFailure =
+      signal.reason instanceof CreationError && signal.reason.code === "invalidOutput"
+        ? "invalidOutput"
+        : "interrupted";
+    await this.queue.fail(lease, signal.aborted ? abortFailure : failure, this.now());
   }
 
   private async canReply(owner: string, project: string) {

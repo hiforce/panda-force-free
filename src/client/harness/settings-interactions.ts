@@ -39,6 +39,8 @@ export function bindHarnessSettingsInteractions(page: SettingsSurface, actions: 
       const edit = actions.capture();
       if (profileChanged && edit) {
         edit.value.modelConnectorId = undefined;
+        edit.value.creationEnabled = undefined;
+        edit.value.creationImageUnderstanding = undefined;
         edit.value.model = "";
         edit.value.effort = "";
       } else if (modelChanged && edit?.runtime) actions.drafts.changeModel(edit.runtime, edit.value);

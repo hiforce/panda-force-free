@@ -12,6 +12,8 @@ export async function harnessCreationCapabilities(
     directory.schema === 1 &&
     directory.scope === "creation" &&
     runtime.enabled &&
+    runtime.creationEnabled !== false &&
+    runtime.creationSupported !== false &&
     runtime.status === "ready" &&
     runtime.protocol === entry.protocol;
   const text = verified && entry.text && runtime.capabilities?.text === true;
@@ -27,7 +29,11 @@ export async function harnessCreationCapabilities(
     reviewedOn: directory.reviewedOn,
     text,
     applicationTools,
-    imageUnderstanding: verified && entry.imageUnderstanding && runtime.capabilities?.imageInput === true,
+    imageUnderstanding:
+      verified &&
+      entry.imageUnderstanding &&
+      runtime.creationImageUnderstanding !== false &&
+      runtime.capabilities?.imageInput === true,
     imageEditing: nativeImage && image.editing,
     nativeImage,
     nativeImageStatus: nativeImage ? "available" : image ? "unverified" : "unsupported",

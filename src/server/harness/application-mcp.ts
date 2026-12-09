@@ -1,3 +1,4 @@
+import { HarnessError } from "../../shared/harness/contracts.js";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { isRecord } from "../../shared/records.js";
@@ -18,6 +19,7 @@ export async function applicationMcp(
   const token = randomBytes(32).toString("hex"),
     names = new Set(tools.map((tool) => tool.name)),
     calls = new Map<string, { digest: string; result: Promise<unknown> }>();
+  const listed = Promise.withResolvers<void>();
   let stopped = false;
   const server = createServer(async (req, res) => {
     const reply = (status: number, body?: unknown) => {
@@ -54,8 +56,10 @@ export async function applicationMcp(
           serverInfo: { name: "pandaforce-application", version: "1" },
         };
       else if (input.method === "ping") result = {};
-      else if (input.method === "tools/list") result = { tools };
-      else if (input.method === "tools/call") {
+      else if (input.method === "tools/list") {
+        result = { tools };
+        res.once("finish", () => listed.resolve());
+      } else if (input.method === "tools/call") {
         const params = input.params,
           current = scope();
         if (
@@ -115,6 +119,22 @@ export async function applicationMcp(
   };
   return {
     mcpServer,
+    async waitForTools(signal: AbortSignal) {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+      deadline.throwIfAborted();
+      let abort: () => void = () => {};
+      try {
+        await Promise.race([
+          listed.promise,
+          new Promise<never>((_, reject) => {
+            abort = () => reject(new HarnessError("capabilityUnavailable", 409));
+            deadline.addEventListener("abort", abort, { once: true });
+          }),
+        ]);
+      } finally {
+        deadline.removeEventListener("abort", abort);
+      }
+    },
     async close() {
       stopped = true;
       server.closeAllConnections();

@@ -28,6 +28,9 @@ export interface HarnessRuntime {
   modelConnectorScope?: string;
   enabled: boolean;
   botEnabled?: boolean;
+  /** Operator choices restrict, but cannot grant missing adapter capabilities. */
+  creationEnabled?: boolean;
+  creationImageUnderstanding?: boolean;
   archivedAt?: number;
   revision: number;
   defaultModel: string | null;
@@ -57,6 +60,7 @@ export interface HarnessCapabilities {
 }
 export interface HarnessRuntimeView extends HarnessRuntime {
   botSupported?: boolean;
+  creationSupported?: boolean;
   creationCapabilities?: import("../creation/media-executors.js").HarnessCreationCapabilities;
   deployment: HarnessDeployment;
   connectionSource?: HarnessConnectionSource;
@@ -80,6 +84,8 @@ export interface HarnessProfileView {
   deployment: HarnessDeployment;
   connectionSource?: HarnessConnectionSource;
   modelConnectorProtocol?: HarnessModelConnection["protocol"];
+  creationSupported?: boolean;
+  creationDefaultEnabled?: boolean;
 }
 export interface HarnessCatalog {
   revision: number;

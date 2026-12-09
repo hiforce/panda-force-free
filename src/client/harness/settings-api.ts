@@ -58,6 +58,10 @@ function mutation(value: RuntimeDraft) {
     ...(value.modelConnectorId ? { modelConnectorId: value.modelConnectorId } : {}),
     enabled: value.enabled,
     botEnabled: value.botEnabled,
+    ...(value.creationEnabled === undefined ? {} : { creationEnabled: value.creationEnabled }),
+    ...(value.creationImageUnderstanding === undefined
+      ? {}
+      : { creationImageUnderstanding: value.creationImageUnderstanding }),
     access: "administrators",
     defaultModel: value.model || null,
     defaultEffort: value.effort || null,
@@ -72,6 +76,7 @@ export function definitelyRejectedRuntimeCreation(error: unknown) {
     error.harnessResponse === true &&
     "status" in error &&
     "code" in error &&
-    ((error.status === 400 && error.code === "invalidInput") || (error.status === 409 && error.code === "conflict"))
+    ((error.status === 400 && error.code === "invalidInput") ||
+      (error.status === 409 && (error.code === "conflict" || error.code === "capabilityUnavailable")))
   );
 }

@@ -17,13 +17,22 @@ export function qwenCodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): Har
     const settingsFile = operatorPath(profile.settingsFile);
     const deployment = profile.deployment ?? "local";
     if (deployment !== "local" && deployment !== "container") throw new HarnessError("invalidInput");
+    const localApplication = !nativeProcessLaunchSocket(env);
     profiles.push({
       ...identity,
       kind: "qwen-code",
       deployment,
       conversationOnly: true,
+      ...(localApplication
+        ? {
+            applicationScopes: ["creation"] as const,
+            creationRequiresOptIn: true,
+            isolatedApplicationWorkspace: true,
+          }
+        : {}),
       factory: {
-        create: async (runtime, { owner, scopeId, cwd }) => {
+        create: async (runtime, { owner, scopeId, cwd, application }) => {
+          if (application && !localApplication) throw new HarnessError("capabilityUnavailable", 409);
           // Application and process worker share only the dedicated Harness scratch volume.
           const relayed = !!nativeProcessLaunchSocket(env);
           const root = relayed ? await nativeProcessScratch(env) : stateRoot;
@@ -80,9 +89,14 @@ export function qwenCodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): Har
             for (const key of ["PANDA_FORCE_QWEN_CODE_API_KEY_FILE", "QWEN_CODE_API_KEY"])
               if (env[key]) nativeEnv[key] = env[key];
           }
-          return new QwenCodeHarnessAgent({ command, cwd, env: nativeEnv }, async () => {
-            if (/^(catalog|ping|probe)-/.test(scopeId)) await rm(home, { recursive: true, force: true });
-          });
+          return new QwenCodeHarnessAgent(
+            { command, cwd, env: nativeEnv },
+            async () => {
+              if (/^(catalog|ping|probe|application)-/.test(scopeId)) await rm(home, { recursive: true, force: true });
+            },
+            !!application,
+            application,
+          );
         },
       },
     });

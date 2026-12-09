@@ -132,6 +132,15 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
   private get api() {
     return creationApiFor(this.state.route?.scope === "personal" ? "personal" : "");
   }
+  /** The primary Creation menu explicitly starts a fresh composition, not a history restore. */
+  startFresh() {
+    const key = this.state.freshDraftKey();
+    if (!key) return;
+    this.bridge.resetDraft(key);
+    this.landing.update();
+    this.bridge.changed();
+  }
+
   show() {
     const route = creationSessionRoute();
     if (!route) return;

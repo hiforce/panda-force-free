@@ -61,7 +61,7 @@ interface NavigationSurfaces {
 }
 
 interface ConversationSurfaces {
-  creationWorkspace: { show(): void; hide(): void; update(): void };
+  creationWorkspace: { show(): void; hide(): void; update(): void; startFresh(): void };
   composerMount: ComposerMount;
   creative: Mount<[]>;
   gadgetHome: Mount<[]> & { refresh(): unknown };
