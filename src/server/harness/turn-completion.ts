@@ -59,6 +59,8 @@ export async function finishHarnessTurn(
         type: "status",
         seq,
         messageId: current.assistantMessageId,
+        runId: current.id,
+        messageRole: "assistant",
         status,
         ...(error ? { error } : {}),
       },

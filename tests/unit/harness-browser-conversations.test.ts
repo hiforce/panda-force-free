@@ -1,0 +1,178 @@
+import { expect, test } from "bun:test";
+import { conversationsPath, createHarnessSnapshotReads, type HarnessSnapshot } from "../../src/client/harness/api.js";
+import { createHarnessObservation } from "../../src/client/harness/conversation-observation.js";
+import { harnessPresentation } from "../../src/shared/harness/presentation.js";
+
+function snapshot(revision: number, canSteer = false): HarnessSnapshot {
+  return {
+    conversation: {
+      id: "fixture",
+      projectId: null,
+      cwd: "/sample",
+      title: "Conversation",
+      runtimeId: "fixture-runtime",
+      revision,
+      lastSeq: 0,
+      activeRunId: "run",
+      createdAt: 0,
+      updatedAt: 0,
+      archivedAt: null,
+    },
+    messages: [],
+    permissions: [],
+    run: null,
+    runtime: null,
+    canSteer,
+    tokenUsage: { modelContextWindow: 2048 },
+    cursor: "window-" + revision,
+    history: { beforeBytes: 0, hasEarlier: false },
+  };
+}
+
+test("snapshot reads preserve ordered live revisions, including capabilities that change within one revision", async () => {
+  const requests: { path: string; receipt: PromiseWithResolvers<HarnessSnapshot> }[] = [];
+  const reads = createHarnessSnapshotReads(
+    <T>(path: string) => {
+      const receipt = Promise.withResolvers<HarnessSnapshot>();
+      requests.push({ path, receipt });
+      return receipt.promise as Promise<T>;
+    },
+    (key) => key,
+  );
+  const first = reads.read("fixture");
+  const second = reads.read("fixture");
+  const ready = snapshot(4, true);
+  requests[1]!.receipt.resolve(ready);
+  await expect(second).resolves.toBe(ready);
+  requests[0]!.receipt.resolve(snapshot(3));
+  await expect(first).resolves.toBe(ready);
+
+  const changed = snapshot(4);
+  const same = reads.read("fixture");
+  requests[2]!.receipt.resolve(changed);
+  await expect(same).resolves.toBe(changed);
+  expect(reads.get("fixture")).toBe(changed);
+
+  const history = reads.read("fixture", "older/opaque");
+  const earlier = snapshot(5, true);
+  expect(requests[3]!.path).toBe(conversationsPath + "/fixture?cursor=older%2Fopaque");
+  requests[3]!.receipt.resolve(earlier);
+  await expect(history).resolves.toBe(earlier);
+  expect(reads.get("fixture")).toBe(changed);
+
+  const stale = reads.read("fixture");
+  reads.forget("fixture");
+  const lateReceipt = snapshot(9);
+  requests[4]!.receipt.resolve(lateReceipt);
+  await expect(stale).rejects.toMatchObject({ code: "notFound" });
+  expect(reads.remember(lateReceipt)).toBe(lateReceipt);
+  expect(reads.get("fixture")).toBeUndefined();
+  await expect(reads.read("fixture")).rejects.toMatchObject({ code: "notFound" });
+  expect(requests).toHaveLength(5);
+});
+
+test("old foreground failures do not contaminate the same conversation after reopening", async () => {
+  const request = Promise.withResolvers<HarnessSnapshot>();
+  let id = "fixture";
+  const reports: unknown[] = [];
+  const observation = createHarnessObservation({
+    currentId: () => id,
+    visible: () => true,
+    read: () => request.promise,
+    present: harnessPresentation,
+    emit() {},
+    sync() {},
+    render() {},
+    report: (error) => reports.push(error),
+  });
+  try {
+    const waiting = observation.start();
+    id = "different";
+    observation.invalidate();
+    id = "fixture";
+    observation.invalidate();
+    request.reject(new Error("Earlier request failed"));
+    await waiting;
+    expect(reports).toEqual([]);
+  } finally {
+    observation.dispose();
+  }
+});
+
+test("temporary snapshot read failures do not become terminal notices and successful reads clear stale notices", async () => {
+  let reads = 0;
+  let recovery = 0;
+  const reports: unknown[] = [];
+  const failure = new Error("Temporary read unavailable");
+  const observer = createHarnessObservation({
+    currentId: () => "fixture",
+    visible: () => true,
+    read: async () => {
+      if (++reads <= 2) throw failure;
+      return snapshot(7);
+    },
+    present: harnessPresentation,
+    emit() {},
+    sync() {},
+    render() {},
+    report: (error) => reports.push(error),
+    recovered: () => recovery++,
+  });
+  try {
+    await observer.start();
+    expect(reports).toEqual([]);
+    await observer.start();
+    expect(reports).toEqual([failure]);
+    await observer.start();
+    expect(recovery).toBe(1);
+  } finally {
+    observer.dispose();
+  }
+});
+
+test("a foreground usage update can change active state without dropping the rest of the accepted batch", async () => {
+  const data = snapshot(4);
+  const messages: unknown[] = [];
+  const observation = createHarnessObservation({
+    currentId: () => data.conversation.id,
+    visible: () => true,
+    read: async () => data,
+    present(value) {
+      return {
+        ...harnessPresentation(value),
+        turns: [
+          {
+            id: "run",
+            status: "inProgress",
+            items: [{ id: "progress", type: "agentMessage", status: "inProgress" }],
+          },
+        ],
+      };
+    },
+    emit(message) {
+      messages.push(message);
+      observation.invalidate();
+    },
+    sync: () => messages.push("sync"),
+    render: () => messages.push("permissions"),
+    report: (error) => {
+      throw error;
+    },
+  });
+  try {
+    await observation.start();
+    const recorded = messages.map((message) =>
+      typeof message === "string" ? message : (message as { payload: { method: string } }).payload.method,
+    );
+    expect(recorded).toEqual([
+      "thread/tokenUsage/updated",
+      "thread/name/updated",
+      "turn/started",
+      "item/started",
+      "sync",
+      "permissions",
+    ]);
+  } finally {
+    observation.dispose();
+  }
+});

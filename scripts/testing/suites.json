@@ -206,6 +206,8 @@
     "browser/harness-diagnostics.e2e.mjs",
     "browser/harness-permission-layout.e2e.mjs",
     "browser/harness-image-output.e2e.mjs",
+    "browser/harness-qwen-image-output.e2e.mjs",
+    "browser/harness-deliverables.e2e.mjs",
     "browser/harness-permission-settings.e2e.mjs",
     "browser/harness-cold-restore.e2e.mjs",
     "browser/sidebar-mobile-tabs.e2e.mjs",

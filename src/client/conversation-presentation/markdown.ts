@@ -1,6 +1,6 @@
 import katex from "katex";
 import { marked } from "marked";
-import { attachmentDisplayUrl, attachmentUrlName } from "../../shared/attachment-urls.js";
+import { attachmentDisplayUrl, attachmentUrlName, ownedMaterialUrl } from "../../shared/attachment-urls.js";
 import { escapeHtml } from "../../shared/html.js";
 import { isRecord } from "../../shared/records.js";
 import { sanitizeRichText } from "../core/html-safety.js";
@@ -96,6 +96,7 @@ export function localDownloadUrl(path: unknown, cwd = "") {
 function imageSource(source: unknown, cwd = "", explicit = false) {
   const value = decodeAttribute(source).trim();
   if (/^https?:\/\//i.test(value)) return attachmentDisplayUrl(value);
+  if (ownedMaterialUrl(value)) return value;
   if (/^\/api\/images\/engine\?token=/.test(value)) return value;
   if (/^blob:/i.test(value) || SAFE_DATA_IMAGE.test(value)) return value;
   const reference = parseFileReference(value);
@@ -108,6 +109,7 @@ function imageTitle(value: unknown = "") {
   if (/^\/api\/images\/engine\?token=/.test(source))
     return new URL(source, "http://local").searchParams.get("name") || "Image";
   if (/^https?:\/\//i.test(source)) return attachmentUrlName(source);
+  if (ownedMaterialUrl(source)) return "Image";
   const reference = parseFileReference(source);
   const path = reference?.path || source;
   const name = String(path).split(/[\\/]/).filter(Boolean).at(-1) || "Image";
@@ -255,8 +257,10 @@ export function renderItemImages(
   { cwd = "", className = "message-image-grid", excludeText = "", thumbnail = false } = {},
 ) {
   const images = itemImageReferences(item).filter((image) => !excludeText.includes(image.source));
-  if (!images.length) return "";
-  return `<div class="${escapeHtml(className)}">${images.map((image) => renderImagePreview(image.source, { cwd, title: image.title, thumbnail })).join("")}</div>`;
+  const rendered = images
+    .map((image) => renderImagePreview(image.source, { cwd, title: image.title, thumbnail }))
+    .join("");
+  return rendered ? `<div class="${escapeHtml(className)}">${rendered}</div>` : "";
 }
 
 function renderMath(source: string, protectedBlocks: ProtectedMarkup) {

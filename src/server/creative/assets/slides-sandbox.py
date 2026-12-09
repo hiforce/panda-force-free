@@ -160,6 +160,11 @@ def main():
         office = program.parent
         uris = tuple((work / name).as_uri().encode() for name in ("profile", "preview.pptx", "preview.pdf"))
         os.environ["SAL_USE_VCLPLUGIN"] = "svp"
+        # Keep a single conversion within its existing CPU/address-space budget.
+        # LibreOffice 26.8 can crash in saveAs for complex slide decks when its
+        # internal thread pools scale to the host CPU count.
+        os.environ["MAX_CONCURRENCY"] = "1"
+        os.environ["OMP_NUM_THREADS"] = "1"
         extensions = work / "extensions"
         (extensions / "cache" / "uno_packages").mkdir(parents=True)
         os.environ["UNO_SHARED_PACKAGES"] = extensions.as_uri()

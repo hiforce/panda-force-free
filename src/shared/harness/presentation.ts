@@ -76,8 +76,8 @@ export function harnessPresentation(
           ...message.attachments.map((attachment) =>
             attachment.kind === "image"
               ? attachment.url
-                ? { type: "image", url: attachment.url }
-                : { type: "localImage", path: attachment.id }
+                ? { type: "image", url: attachment.url, name: attachment.name }
+                : { type: "localImage", path: attachment.id, name: attachment.name }
               : {
                   type: "text",
                   text: `Attached file: ${JSON.stringify(attachment.name)}\n${attachment.url ?? attachment.id}`,
@@ -128,6 +128,28 @@ export function harnessPresentation(
         tool: message.text,
         status: message.status === "running" ? "inProgress" : message.status === "complete" ? "completed" : "failed",
       });
+  }
+  // A paged history can omit the assistant's original message while a long native
+  // run is active. The committed run receipt, not a clipped tool status, is authoritative.
+  const receipt = snapshot.run;
+  const latest = receipt && turns.get(receipt.id);
+  if (latest && receipt) {
+    latest.status = ["prepared", "dispatching", "running"].includes(receipt.status)
+      ? "inProgress"
+      : receipt.status === "complete"
+        ? "completed"
+        : receipt.status === "cancelled"
+          ? "interrupted"
+          : "failed";
+    if (receipt.error && latest.status === "failed")
+      latest.error = {
+        message: localizeError(`harness.error${receipt.error[0]!.toUpperCase()}${receipt.error.slice(1)}`),
+        code: receipt.error,
+      };
+    else delete latest.error;
+    // Thinking indicators must not be settled prematurely because an initial message is clipped.
+    const thinking = latest.items.find((item) => item.id === `${latest.id}:thinking`);
+    if (thinking) thinking.status = receipt.thinking && latest.status === "inProgress" ? "inProgress" : "completed";
   }
   for (const turn of turns.values()) {
     turn.items.sort((left, right) => (left.historyOrder ?? 0) - (right.historyOrder ?? 0));

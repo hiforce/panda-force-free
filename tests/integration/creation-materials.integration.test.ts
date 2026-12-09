@@ -198,3 +198,34 @@ test("material failures are localized through the execution locale, preserve byt
     await f.close();
   }
 }, 60000);
+
+test("owned input image can be rendered inline and downloaded under its original name without widening access", async () => {
+  const f = await creationAppFixture();
+  try {
+    const bytes = await readFile(new URL("../../public/assets/panda-icon.png", import.meta.url));
+    const upload = await f.files.raw(
+      "/api/creation-materials?" + new URLSearchParams({ name: "我的图片.png" }),
+      "POST",
+      bytes,
+    );
+    expect(upload.status).toBe(201);
+    const { attachment } = await upload.json();
+    const inline = await f.files.raw(attachment.url);
+    expect(inline.status).toBe(200);
+    expect(inline.headers.get("content-type")).toBe("image/png");
+    expect(inline.headers.get("content-disposition")).toStartWith("inline;");
+    const original = await f.files.raw(attachment.url + "&download=1");
+    expect(original.status).toBe(200);
+    expect(original.headers.get("content-disposition")).toBe(
+      "attachment; filename*=UTF-8''" + encodeURIComponent("我的图片.png"),
+    );
+    expect(Buffer.from(await original.arrayBuffer())).toEqual(bytes);
+    for (const query of ["&download=0", "&download=1&download=1", "&unexpected=1"])
+      expect((await f.files.raw(attachment.url + query)).status).toBe(400);
+    f.actor("operator:other");
+    expect((await f.files.raw(attachment.url)).status).toBe(404);
+    expect((await f.files.raw(attachment.url + "&download=1")).status).toBe(404);
+  } finally {
+    await f.close();
+  }
+});

@@ -10,6 +10,7 @@ interface ObservationPorts {
   sync(): void;
   render(snapshot: HarnessSnapshot): void;
   report(error: unknown): void;
+  recovered?(): void;
 }
 
 function notify(ports: ObservationPorts, method: string, params: object) {
@@ -23,6 +24,8 @@ export function createHarnessObservation(ports: ObservationPorts) {
   let stopped = false;
   let lastSignature = "";
   let lastTitle = "";
+  let failedReads = 0;
+  let failedId = "";
 
   function publish(id: string, snapshot: HarnessSnapshot, current: () => boolean) {
     const thread = ports.present(snapshot);
@@ -59,6 +62,9 @@ export function createHarnessObservation(ports: ObservationPorts) {
       if (!id || !ports.visible()) return;
       const snapshot = await ports.read(id);
       if (!current()) return;
+      failedReads = 0;
+      failedId = "";
+      ports.recovered?.();
       const signature = `${id}:${snapshot.cursor}:${snapshot.canSteer === true}`;
       if (signature !== lastSignature) {
         // Handlers can update the active thread in place while applying this batch.
@@ -67,7 +73,14 @@ export function createHarnessObservation(ports: ObservationPorts) {
       }
       if (showing()) ports.render(snapshot);
     } catch (error) {
-      if (current()) ports.report(error);
+      if (current()) {
+        if (failedId !== id) {
+          failedId = id ?? "";
+          failedReads = 0;
+        }
+        // A transient read error is not evidence that the native turn failed.
+        if (++failedReads >= 2) ports.report(error);
+      }
     } finally {
       if (!stopped) timer = setTimeout(() => void poll(), 1000);
     }
@@ -77,6 +90,11 @@ export function createHarnessObservation(ports: ObservationPorts) {
     start: poll,
     invalidate() {
       epoch++;
+      if (failedId && failedId !== ports.currentId()) {
+        failedId = "";
+        failedReads = 0;
+        ports.recovered?.();
+      }
     },
     refreshPresentation() {
       lastSignature = "";

@@ -171,8 +171,14 @@ export class FileCreationMaterials implements CreationMaterialPort {
         path: prefix + "/original",
         method: ["GET", "HEAD"],
         handler: async ({ req, url, res }, actor) => {
-          if (url.searchParams.getAll("id").length !== 1 || [...url.searchParams.keys()].some((key) => key !== "id"))
+          if (
+            url.searchParams.getAll("id").length !== 1 ||
+            [...url.searchParams.keys()].some((key) => key !== "id" && key !== "download") ||
+            (url.searchParams.has("download") &&
+              (url.searchParams.getAll("download").length !== 1 || url.searchParams.get("download") !== "1"))
+          )
             throw new CreationError("invalidInput");
+          const download = url.searchParams.get("download") === "1";
           let material: CreationMaterial, bytes: Buffer;
           try {
             material = await this.metadata(actor, creationUuid(url.searchParams.get("id")));
@@ -189,7 +195,7 @@ export class FileCreationMaterials implements CreationMaterialPort {
             "content-length": bytes.length,
             "cache-control": "private, no-store",
             "x-content-type-options": "nosniff",
-            "content-disposition": `${material.kind === "image" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(material.name)}`,
+            "content-disposition": `${material.kind === "image" && !download ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(material.name).replace(/[!'()*]/g, (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase())}`,
           });
           res.end(req.method === "HEAD" ? undefined : bytes);
         },

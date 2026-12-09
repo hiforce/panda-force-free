@@ -1,6 +1,7 @@
 // @ts-check
 
 import { setOpaqueText, localizeText } from "../i18n/index.js";
+import { ownedMaterialUrl } from "../../shared/attachment-urls.js";
 // Owns image-dialog focus, source lifetime and dismissal.
 /** @param {import("./ports.js").FeatureOptions<"$", never, "images">} options */
 export function assembleImages({ $ }) {
@@ -31,9 +32,15 @@ export function assembleImages({ $ }) {
     $("#imageViewerOriginal").href = source;
     const download = $("#imageViewerDownload"),
       url = new URL(source, location.href);
-    download.hidden = url.origin !== location.origin || url.pathname !== "/api/images/local";
-    if (!download.hidden) {
+    const local = url.origin === location.origin && url.pathname === "/api/images/local";
+    const material = url.origin === location.origin && ownedMaterialUrl(url.pathname + url.search);
+    download.hidden = !local && !material;
+    download.download = "";
+    if (local) {
       url.searchParams.delete("thumbnail");
+      url.searchParams.set("download", "1");
+      download.href = url.pathname + url.search;
+    } else if (material) {
       url.searchParams.set("download", "1");
       download.href = url.pathname + url.search;
     } else download.removeAttribute("href");

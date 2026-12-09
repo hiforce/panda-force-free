@@ -11,6 +11,7 @@ import {
   setOpaqueText,
 } from "../i18n/index.js";
 import { ModalDialog } from "../ui/modal-dialog.js";
+import { bindPagedPreview, slidePreviewView } from "../ui/paged-preview.js";
 import { readFilePreview } from "./source.js";
 import { createFileTextView } from "./text-view.js";
 import type {
@@ -229,6 +230,35 @@ export function createFilePreview({
     content.setAttribute("aria-busy", "true");
     showDialog();
 
+    // Use the same paged slide reader as the creative library, including mobile Safari.
+    if (/\.pptx$/i.test(filename)) {
+      setMessageHtml(content, slidePreviewView(t, "", false, false));
+      bindPagedPreview(
+        content,
+        (page) => {
+          const query = new URLSearchParams({ path, cwd, page: String(page) });
+          return `/api/files/slide-preview?${query}`;
+        },
+        t,
+        controller.signal,
+        {
+          unavailable: t("files.slidePreviewUnavailable"),
+        },
+      );
+      content.setAttribute("aria-busy", "false");
+      return;
+    }
+    // Large binary products can be downloaded directly without loading their bytes
+    // into the source viewer. The normal authenticated download remains available.
+    if (
+      /\.(?:ppt|odp|docx?|odt|xlsx?|ods|rtf|zip|7z|tar|gz|mp3|wav|ogg|opus|m4a|flac|aac|aiff|mp4|webm|mov|m4v|mkv|avi)$/i.test(
+        filename,
+      )
+    ) {
+      status("creative.assetDownloadOnly");
+      content.setAttribute("aria-busy", "false");
+      return;
+    }
     try {
       const file = await readFilePreview(download.href, filename, controller.signal);
       if (request !== controller || !dialog.open) return;

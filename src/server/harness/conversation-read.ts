@@ -1,3 +1,4 @@
+import { withHarnessOutputReferences } from "./output-references.js";
 import {
   HarnessError,
   type HarnessConversationSnapshot,
@@ -19,7 +20,11 @@ export interface HarnessSnapshotPage {
   beforeSeq?: number;
 }
 
-export function projectHarnessHistory(events: readonly HarnessHistoryEvent[], partial = false): HarnessMessage[] {
+export function projectHarnessHistory(
+  events: readonly HarnessHistoryEvent[],
+  partial = false,
+  lastRun?: Pick<HarnessRun, "assistantMessageId" | "id" | "runtimeId" | "model" | "createdAt"> | null,
+): HarnessMessage[] {
   const messages = new Map<string, HarnessMessage>();
   for (const event of events) {
     if (event.type === "message")
@@ -27,18 +32,26 @@ export function projectHarnessHistory(events: readonly HarnessHistoryEvent[], pa
     else {
       let message = messages.get(event.messageId);
       if (!message && partial) {
+        const latestAssistant = event.messageId === lastRun?.assistantMessageId;
+        // A clipped tool status is not the run's assistant terminal result.
+        const role =
+          latestAssistant ||
+          (event.type === "status" && event.messageRole === "assistant") ||
+          (!event.activity && event.type === "text")
+            ? "assistant"
+            : "tool";
         message = {
           id: event.messageId,
           seq: event.seq,
-          role: event.activity ? "tool" : "assistant",
+          role,
           ...(event.activity ? { activity: event.activity } : {}),
-          runtimeId: event.runtimeId ?? "earlier",
-          model: null,
+          runtimeId: latestAssistant ? lastRun!.runtimeId : (event.runtimeId ?? "earlier"),
+          model: latestAssistant ? lastRun!.model : null,
           text: "",
           attachments: [],
-          runId: event.runId ?? `earlier:${event.messageId}`,
+          runId: latestAssistant ? lastRun!.id : (event.runId ?? `earlier:${event.messageId}`),
           status: "complete",
-          createdAt: 0,
+          createdAt: latestAssistant ? lastRun!.createdAt : 0,
         };
         messages.set(event.messageId, message);
       }
@@ -72,10 +85,12 @@ export async function readHarnessSnapshot(
       conversation = await records.owned(principal, id);
     }
   }
+  const lastId = conversation.activeRunId || conversation.lastRunId;
+  const lastRun = lastId ? decode<HarnessRun>(await options.metadata.read(runKey(lastId))) : null;
   const window = await options.history.window(principal.owner, id, conversation.historyBytes, {
     beforeBytes: page.beforeBytes,
   });
-  let messages = projectHarnessHistory(window.events, window.truncated);
+  let messages = projectHarnessHistory(window.events, window.truncated, lastRun);
   let nextCursor = window.truncated
     ? String(window.startBytes)
     : conversation.source
@@ -101,9 +116,9 @@ export async function readHarnessSnapshot(
       ? `source:${Buffer.from(JSON.stringify({ cursor: source.cursor, beforeSeq: start })).toString("base64url")}`
       : null;
   }
+  if (!page.sourceCursor)
+    messages = withHarnessOutputReferences(messages, conversation.cwd, conversation.id, lastRun);
   const catalog = await options.registry.catalog(principal);
-  const lastId = conversation.activeRunId || conversation.lastRunId;
-  const lastRun = lastId ? decode<HarnessRun>(await options.metadata.read(runKey(lastId))) : null;
   const execution = live.executionFor(id);
   const { permissions, tokenUsage } = conversation;
   return {

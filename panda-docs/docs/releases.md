@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.14` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.15` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,16 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.15
+
+Use Git tag `v0.2.15` and image `hiforceai/panda-force:0.2.15` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Repair ordinary Harness conversations that reference generated deliverables by filename: supported images, documents, slides, audio and video now receive appropriate previews or authenticated original-file downloads.
+- Display owned uploaded images in chat and preserve original filenames on download.
+- Reconcile completed turn status with committed run receipts and clear temporary read-error notices after recovery.
+- Add bounded, paged slide previews and constrain isolated Office conversion concurrency for complex decks.
+- Retains the existing immutable Rocky Linux 9 creative and Harness bases. No application database schema upgrade is required by these fixes.
 
 ## 0.2.14
 

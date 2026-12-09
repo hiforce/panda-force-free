@@ -86,7 +86,7 @@ export class HarnessTurnStream {
         const previous = execution.tools.get(event.id);
         if (previous) {
           await this.records.write(tx, conversation, [
-            { type: "status", seq, messageId: previous.id, status: event.status },
+            { type: "status", seq, messageId: previous.id, status: event.status, messageRole: "tool" },
           ]);
           previous.status = event.status;
           return;

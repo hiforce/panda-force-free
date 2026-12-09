@@ -188,6 +188,7 @@ export type HarnessHistoryEvent = (
       seq: number;
       messageId: string;
       status: HarnessMessage["status"];
+      messageRole?: "assistant" | "tool";
       error?: HarnessErrorCode;
       activity?: HarnessActivity;
     }

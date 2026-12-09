@@ -61,3 +61,11 @@
   .file-preview-readonly{font-size:10px}
   .file-preview-editor .cm-scroller{font-size:12px}
 }
+
+/* The shared paged reader fits inside the existing file dialog on PC and H5. */
+.file-preview-content .creative-slide-reader{display:grid;gap:var(--pf-space-2);padding:var(--pf-space-3);align-content:start}
+.file-preview-content .creative-slide-stage{min-width:0;text-align:center}
+.file-preview-content .creative-slide-stage [data-slide-status]{color:var(--app-text-secondary);margin:var(--pf-space-3) 0}
+.file-preview-content .creative-slide-image:not([hidden]){display:block;max-width:100%;max-height:calc(var(--app-viewport-height,100dvh) - 216px);width:auto;height:auto;margin-inline:auto;object-fit:contain}
+.file-preview-content .creative-slide-pages:not([hidden]){display:flex;align-items:center;justify-content:center;gap:var(--pf-space-2);color:var(--app-text-secondary)}
+.file-preview-content .creative-slide-turn,.file-preview-content [data-slide-retry]{min-width:var(--pf-touch-target);min-height:var(--pf-touch-target)}

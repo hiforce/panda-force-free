@@ -30,3 +30,13 @@ export function attachmentUrlName(value: string | URL | null | undefined) {
     return "Attachment";
   }
 }
+
+/** The two application-owned immutable material routes are not filesystem paths or external URLs. */
+export function ownedMaterialUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return /^\/api\/(?:chat-materials|creation-materials)\/original\?id=[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+    value,
+  )
+    ? value
+    : null;
+}

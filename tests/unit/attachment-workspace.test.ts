@@ -146,6 +146,25 @@ test("discussion of download links does not request a workspace", () => {
   expect(needsAttachmentWorkspace({ text: "How does a download link work?", hasAttachments: true })).toBe(true);
 });
 
+test("ordinary drawing and illustration requests prepare their output workspace in four locales", () => {
+  for (const text of [
+    "你能画一张图片吗？希腊历史介绍",
+    "帮我画图",
+    "作画",
+    "做一张海报，介绍希腊历史",
+    "畫一張圖片",
+    "幫我繪製資訊圖",
+    "Draw a picture of ancient Greece",
+    "Create an infographic",
+    "Design a poster",
+  ]) {
+    expect(needsAttachmentWorkspace({ text }), text).toBe(true);
+  }
+  for (const text of ["不用画图，只解释历史", "不要画图", "Do not draw an image", "Explain the history of Greece"]) {
+    expect(needsAttachmentWorkspace({ text }), text).toBe(false);
+  }
+});
+
 test("native workspace context keeps visible prompts, attachment identity and composer history unchanged", async () => {
   const root = mkdtempSync(join(tmpdir(), "attachment-context-"));
   try {
@@ -177,4 +196,24 @@ test("native workspace context keeps visible prompts, attachment identity and co
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("presentation and media creation requests prepare one shared output directory in all locales", () => {
+  for (const text of [
+    "Generate a presentation",
+    "Create a slide deck",
+    "Produce audio",
+    "Make a video",
+    "请制作幻灯片",
+    "帮我生成一个演示文稿",
+    "生成音频",
+    "制作视频",
+    "請製作幻燈片",
+    "生成簡報",
+    "製作影片",
+    "生成錄音",
+  ])
+    expect(needsAttachmentWorkspace({ text })).toBe(true);
+  for (const text of ["Explain what a slide deck is", "不需要生成视频", "不用制作PPT"])
+    expect(needsAttachmentWorkspace({ text })).toBe(false);
 });

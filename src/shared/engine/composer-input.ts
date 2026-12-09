@@ -8,6 +8,7 @@ interface ComposerInputPart {
   readonly text?: string;
   readonly path?: string;
   readonly url?: string;
+  readonly name?: string;
 }
 
 export function buildComposerInput(text: string, attachments: readonly ComposerAttachment[] = []): NativeInput[] {
@@ -31,14 +32,14 @@ export function attachmentsFromInput(input: readonly ComposerInputPart[] = []): 
   return input.flatMap<ComposerAttachment>((part) => {
     if (part.type === "image" && /^(https:\/\/|\/api\/chat-materials\/original\?)/i.test(part.url || "")) {
       const url = canonicalAttachmentUrl(part.url) || part.url || "";
-      return [{ id: url, url, name: attachmentUrlName(url), kind: "image", status: "ready" }];
+      return [{ id: url, url, name: part.name || attachmentUrlName(url), kind: "image", status: "ready" }];
     }
     if (part.type === "localImage" && part.path)
       return [
         {
           id: part.path,
           path: part.path,
-          name: part.path.split(/[\\/]/).at(-1) || "image",
+          name: part.name || part.path.split(/[\\/]/).at(-1) || "image",
           kind: "image",
           status: "ready",
         },

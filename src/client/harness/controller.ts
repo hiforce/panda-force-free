@@ -187,6 +187,7 @@ export function createHarnessController(options: {
     sync,
     render: (snapshot) => interactions.render(snapshot),
     report: (error) => options.notices.addPersistentError(error, { key: "harness-read" }),
+    recovered: () => options.notices.removePersistentError("harness-read"),
   });
   const boundary: HarnessBrowserBoundary = {
     syncRoute,

@@ -13,6 +13,8 @@ import type { RuntimeServices } from "./runtime-services.js";
 import { respondBadRequest, respondJson, respondReadJson } from "../http/respond.js";
 import type { Route } from "../http/router.js";
 import { streamResponseFile } from "../http/file-stream.js";
+import { WorkspaceSlidePreviews } from "../workspace/slide-preview.js";
+import { respondCreativeInline } from "../creative/assets/inline.js";
 
 function encodeContentDispositionFilename(filename: string) {
   return encodeURIComponent(filename).replace(
@@ -48,6 +50,7 @@ export function workspaceRoutes({
   | "projectWorkspaces"
   | "directoryPolicy"
 >): Route[] {
+  const slidePreviews = new WorkspaceSlidePreviews();
   return [
     {
       path: "/api/composer/history",
@@ -202,6 +205,45 @@ export function workspaceRoutes({
         } catch (error) {
           reportDiagnostic("files.download", error);
           respondJson(res, 404, { error: "File unavailable" });
+        }
+      },
+    },
+    {
+      path: "/api/files/slide-preview",
+      method: "GET",
+      handler: async (ctx) => {
+        const { req, res, url } = ctx;
+        const controller = new AbortController();
+        const disconnect = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        req.once("aborted", disconnect);
+        res.once("close", disconnect);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]);
+        try {
+          const rendered = await slidePreviews.read(
+            url.searchParams.get("path"),
+            {
+              cwd: url.searchParams.get("cwd") || defaultCwd,
+              home: homeDir,
+              allowedRoots: [...fileRoots, attachmentRoot],
+            },
+            Number(url.searchParams.get("page") || 1),
+            signal,
+          );
+          signal.throwIfAborted();
+          res.setHeader("x-panda-slide-count", rendered.pages);
+          respondCreativeInline(ctx, rendered.bytes, "image/png", "slide.png", rendered.digest);
+        } catch (error) {
+          if (!res.destroyed) {
+            const code = errorStatus(error);
+            respondJson(res, [400, 409, 413, 429, 503].includes(code) ? code : 404, {
+              error: "Slide preview unavailable",
+            });
+          }
+        } finally {
+          req.removeListener("aborted", disconnect);
+          res.removeListener("close", disconnect);
         }
       },
     },

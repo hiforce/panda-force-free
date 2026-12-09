@@ -2856,6 +2856,7 @@ export interface MessageParameters {
   "files.onlyTheFirst20000LinesAreShown": {  };
   "files.previewTimedOut": {  };
   "files.readOnly": {  };
+  "files.slidePreviewUnavailable": {  };
   "files.syntaxHighlightingWasDisabledForThisLargeFileToKeep": {  };
   "files.thisFileIsTooLargeToPreview": {  };
   "files.tooLarge": {  };

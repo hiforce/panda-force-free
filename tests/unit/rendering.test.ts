@@ -250,3 +250,23 @@ test("cyclic image metadata leaves other image references available", () => {
     { source: "/workspace/diagram.png", title: "diagram.png" },
   ]);
 });
+
+test("owned managed upload images use the same conversation preview as local and external images", () => {
+  const valid = "/api/chat-materials/original?id=12345678-1234-4123-8123-123456789abc";
+  const html = renderItemImages({
+    type: "userMessage",
+    content: [{ type: "image", url: valid, name: "my-picture.png" }],
+  });
+  const fragment = dom.window.document.createRange().createContextualFragment(html);
+  const image = fragment.querySelector("img")!;
+  expect(image.getAttribute("src")).toBe(valid);
+  expect(image.getAttribute("alt")).toBe("my-picture.png");
+  expect(fragment.querySelector("button")!.getAttribute("data-image-src")).toBe(valid);
+  expect(fragment.querySelector("button")!.hasAttribute("data-image-path")).toBe(false);
+  for (const url of [
+    "/api/chat-materials/original?id=not-a-uuid",
+    valid + "&extra=value",
+    "/api/chat-materials/original?other=secret",
+  ])
+    expect(renderItemImages({ content: [{ type: "image", url }] })).toBe("");
+});
