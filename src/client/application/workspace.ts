@@ -6,7 +6,7 @@ import {
   setOpaqueAttribute,
   setOpaqueText,
 } from "../i18n/index.js";
-import { errorMessage } from "../../shared/errors.js";
+import { errorMessage, errorStatus } from "../../shared/errors.js";
 import { findElements } from "../core/dom.js";
 import { readWorkspaceContext, readWorkspaceFolders } from "../workspace/local-api.js";
 import { httpErrorText } from "../i18n/errors.js";
@@ -185,8 +185,21 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
       if (!workspaceContextRequestGate.isCurrent(requestId) || state.projectless) return;
       mutations.set("workspaceContext", context);
       if (!state.active) timelinePort.showEmpty();
-    } catch {
+    } catch (error) {
       if (workspaceContextRequestGate.isCurrent(requestId) && !state.projectless) {
+        const fallback = state.config.defaultCwd || state.config.home;
+        // A deleted/restored browser folder is no longer a usable new-session destination.
+        // Do not relocate an existing conversation, an explicit managed project, or a transient network failure.
+        if (
+          !state.active &&
+          !state.newSessionProjectId &&
+          fallback &&
+          path !== fallback &&
+          [400, 404].includes(errorStatus(error))
+        ) {
+          resetNewSessionWorkspace();
+          return;
+        }
         mutations.set("workspaceContext", {
           cwd: path,
           project: path.split("/").filter(Boolean).at(-1) || path,
@@ -302,6 +315,10 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
     if (!$("#summaryPanel").hidden) viewUpdates.request("details");
     if (state.connected && refreshProfiles) modelsPort.loadPermissionProfiles();
   }
+  function resetNewSessionWorkspace() {
+    if (state.config.projectless) setProjectless(false);
+    else setWorkspace(state.config.defaultCwd || state.config.home || ".", false);
+  }
   async function applyWorkingFolder(path: string, canAdopt = () => true) {
     const context = await readWorkspaceContext(path).catch((error) => {
       throw new Error(httpErrorText(error, t, "workbench.projectUnavailable"), { cause: error });
@@ -349,6 +366,7 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
   }
   return {
     applySelectedProjectWorkspace,
+    resetNewSessionWorkspace,
     bind: folderPicker.bind,
     openFolderPicker: folderPicker.openFolderPicker,
     async selectWorkbenchProject(path) {

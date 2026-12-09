@@ -26,7 +26,8 @@ type NavigationOptions = FeatureOptions<
   | "history"
   | "repositories"
   | "queue"
-  | "notices",
+  | "notices"
+  | "workspace",
   "navigation"
 >;
 type Session = DataView<SessionSummary>;
@@ -281,6 +282,7 @@ export function assembleNavigation(options: NavigationOptions): NavigationPort {
     viewUpdates,
     sessions,
     projectsPort,
+    workspacePort,
     composerPort,
     goalsPort,
     synchronizationPort,
@@ -292,6 +294,7 @@ export function assembleNavigation(options: NavigationOptions): NavigationPort {
   function defaultNewSessionProject() {
     const route = parseWorkbenchRoute();
     if (route.page === "project") return route.id || null;
+    if (route.page === "tasks") return null;
     return state.active
       ? projectsPort.businessProjects.projectForSession(state.active.id)?.id || null
       : state.newSessionProjectId || null;
@@ -301,6 +304,7 @@ export function assembleNavigation(options: NavigationOptions): NavigationPort {
     projectId = defaultNewSessionProject(),
     keepRoute = false,
   } = {}) => {
+    const fromSessionList = parseWorkbenchRoute().page === "tasks";
     parkMessageComposer();
     if (saveCurrentDraft) composerPort.saveComposerDraft();
     mutations.set("newSessionProjectId", projectId);
@@ -310,6 +314,8 @@ export function assembleNavigation(options: NavigationOptions): NavigationPort {
     synchronizationPort.resetActiveThreadSync();
     rememberActiveThread(null);
     sessions.replaceActive(null);
+    // A global session-list creation is a fresh destination, not a clone of the last conversation.
+    if (fromSessionList && !projectId) workspacePort.resetNewSessionWorkspace();
     if (!keepRoute) viewUpdates.request("newTask");
     viewUpdates.request("workspaceContext");
     mutations.set("composerMentions", []);

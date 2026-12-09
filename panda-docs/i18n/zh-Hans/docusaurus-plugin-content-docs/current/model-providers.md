@@ -7,7 +7,7 @@ PandaForce 0.2.3 通过不同 Harness Runtime 支持 Codex 和 Grok Build；[容
 
 ## 独立模型连接器
 
-0.2.18 支持管理员在 **工具 → 连接器** 登记并验证独立模型服务，创建兼容的 Codex Responses 或 Qwen Chat Completions 运行实例时选择该连接器。通过 `PANDA_FORCE_MODEL_CONNECTOR_URLS` 配置安装管理员允许的服务地址，API 密钥保存在连接器凭证库，不写入项目代码。已有账户型运行实例配置仍然可用，模型推理及输入能力取决于实际服务和 CLI。
+0.2.19 支持管理员在 **工具 → 连接器** 登记并验证独立模型服务，创建兼容的 Codex Responses 或 Qwen Chat Completions 运行实例时选择该连接器。通过 `PANDA_FORCE_MODEL_CONNECTOR_URLS` 配置安装管理员允许的服务地址，API 密钥保存在连接器凭证库，不写入项目代码。已有账户型运行实例配置仍然可用，模型推理及输入能力取决于实际服务和 CLI。
 
 
 ## 配置目录
@@ -81,7 +81,7 @@ spec:
     fsGroup: 1000
   containers:
     - name: panda-force
-      image: hiforceai/panda-force:0.2.18
+      image: hiforceai/panda-force:0.2.19
       env:
         - name: CODEX_HOME
           value: /home/codex/.codex

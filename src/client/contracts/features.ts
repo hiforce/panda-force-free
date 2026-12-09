@@ -626,6 +626,7 @@ export interface SynchronizationPort {
 
 export interface WorkspacePort {
   applySelectedProjectWorkspace: () => void;
+  resetNewSessionWorkspace: () => void;
   bind: () => void;
   openFolderPicker: () => void;
   selectWorkbenchProject: (path: string) => Promise<void>;

@@ -3971,6 +3971,7 @@
   "tests/browser/search-configuration.e2e.mjs",
   "tests/browser/search-progress.e2e.mjs",
   "tests/browser/search-project-policy.e2e.mjs",
+  "tests/browser/session-default-workspace.e2e.mjs",
   "tests/browser/session-dialogs.e2e.mjs",
   "tests/browser/session-discovery.e2e.mjs",
   "tests/browser/session-inspector-default.e2e.mjs",

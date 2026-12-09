@@ -218,6 +218,7 @@
     "browser/shared-modal-dialog.e2e.mjs",
     "browser/session-page-recovery.e2e.mjs",
     "browser/session-model-receipts.e2e.mjs",
+    "browser/session-default-workspace.e2e.mjs",
     "browser/settings-shell-runtime.e2e.mjs",
     "browser/bot-bulk-delete.e2e.mjs",
     "browser/bot-bulk-retry.e2e.mjs",

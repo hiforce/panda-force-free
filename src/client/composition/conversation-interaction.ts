@@ -185,6 +185,7 @@ export function composeConversationInteraction({
       $: environment.$,
       t: environment.t,
       projectsPort: projects,
+      workspacePort: workspace,
       composerPort: composer,
       goalsPort: goals,
       synchronizationPort: synchronization,

@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.18` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.19` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,14 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.19
+
+Use Git tag `v0.2.19` and image `hiforceai/panda-force:0.2.19` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- New sessions from the global Sessions list start unassigned in the configured default working directory or configured projectless mode, rather than inheriting the previous conversation.
+- Recover a new unassigned draft when its stored directory is no longer valid. Existing conversations and explicit managed-project destinations are not relocated, and transient failures do not trigger fallback.
+- Preserve the shared native and Harness session workspace selection, existing database schema, credentials, and pinned Rocky Linux 9 bases.
 
 ## 0.2.18
 
