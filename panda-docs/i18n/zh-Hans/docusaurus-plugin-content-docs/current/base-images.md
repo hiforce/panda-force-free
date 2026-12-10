@@ -10,8 +10,8 @@ PandaForce 0.2.3 源码将可复用工具环境与应用代码分开。基础镜
 
 | 层                            | 内容                                                                            | 目的及获取方式                                                                                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 默认 Rocky 创作构建基础镜像   | Rocky Linux 9、五种 Harness CLI、原生编译工具、锁定的应用开发依赖和下表创作工具 | 已公开的 `hiforceai/panda-force-build-base:rocky9-creative-conda-26.9.4-20261210`，源码 Dockerfile 与 Compose 构建叠加文件按不可变摘要选择。           |
-| 默认 Rocky 创作运行基础镜像   | Rocky Linux 9、五种 Harness CLI、应用生产依赖和相同创作工具                     | 已公开的 `hiforceai/panda-force-runtime-base:rocky9-creative-conda-26.9.4-20261210`，使用自己的配套不可变摘要；任务直接使用预装工具。                  |
+| 默认 Rocky 创作构建基础镜像   | Rocky Linux 9、五种 Harness CLI、原生编译工具、锁定的应用开发依赖和下表创作工具 | 已公开的 `hiforceai/panda-force-build-base:rocky9-20261210`，源码 Dockerfile 与 Compose 构建叠加文件按不可变摘要选择。           |
+| 默认 Rocky 创作运行基础镜像   | Rocky Linux 9、五种 Harness CLI、应用生产依赖和相同创作工具                     | 已公开的 `hiforceai/panda-force-runtime-base:rocky9-20261210`，使用自己的配套不可变摘要；任务直接使用预装工具。                  |
 | 应用镜像                      | 选定运行环境、应用源码、编译后的前端、CLI 和启动命令                            | 可直接运行的 `hiforceai/panda-force:0.2.20`，普通用户安装时拉取此镜像。                                                                                 |
 | 旧版 Debian 构建/运行基础镜像 | 原有锁定应用依赖、Harness 引擎、FFmpeg 与 Noto CJK 字体                         | `engines-20261120-b3302dd60ade` 配套镜像保留，供明确选用的兼容旧环境或已审核的 Debian Harness seed 使用；它不是 0.2.3 默认环境，也不包含完整创作工具。 |
 
@@ -22,6 +22,58 @@ PandaForce 0.2.3 源码将可复用工具环境与应用代码分开。基础镜
 稳定版 0.2.20 应用镜像和默认配套的两种 Rocky 创作基础镜像均已公开，平台为 **Linux amd64**。使用配套的 `v0.2.20` 源码和安装文件。Dockerfile、Compose 与 `scripts/build/base-images.json` 固定实际公开的构建/运行摘要，两种用途分别引用各自镜像；安装清单与审核过的创作输入一致。[Codex 与 Grok 容器配置](harness-runtimes.md)说明账户服务和登录。
 
 容器用户空间独立于宿主机发行版。Rocky 宿主机可以运行两种配套环境；需要 Rocky 用户空间和完整创作工具时选择 Rocky 配方。当前配方面向 **Linux amd64**。
+
+## 在自建 CI 中使用公开基础镜像
+
+普通 Docker 安装仅需要完整的应用镜像。基础镜像是可复用依赖层，不是独立运行的 PandaForce Web 服务。两者均为 Rocky Linux 9 / Linux amd64：构建镜像包含编译工具和开发依赖，运行镜像包含成品所需的生产工具和库。
+
+### 1. 选择配套基础镜像
+
+以下短标签和固定摘要所指的镜像完全相同：
+
+```bash
+export BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
+export RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+
+# 可选：提前拉取，正常构建也会自动拉取。
+docker pull "$BUILD_BASE"
+docker pull "$RUNTIME_BASE"
+```
+
+原长标签继续有效。Dockerfile 和 Compose 默认使用不可变摘要；两份基础镜像应与所选源码的 `scripts/build/base-images.json` 版本配套。
+
+### 2. 构建完整应用镜像
+
+以公开源码仓库根目录为构建上下文。专用 [`Dockerfile.ci`](https://github.com/hiforce/panda-force-free/blob/main/Dockerfile.ci) 采用通用多阶段构建指令和应用源静态资源模式，不要求 BuildKit 专用 COPY、密钥挂载语法，复用同一套锁定依赖及应用打包校验。从包含该配方的公开 `main` 或 `develop` 获取源码：
+
+```bash
+git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
+cd panda-force-free
+
+# 默认使用固定摘要，也可显式指定匹配的短标签：
+docker build --platform linux/amd64 -f Dockerfile.ci \
+  --build-arg BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210 \
+  --build-arg RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210 \
+  --build-arg VERIFICATION_PROFILE=none \
+  -t panda-force:local .
+
+PANDA_FORCE_IMAGE=panda-force:local docker compose up -d --no-build
+```
+
+CI 可以将生成的**应用镜像**发布到用户自己的仓库，源码验证与打包分开执行。通过 CI 独立管理仓库认证，不将仓库或对象存储密钥放入 Dockerfile、构建上下文、构建参数或镜像。如果管理员主动启用 CDN，使用标准公开 `Dockerfile` 和独立的 BuildKit 密钥机制，而不是 `Dockerfile.ci`。
+
+### 3. 私有镜像仓库覆盖、Compose 源码构建与离线准备
+
+通用 [Compose 源码构建配置](https://github.com/hiforce/panda-force-free/blob/main/docker-compose.build.yml)也支持管理员覆盖：
+
+```bash
+export PANDA_FORCE_BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
+export PANDA_FORCE_RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+export PANDA_FORCE_IMAGE=panda-force:local
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build panda-force
+```
+
+如需私有镜像仓库，将两份基础镜像替换成已验证的同内容镜像引用，仓库凭据由 CI 独立管理。隔离构建主机可提前通过 Docker save/load 传输两份镜像并显式选择导入的本地标签；还需准备构建器、前端等必要输入。Docker 镜像加载并不会自动填充 Kubernetes containerd 镜像存储。两种角色不可混用，替换应用镜像时保留既有 Compose 状态卷。
 
 ## Conda 环境
 

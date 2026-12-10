@@ -28,6 +28,12 @@
       "mode": "100644"
     },
     {
+      "path": "Dockerfile.ci",
+      "bytes": 6352,
+      "sha256": "438a80b489853c9fd6490234eaa89adb43b79b9cf429a798d14ea91dda541052",
+      "mode": "100644"
+    },
+    {
       "path": "LICENSE",
       "bytes": 1092,
       "sha256": "72ec776a84fecd32b039f22b76bd600e695f2909b20766b78333657237b171e3",
@@ -149,14 +155,26 @@
     },
     {
       "path": "README-zh.md",
-      "bytes": 26972,
-      "sha256": "d5c1db4cff7f2d93ced96f3ab3931100a7621eaa4fd765f9c8ff782511c7ed6c",
+      "bytes": 24641,
+      "sha256": "49760442bedc2864ea009d5e569e1e4b10c1fd2dd498d96b2f179b95b92f96d8",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 27109,
-      "sha256": "546fb23af55eb921ced92a2f8fca7ef5d8949c2d9d21ff1540f887d4f163caad",
+      "bytes": 24940,
+      "sha256": "814eabfc0f496a1bb81ef35e2460469b3031e4c727315774bfd59a78eb065f6a",
+      "mode": "100644"
+    },
+    {
+      "path": "RELEASE_NOTES-zh.md",
+      "bytes": 4067,
+      "sha256": "d302397d777f39402f98c2d4e474b91ba69619fcf61b383227aa9b2f954e8d2e",
+      "mode": "100644"
+    },
+    {
+      "path": "RELEASE_NOTES.md",
+      "bytes": 3635,
+      "sha256": "004832852c1c8962e1b94c32982b0609b5cdb9516e33db0b37c499be65c31dc0",
       "mode": "100644"
     },
     {
@@ -455,8 +473,8 @@
     },
     {
       "path": "panda-docs/docs/base-images.md",
-      "bytes": 17435,
-      "sha256": "6dedccddbd3a95aa371500c2baa983b1fd6185dfe8ac63c92f0c913100330edd",
+      "bytes": 20946,
+      "sha256": "287a3b0255e87d6657002dcc536c826736197e1c08009895d907ff4cc2ef422c",
       "mode": "100644"
     },
     {
@@ -611,8 +629,8 @@
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md",
-      "bytes": 15022,
-      "sha256": "27a8528aac6cacfacac6576236350fef87ed4a2eab71d634976046953928f33b",
+      "bytes": 18122,
+      "sha256": "3db9e5e942db1beca81399b21fd0c1538a95cf14f243f824ba7209b61633e51f",
       "mode": "100644"
     },
     {
@@ -1966,6 +1984,12 @@
       "mode": "100644"
     },
     {
+      "path": "release/community/Dockerfile.ci",
+      "bytes": 6352,
+      "sha256": "438a80b489853c9fd6490234eaa89adb43b79b9cf429a798d14ea91dda541052",
+      "mode": "100644"
+    },
+    {
       "path": "release/community/LICENSE",
       "bytes": 1092,
       "sha256": "72ec776a84fecd32b039f22b76bd600e695f2909b20766b78333657237b171e3",
@@ -1973,14 +1997,26 @@
     },
     {
       "path": "release/community/README-zh.md",
-      "bytes": 26972,
-      "sha256": "d5c1db4cff7f2d93ced96f3ab3931100a7621eaa4fd765f9c8ff782511c7ed6c",
+      "bytes": 24641,
+      "sha256": "49760442bedc2864ea009d5e569e1e4b10c1fd2dd498d96b2f179b95b92f96d8",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
-      "bytes": 27109,
-      "sha256": "546fb23af55eb921ced92a2f8fca7ef5d8949c2d9d21ff1540f887d4f163caad",
+      "bytes": 24940,
+      "sha256": "814eabfc0f496a1bb81ef35e2460469b3031e4c727315774bfd59a78eb065f6a",
+      "mode": "100644"
+    },
+    {
+      "path": "release/community/RELEASE_NOTES-zh.md",
+      "bytes": 4067,
+      "sha256": "d302397d777f39402f98c2d4e474b91ba69619fcf61b383227aa9b2f954e8d2e",
+      "mode": "100644"
+    },
+    {
+      "path": "release/community/RELEASE_NOTES.md",
+      "bytes": 3635,
+      "sha256": "004832852c1c8962e1b94c32982b0609b5cdb9516e33db0b37c499be65c31dc0",
       "mode": "100644"
     },
     {
@@ -2015,8 +2051,8 @@
     },
     {
       "path": "release/community/public-files.json",
-      "bytes": 226339,
-      "sha256": "f284b7e6781281ab096637828dc8081b0d15f2be1f72e79625d2536ed2878f49",
+      "bytes": 226562,
+      "sha256": "f36bcfa82da71254bd73181367904de1517b20d3e1b01edaafdcdd0a1c7cb2be",
       "mode": "100644"
     },
     {
@@ -2131,6 +2167,12 @@
       "path": "scripts/build/cdn-image.ts",
       "bytes": 2647,
       "sha256": "5cedf695bdb8fa68e77725a2128dfdc17597f28badbea2a03c22e4d30435c1ab",
+      "mode": "100644"
+    },
+    {
+      "path": "scripts/build/ci-dockerfile.mjs",
+      "bytes": 2710,
+      "sha256": "8768a78be76ce9bc30f4a5b499c84486c024fd8f2aef27766c71a1b2d92001a3",
       "mode": "100644"
     },
     {
@@ -2477,8 +2519,8 @@
     },
     {
       "path": "scripts/release/check-installation.mjs",
-      "bytes": 12149,
-      "sha256": "5d0a03026fe4fce75ef856f567ed0bef3f26493d673614af89b28cba316f3647",
+      "bytes": 12818,
+      "sha256": "b05ebfc7e56d0d4be692813ae5a902dc28c3eb072773866370e6be6b938d2b84",
       "mode": "100644"
     },
     {
@@ -2489,8 +2531,8 @@
     },
     {
       "path": "scripts/release/export-free.mjs",
-      "bytes": 6833,
-      "sha256": "6662e841ad02018f6eb95f7e5cb808cb0463b14e3ed4fb148dcb1a49babd8512",
+      "bytes": 6899,
+      "sha256": "3baf0160a3109de0cefe0846b198d6f0e12039abf7d46eea0551406292f2b140",
       "mode": "100644"
     },
     {
@@ -29218,5 +29260,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "8f32c51f8a98fc92a333413aa3fb76c3b2f45615c84ea11598dbeab036725aca"
+  "contentSha256": "058506dc718fbd482382b469334de76d94aba4b768746bb21b1840cabbecb90c"
 }

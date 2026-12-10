@@ -4,9 +4,12 @@ import { git, sha256, assertReleasePath, inspectText, verifySnapshot } from "./s
 export const COMMUNITY_TEMPLATE_FILES = [
   "README.md",
   "README-zh.md",
+  "RELEASE_NOTES.md",
+  "RELEASE_NOTES-zh.md",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "Dockerfile",
+  "Dockerfile.ci",
   "docker-compose.yml",
   "docker-compose.build.yml",
   "docker-compose.documents.registry.yml",

@@ -10,8 +10,8 @@ PandaForce 0.2.3 source separates the reusable toolchain from application code. 
 
 | Layer                               | Contents                                                                                                                         | Purpose and availability                                                                                                                                                                                           |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Default Rocky creative build base   | Rocky Linux 9, five Harness CLIs, native compilers, locked application development dependencies and the creative inventory below | Public `hiforceai/panda-force-build-base:rocky9-creative-conda-26.9.4-20261210`, selected by immutable digest in the source Dockerfile and Compose build overlay.                                                  |
-| Default Rocky creative runtime base | Rocky Linux 9, five Harness CLIs, application production dependencies and the same creative inventory                            | Public `hiforceai/panda-force-runtime-base:rocky9-creative-conda-26.9.4-20261210`, paired by its own immutable digest. Runs tasks with expensive tools already installed.                                          |
+| Default Rocky creative build base   | Rocky Linux 9, five Harness CLIs, native compilers, locked application development dependencies and the creative inventory below | Public `hiforceai/panda-force-build-base:rocky9-20261210`, selected by immutable digest in the source Dockerfile and Compose build overlay.                                                  |
+| Default Rocky creative runtime base | Rocky Linux 9, five Harness CLIs, application production dependencies and the same creative inventory                            | Public `hiforceai/panda-force-runtime-base:rocky9-20261210`, paired by its own immutable digest. Runs tasks with expensive tools already installed.                                          |
 | Application image                   | Selected runtime, application source, compiled browser assets, CLI and startup command                                           | Runnable `hiforceai/panda-force:0.2.20`; the normal installation pulls this image.                                                                                                                                  |
 | Legacy Debian build/runtime bases   | The earlier locked application dependencies, Harness engines, FFmpeg and Noto CJK fonts                                          | The `engines-20261120-b3302dd60ade` pair remains available for explicitly selected compatible legacy builds and as the reviewed Debian Harness seed. It is not the 0.2.3 default or the complete creative toolset. |
 
@@ -22,6 +22,58 @@ Both public bases include the pinned Claude Code setup script and dependency loc
 The stable 0.2.20 application image and both default Rocky creative bases are public for **Linux amd64**. Use the matching `v0.2.20` source and installation files. The Dockerfile, Compose overlay and `scripts/build/base-images.json` pin the actual published build/runtime digests; the two roles use distinct image references. Their installed inventories match the reviewed creative inputs. [Codex and Grok container setup](harness-runtimes.md) covers account services and login.
 
 The container userspace is independent of the host distribution. A Rocky host can run either pair; choose the Rocky pair when you want that userspace and the complete creative toolset. The current recipe targets **Linux amd64**.
+
+## Use the published base pair in your own CI
+
+Only the complete application image is needed for ordinary installation. A base image is a reusable dependency layer, not a standalone PandaForce web service. Both roles use Rocky Linux 9 and Linux amd64. The build base contains compilers and development dependencies; the runtime base contains the production tools and libraries used by the final application.
+
+### 1. Select the matched base images
+
+The short names are published aliases of the exact digest-pinned pair:
+
+```bash
+export BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
+export RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+
+# Optional prefetch (a normal build pulls them automatically).
+docker pull "$BUILD_BASE"
+docker pull "$RUNTIME_BASE"
+```
+
+The older long tags remain valid; the Dockerfiles and Compose default selectors use immutable digests. Match both bases to the checked-out source's `scripts/build/base-images.json`.
+
+### 2. Build the complete application image
+
+Use the public source repository's root as the build context. The dedicated [`Dockerfile.ci`](https://github.com/hiforce/panda-force-free/blob/main/Dockerfile.ci) is a portable multi-stage recipe for source builds with application-origin static assets. It avoids BuildKit-only COPY and secret-mount instructions and shares the normal locked dependency and application packaging checks. Use the latest public `main` or `develop` checkout containing this recipe.
+
+```bash
+git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
+cd panda-force-free
+
+# Default digest-pinned pair, or explicitly supply the matching aliases:
+docker build --platform linux/amd64 -f Dockerfile.ci \
+  --build-arg BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210 \
+  --build-arg RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210 \
+  --build-arg VERIFICATION_PROFILE=none \
+  -t panda-force:local .
+
+PANDA_FORCE_IMAGE=panda-force:local docker compose up -d --no-build
+```
+
+CI may publish the resulting **application image** to the operator's own registry. Execute the selected source checks separately from packaging; use normal CI-managed registry authentication. Never put registry or object-storage credentials into the Dockerfile, build context, arguments or image. For an explicitly enabled CDN, use the standard public `Dockerfile` and its separately managed BuildKit secret mechanism, not `Dockerfile.ci`.
+
+### 3. Private mirrors, Compose builds and offline preparation
+
+The general [Compose source-build overlay](https://github.com/hiforce/panda-force-free/blob/main/docker-compose.build.yml) supports the equivalent administrator overrides:
+
+```bash
+export PANDA_FORCE_BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
+export PANDA_FORCE_RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+export PANDA_FORCE_IMAGE=panda-force:local
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build panda-force
+```
+
+Replace the two referenced images with verified equivalents in your private registry if required; use independent CI-managed registry credentials. For an isolated build host, preload both approved images (for example, Docker save/load) and select the locally imported references explicitly. Additional builder/frontend inputs must also be available; loading images into Docker alone does not populate a Kubernetes containerd image store. Keep the two roles separate, and preserve the existing Compose state volumes when replacing an application image.
 
 ## Conda environments
 

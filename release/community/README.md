@@ -29,27 +29,7 @@ _Simulated conversation captured in the real interface. The project, messages, a
 
 You can also [create illustrations, slides, web pages, and documents with skills](#create-something-fun) and [hand repeatable tasks off to Bots through the API](#meet-your-bot).
 
-> **PandaForce 0.2.20** adds a verified Miniforge3/Conda layer to the default Rocky Linux 9 base pair, renews active Harness turn deadlines on native activity, and centralizes reviewed runtime provider registration. [Conda environments](./panda-docs/docs/base-images.md#conda-environments) · [Install](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0220)
-
-> **PandaForce 0.2.19** fixes the working directory for new sessions from the global Sessions list and recovers stale draft directories without changing existing conversations or managed projects. [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0219)
-
-> **PandaForce 0.2.18** adds native, in-turn Qwen Code steering with the shared Harness interface and safer delivery receipts. [Qwen steering guide](./panda-docs/docs/harness-runtimes.md#qwen-mid-turn-steering) · [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0218)
-
-> **PandaForce 0.2.17** restores measured session usage for local Qwen Code models and adds a [local-model usage FAQ](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq). [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0217)
-
-> **PandaForce 0.2.16** enables supported local Qwen Code runtimes for creation, adds per-instance capability settings, and fixes creation delivery retries. [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0216)
-
-> **PandaForce 0.2.14** redesigns [Harness Runtime management](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes), adds independent model and Git connectors, and improves desktop/mobile instance settings. [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0214)
-
-> **PandaForce 0.2.13** added Qwen Code CLI 0.29.6 with native ACP, visible reasoning, image input and shared permission settings. [Release notes](./panda-docs/docs/releases.md#0213)
-
-> **PandaForce 0.2.12** includes [MiniMax Code CLI 0.8.2](./panda-docs/docs/harness-runtimes.md#minimax-code) and fixes M4 reasoning in conversations. [Release notes](./panda-docs/docs/releases.md#0212)
-
-> **PandaForce 0.2.11** includes Panda CLI 1.7.2, with scoped commands for projects, documents, skills, creations, assistants, sessions and publishing. [Install the release image →](#install-0220) · [Release notes →](./panda-docs/docs/releases.md#0211) · [CLI guide →](./panda-docs/docs/panda-cli.md)
->
-> New creations default to documents. On mobile, the media executor uses its own icon, and sending is disabled until a required executor is available.
-
-> **PandaForce 0.2.7** lets you send a follow-up while Codex is still working and resume eligible project chats on your shared Codex connection. Older Codex CLI conversations still open in the browser and each send shows once. This version includes geographic filters and grouping in the project memory atlas, memory recall before web lookup, configurable creation executors, and browsable storage connections. [Install the release image →](#install-0220) · [Release notes →](./panda-docs/docs/releases.md#027) · [Harness setup →](./panda-docs/docs/harness-runtimes.md)
+[Release notes](./RELEASE_NOTES.md)
 
 ## Project memory
 
@@ -260,6 +240,19 @@ The image includes `qwen`. [Configure the provider and enable the Compose overla
 The image already includes the ZCode CLI. Use the optional Compose configuration to mount your provider JSON, then add a runtime in **Settings → Harness Runtimes**. Default installations can skip this setup. [Configuration steps →](./panda-docs/docs/harness-runtimes.md#zcode)
 
 State, Codex login, Grok account and workspace files persist in separate Docker volumes. Keep the same Compose project/volume names when upgrading and check `.env` for an old `PANDA_FORCE_IMAGE` override. `docker compose down` preserves named volumes. The default port binds to localhost; configure your own HTTPS entry for remote access. [Storage and backups →](./panda-docs/docs/storage.md)
+
+### Base images for self-hosted CI
+
+**Ordinary Docker installation:** pull the complete application image as shown above. You do not need to run the two base images separately.
+
+For developers building from source or a self-hosted CI pipeline, the matched Rocky Linux 9 / Linux amd64 pair is:
+
+- **Build Base:** `hiforceai/panda-force-build-base:rocky9-20261210` — compiles the application using the pinned development dependencies and toolchain.
+- **Runtime Base:** `hiforceai/panda-force-runtime-base:rocky9-20261210` — supplies the production dependencies, Harness CLIs, creative tools and Conda to the final application image.
+
+The dedicated public [`Dockerfile.ci`](./Dockerfile.ci) uses the reviewed immutable base digests by default.
+
+[Base image and CI configuration guide →](./panda-docs/docs/base-images.md#use-the-published-base-pair-in-your-own-ci) explains optional base overrides, private registries and offline preparation. CI credentials are managed separately; the CI recipe contains no private registry configuration or object-storage keys.
 
 ## Panda CLI
 

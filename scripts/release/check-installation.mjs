@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAllDocuments, parse } from "yaml";
 import { inputDigest } from "../build/creative-tools.mjs";
+import { checkCiDockerfiles } from "../build/ci-dockerfile.mjs";
 
 /** Keep released installation selectors coherent before users pull or build them. */
 export function checkInstallation(root = process.cwd()) {
@@ -43,7 +44,8 @@ export function checkInstallation(root = process.cwd()) {
     require(new RegExp(`^hiforceai/panda-force-${kind}-base@sha256:[a-f0-9]{64}$`).test(
       bases[kind + "Base"],
     ), "Public base must use an immutable digest");
-  for (const path of ["Dockerfile", "release/community/Dockerfile"]) {
+  checkCiDockerfiles(root);
+  for (const path of ["Dockerfile", "release/community/Dockerfile", "Dockerfile.ci", "release/community/Dockerfile.ci"]) {
     for (const [argument, key] of [
       ["BUILD_BASE", "buildBase"],
       ["RUNTIME_BASE", "runtimeBase"],
@@ -165,6 +167,12 @@ export function checkInstallation(root = process.cwd()) {
       text(path).includes("Grok Build"), `${path}: incomplete release instructions`);
   for (const name of ["README.md", "README-zh.md"])
     require(text(name) === text("release/community/" + name), `${name}: public template differs`);
+  for (const [readme, notes] of [["README.md", "RELEASE_NOTES.md"], ["README-zh.md", "RELEASE_NOTES-zh.md"]]) {
+    require(text(readme).includes(`./${notes}`), `${readme}: link to the release notes`);
+    require(!/^> \*\*PandaForce \d+\.\d+\.\d+\*\*/m.test(text(readme)), `${readme}: move release history to ${notes}`);
+    require(text(notes) === text("release/community/" + notes), `${notes}: public template differs`);
+    require(text(notes).includes(`## v${version}\n`), `${notes}: missing the current release`);
+  }
   for (const path of ["README.md", "README-zh.md", "release/community/README.md", "release/community/README-zh.md"])
     require(!/panda-force:local|docker-compose\.build\.yml|VERIFICATION_PROFILE/.test(
       text(path),
@@ -189,7 +197,7 @@ export function checkInstallation(root = process.cwd()) {
     installationVersion,
     image,
     profile: bases.defaultProfile,
-    matchedBaseSelectors: 4,
+    matchedBaseSelectors: 6,
     grokHelpers: 2,
     zcodeProviderMount: true,
     qwenProviderMounts: true,
