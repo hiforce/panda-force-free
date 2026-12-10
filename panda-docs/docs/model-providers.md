@@ -2,13 +2,11 @@
 title: Model providers
 ---
 
-PandaForce 0.2.3 supports Codex and Grok Build through separate Harness Runtimes. [Container setup](harness-runtimes.md) explains runtime selection and Grok login/renewal. This page covers the Codex-compatible provider configuration; configure that CLI before choosing its model in the browser. Website sign-in and model-provider authentication are separate. This guide covers Zhipu GLM, Ollama and DeepSeek. Run `codex --version` in the execution environment to check its CLI version.
-
+PandaForce **0.2.20** supports multiple Harness Runtimes (see [Harness Runtimes](harness-runtimes.md) for Grok Build, ZCode, MiniMax Code, Qwen Code, Claude Code and Antigravity). This page covers custom OpenAI Responses-compatible providers for **Codex CLI**—including Zhipu GLM, Ollama and DeepSeek. Configure the Codex CLI first, then choose the model in PandaForce. Application login and provider keys remain separate. Run `codex --version` in the execution environment to confirm the CLI version.
 
 ## Independent runtime model connectors
 
 In 0.2.20, administrators can register a verified provider under **Tools → Connectors**, then select it when creating a compatible named Codex Responses or Qwen Chat Completions runtime. Approved base URLs are set through `PANDA_FORCE_MODEL_CONNECTOR_URLS`; keep API credentials in the connector store, not in repository files. Existing account-backed runtime profiles continue to work. Model reasoning and input capabilities depend on the selected provider and CLI.
-
 
 ## Configuration directory
 

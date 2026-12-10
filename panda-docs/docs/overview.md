@@ -5,16 +5,16 @@ slug: /
 
 import useBaseUrl from '@docusaurus/useBaseUrl';
 
-PandaForce is a browser workspace for natural-language work: organize projects, run conversations, review requests and inspect results.
+PandaForce is a self-hosted AI workspace for creative production, multi-engine coding conversations, reusable skills, knowledge workflows and durable Bot automation.
 
-PandaForce 0.2.3 supports multiple Harness Runtimes, including Codex and Grok Build. Choose a runtime, then its model and reasoning level. Switch an existing conversation after the current turn finishes; its history and workspace files remain available while selected context is handed over. Application sign-in and model-provider sign-in are separate. See [Harness setup](harness-runtimes.md).
+PandaForce **0.2.20** bundles five Harness Runtimes (**Codex CLI**, **Grok Build**, **ZCode**, **MiniMax Code** and **Qwen Code**) plus **Miniforge3 / Conda** and optional host/container support for **Claude Code** and **Antigravity**. Switch engines between turns while keeping workspace files and selected context intact. See the [Harness Runtimes guide](harness-runtimes.md).
 
-Browse the [feature catalog](features.md) for the 0.2.3 release, optional services and current limits.
+- Start with <a href={useBaseUrl('/installation/')}>Installation</a> to run `hiforceai/panda-force:0.2.20`, then explore the [Workspace guide](./workspace.md).
+- Browse the [Feature catalog](features.md) for capabilities, optional services and boundaries.
+- For custom builds and source contributions, see the [Development guide](building.md).
 
-Start with <a href={useBaseUrl('/installation/')}>installation</a>, then learn the [workspace](./workspace.md). The standard installation uses the published Docker image; source development is covered separately in the [development guide](building.md).
-
-This free edition uses the MIT license. Personal, student, research and commercial use, modifications and forks are free under that license. Hosting, models and storage can have separate costs. Maintenance is best effort without an SLA or a guaranteed response/fix deadline.
+PandaForce Free is licensed under **MIT**—free for personal, academic and commercial use, modifications and forks. Hosting, model APIs and storage are billed separately; maintenance is best effort without an SLA.
 
 ## Upstream acknowledgement
 
-PandaForce Free is derived from the MIT-licensed [Codex WebUI by lezi-fun](https://github.com/lezi-fun/codex-webui). Thank you to the upstream author and contributors. The original copyright and MIT license are retained in the distributed source. PandaForce is developed independently.
+PandaForce Free is derived from the MIT-licensed [Codex WebUI by lezi-fun](https://github.com/lezi-fun/codex-webui). Thank you to lezi-fun and all upstream contributors. Original copyright notices and the MIT license are preserved in the distributed source; PandaForce is developed independently.

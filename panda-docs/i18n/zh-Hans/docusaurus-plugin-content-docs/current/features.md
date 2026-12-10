@@ -4,9 +4,9 @@ title: 完整功能清单
 
 # 完整功能清单
 
-本清单对应 PandaForce 0.2.3，请使用配套发行镜像与配置文件。截图内容为虚构演示数据。
+本清单对应 PandaForce **0.2.20**，请使用配套发行镜像与配置文件。截图内容为虚构演示数据。
 
-[English](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/features.md) · [README](https://github.com/hiforce/panda-force-free/blob/main/README-zh.md) · [安装指南](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/installation.md)
+[English](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/features.md) · [README](https://github.com/hiforce/panda-force-free/blob/main/README-zh.md) · [安装指南](./installation.md)
 
 多数工作台与文档能力为内置功能。AI 操作需要已配置的 Harness Runtime 及对应模型账户；邮件需要 SMTP；网站构建、截图和可选搜索需要相应服务。下文明确说明覆盖不完整或尚未实现的部分。
 
@@ -29,9 +29,9 @@ title: 完整功能清单
 
 ## AI 会话与编程
 
-- 通过实例独立启动的 Codex app-server，或明确接入的宿主机共享服务开展工作。
-- 从已配置引擎选择模型及其支持的推理设置；模型认证与 PandaForce 账号独立。
-- 流式接收回复，查看引擎提供的推理摘要、工具活动、命令输出、文件变更和执行状态。
+- 接入多种 Harness Runtime：镜像内置 **Codex CLI**、**Grok Build**、**ZCode**、**MiniMax Code** 与 **Qwen Code**，并可选接入宿主机或容器版 **Claude Code** 与 **Antigravity**。
+- 按运行实例选择模型与推理强度，当前轮完成后可平滑切换引擎，工作区文件与选定上下文自动衔接；模型认证与 PandaForce 账号独立。
+- 流式接收回复，查看推理摘要、工具活动、命令输出与文件变更，并在受支持引擎（如 Codex、Qwen Code）中随时补充轮中指令。
 - 在会话中处理命令和文件操作审批，回答结构化问题。
 - 排队发送消息、停止工作、恢复受支持会话、并行管理会话并查看用量。
 - 分页加载历史消息；共享模式轮询会合并读取并复用未变化的分页，避免扫描整份会话日志。
@@ -164,8 +164,8 @@ title: 完整功能清单
 
 ## 安装、构建与 CDN
 
-- 使用 Docker、Compose 与 `hiforceai/panda-force:0.2.20` 安装；Rocky Linux 9 镜像包含 Codex CLI、Grok Build、ZCode CLI、MiniMax Code CLI、Qwen Code CLI 及创作工具，文档镜像目标为 Linux amd64。
-- 使用配套发行配置。源码贡献与定制构建见[开发指南](building.md)。
+- 使用 Docker Compose 与 `hiforceai/panda-force:0.2.20`（Rocky Linux 9、`linux/amd64`）安装，内置五种 Harness CLI、Miniforge3 / Conda 及完整创作工具链。
+- 使用配套发行配置，或通过公开 [`Dockerfile.ci`](https://github.com/hiforce/panda-force-free/blob/main/Dockerfile.ci) 与 Rocky 基础镜像对接入自建 CI；源码贡献与定制构建见 [开发指南](building.md)。
 - 独立配置构建、预览执行器，按需使用文档、搜索和预览服务的 Compose 覆盖文件。
 - 可覆盖镜像、仓库凭据和拉取策略，包括使用私有仓库，无需把凭据写进应用源码。
 - 默认从应用本站加载静态资源；启用 CDN 构建时使用自己的 S3 兼容 bucket、前缀、区域、可选 endpoint、访问 URL 及独立凭据文件。

@@ -3,14 +3,16 @@ title: PandaForce
 slug: /
 ---
 
-PandaForce 是通过自然语言组织项目、运行会话、查看请求和交付成果的浏览器工作区。
+PandaForce 是一个可自行部署的 AI 工作台，集成了技能创作、多引擎对话编程、项目知识工作流与持久可靠的 Bot 自动化能力。
 
-PandaForce 0.2.3 支持多个 Harness Runtime，已集成 Codex 与 Grok Build。先选择 Harness Runtime，再选择其 Model 和 Reasoning Effort。当前轮完成后，可以在同一会话中切换 Harness；历史记录与工作区文件保留，相关 Context 随切换交接。应用登录与模型服务登录相互独立。[Harness 配置指南](harness-runtimes.md)说明账户与容器配置。
+PandaForce **0.2.20** 内置五种 Harness Runtime（**Codex CLI**、**Grok Build**、**ZCode**、**MiniMax Code** 与 **Qwen Code**）以及 **Miniforge3 / Conda**，并支持按需接入宿主机或容器版 **Claude Code** 与 **Antigravity**。当前轮结束后可随时切换引擎，同时保留工作区文件与选定上下文。详见 [Harness Runtime 配置指南](harness-runtimes.md)。
 
-从[安装指南](installation.md)开始，使用已发布的 `hiforceai/panda-force:0.2.20`。查看[功能清单](features.md)了解本版功能、可选服务与当前限制。源码贡献和镜像定制请参阅[开发指南](building.md)。
+- 从 [安装指南](installation.md) 开始，拉取并运行 `hiforceai/panda-force:0.2.20`。
+- 浏览 [功能清单](features.md) 了解完整能力、可选服务与安全边界。
+- 如需源码开发或自建镜像，请参阅 [编译源码与基础镜像](building.md)。
 
-本开源版本采用 MIT 许可，允许个人、学习、研究及商业使用、修改和派生。托管、模型与存储可能产生独立费用；项目尽力维护，不提供 SLA 或保证的响应、修复时限。
+本开源版本采用 **MIT 许可证**，个人、学习、研究与商业使用、修改和派生均免费。服务器托管、模型接口与对象存储费用由用户自行承担；项目尽力维护，不提供 SLA 或保证的响应期限。
 
 ## 上游致谢
 
-PandaForce Free 基于 lezi-fun 开发、采用 MIT 许可的 [Codex WebUI](https://github.com/lezi-fun/codex-webui)。感谢上游作者与贡献者。发行源码保留原始版权声明和 MIT 许可；PandaForce 独立开发。
+PandaForce Free 衍生自 lezi-fun 开发、采用 MIT 许可的 [Codex WebUI](https://github.com/lezi-fun/codex-webui)。衷心感谢上游作者与贡献者；原始版权声明与 MIT 许可保留在源码中，PandaForce 独立开发维护。

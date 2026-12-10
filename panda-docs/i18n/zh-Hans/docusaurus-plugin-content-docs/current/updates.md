@@ -2,20 +2,18 @@
 title: 升级 PandaForce
 ---
 
-使用已发布的 `hiforceai/panda-force:0.2.20` 和配套发行配置。升级前查看[发行说明](releases.md#0220)。首次安装请使用[安装指南](installation.md)。
+使用公开的 **`hiforceai/panda-force:0.2.20`** 镜像与配套配置进行升级。升级前请先阅读 [发行说明](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/releases.md#0220)；首次部署请参阅 [安装指南](installation.md)。
 
-创作、普通会话和 Bot 对话的发送按钮内统一显示发送指示器。创作首次提交会确认 Harness 选择，发送结果无法确认时保留草稿并沿用原请求编号。创作任务的执行权限由服务端管理，设置中可调整模型和推理强度。
+## 升级前准备
 
-## 保留现有安装
-
-- 按[存储指南](storage.md)备份应用状态、所选 SQLite/MySQL 数据库、模型账户、工作区与附件。Grok 账户通过现有持有者备份，避免让多份账户副本独立轮换凭据。
-- 保留原 Compose 项目名、`.env`、卷名及管理员配置；审阅新版配置后，再合并到自己的文件。
-- 检查 `.env` 和当前终端中的 `PANDA_FORCE_IMAGE`。将旧覆盖项更新为 `hiforceai/panda-force:0.2.20`，或使用配套的自有仓库镜像。仓库凭据继续由独立仓库工具管理。
-- 保留前版镜像摘要与兼容备份。涉及数据库迁移时，回退可能需要恢复配套备份，不能仅启动旧镜像。
+- **做好备份：** 按 [存储指南](storage.md) 备份应用状态、SQLite/MySQL 数据库、模型账号卷、工作区和附件。Grok 账号由原持有者统一备份，切勿将轮换中的 Refresh Token 复制到多份独立目录。
+- **保留项目与卷名：** 保持原有的 Compose 项目名、`.env`、命名卷与管理员配置。
+- **检查镜像覆盖：** 检查 `.env` 与终端环境变量中是否残留旧的 `PANDA_FORCE_IMAGE`，将其更新为 `hiforceai/panda-force:0.2.20`（或自有仓库对应标签）。
+- **保留回滚条件：** 保留上一版镜像摘要及配套数据库备份，以便在需要时安全回退。
 
 ## 升级标准安装
 
-在原安装目录和 Compose 项目中运行：
+在原有安装目录下执行：
 
 ```bash
 docker compose config --images
@@ -24,11 +22,11 @@ docker compose up -d --no-build
 docker compose logs --tail 100 panda-force
 ```
 
-重建容器前确认所选镜像。保留应用和模型账户数据卷；不要通过删除卷修复登录或启动问题。启动日志属于私有信息，可能包含首次安装验证码。
+重建容器前先核对目标镜像；切勿通过删除数据卷来排查登录或启动异常。
 
-## 升级使用 Grok 账户续期的安装
+## 升级带 Grok 账户续期的安装
 
-拉取和重启时使用相同的 Grok 叠加配置，使服务保持配套：
+拉取与重启时保持相同的 Grok 叠加文件，使应用与账户辅助服务同步升级：
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml config --images
@@ -36,18 +34,10 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml p
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d --no-build
 ```
 
-应用与两个账户辅助服务默认选择同版镜像。保留原 Grok 账户卷与 socket 卷。模型服务需要重新登录，或旧 Runtime 列表缺少 Grok 时，按 [Harness 配置指南](harness-runtimes.md)处理。
+保留原有的 Grok 账户卷与 socket 卷。若模型服务提示重新登录，或需在运行实例清单中新增引擎，请参考 [Harness Runtime 配置指南](harness-runtimes.md)。
 
-## 升级后检查
+## 升级后核对
 
-使用原管理员登录，检查项目列表、保存的文档和工作区文件，再进入**设置 → Harness Runtime**检查连接。可选的 **hi** 按钮会发送真实模型请求。启动或登录失败时先查看错误并保留状态，不自动重放尚未完成的用户任务。
+使用原有管理员登录，确认项目列表、已保存文档与工作区文件正常，再进入 **设置 → Harness Runtime** 点击 **检查连接**（可按需点击 **hi** 发送小型实测请求）。
 
-维护自建镜像的开发者请参阅[开发指南](building.md#development-container)。源码快照发布流程单独放在[维护者指南](releases.md#maintainer-source-snapshots)。
-
-## 0.2.7
-
-项目记忆星图新增地点筛选和分组。有原话支持的地点关系可用于检索。联网补充前，PandaForce 会先提供相关的项目记忆。
-
-## 0.2.4 开发版
-
-`develop` 分支曾提供 Linux amd64 版 0.2.4。本版提供创作执行器、可复用凭证、独立存储连接与文件浏览，并优化了侧栏、账户菜单和手机端存储操作。
+维护自建镜像请参阅 [开发容器](building.md#development-container)；源码快照发布流程见 [维护者指南](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/releases.md#maintainer-source-snapshots)。

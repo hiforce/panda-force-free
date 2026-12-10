@@ -2,18 +2,18 @@
 title: Upgrade PandaForce
 ---
 
-Use the published `hiforceai/panda-force:0.2.20` image and matching release configuration. Review the [release notes](releases.md#0220) before upgrading. The [installation guide](installation.md) is for a new installation.
+Upgrade to **`hiforceai/panda-force:0.2.20`** with the matching release configuration. Review the [release notes](releases.md#0220) beforehand. For a fresh install, see the [installation guide](installation.md).
 
-## Preserve your installation
+## Before upgrading
 
-- Back up application state, the selected SQLite/MySQL database, model-account storage, workspaces and attachments using the [storage guide](storage.md). Back up a Grok account through its existing owner; avoid creating independent copies of a rotating account.
-- Keep the existing Compose project name, `.env`, volume names and administrator configuration. Review configuration changes before merging them into your own files.
-- Check `PANDA_FORCE_IMAGE` in `.env` and your shell. Update an old override to `hiforceai/panda-force:0.2.20`, or use your matching private-registry image. Registry credentials remain in your registry tooling.
-- Retain the previous image digest and compatible backups for rollback. A database migration may require restoring its corresponding backup rather than simply starting an older image.
+- **Back up first:** Back up application state, your SQLite/MySQL database, model-account storage, workspaces and attachments ([storage guide](storage.md)). Back up Grok accounts via their existing owner without duplicating rotating refresh tokens across separate homes.
+- **Keep project & volume names:** Preserve your Compose project name, `.env`, named volumes and administrator configuration.
+- **Check overrides:** Inspect `.env` and your shell for an older `PANDA_FORCE_IMAGE` override and update it to `hiforceai/panda-force:0.2.20` (or your mirrored registry tag).
+- **Keep rollback artifacts:** Retain the previous image digest and matching database backup before running schema migrations.
 
-## Update the standard installation
+## Upgrade a standard installation
 
-From the same installation directory and Compose project:
+From your existing installation directory:
 
 ```bash
 docker compose config --images
@@ -22,11 +22,11 @@ docker compose up -d --no-build
 docker compose logs --tail 100 panda-force
 ```
 
-Confirm the image selection before recreating containers. Keep application and model-account volumes; do not delete them to fix login or startup errors. Startup logs are private and can contain the initial installation code.
+Verify the target image before recreating containers, and never delete named volumes to troubleshoot startup or login errors.
 
-## Update an installation using Grok account renewal
+## Upgrade an installation with Grok account renewal
 
-Use the same Grok overlay for pulling and restarting all matching services:
+Include the Grok overlay so `panda-force` and both helper services upgrade together:
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml config --images
@@ -34,10 +34,10 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml p
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d --no-build
 ```
 
-The application and both account helpers select the same release by default. Preserve the existing Grok account and socket volumes. Follow [Harness setup](harness-runtimes.md) if a provider needs login or if an older runtime catalog needs a Grok entry.
+Preserve the existing Grok account and socket volumes. If a provider requests re-authentication or an older runtime catalog needs a new entry, see the [Harness Runtimes guide](harness-runtimes.md).
 
-## Check after upgrading
+## Verify after upgrading
 
-Sign in with the existing administrator. Confirm your project list, saved documents and workspace files, then open **Settings → Harness Runtimes** to check the engine connection. The optional **hi** button sends a real model request. Failed startup or login is a reason to inspect the error and retained state, not to replay unfinished user tasks.
+Sign in with your administrator account, confirm your projects, documents and workspace files, then open **Settings → Harness Runtimes** and run **Check connection** (or the optional **hi** test).
 
-Developers maintaining custom builds can use the [development guide](building.md#development-container). Source-snapshot publication is covered separately in the [maintainer guide](releases.md#maintainer-source-snapshots).
+For custom source builds, see [Development container](building.md#development-container). For maintainer release snapshots, see [Maintainer source snapshots](releases.md#maintainer-source-snapshots).

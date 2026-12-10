@@ -4,7 +4,7 @@ title: Feature catalog
 
 # Feature catalog
 
-This catalog describes PandaForce 0.1.4. Use the matching release image and configuration files. Screenshots use fictional demonstration content.
+This catalog describes PandaForce **0.2.20**. Use the matching release image and configuration files. Screenshots use fictional demonstration content.
 
 [简体中文](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/features.md) · [README](https://github.com/hiforce/panda-force-free/tree/main#readme) · [Installation](./installation.md)
 
@@ -29,9 +29,9 @@ Most workspace/document capabilities are built in. AI operations need a configur
 
 ## AI conversations and coding
 
-- Use Codex app-server through an instance-owned isolated process or an explicitly connected shared host service.
-- Select models and supported reasoning settings from the configured engine; keep model authentication separate from PandaForce accounts.
-- Stream replies and inspect reasoning summaries, tool activity, command output, file changes and execution status when supplied by the engine.
+- Connect through multiple Harness Runtimes: bundled **Codex CLI**, **Grok Build**, **ZCode**, **MiniMax Code** and **Qwen Code**, plus optional host/container setups for **Claude Code** and **Antigravity**.
+- Select a runtime, model and supported reasoning level; switch engines between turns while keeping files and selected context in the workspace.
+- Stream replies, inspect reasoning summaries, tool activity, command output and file diffs, and send mid-turn follow-ups where supported (Codex and Qwen Code).
 - Review command/file approvals and answer structured questions without leaving the conversation.
 - Queue messages, stop work, resume supported sessions, manage concurrent conversations and inspect usage.
 - Load older conversation history in pages. Shared-mode polling coalesces reads and reuses unchanged pages instead of scanning whole journals.
@@ -164,8 +164,8 @@ Explore the [anonymous product-publishing use case](https://github.com/hiforce/p
 
 ## Installation, builds and CDN
 
-- Install with Docker/Compose using `hiforceai/panda-force:0.2.20`; the Rocky Linux 9 image includes Codex CLI, Grok Build, ZCode CLI, MiniMax Code CLI, Qwen Code CLI and the creative toolchain. Linux amd64 is the documented image target.
-- Use the matching release configuration. Source contributions and custom builds are covered in the [development guide](building.md).
+- Install with Docker Compose using `hiforceai/panda-force:0.2.20` (Rocky Linux 9, `linux/amd64`), bundling five Harness CLIs, Miniforge3 / Conda and the creative toolchain.
+- Use the matching release configuration, or build in self-hosted CI with [`Dockerfile.ci`](https://github.com/hiforce/panda-force-free/blob/main/Dockerfile.ci) and the published Rocky base pair. Source contributions and custom builds are covered in the [development guide](building.md).
 - Use independently configured build/preview executors and optional Compose overlays for documents, search and previews.
 - Override images, registry credentials and pull policies, including private registries, without placing credentials in application source.
 - Load static assets from the application origin by default. Enable CDN builds only with your own S3-compatible bucket/prefix, region, optional endpoint, viewer URL and separate credential file.

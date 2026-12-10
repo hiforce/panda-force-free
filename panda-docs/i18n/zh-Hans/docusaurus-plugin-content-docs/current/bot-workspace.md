@@ -12,9 +12,7 @@ Bot 对话输入框的 **+** 统一提供相机、照片、文件、技能和项
 
 技能沿用普通会话的选择器和不可变安装版本，仅指导当前消息，不赋予项目写入或外部操作工具。Bot 生成的文档只保留在该对话中，可预览、查看 Markdown 源码、复制或下载为 `.md` 文件，不自动归档到项目。在同一工作区内切换这个 Bot 的对话和任务，草稿及所选材料会保留。
 
-普通会话的“会话信息”面板默认关闭，需要时点击顶部按钮展开。
-
-`POST /api/chat-materials?name=文件名` 使用 `application/octet-stream` 上传原始字节，响应包含 `attachment.materialId` 和需登录的原文件地址。发送到 `POST /api/bots/:botId/chat` 时，使用 `{requestId, generation, text, attachments: [{materialId}], selections: []}`；可选技能引用包含 `{packageId, version, digest, id, parameters}`。服务端重新解析材料和技能，不接受客户端指定文件路径、外部 URL、技能指令或执行权限。发送结果不确定时复用原请求 ID 和相同内容，改变附件或技能后复用同一 ID 会被拒绝。
+普通会话的「会话信息」面板默认折叠，需要时点击顶部按钮展开。
 
 ## 场景：让研究熊猫每天整理新知识
 
@@ -50,6 +48,8 @@ Bot 对话输入框的 **+** 统一提供相机、照片、文件、技能和项
 ## API 集成
 
 [英文接口参考](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/bot-workspace.md#application-management-api)列出了 Bot 管理、持续对话、连接、集成、执行、频道和投递回执接口。这些接口需要应用登录会话、用户权限及同源写入验证，不能使用外部任务密钥读取对话或凭据。
+
+上传对话附件使用 `POST /api/chat-materials?name=文件名`（原始字节 `application/octet-stream`），返回的 `attachment.materialId` 可在 `POST /api/bots/:botId/chat` 中随 `{requestId, generation, text, attachments: [{materialId}], selections: []}` 提交；服务端会独立校验材料与已安装技能，不接受客户端指定的本地路径、外部 URL 或自定义权限。
 
 发送消息、清空对话、启动集成及确认邮件均使用 UUID 请求 ID。网络响应丢失时，复用原请求 ID 查询或重试，避免创建第二次操作。更新连接和集成需使用返回的最新 `revision`；旧版本写入不会覆盖服务器上的新设置。
 

@@ -1,4 +1,4 @@
-# Optional cluster example; uses the 0.2.3 release and requires separate PostgreSQL coordination.
+# Optional cluster example; uses the 0.2.20 release and requires separate PostgreSQL coordination.
 # Set your public origin; create the panda-cluster Secret separately.
 # One exclusive owner; gateways may scale. Never increase owner replicas.
 # Requires a CSI StorageClass supporting ReadWriteOncePod.

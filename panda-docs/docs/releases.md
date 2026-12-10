@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.20` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current public release is `hiforceai/panda-force:0.2.20` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -48,6 +48,8 @@ Use Git tag `v0.2.20` and image `hiforceai/panda-force:0.2.20` on Linux amd64. [
 - Register the seven reviewed native Harness providers through the shared provider registry. Keep operator profiles, account isolation, and application policy boundaries unchanged.
 - Conda is opt-in: create environments in an authorized persistent project workspace. Automated environment management or environment selection UI is not included in this release.
 - No application database schema change.
+
+Documentation and CI follow-up on `main` and `develop`: [portable self-hosted CI builds](base-images.md#use-the-published-base-pair-in-your-own-ci) and standalone `RELEASE_NOTES.md` / `RELEASE_NOTES-zh.md`. The original release tag and application image are unchanged.
 
 ## 0.2.19
 

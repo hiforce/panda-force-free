@@ -1,16 +1,28 @@
 ---
-title: Configure Harness Runtimes
+title: Harness Runtimes
 ---
 
-PandaForce supports **multiple Harness Runtimes**. A runtime selects the native engine and account connection; its model list and reasoning levels come from that runtime. Choose **Harness Runtime → model → reasoning level** in conversations, assistants/Bots and supported creation settings. The published image includes Codex CLI, Grok Build, ZCode, and MiniMax Code. Antigravity is available through an operator-built option.
+PandaForce 0.2.20 supports **multiple Harness Runtimes**. Each runtime binds a native CLI engine and its account connection, exposing that engine's model catalog and reasoning levels. In conversations, assistants/Bots and supported creation settings, pick **Harness Runtime → model → reasoning level**.
 
-Enabled runtimes are available to Bots by default. To remove one runtime from the Bot picker, edit that instance in **Settings → Harness Runtimes** and turn off **Allow Bots to use this runtime**.
+The published Rocky Linux 9 (`linux/amd64`) image bundles **five Harness CLIs** (**Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2** and **Qwen Code CLI 0.29.6**) alongside Miniforge3 / Conda 26.9.4 and the creative toolchain. Optional host and container profiles also support **Claude Code** and **Antigravity CLI**.
 
-For task runtimes, editable documents and media outputs, see [Creation on a self-hosted instance](self-hosted-creation.md).
+For task runtimes, editable documents and media renderers, see [Creation on a self-hosted instance](self-hosted-creation.md).
+
+## Supported runtimes at a glance
+
+| Engine | Bundled in `0.2.20` | Container setup | Linux host setup |
+| --- | --- | --- | --- |
+| **Codex CLI** (`0.171.0`) | Yes | Standard Compose service + `codex login --device-auth` | Host daemon via [shared mode](installation.md#use-codex-already-installed-on-the-host) or named `codex` socket profile |
+| **Grok Build** (`1.0.89`) | Yes | `docker-compose.grok.yml` + device login in `grok-auth` | `grok agent stdio` with native `GROK_HOME` via socket bridge |
+| **ZCode CLI** (`0.17.1`) | Yes | `docker-compose.zcode.yml` + private provider JSON | `zcode app-server --stdio` with host provider JSON |
+| **MiniMax Code** (`0.8.2`) | Yes | `docker-compose.minimax-code.yml` + `mcode login` | `mcode acp` via private Unix socket bridge |
+| **Qwen Code** (`0.29.6`) | Yes | `docker-compose.qwen-code.yml` + provider JSON & API key file | `qwen --acp` via private Unix socket bridge |
+| **Claude Code** | Optional | `docker-compose.claude-code.yml` + CLI, ACP adapter & account home | ACP adapter (`CLAUDE_CODE_EXECUTABLE`) as signed-in host user |
+| **Antigravity CLI** | Optional | `docker-compose.antigravity.yml` + `agy` Google sign-in | `agy acp` using the host user's Google-signed-in `HOME` |
 
 ## Install the matching release
 
-Get the installation configuration from the `main` branch and run the published `hiforceai/panda-force:0.2.20` image:
+Clone the `main` branch for the installation configuration and start the published `hiforceai/panda-force:0.2.20` image:
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -19,19 +31,17 @@ docker compose pull panda-force
 docker compose up -d --no-build
 ```
 
-Open [http://localhost:8899](http://localhost:8899), create the application administrator and choose SQLite or configure MySQL. Application sign-in and model-provider sign-in are independent. The image uses **Rocky Linux 9**, with Node.js, Bun, Codex CLI, Grok Build, ZCode, MiniMax Code, and the maintained creative toolchain already installed. Docker/Compose is sufficient; no host CLI daemon or Kubernetes is required for this arrangement.
+Open [http://localhost:8899](http://localhost:8899), create the administrator account and choose SQLite or MySQL. Application login and model-provider logins are completely separate. Docker with Compose is sufficient—no host CLI daemon or Kubernetes is required.
 
 <div className="base-image-table">
 
-| Component                        | Purpose                                                                                  | Persistent state                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `panda-force`                    | Browser/API service, Codex app-server and on-demand Grok ACP processes                   | Application state, Codex account/session volume and workspace volume |
-| Optional `grok-auth`             | Owns the Grok account and delegates native credential renewal                            | A separate private Grok account volume                               |
-| Optional `grok-auth-socket-init` | One-time preparation of the named Grok account/socket volumes for the configured UID/GID | No model execution; completes before the account service starts      |
+| Component | Purpose | Persistent state |
+| --- | --- | --- |
+| `panda-force` | Web/API service, Codex app-server and on-demand ACP engine processes | Application state, Codex account/session volume and workspace volume |
+| Optional `grok-auth` | Owns the Grok account and handles native credential renewal | Dedicated private Grok account volume |
+| Optional `grok-auth-socket-init` | One-time UID/GID preparation for named Grok account and socket volumes | Runs before `grok-auth`; performs no model execution |
 
 </div>
-
-The Grok overlay adds account ownership and renewal for the included Grok Build CLI.
 
 ## Enable Codex
 
@@ -40,11 +50,11 @@ docker compose exec -it panda-force codex login --device-auth
 docker compose restart panda-force
 ```
 
-The standard Compose file persists `CODEX_HOME=/home/codex/.codex`. See [model providers](model-providers.md) for separately configured API-compatible services. An existing host Codex daemon remains an optional [shared-mode installation](installation.md#use-codex-already-installed-on-the-host).
+The standard Compose file persists `CODEX_HOME=/home/codex/.codex`. See [Model providers](model-providers.md) for custom OpenAI Responses-compatible providers, or [shared-mode installation](installation.md#use-codex-already-installed-on-the-host) to reuse an existing host Codex daemon.
 
 ## Enable Grok Build with managed account renewal
 
-From the same checkout, add the Grok overlay. All three services select the same application release by default:
+From the same checkout, add the Grok overlay—all three services default to the same `0.2.20` image:
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml pull
@@ -53,45 +63,69 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
   run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-Finish the official device login, then open **Settings → Harness Runtimes → Grok Build**. Check the connection and, when desired, use the explicit **hi** test to send a real small model request and see its reply/duration. Choose that runtime, its model and reasoning level for your work. Provider access depends on your own account. Login and the connection check are separate from the optional real model test.
+Complete device login, then open **Settings → Harness Runtimes → Grok Build**. Run **Check connection** and optionally use the **hi** test to send a small real request using your account. If an existing installation's catalog does not list Grok yet, click **Add**, choose the installed Grok Build profile and save.
 
-If an existing installation already has a saved runtime catalog without Grok, add a runtime on this settings page, select the installed Grok Build profile and save it. Administrator/member visibility and the default runtime remain your choice.
+- **Automatic renewal:** `grok-auth` owns the refresh credentials and uses the native CLI to refresh near-expiry tokens automatically—no host SSH or tmux session is needed.
+- **Least-privilege isolation:** `panda-force` mounts only the private broker socket and hands each isolated agent an access-only snapshot.
+- **Host account option:** Named volumes work on both Linux and Docker Desktop. On Linux, you can instead bind an existing account directory with `PANDA_FORCE_GROK_ACCOUNT_HOME_HOST` (pre-owned by the configured `PUID`/`PGID` with private permissions).
 
-Grok ACP processes start when PandaForce needs them. The account service rereads the native account file and uses the native CLI to refresh near-expiry access credentials. You do not need to SSH into the server and keep an interactive Grok or tmux session open. A refresh failure is shown as an account or connection error; a dispatched prompt is not automatically replayed.
-
-The account service owns the refresh credentials. The application mounts only its private socket and gives each isolated agent an access-only snapshot. Named account volumes work on Linux and Docker Desktop. An operator-managed Linux account directory can be selected with `PANDA_FORCE_GROK_ACCOUNT_HOME_HOST`; it must already have the configured UID/GID and private permissions. The initializer does not change ownership of that host bind. Detailed lifecycle and host-service options are in [the account service guide](https://github.com/hiforce/panda-force-free/blob/v0.2.3/deploy/harness/README.md).
-
-## Verify images and preserve accounts
-
-```bash
-docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml config --images
-docker compose exec panda-force codex --version
-docker compose exec panda-force grok --no-auto-update --version
-docker compose exec panda-force panda-tools doctor
-```
-
-The 0.2.20 image uses Codex CLI **0.171.0**, Grok Build **1.0.89** ZCode CLI **0.17.1**, MiniMax Code CLI **0.8.2**, and Qwen Code CLI **0.29.6**. The image already provides Office, PDF/OCR, fonts, browser, image, writing, research and video tools; [contents and purpose](base-images.md) explains the matched build/runtime bases.
-
-`PANDA_FORCE_IMAGE` overrides the application and Grok helpers together, including a private registry or digest. Keep their selected version compatible. `PANDA_FORCE_PULL_POLICY` controls pulls; registry credentials remain in your registry tooling. Before upgrading, check your `.env` for an old image override and preserve the existing Compose project name and volume names. `docker compose down` preserves named volumes; back up application, Codex, Grok-account and workspace storage before changing versions. The socket volume contains communication state, not the account backup.
-
-Switch an existing conversation after the current turn finishes. PandaForce hands over selected context and keeps files in the working directory; it does not load the entire JSONL archive into the next model. Histories retain timestamps for targeted retrieval. Runtime/account access and execution permissions continue to apply.
+For broker architecture and systemd unit details, see [deploy/harness/README.md](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md).
 
 ## ZCode
 
-The 0.2.20 image includes ZCode CLI 0.17.1. The experimental conversation runtime supports text streaming, visible thinking and tool activity, approvals, and resuming sessions. Usage is shown when the runtime reports it. Creation and Bots use their own supported runtimes.
+The `0.2.20` image bundles **ZCode CLI 0.17.1** for streaming conversations, visible thinking/tool activity, approvals and session resumption.
 
-1. Copy the [example provider file](https://github.com/hiforce/panda-force-free/blob/v0.2.3/deploy/harness/zcode-provider.example.json) to a private location outside the checkout and enter your own BigModel Coding Plan key there. Keep the IDs used in the example, or update the Compose profile and provider file together. Give the container user read access to this file.
-2. Run the following from the release checkout. Replace the example path with the path to your configured file. Keep your existing Compose project and volumes when upgrading.
+1. Copy the [example provider file](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/zcode-provider.example.json) to a private path outside your checkout, fill in your BigModel Coding Plan key, and ensure the container user can read it.
+2. Start PandaForce with the ZCode overlay (keep any existing overlays such as Grok):
 
    ```sh
    export PANDA_FORCE_ZCODE_PROVIDER_FILE="$HOME/.config/panda-force/zcode-provider.json"
    docker compose -f docker-compose.yml -f deploy/harness/docker-compose.zcode.yml up -d --no-build
    ```
 
-3. Open **Settings → Harness Runtimes → Add**, select the ZCode profile, and save. Choose the runtime in a conversation. Its explicit connection test uses your provider account.
+3. Open **Settings → Harness Runtimes → Add**, select the ZCode profile, save, and verify the connection.
 
-Keep the Grok Compose overlay in the command if you already use it. The ZCode provider file is mounted read-only. Check plan usage with your provider.
+The provider file is mounted read-only. Plan usage is tracked on your provider's account page.
 
+## MiniMax Code
+
+The `0.2.20` image bundles **MiniMax Code CLI 0.8.2** (`mcode`). Follow the [MiniMax Code Compose setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code) and authorize your account in the browser:
+
+- Mainland China: `mcode login --region cn --no-browser`
+- International: `mcode login --region global --no-browser`
+
+Account state is stored in its own persistent directory. Open **Settings → Harness Runtimes**, add **MiniMax Code**, run **Check connection**, and choose it in a conversation.
+
+- The M4 reasoning picker offers the model default plus five explicit levels: `low`, `medium`, `high`, `xhigh` and `max`.
+- Tool approval defaults to manual; enabling **Full access** requires explicit confirmation in the conversation.
+
+## Qwen Code
+
+The `0.2.20` image bundles **Qwen Code CLI 0.29.6**, speaking native ACP (`qwen --acp`) with visible reasoning, image input, session resumption and unified permission modes. See [Qwen Code setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code) for Compose, process-worker and host-bridge instructions.
+
+### Qwen mid-turn steering
+
+You can send a follow-up instruction while Qwen Code is still working on an active turn through the shared Harness steering interface. PandaForce tracks delivery receipts so steering messages are applied safely without duplicating completed turns.
+
+During an observed tool call or approval, PandaForce waits for the runtime's safe input boundary instead of deliberately interrupting the tool. If the input cannot be drained within the bounded wait or the turn ends, it is not silently sent as a new turn. Uncertain deliveries are not automatically replayed. See the visible delivery status before submitting again. Text steering and the tool-approval scenario have been verified against the pinned CLI; inline-image steering requires separate model-specific verification, and file-link attachments are not supported by this native mid-turn protocol. Include unsupported attachments in a normal next turn.
+
+### Qwen local model usage FAQ
+
+**Why is token usage missing with a local OpenAI-compatible model?**
+
+1. **Check provider settings:** Start from the [Qwen provider example](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/qwen-code-provider.example.json). Use a `baseUrl` (including `/v1`) reachable from the CLI/container, the exact server model ID, and a separate private API key file. Set context window and max output limits to match the model server (these limits are separate from actual token consumption).
+2. **Ensure the server/gateway emits `usage`:** Qwen Code 0.29.6 already sends `stream: true` and `stream_options: { "include_usage": true }`. Your inference server and any proxy must preserve the final streamed usage chunk:
+
+   ```json
+   {"choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":100,"total_tokens":1300}}
+   ```
+
+   PandaForce aggregates measured usage from Qwen ACP notifications without double-counting context occupancy or requiring telemetry opt-in.
+3. **Verify on a new turn:** Complete a new conversation turn and check the usage panel. If the upstream server omits counters, PandaForce leaves usage unreported rather than guessing, and earlier turns without recorded counters are not reconstructed retroactively.
+
+_Tip:_ A slow first image turn is usually caused by prefilling system instructions, tool schemas and image tokens—inspect model-server timing (queueing vs. prefill vs. generation) before tuning context or GPU settings.
+
+Preserve cache and reasoning counters when provided. Model-server metrics are optional for latency diagnosis; do not log private prompts or API keys.
 
 ## Use several named runtimes
 
@@ -116,37 +150,13 @@ Antigravity asks before tool actions that require approval. In the conversation 
 
 ## Choose host or container mode
 
-These options apply to a PandaForce build with host Harness profile support. Use container mode for a self-contained installation. Use Linux host mode to keep an already configured engine and its login on the machine where it normally runs. The two modes can run together under distinct profile IDs.
+Use **container mode** for a self-contained installation, or **Linux host mode** to reuse engines and logins already configured on your machine. Both modes can run side by side under distinct profile IDs.
 
-| Harness | Container | Linux host |
-| --- | --- | --- |
-| Codex | Standard Compose service, native `codex login --device-auth` and the model-state volume. | Start the native Codex daemon and use [shared mode](installation.md#use-codex-already-installed-on-the-host) or a named `codex` socket profile. |
-| Grok Build | `docker-compose.grok.yml`, with device login in the `grok-auth` service. | Run `grok agent stdio` under the host account with its native `GROK_HOME`. |
-| ZCode | `docker-compose.zcode.yml` with the private provider JSON. | Run `zcode app-server --stdio` with the host provider files. The host profile sets `providerId` and `model`. |
-| Antigravity | `docker-compose.antigravity.yml`, with a dedicated account home and Google sign-in using `agy`. | Run `agy acp` with the `HOME` used for the host Google login. |
-| Claude Code | `docker-compose.claude-code.yml` with an original Claude CLI, the ACP adapter, and a private account home. Sign in using `claude auth login` with that home. | Run the ACP adapter as the user who already signed in to Claude Code. Point `CLAUDE_CODE_EXECUTABLE` at the original CLI and use its existing account home. |
-| Qwen Code | Bundled CLI with a private provider JSON and key mount. | Start the native ACP CLI under an operator-managed account and private bridge. |
-| MiniMax Code | Bundled CLI, enabled with `docker-compose.minimax-code.yml` and a dedicated account directory. | Run `mcode acp` through the private Unix socket bridge as the signed-in user. |
+- For host mode, Codex connects via its native daemon socket; other stdio engines connect through the private Unix socket bridge (`src/server/harness/host-cli.ts`).
+- Set `PANDA_FORCE_HOST_HARNESS_PROFILES` to a JSON array of profiles with unique `id`, `name`, `kind` (`codex`, `grok-build`, `zcode`, `antigravity`, `claude-code`, `minimax-code`, `qwen-code`) and absolute `socketPath`.
+- Use `deploy/harness/docker-compose.host.yml` to mount the socket directory read-only and map the shared workspace to the **same absolute path** on both host and container.
 
-For host mode, the stdio engines use the private Unix socket provided by `src/server/harness/host-cli.ts`. Set `PANDA_FORCE_HOST_HARNESS_PROFILES` to an array of profiles with distinct `id`, `name`, `kind` and absolute `socketPath` fields. Valid values for `kind` are `codex`, `grok-build`, `zcode`, `antigravity`, `claude-code`, `minimax-code`, and `qwen-code`. Use `deploy/harness/docker-compose.host.yml` to mount the socket directory read-only and the shared workspace at the same absolute path on both sides. The CLI keeps the login on the host, and the PandaForce service user needs permission to connect to the socket. The **Host and container modes** section of `deploy/harness/README.md` in your checkout contains the full commands and example profiles.
-
-In **Settings → Harness Runtimes**, add the profile, choose **Check connection**, then select it in a conversation. The named host profiles serve administrator conversations. Host Antigravity uses tool approval prompts. When a runtime needs sign-in again, open that runtime's native CLI in the selected environment, complete sign-in, and retry the connection check.
-
-The runtime supplies the models and the reasoning slider's available levels. For Claude Code, use [Claude's custom model configuration](https://code.claude.com/docs/en/model-config#add-a-custom-model-option) for models your account can access that its picker omits. The Claude permission menu lists Manual approval, Accept edits, Plan, Auto, Deny unapproved actions, and Full access. The runtime enables only the modes the adapter offers. Full access maps to [`bypassPermissions`](https://code.claude.com/docs/en/permissions#permission-modes) and requires confirmation. A Claude bridge running as root outside a sandbox does not offer bypass. Claude Code profiles currently serve administrator conversations.
-
-## MiniMax Code
-
-Use the bundled `mcode` in the [MiniMax Code Compose setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code). Run `mcode login --region cn --no-browser` for mainland China or `mcode login --region global --no-browser` for international accounts. Complete the authorization in your browser. The account stays in its own directory on persistent storage. The M4 picker offers the model default and five explicit settings `low`, `medium`, `high`, `xhigh`, and `max`. Tool approval is manual by default. If you enable Full access in permissions settings, select and confirm it for the conversation.
-
-## Qwen Code
-
-The image includes Qwen Code CLI 0.29.6. Use the [Qwen Compose overlay](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code) with your OpenAI-compatible model provider. Keep the provider JSON and API key in private, separate, read-only mounts. The provider endpoint must be reachable from the CLI container.
-
-1. Copy the example provider JSON from `deploy/harness/qwen-code-provider.example.json` to a private location and configure your model endpoint and ID.
-2. Set `PANDA_FORCE_QWEN_CODE_PROVIDER_FILE` to that file and `PANDA_FORCE_QWEN_CODE_API_KEY_HOST` to the file holding your provider key. Use `docker compose -f docker-compose.yml -f deploy/harness/docker-compose.qwen-code.yml up -d --no-build` with your existing project and volumes.
-3. In **Settings → Harness Runtimes**, add Qwen Code, check the connection and select it in a conversation.
-
-The native session reports the models, image capability and available reasoning levels. Provider-reported reasoning is displayed as expandable conversation activity. Use manual approval by default; the shared Full access setting requires explicit conversation confirmation and is offered only when the CLI supports it. Qwen currently serves administrator conversations; creation media and Bots use supported runtimes.
+For full host-bridge commands, Claude Code custom model options (`ANTHROPIC_CUSTOM_MODEL_OPTION`) and permission modes, see [Host and container modes](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#host-and-container-modes).
 
 ## Runtime instances and connectors
 
@@ -156,35 +166,29 @@ For independent Codex Responses or Qwen Chat Completions model access, open **To
 
 ## Configure creation capabilities
 
-Open **Settings → Harness Runtimes**, edit the named instance, and open **Creation capabilities**. Turn on **Use for creation** to include a supported instance in the creation composer. Local Qwen Code 0.29.6 instances and compatible local model-connector instances require explicit opt-in; prior conversation settings stay unchanged. Enable image understanding only when the selected model actually supports image input. Native discovery remains authoritative.
+Open **Settings → Harness Runtimes**, edit a named instance, and expand **Creation capabilities**:
 
-Creation uses the scoped application tools for documents, presentations and web outputs. Native image/video generation still requires a verified renderer or a separately configured media executor. Host sockets and process relays that cannot reach the scoped local MCP endpoint remain conversation-only. Click the primary Creation navigation to start a clean composition; history navigation and uncertain submissions retain their drafts.
+- Toggle **Use for creation** to make a supported runtime (such as local Qwen Code 0.29.6 or a compatible local model connector) selectable in the creation composer. Existing conversation settings are unaffected.
+- Enable **Image understanding** only when the selected model genuinely supports image input.
+- Creation uses scoped local application tools for documents, presentations and web pages; native image or video rendering still requires a verified renderer or media executor. Host sockets that cannot reach the scoped local MCP endpoint remain conversation-only.
 
-## Qwen mid-turn steering
+## Verify images, switch engines and preserve accounts
 
-PandaForce 0.2.18 enables active-turn steering for verified Qwen Code 0.29.6 ordinary conversations. After a response or tool activity starts, type a supplement in the same composer and submit it while the original turn is running. The runtime pulls the input into the original ACP turn; no second prompt is sent. No additional runtime setting is needed.
+Verify the installed toolchain and CLI versions inside the container:
 
-During an observed tool call or approval, PandaForce waits for the runtime's safe input boundary instead of deliberately interrupting the tool. If the input cannot be drained within the bounded wait or the turn ends, it is not silently sent as a new turn. Uncertain deliveries are not automatically replayed. See the visible delivery status before submitting again. Text steering and the tool-approval scenario have been verified against the pinned CLI; inline-image steering requires separate model-specific verification, and file-link attachments are not supported by this native mid-turn protocol. Include unsupported attachments in a normal next turn.
-
-## Qwen local model usage FAQ
-
-For a local OpenAI-compatible model, configure the Qwen native provider settings as shown in [the provider example](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/qwen-code-provider.example.json). Use the actual reachable endpoint (including `/v1`), the exact model ID and a private API key file, then select that runtime and model in PandaForce. Do not confuse the model's context window or maximum output budget with actual token consumption.
-
-Qwen Code 0.29.6 already sends `stream: true` and `stream_options: { "include_usage": true }`. A compatible server or gateway should return its measured usage, for example in the final SSE chunk before the stream terminates:
-
-```json
-{"choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":100,"total_tokens":1300}}
+```bash
+docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml config --images
+docker compose exec panda-force codex --version
+docker compose exec panda-force grok --no-auto-update --version
+docker compose exec panda-force panda-tools doctor
 ```
 
-The gateway must forward this chunk unchanged (and any cache or reasoning counters if available). PandaForce reads the Qwen ACP usage notifications and aggregates completed model requests in each turn. It does not add the instantaneous context-occupancy gauge as usage or double-count a final turn total. No telemetry opt-in is needed.
-
-If usage is absent, verify a new completed turn on the updated application, then inspect the provider's response and any intermediate gateway. The administrator may independently enable model-server metrics for latency/queue diagnosis; metrics are not required for conversation token usage. Do not enable logging of private prompts or API keys. Existing turns without recorded counters remain unknown unless separately reconciled from reliable native records.
-
-The first image question can take longer because the model must prefill system instructions, tool definitions, the image and conversation context. A delayed first token is distinct from a missing usage report. Use measured provider timing to distinguish queueing, prefill and generation before changing the model's context or GPU configuration.
+- **Switching engines in a conversation:** Wait for the active turn to finish, then pick another runtime. PandaForce hands over selected context and keeps all files in the workspace.
+- **Upgrades & overrides:** `PANDA_FORCE_IMAGE` overrides both `panda-force` and the Grok helpers together (including private registries or digests); `PANDA_FORCE_PULL_POLICY` controls pulls. Keep your Compose project name and named volumes when upgrading, and back up application state, model accounts and workspaces beforehand.
 
 ## Source development
 
-Developers customizing the application can follow the [container build guide](building.md#development-container), including its Grok overlay instructions. The installation and account commands on this page use the published `hiforceai/panda-force:0.2.20` image.
+Developers building custom images can follow the [container build guide](building.md#development-container), including its Grok overlay instructions.
 
 ## Optional creation executors
 
