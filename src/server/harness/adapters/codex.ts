@@ -1,3 +1,4 @@
+import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
 import { bridgeErrorCode, NO_ACTIVE_TURN, THREAD_NOT_FOUND } from "../../../shared/bridge-errors.js";
 import { isRecord } from "../../../shared/records.js";
@@ -42,6 +43,7 @@ export class CodexHarnessAgent implements HarnessAgent {
   } | null = null;
   private notifications: Promise<void> = Promise.resolve();
   private turnId: string | null = null;
+  private turnDeadline?: HarnessActivityDeadline;
   private cancelled = false;
   private turnEnded = false;
   private progress = new CodexProgress();
@@ -206,12 +208,17 @@ export class CodexHarnessAgent implements HarnessAgent {
     this.terminal = null;
     this.turnEnded = false;
     this.progress = new CodexProgress();
-    this.emitter = emit;
     const done = new Promise<{ stopReason: "complete" | "cancelled" }>((resolve, reject) => {
       this.completion = { resolve, reject };
     });
     void done.catch(() => {});
-    const timer = setTimeout(() => this.completion?.reject(new HarnessError("timeout", 504)), 30 * 60 * 1000);
+    const deadline = (this.turnDeadline = new HarnessActivityDeadline(() =>
+      this.completion?.reject(new HarnessError("timeout", 504)),
+    ));
+    this.emitter = (event) => {
+      if (event.type !== "text" || event.text.length > 0) deadline.touch();
+      return emit(event);
+    };
     try {
       if (input.beforeDispatch) await input.beforeDispatch();
       if (this.cancelled) return { stopReason: "cancelled" as const };
@@ -249,7 +256,8 @@ export class CodexHarnessAgent implements HarnessAgent {
       if (this.terminal) return { stopReason: this.terminal };
       throw error;
     } finally {
-      clearTimeout(timer);
+      deadline.dispose();
+      this.turnDeadline = undefined;
       this.progress.flush();
       this.completion = null;
       this.emitter = null;
@@ -292,6 +300,7 @@ export class CodexHarnessAgent implements HarnessAgent {
       throw new HarnessError("invalidInput");
     this.driver.respond(id, { choiceId: optionId ?? "cancel" });
     this.permissions.delete(id);
+    this.turnDeadline?.touch();
   }
   async close() {
     for (const id of this.permissions) {

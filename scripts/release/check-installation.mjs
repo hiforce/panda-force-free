@@ -26,6 +26,19 @@ export function checkInstallation(root = process.cwd()) {
   require(bases.defaultProfile === "rocky9-creative", "Release must select the reviewed creative profile");
   require(bases.creativeInputsSha256 ===
     inputDigest(resolve(root, "scripts/build/creative-tools")), "Creative inputs differ from the release bases");
+  const condaLockPath = "scripts/build/conda-runtime.lock.json";
+  const conda = json(condaLockPath);
+  require(
+    conda.distribution === "Miniforge3" &&
+      conda.platform === "linux/amd64" &&
+      conda.release === bases.condaRelease &&
+      conda.condaVersion === bases.condaVersion &&
+      /^[a-f0-9]{64}$/.test(conda.installer.sha256) &&
+      createHash("sha256").update(text(condaLockPath)).digest("hex") === bases.condaLockSha256 &&
+      createHash("sha256").update(text("scripts/build/Dockerfile.conda-bases")).digest("hex") ===
+        bases.condaRecipeSha256,
+    "Conda lock or recipe differs from base metadata",
+  );
   for (const kind of ["build", "runtime"])
     require(new RegExp(`^hiforceai/panda-force-${kind}-base@sha256:[a-f0-9]{64}$`).test(
       bases[kind + "Base"],

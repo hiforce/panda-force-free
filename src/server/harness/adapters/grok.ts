@@ -1,3 +1,4 @@
+import { acpTurnIdleTimeout } from "./turn-idle-timeout.js";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -285,7 +286,7 @@ export class GrokHarnessAgent implements HarnessAgent {
         await this.transport.request(
           "session/prompt",
           { sessionId: session.id, prompt },
-          this.application ? null : 30 * 60 * 1000,
+          this.application ? null : acpTurnIdleTimeout(session.id),
         ),
       );
       const reported = record(record(result._meta).usage);
@@ -370,6 +371,7 @@ export class GrokHarnessAgent implements HarnessAgent {
   }
   async respondPermission(id: string, optionId: string | null) {
     this.events.respond(id, optionId);
+    if (this.session) this.transport.noteActivity("session/request_permission", { sessionId: this.session.id });
   }
   close() {
     return (this.closing ??= (async () => {

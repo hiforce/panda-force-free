@@ -11,8 +11,9 @@ import {
   profileIdentity,
 } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
+import type { HarnessProfileProvider } from "./profile-provider.js";
 
-export function zcodeSelection(profile: Record<string, unknown>) {
+export function zcodeSelection(profile: Readonly<Record<string, unknown>>) {
   const { providerId, model, efforts, defaultEffort } = profile;
   if (typeof providerId !== "string" || !providerId.trim() || typeof model !== "string" || !model.trim())
     throw new HarnessError("invalidInput");
@@ -83,3 +84,16 @@ export function zcodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): Harnes
   }
   return profiles;
 }
+
+export const zcodeProfileProvider: HarnessProfileProvider = {
+  kind: "zcode",
+  register: ({ stateRoot, env }) => ({
+    initialProfiles: () => zcodeProfiles(stateRoot, env),
+    hostProfile: ({ socketPath, configuration }) => {
+      const selection = zcodeSelection(configuration);
+      return {
+        factory: { create: async (_runtime, { cwd }) => new ZCodeHarnessAgent({ socketPath, cwd, ...selection }) },
+      };
+    },
+  }),
+};

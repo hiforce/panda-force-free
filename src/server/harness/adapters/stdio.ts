@@ -4,6 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { WebSocket } from "ws";
 import { HarnessError, type HarnessErrorCode } from "../../../shared/harness/contracts.js";
 import { isRecord } from "../../../shared/records.js";
+import { HarnessActivityDeadline, type HarnessIdleRequestTimeout } from "./turn-idle-timeout.js";
 import { SharedWebSocket } from "../../engines/shared-websocket.js";
 import { OwnedProcessLifecycle } from "../../processes/lifecycle.js";
 import {
@@ -96,7 +97,8 @@ interface Pending {
   method: string;
   resolve(value: unknown): void;
   reject(error: unknown): void;
-  timer: ReturnType<typeof setTimeout> | null;
+  timer: HarnessActivityDeadline | null;
+  activity?: HarnessIdleRequestTimeout["activity"];
   dispatched: boolean;
 }
 export const MAX_FRAME_BYTES = 4 * 1024 * 1024;
@@ -263,8 +265,10 @@ export class HarnessStdioTransport {
           return;
         }
         const { id, method } = frame;
+        this.noteActivity(method, params);
         void this.notifications.then(() => this.reply(id, method, params));
       } else {
+        this.noteActivity(frame.method, params);
         this.notificationBytes += size;
         if (this.notificationBytes > MAX_FRAME_BYTES) {
           this.fail(new HarnessTransportError("invalidProtocol", true));
@@ -290,7 +294,7 @@ export class HarnessStdioTransport {
       const pending = this.pending.get(frame.id);
       if (!pending) return;
       this.pending.delete(frame.id);
-      if (pending.timer) clearTimeout(pending.timer);
+      pending.timer?.dispose();
       void this.notifications.then(() => {
         if (this.notificationFailure) pending.reject(this.notificationFailure);
         else if (frame.error !== undefined)
@@ -344,7 +348,7 @@ export class HarnessStdioTransport {
   async request(
     method: string,
     params: Record<string, unknown> = {},
-    timeout: number | null = 30000,
+    timeout: number | HarnessIdleRequestTimeout | null = 30000,
   ): Promise<unknown> {
     await this.start();
     if (this.failure || this.closing) throw this.failure ?? new HarnessTransportError("unavailable", false);
@@ -357,21 +361,37 @@ export class HarnessStdioTransport {
         dispatched: false,
         timer: null,
       };
-      if (timeout !== null)
-        item.timer = setTimeout(() => {
-          this.pending.delete(id);
-          reject(new HarnessTransportError("timeout", item.dispatched));
-        }, timeout);
+      if (timeout !== null) {
+        const idle = typeof timeout === "object" ? timeout : null;
+        item.activity = idle?.activity;
+        item.timer = new HarnessActivityDeadline(
+          () => {
+            if (idle) {
+              // All concurrent prompt requests on this owned transport must settle together.
+              this.fail(new HarnessTransportError("timeout", item.dispatched, method));
+            } else {
+              this.pending.delete(id);
+              reject(new HarnessTransportError("timeout", item.dispatched));
+            }
+          },
+          typeof timeout === "number" ? timeout : timeout.idleMs,
+        );
+      }
       this.pending.set(id, item);
       try {
         this.write({ id, method, params });
         item.dispatched = true;
       } catch (error) {
         this.pending.delete(id);
-        if (item.timer) clearTimeout(item.timer);
+        item.timer?.dispose();
         reject(error);
       }
     });
+  }
+  noteActivity(method: string, params: Record<string, unknown>) {
+    for (const item of this.pending.values()) {
+      if (item.activity?.(method, params)) item.timer?.touch();
+    }
   }
   async notify(method: string, params: Record<string, unknown>) {
     await this.start();
@@ -381,7 +401,7 @@ export class HarnessStdioTransport {
     if (this.failure || this.closing) return;
     this.failure = error;
     for (const item of this.pending.values()) {
-      if (item.timer) clearTimeout(item.timer);
+      item.timer?.dispose();
       item.reject(new HarnessTransportError(error.code, item.dispatched));
     }
     this.pending.clear();
@@ -396,7 +416,7 @@ export class HarnessStdioTransport {
   close() {
     return (this.closing ??= Promise.resolve().then(async () => {
       for (const item of this.pending.values()) {
-        if (item.timer) clearTimeout(item.timer);
+        item.timer?.dispose();
         item.reject(new HarnessTransportError("deliveryUncertain", item.dispatched));
       }
       this.pending.clear();

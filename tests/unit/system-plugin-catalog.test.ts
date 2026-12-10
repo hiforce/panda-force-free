@@ -2,8 +2,18 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { discoverSystemPlugins, systemPluginCatalog } from "../../src/server/plugins/system-catalog.js";
+import {
+  discoverSystemPlugins,
+  SystemPluginCatalog,
+  systemPluginCatalog,
+} from "../../src/server/plugins/system-catalog.js";
 import { installedHarnessTypes, installedHarnessType } from "../../src/server/plugins/harness-types.js";
+import {
+  bindHarnessProfileProviders,
+  type HarnessProfileContext,
+  type HarnessProfileProvider,
+} from "../../src/server/harness/profile-provider.js";
+import { harnessProfileProviders } from "../../src/server/harness/profile-providers.js";
 import { installedStorageProviderIds, installedStorageType } from "../../src/server/plugins/storage-types.js";
 import { apiMediaPresets } from "../../src/server/creation/integration/media-executors/presets.js";
 
@@ -95,4 +105,43 @@ test("installed definitions preserve executor and storage identities and valid n
   expect(installedHarnessType("qwen-code", "host").protocol).toBe("acp/1");
   expect(() => installedHarnessType("qwen-code", "remote")).toThrow();
   expect(catalog.list("remote")).toEqual([]);
+});
+
+test("binds reviewed Harness profile providers by manifest identity and fails closed on invalid registration", () => {
+  const catalog = systemPluginCatalog();
+  const context = {
+    stateRoot: "/fixture/state",
+    env: { PANDA_FORCE_APP_SERVER_MODE: "isolated" },
+  } as HarnessProfileContext;
+  const bound = bindHarnessProfileProviders(catalog, harnessProfileProviders, context);
+  expect(bound.map(({ kind }) => kind)).toEqual(installedHarnessTypes().map(({ kind }) => kind));
+  expect(bound.every(({ hostProfile }) => typeof hostProfile === "function")).toBe(true);
+
+  const codex = catalog.require("harness", "codex");
+  const qwen = catalog.require("harness", "qwen-code");
+  const providers: HarnessProfileProvider[] = [
+    { kind: "qwen-code", register: () => ({ lateProfiles: () => [] }) },
+    { kind: "codex", register: () => ({ initialProfiles: () => [] }) },
+  ];
+  const subset = new SystemPluginCatalog([qwen, codex]);
+  expect(bindHarnessProfileProviders(subset, providers, context).map(({ kind }) => kind)).toEqual([
+    "codex",
+    "qwen-code",
+  ]);
+  expect(() => bindHarnessProfileProviders(subset, [...providers, providers[0]!], context)).toThrow();
+  expect(() => bindHarnessProfileProviders(new SystemPluginCatalog([codex]), providers, context)).toThrow();
+  expect(() =>
+    bindHarnessProfileProviders(
+      new SystemPluginCatalog([{ ...codex, adapterId: "unreviewed" }, qwen]),
+      providers,
+      context,
+    ),
+  ).toThrow("Unsupported system plugin adapter");
+  expect(() =>
+    bindHarnessProfileProviders(
+      new SystemPluginCatalog([{ ...codex, adapterId: "qwen-code" }]),
+      [providers[0]!],
+      context,
+    ),
+  ).toThrow();
 });

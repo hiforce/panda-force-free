@@ -13,6 +13,7 @@ import { accessCredentials } from "./auth/snapshot.js";
 import type { HarnessCredentialLease } from "./auth/contracts.js";
 import { prepareProfileHome, profileEnvironment } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
+import type { HarnessProfileProvider } from "./profile-provider.js";
 
 interface GrokProfileConfig {
   id: string;
@@ -209,3 +210,13 @@ export function grokProfiles(stateRoot: string, env: NodeJS.ProcessEnv): Harness
   }
   return profiles;
 }
+
+export const grokProfileProvider: HarnessProfileProvider = {
+  kind: "grok-build",
+  register: ({ stateRoot, env }) => ({
+    lateProfiles: () => grokProfiles(stateRoot, env),
+    hostProfile: ({ socketPath }) => ({
+      factory: { create: async (_runtime, { cwd }) => new GrokHarnessAgent({ socketPath, cwd }) },
+    }),
+  }),
+};

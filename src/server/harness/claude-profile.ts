@@ -1,10 +1,8 @@
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { HARNESS_PERMISSION_MODES, HarnessError, type HarnessPermissionMode } from "../../shared/harness/contracts.js";
 import { allowsNativeOutputWrite } from "../engines/native-output-files.js";
 import { acpRecord } from "./adapters/acp.js";
 import { AcpSessionAgent } from "./adapters/acp-session.js";
-import { AntigravityHarnessAgent, antigravityApplicationAgent } from "./adapters/antigravity.js";
 import { remoteAcpLaunch } from "./auth/remote-acp.js";
 import {
   assertPrivateAccountHome,
@@ -14,6 +12,7 @@ import {
   profileIdentity,
 } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
+import type { HarnessProfileProvider } from "./profile-provider.js";
 
 const claudeNativeModes = {
   ask: "default",
@@ -72,45 +71,8 @@ export function claudeAgent(
   });
 }
 
-export function nativeAcpProfiles(env: NodeJS.ProcessEnv): HarnessProfile[] {
+function claudeProfiles(env: NodeJS.ProcessEnv): HarnessProfile[] {
   const profiles: HarnessProfile[] = [];
-  for (const profile of profileEntries(env.PANDA_FORCE_ANTIGRAVITY_HARNESS_PROFILES)) {
-    const identity = profileIdentity(profile),
-      command = operatorPath(profile.command ?? "/usr/local/bin/agy"),
-      accountHome = resolve(operatorPath(profile.accountHome));
-    const deployment = profile.deployment ?? "local";
-    if (deployment !== "local" && deployment !== "container") throw new HarnessError("invalidInput");
-    profiles.push({
-      ...identity,
-      kind: "antigravity",
-      deployment,
-      conversationOnly: true,
-      applicationScopes: ["bots", "creation", "project-memory"],
-      isolatedApplicationWorkspace: true,
-      factory: {
-        create: async (_runtime, { cwd, permissionMode, application }) => {
-          if (accountHome === resolve(homedir())) throw new HarnessError("invalidInput");
-          const nativeEnv: NodeJS.ProcessEnv = {
-            ...profileEnvironment(env, [
-              "PATH",
-              "LANG",
-              "LC_ALL",
-              "SSL_CERT_FILE",
-              "SSL_CERT_DIR",
-              "HTTPS_PROXY",
-              "HTTP_PROXY",
-              "NO_PROXY",
-            ]),
-            HOME: accountHome,
-          };
-          const launch = { command, cwd, env: nativeEnv };
-          return application
-            ? antigravityApplicationAgent(launch, application)
-            : new AntigravityHarnessAgent(launch, permissionMode);
-        },
-      },
-    });
-  }
   for (const profile of profileEntries(env.PANDA_FORCE_CLAUDE_CODE_HARNESS_PROFILES)) {
     const identity = profileIdentity(profile);
     if (profile.deployment === "remote") {
@@ -157,3 +119,15 @@ export function nativeAcpProfiles(env: NodeJS.ProcessEnv): HarnessProfile[] {
   }
   return profiles;
 }
+
+export const claudeProfileProvider: HarnessProfileProvider = {
+  kind: "claude-code",
+  register: ({ env }) => ({
+    initialProfiles: () => claudeProfiles(env),
+    hostProfile: ({ socketPath }) => ({
+      applicationScopes: ["bots", "creation", "project-memory"],
+      isolatedApplicationWorkspace: true,
+      factory: { create: async (_runtime, { cwd, application }) => claudeAgent({ socketPath, cwd }, application) },
+    }),
+  }),
+};

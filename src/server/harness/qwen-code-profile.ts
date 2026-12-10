@@ -6,8 +6,10 @@ import { HarnessError } from "../../shared/harness/contracts.js";
 import { isRecord, recordOrEmpty as acpRecord } from "../../shared/records.js";
 import { nativeProcessLaunchSocket, nativeProcessScratch } from "../engines/native-process.js";
 import { QwenCodeHarnessAgent } from "./adapters/qwen-code.js";
+import { connectedQwenProfile } from "./connected-qwen-profile.js";
 import { operatorPath, prepareProfileHome, profileEntries, profileIdentity } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
+import type { HarnessProfileProvider } from "./profile-provider.js";
 
 export function qwenCodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): HarnessProfile[] {
   const profiles: HarnessProfile[] = [];
@@ -103,3 +105,14 @@ export function qwenCodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): Har
   }
   return profiles;
 }
+
+export const qwenCodeProfileProvider: HarnessProfileProvider = {
+  kind: "qwen-code",
+  register: ({ stateRoot, env, modelConnections }) => ({
+    initialProfiles: () => qwenCodeProfiles(stateRoot, env),
+    hostProfile: ({ socketPath }) => ({
+      factory: { create: async (_runtime, { cwd }) => new QwenCodeHarnessAgent({ socketPath, cwd }) },
+    }),
+    connectedProfile: () => modelConnections && connectedQwenProfile(stateRoot, modelConnections, env),
+  }),
+};

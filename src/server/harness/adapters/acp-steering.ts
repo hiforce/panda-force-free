@@ -1,3 +1,4 @@
+import { acpTurnIdleTimeout } from "./turn-idle-timeout.js";
 import { HarnessPromptError } from "../../../shared/harness/contracts.js";
 import { recordOrEmpty as record } from "../../../shared/records.js";
 import { AcpQueuedSteering, type AcpQueuedSteeringProtocol, type AcpSteeringPrompt } from "./acp-queued-steering.js";
@@ -93,7 +94,9 @@ export class AcpSteering {
   }
 
   private async concurrent(sessionId: string, prompt: AcpSteeringPrompt) {
-    const response = this.transport.request("session/prompt", { sessionId, prompt }, 30 * 60 * 1000).then(record);
+    const response = this.transport
+      .request("session/prompt", { sessionId, prompt }, acpTurnIdleTimeout(sessionId))
+      .then(record);
     this.supplementResponse = response;
     try {
       const result = await response;

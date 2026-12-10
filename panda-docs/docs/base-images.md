@@ -10,18 +10,33 @@ PandaForce 0.2.3 source separates the reusable toolchain from application code. 
 
 | Layer                               | Contents                                                                                                                         | Purpose and availability                                                                                                                                                                                           |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Default Rocky creative build base   | Rocky Linux 9, five Harness CLIs, native compilers, locked application development dependencies and the creative inventory below | Public `hiforceai/panda-force-build-base:rocky9-creative-qwen-0.29.6-20261208`, selected by immutable digest in the source Dockerfile and Compose build overlay.                                                  |
-| Default Rocky creative runtime base | Rocky Linux 9, five Harness CLIs, application production dependencies and the same creative inventory                            | Public `hiforceai/panda-force-runtime-base:rocky9-creative-qwen-0.29.6-20261208`, paired by its own immutable digest. Runs tasks with expensive tools already installed.                                          |
-| Application image                   | Selected runtime, application source, compiled browser assets, CLI and startup command                                           | Runnable `hiforceai/panda-force:0.2.19`; the normal installation pulls this image.                                                                                                                                  |
+| Default Rocky creative build base   | Rocky Linux 9, five Harness CLIs, native compilers, locked application development dependencies and the creative inventory below | Public `hiforceai/panda-force-build-base:rocky9-creative-conda-26.9.4-20261210`, selected by immutable digest in the source Dockerfile and Compose build overlay.                                                  |
+| Default Rocky creative runtime base | Rocky Linux 9, five Harness CLIs, application production dependencies and the same creative inventory                            | Public `hiforceai/panda-force-runtime-base:rocky9-creative-conda-26.9.4-20261210`, paired by its own immutable digest. Runs tasks with expensive tools already installed.                                          |
+| Application image                   | Selected runtime, application source, compiled browser assets, CLI and startup command                                           | Runnable `hiforceai/panda-force:0.2.20`; the normal installation pulls this image.                                                                                                                                  |
 | Legacy Debian build/runtime bases   | The earlier locked application dependencies, Harness engines, FFmpeg and Noto CJK fonts                                          | The `engines-20261120-b3302dd60ade` pair remains available for explicitly selected compatible legacy builds and as the reviewed Debian Harness seed. It is not the 0.2.3 default or the complete creative toolset. |
 
 </div>
 
 Both public bases include the pinned Claude Code setup script and dependency lock in `/opt/panda-claude-setup`. Run the setup script explicitly or provide an existing host CLI to configure Claude Code. See the [Harness setup guide](harness-runtimes.md#choose-host-or-container-mode).
 
-The stable 0.2.19 application image and both default Rocky creative bases are public for **Linux amd64**. Use the matching `v0.2.19` source and installation files. The Dockerfile, Compose overlay and `scripts/build/base-images.json` pin the actual published build/runtime digests; the two roles use distinct image references. Their installed inventories match the reviewed creative inputs. [Codex and Grok container setup](harness-runtimes.md) covers account services and login.
+The stable 0.2.20 application image and both default Rocky creative bases are public for **Linux amd64**. Use the matching `v0.2.20` source and installation files. The Dockerfile, Compose overlay and `scripts/build/base-images.json` pin the actual published build/runtime digests; the two roles use distinct image references. Their installed inventories match the reviewed creative inputs. [Codex and Grok container setup](harness-runtimes.md) covers account services and login.
 
 The container userspace is independent of the host distribution. A Rocky host can run either pair; choose the Rocky pair when you want that userspace and the complete creative toolset. The current recipe targets **Linux amd64**.
+
+## Conda environments
+
+Both standard Rocky Linux 9 bases include Miniforge3 26.9.4-2 (Conda 26.9.4) at `/opt/conda`. The default creative Python 3.11 and its reviewed tools retain their original PATH and versions. The application user cannot write to the Conda base; create an opt-in environment inside an authorized persistent workspace instead.
+
+```sh
+export CONDA_PKGS_DIRS="$PWD/.panda/cache/conda/pkgs"
+export CONDA_ENVS_PATH="$PWD/.panda/environments"
+conda create --prefix "$CONDA_ENVS_PATH/analysis" python=3.11
+conda run --prefix "$CONDA_ENVS_PATH/analysis" python --version
+```
+
+The environment prefix and package cache must be on the same persistent workspace mount when replacing a container. Installing new packages requires an approved package channel and network access; environment reuse is platform/ABI-specific. Automatic discovery, selection and management UI are not part of this release.
+
+Maintainers can reproduce the layer using `scripts/build/Dockerfile.conda-bases` and `scripts/build/conda-runtime.lock.json`. Download the exact installer URL from the lock, verify SHA-256, stage it as `miniforge.sh` with the lock and recipe in a dedicated context, and build the `build-base` and `runtime-base` targets with the reviewed Qwen parent pair from `scripts/build/base-images.json` (`condaParentBuildBase` / `condaParentRuntimeBase`) using `--network=none`. Both published bases and the application build preserve immutable digests, while administrator overrides remain supported.
 
 ## Rocky creative runtime inventory
 

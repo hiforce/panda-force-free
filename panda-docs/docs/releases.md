@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.19` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current release image is `hiforceai/panda-force:0.2.20` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,16 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.20
+
+Use Git tag `v0.2.20` and image `hiforceai/panda-force:0.2.20` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Include the matched Rocky Linux 9 build/runtime base pair with checksum-pinned Miniforge3 26.9.4-2 (Conda 26.9.4). The default creative Python and Harness CLI versions are unchanged.
+- Renew ordinary Harness turn deadlines on meaningful native activity instead of cutting an active turn off at a fixed elapsed limit. A silent turn uses the shared 30-minute inactivity deadline and is not automatically replayed.
+- Register the seven reviewed native Harness providers through the shared provider registry. Keep operator profiles, account isolation, and application policy boundaries unchanged.
+- Conda is opt-in: create environments in an authorized persistent project workspace. Automated environment management or environment selection UI is not included in this release.
+- No application database schema change.
 
 ## 0.2.19
 

@@ -72,6 +72,31 @@ if (
     createHash("sha256").update(readFileSync("scripts/build/qwen-tools/package-lock.json")).digest("hex")
 )
   throw new Error("Build base Qwen Code runtime differs from the reviewed lock.");
+// Validate the maintained source inputs and the actual installed optional environment manager.
+if (
+  expected.condaRecipeSha256 &&
+  createHash("sha256").update(readFileSync("scripts/build/Dockerfile.conda-bases")).digest("hex") !==
+    expected.condaRecipeSha256
+)
+  throw new Error("Conda base recipe changed; publish and select matching bases before packaging.");
+if (
+  expected.condaLockSha256 &&
+  createHash("sha256").update(readFileSync("scripts/build/conda-runtime.lock.json")).digest("hex") !==
+    expected.condaLockSha256
+)
+  throw new Error("Conda runtime lock changed; publish and select matching bases before packaging.");
+const condaLock = "/opt/panda-conda/runtime.lock.json";
+const condaRuntimeLockSha256 = existsSync(condaLock)
+  ? createHash("sha256").update(readFileSync(condaLock)).digest("hex")
+  : undefined;
+const selectedDefaultBase =
+  process.env.PANDA_FORCE_BUILD_BASE?.endsWith("@" + expected.buildBase.split("@").at(-1)) === true;
+if (
+  expected.condaLockSha256 &&
+  (selectedDefaultBase || condaRuntimeLockSha256) &&
+  condaRuntimeLockSha256 !== expected.condaLockSha256
+)
+  throw new Error("Build base Conda runtime differs from the reviewed lock.");
 if (!["none", "full", "brand", "cdn"].includes(profile)) throw new Error("Unknown verification profile: " + profile);
 rmSync(".build-info", { recursive: true, force: true });
 const source = sourceIdentity();
@@ -102,6 +127,7 @@ writeFileSync(
         ...(claudeRuntimeLockSha256 ? { claudeRuntimeLockSha256 } : {}),
         ...(minimaxRuntimeLockSha256 ? { minimaxRuntimeLockSha256 } : {}),
         ...(qwenRuntimeLockSha256 ? { qwenRuntimeLockSha256 } : {}),
+        ...(condaRuntimeLockSha256 ? { condaRuntimeLockSha256 } : {}),
       },
       verification:
         profile === "none"

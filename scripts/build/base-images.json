@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "inputsSha256": "f0d8f4b3ef3e1c13140d56e844ff4d6c21314bcf0483fc76f871d03bc81d66a9",
-  "baseTag": "rocky9-creative-qwen-0.29.6-20261208",
+  "baseTag": "rocky9-creative-conda-26.9.4-20261210",
   "platform": "linux/amd64",
-  "buildBase": "hiforceai/panda-force-build-base@sha256:e1941580cc020c033aa9687147ac57a310863bddbb3638ca479544fadec84684",
-  "runtimeBase": "hiforceai/panda-force-runtime-base@sha256:ef4b3c1de5b72401504ae250b15550f6a391cc446e93c1bbe450747a794d53ed",
+  "buildBase": "hiforceai/panda-force-build-base@sha256:00a6497f3e443b142a8230f97fd609bfe131d74656cd91745c078f0834ee5769",
+  "runtimeBase": "hiforceai/panda-force-runtime-base@sha256:a57f99a1606233694b01286971e8d8d03e792b60c3f8e81861a7d2083c80356e",
   "coreBaseTag": "deps-7fc21178477adfc2",
   "coreBuildBase": "hiforceai/panda-force-build-base:deps-7fc21178477adfc2@sha256:d1b3e34b9afe1405a52181f54b233e2ad1eedc7eb45babfd58548afbdaf6adf5",
   "coreRuntimeBase": "hiforceai/panda-force-runtime-base:deps-7fc21178477adfc2@sha256:7d5b745416b1321c73ebd6cf1b08535d3757de8ddb63c7bdf67a6312265c32c8",
@@ -31,5 +31,11 @@
   "qwenParentBuildBase": "hiforceai/panda-force-build-base@sha256:a581bd9bba20f2d2241692d003fa28d55112f7ff94775572adb63a7cea7a49b5",
   "qwenParentRuntimeBase": "hiforceai/panda-force-runtime-base@sha256:e774fb39ffdd270c2d13f0dbc13249ef78b43763af7d766f25ab41065796a3eb",
   "qwenLockSha256": "32ed240720b3636483eefa78c1af737cd132a229133011138af30f65787ecbc3",
-  "qwenRecipeSha256": "2937450c3b6d6483a7e7b6127ea112c2e04265433ba3b4f7a0363ff5e97718d9"
+  "qwenRecipeSha256": "2937450c3b6d6483a7e7b6127ea112c2e04265433ba3b4f7a0363ff5e97718d9",
+  "condaParentBuildBase": "hiforceai/panda-force-build-base@sha256:e1941580cc020c033aa9687147ac57a310863bddbb3638ca479544fadec84684",
+  "condaParentRuntimeBase": "hiforceai/panda-force-runtime-base@sha256:ef4b3c1de5b72401504ae250b15550f6a391cc446e93c1bbe450747a794d53ed",
+  "condaRelease": "26.9.4-2",
+  "condaVersion": "26.9.4",
+  "condaLockSha256": "7a4d484a3cab12935299fd53d5da89e1545a0f7bd2f559fd47e6d4fb241b997d",
+  "condaRecipeSha256": "0b8769ac734ad60171c3d638b97f1a453c067a700f1820796e5dd53dcf1c21c3"
 }

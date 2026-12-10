@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.19"><img src="https://img.shields.io/badge/Release-v0.2.19-2496ED" width="105" height="20" alt="Release v0.2.19" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.20"><img src="https://img.shields.io/badge/Release-v0.2.20-2496ED" width="105" height="20" alt="Release v0.2.20" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT license" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="Languages: TypeScript and JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub image for Linux amd64" /></a>
@@ -14,7 +14,7 @@ PandaForce is an open-source, self-hosted web workspace for **Codex**, **ZCode**
 
 **Works in desktop and mobile browsers.** Use HTTPS and sign in to your own instance to pick up your work wherever you have a connection.
 
-[Install with Docker Compose](#install-0219) · [Panda CLI](#panda-cli) · [Set up Harness runtimes](./panda-docs/docs/harness-runtimes.md) · [Secure remote access](./panda-docs/docs/security.md) · [简体中文](./README-zh.md)
+[Install with Docker Compose](#install-0220) · [Panda CLI](#panda-cli) · [Set up Harness runtimes](./panda-docs/docs/harness-runtimes.md) · [Secure remote access](./panda-docs/docs/security.md) · [简体中文](./README-zh.md)
 
 ![PandaForce desktop conversation demo showing a request to add search to Trail Notes, the test command, and the Codex reply.](./panda-docs/static/img/conversation-en.webp)
 
@@ -29,25 +29,27 @@ _Simulated conversation captured in the real interface. The project, messages, a
 
 You can also [create illustrations, slides, web pages, and documents with skills](#create-something-fun) and [hand repeatable tasks off to Bots through the API](#meet-your-bot).
 
-> **PandaForce 0.2.19** fixes the working directory for new sessions from the global Sessions list and recovers stale draft directories without changing existing conversations or managed projects. [Install the release image](#install-0219) · [Release notes](./panda-docs/docs/releases.md#0219)
+> **PandaForce 0.2.20** adds a verified Miniforge3/Conda layer to the default Rocky Linux 9 base pair, renews active Harness turn deadlines on native activity, and centralizes reviewed runtime provider registration. [Conda environments](./panda-docs/docs/base-images.md#conda-environments) · [Install](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0220)
 
-> **PandaForce 0.2.18** adds native, in-turn Qwen Code steering with the shared Harness interface and safer delivery receipts. [Qwen steering guide](./panda-docs/docs/harness-runtimes.md#qwen-mid-turn-steering) · [Install the release image](#install-0219) · [Release notes](./panda-docs/docs/releases.md#0218)
+> **PandaForce 0.2.19** fixes the working directory for new sessions from the global Sessions list and recovers stale draft directories without changing existing conversations or managed projects. [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0219)
 
-> **PandaForce 0.2.17** restores measured session usage for local Qwen Code models and adds a [local-model usage FAQ](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq). [Install the release image](#install-0219) · [Release notes](./panda-docs/docs/releases.md#0217)
+> **PandaForce 0.2.18** adds native, in-turn Qwen Code steering with the shared Harness interface and safer delivery receipts. [Qwen steering guide](./panda-docs/docs/harness-runtimes.md#qwen-mid-turn-steering) · [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0218)
 
-> **PandaForce 0.2.16** enables supported local Qwen Code runtimes for creation, adds per-instance capability settings, and fixes creation delivery retries. [Install the release image](#install-0219) · [Release notes](./panda-docs/docs/releases.md#0216)
+> **PandaForce 0.2.17** restores measured session usage for local Qwen Code models and adds a [local-model usage FAQ](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq). [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0217)
 
-> **PandaForce 0.2.14** redesigns [Harness Runtime management](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes), adds independent model and Git connectors, and improves desktop/mobile instance settings. [Install the release image](#install-0219) · [Release notes](./panda-docs/docs/releases.md#0214)
+> **PandaForce 0.2.16** enables supported local Qwen Code runtimes for creation, adds per-instance capability settings, and fixes creation delivery retries. [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0216)
+
+> **PandaForce 0.2.14** redesigns [Harness Runtime management](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes), adds independent model and Git connectors, and improves desktop/mobile instance settings. [Install the release image](#install-0220) · [Release notes](./panda-docs/docs/releases.md#0214)
 
 > **PandaForce 0.2.13** added Qwen Code CLI 0.29.6 with native ACP, visible reasoning, image input and shared permission settings. [Release notes](./panda-docs/docs/releases.md#0213)
 
 > **PandaForce 0.2.12** includes [MiniMax Code CLI 0.8.2](./panda-docs/docs/harness-runtimes.md#minimax-code) and fixes M4 reasoning in conversations. [Release notes](./panda-docs/docs/releases.md#0212)
 
-> **PandaForce 0.2.11** includes Panda CLI 1.7.2, with scoped commands for projects, documents, skills, creations, assistants, sessions and publishing. [Install the release image →](#install-0219) · [Release notes →](./panda-docs/docs/releases.md#0211) · [CLI guide →](./panda-docs/docs/panda-cli.md)
+> **PandaForce 0.2.11** includes Panda CLI 1.7.2, with scoped commands for projects, documents, skills, creations, assistants, sessions and publishing. [Install the release image →](#install-0220) · [Release notes →](./panda-docs/docs/releases.md#0211) · [CLI guide →](./panda-docs/docs/panda-cli.md)
 >
 > New creations default to documents. On mobile, the media executor uses its own icon, and sending is disabled until a required executor is available.
 
-> **PandaForce 0.2.7** lets you send a follow-up while Codex is still working and resume eligible project chats on your shared Codex connection. Older Codex CLI conversations still open in the browser and each send shows once. This version includes geographic filters and grouping in the project memory atlas, memory recall before web lookup, configurable creation executors, and browsable storage connections. [Install the release image →](#install-0219) · [Release notes →](./panda-docs/docs/releases.md#027) · [Harness setup →](./panda-docs/docs/harness-runtimes.md)
+> **PandaForce 0.2.7** lets you send a follow-up while Codex is still working and resume eligible project chats on your shared Codex connection. Older Codex CLI conversations still open in the browser and each send shows once. This version includes geographic filters and grouping in the project memory atlas, memory recall before web lookup, configurable creation executors, and browsable storage connections. [Install the release image →](#install-0220) · [Release notes →](./panda-docs/docs/releases.md#027) · [Harness setup →](./panda-docs/docs/harness-runtimes.md)
 
 ## Project memory
 
@@ -199,7 +201,7 @@ PandaForce also includes streaming AI conversations and coding, a terminal for a
 
 ## Multiple Harness Runtimes
 
-The 0.2.19 image contains **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2**, and **Qwen Code CLI 0.29.6**. In conversations, assistants/Bots and supported creation settings, choose **Harness Runtime → model → reasoning level**. Finish the current turn before switching a conversation; selected context is handed over and files remain in the workspace. See the [multi-runtime guide](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes) for account isolation and the optional Antigravity setup.
+The 0.2.20 image contains **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2**, and **Qwen Code CLI 0.29.6**. In conversations, assistants/Bots and supported creation settings, choose **Harness Runtime → model → reasoning level**. Finish the current turn before switching a conversation; selected context is handed over and files remain in the workspace. See the [multi-runtime guide](./panda-docs/docs/harness-runtimes.md#use-several-named-runtimes) for account isolation and the optional Antigravity setup.
 
 Codex starts through the application's app-server connection. Grok uses on-demand ACP processes; its optional account service handles native credential renewal. No host Grok/tmux session is required. Provider logins remain separate from the PandaForce administrator. [Container roles, login, persistence and recovery →](./panda-docs/docs/harness-runtimes.md)
 
@@ -211,9 +213,11 @@ In **Settings → Harness Runtimes**, add, edit, test and manage named instances
 - **Enable real usage at the provider:** Qwen Code 0.29.6 already requests streaming with `stream_options.include_usage: true`. The model server and any gateway must preserve the final streamed `usage` fields (`prompt_tokens`, `completion_tokens`, `total_tokens`). No additional PandaForce statistics switch or Qwen telemetry opt-in is required.
 - **Verify in a new turn:** after updating to a version containing the Qwen usage fix, complete a new conversation turn and check its usage panel. If the provider omits counters, PandaForce cannot infer exact usage. Earlier turns without recorded counters are not automatically reconstructed. [Detailed troubleshooting →](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq)
 
-## Install 0.2.19
+## Install 0.2.20
 
-Clone the **`main` branch** for the installation configuration and run **`hiforceai/panda-force:0.2.19`** for **Linux amd64**. The image uses **Rocky Linux 9** and includes five Harness CLIs, Bun, Node.js, Python, Office, PDF/OCR, fonts, image/research/writing libraries, Chromium and FFmpeg. The host needs Git and Docker with Compose. [Base image contents and purpose →](./panda-docs/docs/base-images.md)
+The default image also includes **Miniforge3 / Conda 26.9.4** for opt-in project-local environments. The default creative Python remains unchanged. [Workspace environment guide →](./panda-docs/docs/base-images.md#conda-environments)
+
+Clone the **`main` branch** for the installation configuration and run **`hiforceai/panda-force:0.2.20`** for **Linux amd64**. The image uses **Rocky Linux 9** and includes five Harness CLIs, Bun, Node.js, Python, Office, PDF/OCR, fonts, image/research/writing libraries, Chromium and FFmpeg. The host needs Git and Docker with Compose. [Base image contents and purpose →](./panda-docs/docs/base-images.md)
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -241,7 +245,7 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
   run --rm grok-auth grok --no-auto-update login --device-auth
 ```
 
-Open **Settings → Harness Runtimes**, check Grok Build, and select its model/effort. The explicit **hi** test sends a real small request using your model account. The application and Grok helper services use the same 0.2.19 image by default. [Detailed setup and account volumes →](./panda-docs/docs/harness-runtimes.md)
+Open **Settings → Harness Runtimes**, check Grok Build, and select its model/effort. The explicit **hi** test sends a real small request using your model account. The application and Grok helper services use the same 0.2.20 image by default. [Detailed setup and account volumes →](./panda-docs/docs/harness-runtimes.md)
 
 **MiniMax Code account**
 

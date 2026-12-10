@@ -7,13 +7,14 @@ import { randomUUID } from "node:crypto";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { activeToolPermission } from "../../src/server/harness/adapters/active-tool-permission.js";
-import { claudeAgent } from "../../src/server/harness/native-acp-profiles.js";
+import { claudeAgent } from "../../src/server/harness/claude-profile.js";
 import { AntigravityHarnessAgent } from "../../src/server/harness/adapters/antigravity.js";
 import { ZCodeHarnessAgent } from "../../src/server/harness/adapters/zcode.js";
 import { HarnessRegistry } from "../../src/server/harness/registry.js";
 import { HarnessConversations, type HarnessConversationOptions } from "../../src/server/harness/conversations.js";
 import type { StoredConversation } from "../../src/server/harness/conversation-state.js";
 import { HarnessStdioTransport } from "../../src/server/harness/adapters/stdio.js";
+import { acpTurnIdleTimeout } from "../../src/server/harness/adapters/turn-idle-timeout.js";
 import type {
   HarnessAgent,
   HarnessAgentEvent,
@@ -114,6 +115,47 @@ test("operator profile assembly preserves provider order and host application bo
   ).not.toContain("grok-build");
 });
 
+test("all installed host profile providers retain their native factory and restricted application capabilities", async () => {
+  const { harnessProfiles } = await import("../../src/server/harness/profiles.js");
+  const { installedHarnessTypes } = await import("../../src/server/plugins/harness-types.js");
+  const driver = {} as Parameters<typeof harnessProfiles>[1];
+  const kinds = installedHarnessTypes().map(({ kind }) => kind);
+  const hostEntries = kinds.map((kind) => ({
+    id: kind + "-host",
+    name: kind,
+    kind,
+    socketPath: "/fixture/" + kind + ".sock",
+    ...(kind === "zcode" ? { providerId: "fixture", model: "fixture-model" } : {}),
+  }));
+  const env = { PANDA_FORCE_APP_SERVER_MODE: "isolated", PANDA_FORCE_HARNESS_PROFILES: "[]" };
+  const profiles = harnessProfiles("/fixture/state", driver, {
+    ...env,
+    PANDA_FORCE_HOST_HARNESS_PROFILES: JSON.stringify(hostEntries),
+  });
+  expect(profiles.map(({ id }) => id)).toEqual(["codex", ...hostEntries.map(({ id }) => id)]);
+  for (const profile of profiles.slice(1)) {
+    expect(profile).toMatchObject({ hostSocket: true, conversationOnly: true, deployment: "local" });
+    expect(typeof profile.factory.create).toBe("function");
+    if (profile.kind === "codex" || profile.kind === "claude-code")
+      expect(profile.applicationScopes).toEqual(["bots", "creation", "project-memory"]);
+    else expect(profile.applicationScopes).toBeUndefined();
+    expect(typeof profile.applicationEngine === "function").toBe(profile.kind === "codex");
+    expect(profile.isolatedApplicationWorkspace === true).toBe(profile.kind === "claude-code");
+  }
+  for (const bad of [
+    { ...hostEntries[0], kind: "unregistered" },
+    { ...hostEntries[0], socketPath: "relative.sock" },
+    { id: "zcode-invalid", name: "Invalid ZCode", kind: "zcode", socketPath: "/fixture/zcode.sock" },
+  ]) {
+    expect(() =>
+      harnessProfiles("/fixture/state", driver, {
+        ...env,
+        PANDA_FORCE_HOST_HARNESS_PROFILES: JSON.stringify([bad]),
+      }),
+    ).toThrow();
+  }
+});
+
 test("native output readers return only bounded originals within the captured runtime workspace", async () => {
   const root = await temporary();
   const directory = join(root, "workspace");
@@ -150,6 +192,19 @@ test("host Harness sockets run and resume native sessions with the credentials o
   const provider = join(directory, "zcode-provider.json");
   await writeFile(provider, "{}");
   const command = (name: string) => join(import.meta.dir, `../support/${name}.mjs`);
+  const qwenHome = join(directory, "qwen-home");
+  await mkdir(join(qwenHome, ".qwen"), { recursive: true, mode: 0o700 });
+  await writeFile(
+    join(qwenHome, ".qwen/settings.json"),
+    JSON.stringify({
+      modelProviders: { openai: [{ id: "qwen-fixture" }] },
+      general: { enableAutoUpdate: false },
+      privacy: { usageStatisticsEnabled: false },
+      agents: { crossSessionMessaging: false },
+      tools: { workflowsEnabled: false },
+    }),
+    { mode: 0o600 },
+  );
   const baseEnv = { PATH: process.env.PATH, HOME: directory };
   const engines = [
     [
@@ -173,6 +228,13 @@ test("host Harness sockets run and resume native sessions with the credentials o
       "MiniMax Code reply",
     ],
     ["grok-build", "grok-acp-fixture", ["agent", "stdio"], { ...baseEnv, GROK_HOME: directory }, "Grok fixture reply"],
+    [
+      "qwen-code",
+      "qwen-acp-fixture",
+      ["--acp", "--safe-mode", "--approval-mode", "default"],
+      { ...baseEnv, HOME: qwenHome },
+      "Qwen reply",
+    ],
     [
       "zcode",
       "zcode-stdio-fixture",
@@ -2361,6 +2423,62 @@ describe("Harness runtime ownership, transactions and portable context", () => {
   });
 });
 describe("Harness stdio protocol", () => {
+  test("renews ACP prompt deadlines on matching native activity but expires a silent turn", async () => {
+    const directory = await temporary();
+    const script = join(directory, "idle-agent.mjs");
+    await writeFile(
+      script,
+      `import readline from 'node:readline';
+      const lines = readline.createInterface({input: process.stdin});
+      const send = frame => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...frame}) + '\\n');
+      const update = (sessionId, text) => send({method: 'session/update', params: {
+        sessionId, update: {sessionUpdate: 'agent_message_chunk', content: {type: 'text', text}}
+      }});
+      lines.on('line', line => {
+        const {id, method, params} = JSON.parse(line);
+        if (method !== 'session/prompt') return;
+        if (params.active) {
+          let count = 0;
+          const interval = setInterval(() => {
+            update(params.sessionId, 'progress');
+            if (++count === 5) {
+              clearInterval(interval);
+              send({id, result: {stopReason: 'end_turn'}});
+            }
+          }, 160);
+        } else {
+          setInterval(() => {
+            update('other-session', 'unrelated');
+            update(params.sessionId, '');
+            send({method: 'session/update', params: {sessionId: params.sessionId, update: {sessionUpdate: 'config_option_update'}}});
+          }, 80);
+        }
+      });`,
+    );
+    const transport = new HarnessStdioTransport({
+      command: process.execPath,
+      args: [script],
+      cwd: directory,
+      env: process.env,
+    });
+    cleanups.push(() => transport.close());
+    const deadline = acpTurnIdleTimeout("current-session", 500);
+    expect(deadline.activity("session/request_permission", { sessionId: "current-session" })).toBe(true);
+    expect(deadline.activity("session/request_permission", { sessionId: "other-session" })).toBe(false);
+    const params = { sessionId: "current-session" };
+    expect(await transport.request("session/prompt", { ...params, active: true }, deadline)).toEqual({
+      stopReason: "end_turn",
+    });
+    // This turn receives protocol traffic, but none of it is valid progress for the current turn.
+    const stalled = transport.request("session/prompt", { ...params, active: false }, deadline);
+    const concurrent = transport.request("session/prompt", { ...params, active: false }, deadline);
+    const results = await Promise.allSettled([stalled, concurrent]);
+    for (const result of results) {
+      expect(result.status).toBe("rejected");
+      if (result.status === "rejected") expect(result.reason).toMatchObject({ code: "timeout", dispatched: true });
+    }
+  });
+
   test("checks turn ownership when an application permission reply goes on the wire", async () => {
     const directory = await temporary();
     const script = join(directory, "permission.mjs");

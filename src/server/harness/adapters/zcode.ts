@@ -1,3 +1,4 @@
+import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
 import { randomUUID } from "node:crypto";
 import { allowsNativeOutputWrite } from "../../engines/native-output-files.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
@@ -31,6 +32,7 @@ export class ZCodeHarnessAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
   private readonly setup: ZCodeSessionSetup;
   private turn?: ZCodeTurn;
+  private turnDeadline?: HarnessActivityDeadline;
   private cancelled = false;
   readonly steering: HarnessSteering = {
     ready: () => this.setup.guideSupported && !this.cancelled && !!this.turn?.nativeId && !this.turn.result,
@@ -191,13 +193,19 @@ export class ZCodeHarnessAgent implements HarnessAgent {
     )
       throw new HarnessPromptError("capabilityUnavailable", false, 409);
     if (this.cancelled) return { stopReason: "cancelled" as const };
+    const deadline = (this.turnDeadline = new HarnessActivityDeadline(() =>
+      this.turn?.reject(new HarnessError("timeout", 504)),
+    ));
     const done = new Promise<ZCodeTurnResult>((resolve, reject) => {
       const turn: ZCodeTurn = {
         inputId: input.operationId,
         v4: this.setup.guideSupported,
         emitted: false,
         guides: new Map(),
-        emit,
+        emit: (event) => {
+          if (event.type !== "text" || event.text.length > 0) deadline.touch();
+          return emit(event);
+        },
         resolve,
         reject(error) {
           turn.terminalObserved = true;
@@ -207,7 +215,6 @@ export class ZCodeHarnessAgent implements HarnessAgent {
       this.turn = turn;
     });
     void done.catch(() => {});
-    const timer = setTimeout(() => this.turn?.reject(new HarnessError("timeout", 504)), 30 * 60 * 1000);
     try {
       if (input.beforeDispatch) await input.beforeDispatch();
       if (this.cancelled) return { stopReason: "cancelled" as const };
@@ -237,7 +244,8 @@ export class ZCodeHarnessAgent implements HarnessAgent {
       }
       return await done;
     } finally {
-      clearTimeout(timer);
+      deadline.dispose();
+      this.turnDeadline = undefined;
       this.turn = undefined;
       for (const pending of this.approvals.values()) pending.finish("deny");
     }
@@ -270,6 +278,7 @@ export class ZCodeHarnessAgent implements HarnessAgent {
     if (!decision) throw new HarnessError("invalidInput");
     this.approvals.delete(id);
     pending.finish(decision);
+    this.turnDeadline?.touch();
   }
 
   close() {

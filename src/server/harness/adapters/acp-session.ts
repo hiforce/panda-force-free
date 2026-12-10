@@ -1,3 +1,4 @@
+import { acpTurnIdleTimeout } from "./turn-idle-timeout.js";
 import { HarnessError, HarnessPromptError } from "../../../shared/harness/contracts.js";
 import { addTokenCounts, tokenUsage } from "../../../shared/engine/usage.js";
 import type { TokenCount } from "../../../shared/engine/types.js";
@@ -117,7 +118,11 @@ export class AcpSessionAgent implements HarnessAgent {
       this.promptDispatched = true;
       this.turnSteering.begin(session.id);
       const initial = record(
-        await this.transport.request("session/prompt", { sessionId: session.id, prompt }, 30 * 60 * 1000),
+        await this.transport.request(
+          "session/prompt",
+          { sessionId: session.id, prompt },
+          acpTurnIdleTimeout(session.id),
+        ),
       );
       this.promptDispatched = false;
       const result = await this.turnSteering.settle(initial);
@@ -166,6 +171,8 @@ export class AcpSessionAgent implements HarnessAgent {
 
   async respondPermission(id: string, optionId: string | null) {
     this.events.respond(id, optionId);
+    if (this.setup.current)
+      this.transport.noteActivity("session/request_permission", { sessionId: this.setup.current.id });
   }
 
   private async request(method: string, params: Record<string, unknown>) {

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:e1941580cc020c033aa9687147ac57a310863bddbb3638ca479544fadec84684
-ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:ef4b3c1de5b72401504ae250b15550f6a391cc446e93c1bbe450747a794d53ed
+ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:00a6497f3e443b142a8230f97fd609bfe131d74656cd91745c078f0834ee5769
+ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:a57f99a1606233694b01286971e8d8d03e792b60c3f8e81861a7d2083c80356e
 FROM ${BUILD_BASE} AS build
 USER root
 WORKDIR /app
@@ -63,6 +63,7 @@ RUN node -e 'const fs=require("node:fs"),p=require("node:child_process"),i=JSON.
 RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(fs.readFileSync("build-info.json")),p="/opt/panda-claude/runtime.lock.json";const digest=fs.existsSync(p)?c.createHash("sha256").update(fs.readFileSync(p)).digest("hex"):undefined;if(digest!==i.bases.claudeRuntimeLockSha256)throw Error("Build and runtime bases must provide the same reviewed Claude runtime");'
 RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(fs.readFileSync("build-info.json")),p="/opt/panda-minimax-code/package-lock.json";const digest=fs.existsSync(p)?c.createHash("sha256").update(fs.readFileSync(p)).digest("hex"):undefined;if(digest!==i.bases.minimaxRuntimeLockSha256)throw Error("Build and runtime bases must provide the same reviewed MiniMax Code runtime");'
 RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(fs.readFileSync("build-info.json")),p="/opt/panda-qwen/package-lock.json";const digest=fs.existsSync(p)?c.createHash("sha256").update(fs.readFileSync(p)).digest("hex"):undefined;if(digest!==i.bases.qwenRuntimeLockSha256)throw Error("Build and runtime bases must provide the same reviewed Qwen Code runtime");'
+RUN node -e 'const fs=require("node:fs"),c=require("node:crypto"),i=JSON.parse(fs.readFileSync("build-info.json")),p="/opt/panda-conda/runtime.lock.json";const digest=fs.existsSync(p)?c.createHash("sha256").update(fs.readFileSync(p)).digest("hex"):undefined;if(digest!==i.bases.condaRuntimeLockSha256)throw Error("Build and runtime bases must provide the same reviewed Conda runtime");'
 COPY --link src ./src
 COPY --link plugins ./plugins
 COPY scripts/start.ts ./scripts/start.ts

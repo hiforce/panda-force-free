@@ -1,0 +1,30 @@
+# Offline Conda layer on top of a matching reviewed Linux/amd64 base pair.
+ARG BUILD_BASE
+ARG RUNTIME_BASE
+
+FROM ${RUNTIME_BASE} AS conda-tools
+USER root
+COPY miniforge.sh /tmp/miniforge.sh
+COPY conda-runtime.lock.json /tmp/conda-runtime.lock.json
+RUN test "$(uname -m)" = x86_64 \
+    && node -e 'const l=require("/tmp/conda-runtime.lock.json"); if(l.platform!=="linux/amd64"||!/^[a-f0-9]{64}$/.test(l.installer.sha256))process.exit(1); console.log(l.installer.sha256+"  /tmp/miniforge.sh")' | sha256sum -c - \
+    && bash /tmp/miniforge.sh -b -p /opt/conda \
+    && test "$(/opt/conda/bin/conda --version)" = "conda $(node -p 'require("/tmp/conda-runtime.lock.json").condaVersion')" \
+    && /opt/conda/bin/conda clean --all --yes \
+    && chmod -R a+rX,go-w /opt/conda \
+    && rm /tmp/miniforge.sh
+# The existing creative Python and Node remain first on PATH. Conda is opt-in,
+# and non-root users create environments in their own persistent workspace.
+FROM ${BUILD_BASE} AS build-base
+USER root
+COPY --from=conda-tools /opt/conda /opt/conda
+COPY conda-runtime.lock.json /opt/panda-conda/runtime.lock.json
+RUN ln -s /opt/conda/bin/conda /usr/local/bin/conda
+LABEL org.pandaforce.conda.distribution="Miniforge3" org.pandaforce.conda.release="26.9.4-2"
+
+FROM ${RUNTIME_BASE} AS runtime-base
+USER root
+COPY --from=conda-tools /opt/conda /opt/conda
+COPY conda-runtime.lock.json /opt/panda-conda/runtime.lock.json
+RUN ln -s /opt/conda/bin/conda /usr/local/bin/conda
+LABEL org.pandaforce.conda.distribution="Miniforge3" org.pandaforce.conda.release="26.9.4-2"

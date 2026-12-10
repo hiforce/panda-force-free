@@ -10,6 +10,7 @@ import {
   profileIdentity,
 } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
+import type { HarnessProfileProvider } from "./profile-provider.js";
 
 export function minimaxAgent(launch: AcpLaunchOptions) {
   return new AcpSessionAgent(launch, {
@@ -64,3 +65,13 @@ export function minimaxProfiles(env: NodeJS.ProcessEnv): HarnessProfile[] {
     };
   });
 }
+
+export const minimaxProfileProvider: HarnessProfileProvider = {
+  kind: "minimax-code",
+  register: ({ env }) => ({
+    initialProfiles: () => minimaxProfiles(env),
+    hostProfile: ({ socketPath }) => ({
+      factory: { create: async (_runtime, { cwd }) => minimaxAgent({ socketPath, cwd }) },
+    }),
+  }),
+};
