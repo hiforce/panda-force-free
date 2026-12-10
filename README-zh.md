@@ -98,6 +98,8 @@ docker compose up -d --no-build
 docker compose logs panda-force
 ```
 
+官方 Compose 默认将容器的 `/dev/shm` 共享内存上限设为 **8 GiB**，无需在会话中自行挂载。可在 `.env` 中覆盖 `PANDA_FORCE_SHM_SIZE`；直接使用 `docker run` 时请加上 `--shm-size=8g`。共享内存按实际使用消耗宿主机/容器内存，不会在启动时预分配 8 GiB。
+
 打开 **http://localhost:8899** 创建管理员账号（密码至少 6 位，需包含大小写字母和数字；如提示输入安装验证码，可从容器启动日志查看），随后选择 **SQLite** 或 **配置 MySQL**。[安装与数据库选择指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/installation.md)
 
 ### 连接 Harness Runtime

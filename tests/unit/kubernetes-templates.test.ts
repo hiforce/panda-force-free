@@ -104,3 +104,34 @@ test("gateway templates keep one fenced owner, stateless gateways and separately
       }
     }
 });
+
+test("installation templates give the application a bounded 8 GiB shared-memory mount", () => {
+  for (const file of ["docker-compose.yml", "release/community/docker-compose.yml"]) {
+    const [document] = parseAllDocuments(readFileSync(file, "utf8"));
+    expect(document.errors).toEqual([]);
+    expect(document.toJS().services["panda-force"].shm_size).toBe("${PANDA_FORCE_SHM_SIZE:-8g}");
+  }
+  for (const mode of ["isolated", "shared", "cluster"]) {
+    for (const pod of pods(resources(mode))) {
+      const app = pod.containers[0];
+      const gateway = variable(app, "PANDA_FORCE_CLUSTER_ROLE") === "gateway";
+      if (gateway) {
+        expect(pod.volumes.some((volume: any) => volume.name === "panda-shm")).toBe(false);
+        expect(app.resources.limits.memory).toBe("2Gi");
+      } else {
+        expect(pod.volumes).toContainEqual({
+          name: "panda-shm",
+          emptyDir: { medium: "Memory", sizeLimit: "8Gi" },
+        });
+        expect(app.volumeMounts).toContainEqual({ name: "panda-shm", mountPath: "/dev/shm" });
+        expect(app.resources.requests.memory).toBe("4Gi");
+        expect(app.resources.limits.memory).toBe("16Gi");
+        expect(app.securityContext?.privileged).not.toBe(true);
+        expect(app.securityContext?.capabilities?.add ?? []).not.toContain("SYS_ADMIN");
+        for (const init of pod.initContainers ?? []) {
+          expect(init.volumeMounts?.some((mount: any) => mount.mountPath === "/dev/shm")).not.toBe(true);
+        }
+      }
+    }
+  }
+});

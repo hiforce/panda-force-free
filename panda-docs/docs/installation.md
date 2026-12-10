@@ -38,6 +38,20 @@ docker compose restart panda-force
 
 The default port binds to `127.0.0.1` only; configure an HTTPS reverse proxy or SSH tunnel for remote access. Application state, model accounts and workspaces persist in named Docker volumes—see [Storage and backups](./storage.md) before replacing an existing installation.
 
+## Shared memory for local tools
+
+The official Docker Compose deployment sets `/dev/shm` to an **8 GiB** upper limit by default. That size is not reserved at startup; actual shared-memory use counts toward the available RAM (and any container memory limit). Plan enough RAM for the application and its tools in addition to the shared memory you expect to use. On Docker Desktop, ensure the Docker VM has sufficient memory.
+
+To override the default, set `PANDA_FORCE_SHM_SIZE` in your existing `.env` (for example `4g` on a smaller machine or `12g` when sufficient RAM is available). Direct Docker installations must set `--shm-size=8g` at container creation, because an image cannot change the container runtime's shared-memory mount. After saving any adjustment, wait for active work to finish and recreate the container with `docker compose up -d`; restarting the same container is not enough to change its mount.
+
+Check the actual capacity:
+
+```bash
+docker compose exec panda-force df -h /dev/shm
+```
+
+Kubernetes installations use the bounded memory-backed volume in the [Kubernetes templates](./kubernetes.md). Do not grant extra mount privileges inside the application.
+
 ## Enable additional Harness Runtimes
 
 - **Grok Build:** Add the [Grok account-service overlay](harness-runtimes.md#enable-grok-build-with-managed-account-renewal) from the same checkout to enable automatic native credential renewal without a host terminal session.
@@ -67,6 +81,7 @@ mkdir -p "$PANDA_FORCE_HOST_WORKSPACE/.panda-force/model-state"
 test -S "$PANDA_FORCE_HOST_SOCKET"
 
 docker run -d --name panda-force-host --restart unless-stopped \
+  --shm-size=8g \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:8899:8899 \
   --mount "type=bind,src=$PANDA_FORCE_HOST_WORKSPACE,dst=$PANDA_FORCE_HOST_WORKSPACE" \

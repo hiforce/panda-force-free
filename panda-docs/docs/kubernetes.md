@@ -97,6 +97,26 @@ HostPath data and sockets belong to a particular node. The node selector is requ
 
 Stopping PandaForce leaves the node service running. Existing tasks continue to follow Codex's writer and approval rules; actions owned by another client may need to be completed there.
 
+## Shared memory
+
+The isolated and shared application templates and the cluster owner workload mount
+an **8 GiB** bounded memory-backed `emptyDir` at `/dev/shm`. Kubernetes creates the
+mount before the application starts; no privileged container or additional mount
+capabilities are required. The application workloads request 4 GiB and have a
+16 GiB memory limit as starting values. Shared-memory consumption counts against
+the application memory limit as it is used, not as an upfront reservation. Set
+`sizeLimit` and the container memory request/limit to suit your node and workload.
+The stateless cluster gateways retain their smaller resource profile.
+
+To check the mounted capacity on a single-instance deployment:
+
+```bash
+kubectl -n panda-force exec deployment/panda-force -c panda-force -- df -h /dev/shm
+```
+
+Updating the mount replaces the Pod; wait for running work to finish and preserve
+the existing PVC when applying an updated template.
+
 ## Storage, logs and checks
 
 | Data                                                               | Container Codex template      | Existing machine Codex template                             |

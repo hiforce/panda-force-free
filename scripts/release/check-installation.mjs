@@ -63,6 +63,11 @@ export function checkInstallation(root = process.cwd()) {
   const compose = parse(text("release/community/docker-compose.yml"));
   require(compose.services["panda-force"].image ===
     `\${PANDA_FORCE_IMAGE:-${image}}`, "Compose application version differs");
+  for (const path of ["docker-compose.yml", "release/community/docker-compose.yml"])
+    require(
+      parse(text(path)).services["panda-force"].shm_size === "${PANDA_FORCE_SHM_SIZE:-8g}",
+      `${path}: must default to an overridable 8 GiB shared-memory mount`,
+    );
   const grok = parse(text("deploy/harness/docker-compose.grok.yml"));
   require(!grok.services["panda-force"].image, "Grok overlay must inherit the selected application image");
   for (const name of ["grok-auth", "grok-auth-socket-init"])
@@ -157,9 +162,19 @@ export function checkInstallation(root = process.cwd()) {
     for (const document of parseAllDocuments(text(`panda-docs/static/downloads/kubernetes/panda-force-${mode}.yaml`))) {
       require(!document.errors.length, "Invalid Kubernetes template");
       const pod = document.toJS()?.spec?.template?.spec;
-      if (pod)
+      if (pod) {
         for (const container of [...(pod.initContainers || []), ...pod.containers])
           require(container.image === image, `${mode}: application/init image differs from release`);
+        for (const container of pod.containers) {
+          if (container.env?.some((entry) => entry.name === "PANDA_FORCE_CLUSTER_ROLE" && entry.value === "gateway"))
+            continue;
+          require(pod.volumes?.some((volume) => volume.name === "panda-shm" &&
+            volume.emptyDir?.medium === "Memory" && volume.emptyDir?.sizeLimit === "8Gi") &&
+            container.volumeMounts?.some((mount) => mount.name === "panda-shm" && mount.mountPath === "/dev/shm") &&
+            container.resources?.limits?.memory === "16Gi",
+          `${mode}: missing bounded 8 GiB shared memory or compatible memory limit`);
+        }
+      }
     }
   for (const path of ["README.md", "README-zh.md", "release/community/README.md", "release/community/README-zh.md"])
     require(text(path).includes(installClone) &&

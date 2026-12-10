@@ -38,6 +38,20 @@ docker compose restart panda-force
 
 默认端口仅监听本机回环地址，远程访问请自行配置 SSH 隧道或 HTTPS 反向代理。应用状态、模型账号和工作区分别保存在独立命名卷中；替换或升级已有实例前，请先阅读 [存储与备份](./storage.md)。如需接入自定义兼容服务商，见 [模型服务商](./model-providers.md)。
 
+## 本地工具的共享内存
+
+官方 Docker Compose 部署默认将 `/dev/shm` 共享内存上限设为 **8 GiB**。这不是启动时预分配的内存；实际占用才计入可用内存及容器内存限制。请为应用、工具进程及实际共享内存用量留出足够的 RAM。Docker Desktop 用户还需确认 Docker 虚拟机内存充足。
+
+需要调整时，在现有 `.env` 中设置 `PANDA_FORCE_SHM_SIZE`，例如小内存机器使用 `4g`，内存充足时使用 `12g`。直接运行 Docker 镜像时，创建容器需提供 `--shm-size=8g`，因为镜像自身无法设定容器运行时的共享内存挂载。调整后等待正在执行的工作完成，再执行 `docker compose up -d` 重建容器，仅重启原容器不会更改挂载容量。
+
+查看实际容量：
+
+```bash
+docker compose exec panda-force df -h /dev/shm
+```
+
+Kubernetes 部署使用 [Kubernetes 模板](/kubernetes/) 中带容量上限的内存卷，无需给应用增加 mount 权限。
+
 ## 启用更多 Harness Runtime
 
 - **Grok Build：** 在同一目录叠加 [Grok 账户服务配置](harness-runtimes.md#启用-grok-build-与托管账户续期)，即可启用原生凭据自动续期，无需保持宿主机终端会话。
@@ -67,6 +81,7 @@ mkdir -p "$PANDA_FORCE_HOST_WORKSPACE/.panda-force/model-state"
 test -S "$PANDA_FORCE_HOST_SOCKET"
 
 docker run -d --name panda-force-host --restart unless-stopped \
+  --shm-size=8g \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:8899:8899 \
   --mount "type=bind,src=$PANDA_FORCE_HOST_WORKSPACE,dst=$PANDA_FORCE_HOST_WORKSPACE" \

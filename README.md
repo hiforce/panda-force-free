@@ -98,6 +98,8 @@ docker compose up -d --no-build
 docker compose logs panda-force
 ```
 
+The supplied Compose configuration defaults to **8 GiB** of shared memory at `/dev/shm`. Override `PANDA_FORCE_SHM_SIZE` in `.env` if needed, or use `--shm-size=8g` when running the image directly. The limit is not an upfront RAM reservation; actual usage counts toward available container/host memory.
+
 Open **http://localhost:8899** to create the administrator account (at least 6 characters with uppercase, lowercase and a number; check startup logs if an installation code is requested), then choose **SQLite** or **Configure MySQL**. [Installation & database guide →](./panda-docs/docs/installation.md)
 
 ### Connect a Harness Runtime

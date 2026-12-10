@@ -108,13 +108,15 @@ spec:
         - name: host-control
           mountPath: /run/panda-force/codex-control
           readOnly: true
+        - name: panda-shm
+          mountPath: /dev/shm
         resources:
           requests:
             cpu: 250m
-            memory: 512Mi
+            memory: 4Gi
           limits:
             cpu: '2'
-            memory: 2Gi
+            memory: 16Gi
         startupProbe:
           httpGet:
             path: /health/startup
@@ -136,6 +138,10 @@ spec:
           timeoutSeconds: 3
           failureThreshold: 3
       volumes:
+      - name: panda-shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 8Gi
       - name: state
         persistentVolumeClaim:
           claimName: panda-force-state
