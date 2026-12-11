@@ -3,7 +3,6 @@ import { errorText } from "../i18n/index.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { NativeInput } from "../../shared/data-contracts.js";
 import type { CreationSkillSelection } from "../../shared/creation/contracts.js";
-import { sessionSkillContext } from "../../shared/session-skills.js";
 import { isRecord } from "../../shared/records.js";
 
 /** Freeze each explicit submission independently of subsequent picker edits. */
@@ -13,17 +12,8 @@ export async function prepareSessionSkillInput(
   scope: string,
   t: Translate,
 ) {
-  if (!selections.length)
-    return [
-      ...input,
-      {
-        type: "text" as const,
-        text: sessionSkillContext(
-          [],
-          "No skills are selected for this message. Earlier skill guidance does not apply to this message; preserve existing documents.",
-        ),
-      },
-    ];
+  // Skill guidance is scoped to a single message; absence means no selected skills.
+  if (!selections.length) return [...input];
   try {
     const value = await requestJson<unknown>("/api/conversation-skills/capture", {
       method: "POST",

@@ -11,6 +11,8 @@ import { mysqlCatalogWrites } from "./mysql-catalog-writes.js";
 import type { ProjectRepository } from "./catalog-port.js";
 import { mysqlInteger } from "../database/mysql-model.js";
 import { consistentMySQLRead } from "../database/consistent-read.js";
+import type { BorrowMySQLReader } from "../database/mysql-session.js";
+import type { MySQLReader } from "../database/mysql-transaction-session.js";
 import type { ProjectWorkspaceBinding } from "./workspaces/repository.js";
 import type { ProjectWorkspaceMetadata } from "./workspaces/metadata.js";
 
@@ -46,9 +48,18 @@ export class MySQLProjectCatalog implements ProjectRepository {
       sessionProject: (id) => this.sessionProject(id),
     },
   );
-  constructor(private readonly pool: SQL) {}
+  private readonly borrowRead: BorrowMySQLReader;
+  constructor(
+    private readonly pool: SQL,
+    options?: { readConnection?: BorrowMySQLReader },
+  ) {
+    this.borrowRead = options?.readConnection ?? ((read) => read());
+  }
   get sql() {
     return this.context.getStore() ?? this.pool;
+  }
+  get readSql(): MySQLReader {
+    return this.context.getStore() ?? this.borrowRead((reader) => reader) ?? this.pool;
   }
   get inTransaction() {
     return !!this.context.getStore();
@@ -82,7 +93,7 @@ export class MySQLProjectCatalog implements ProjectRepository {
     const rows = await this.sql`SELECT revision FROM panda_force_catalog_meta WHERE id=1`;
     return rows[0] ? mysqlInteger(rows[0].revision) : 0;
   }
-  async project(id: string, reader: Pick<SQL, "unsafe"> = this.sql): Promise<ProductProject> {
+  async project(id: string, reader: MySQLReader = this.readSql): Promise<ProductProject> {
     return this.protect(async () => {
       const rows = await reader.unsafe(projectProjection + " WHERE p.id=?", [id]);
       if (!rows[0]) throw new ProjectError(404, "projects.errorProjectNotFound");
@@ -108,14 +119,15 @@ export class MySQLProjectCatalog implements ProjectRepository {
   async save(input: unknown, revision: unknown) {
     return this.mutations.save(input, revision);
   }
-  async sessionProject(id: string): Promise<string | null> {
-    const [row] = await this.sql`SELECT project_id FROM panda_force_session_projects WHERE session_id=${id}`;
+  async sessionProject(id: string, reader: MySQLReader = this.readSql): Promise<string | null> {
+    const [row] = await reader.unsafe("SELECT project_id FROM panda_force_session_projects WHERE session_id=?", [id]);
     return row ? String(row.project_id) : null;
   }
-  async sessionMembership(id: string): Promise<ProjectSessionMembership | null> {
-    const [row] = await this.sql`
-      SELECT p.project_id,c.through_bytes,c.through_seq FROM panda_force_session_projects p
-      LEFT JOIN panda_force_session_project_checkpoints c USING(session_id) WHERE p.session_id=${id}`;
+  async sessionMembership(id: string, reader: MySQLReader = this.readSql): Promise<ProjectSessionMembership | null> {
+    const [row] = await reader.unsafe(
+      "SELECT p.project_id,c.through_bytes,c.through_seq FROM panda_force_session_projects p LEFT JOIN panda_force_session_project_checkpoints c USING(session_id) WHERE p.session_id=?",
+      [id],
+    );
     return row
       ? {
           projectId: String(row.project_id),
@@ -138,7 +150,7 @@ export class MySQLProjectCatalog implements ProjectRepository {
   async forgetSession(id: string, expected?: { projectId: string; revision: number }) {
     return this.mutations.forgetSession(id, expected);
   }
-  async files(projectId: string, reader: Pick<SQL, "unsafe"> = this.sql): Promise<boolean> {
+  async files(projectId: string, reader: MySQLReader = this.readSql): Promise<boolean> {
     return (await reader.unsafe(fileStorageLookup, [projectId])).length > 0;
   }
   async bindFiles(projectId: string): Promise<void> {

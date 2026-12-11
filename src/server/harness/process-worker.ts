@@ -4,7 +4,8 @@ import { createServer, connect, type Socket } from "node:net";
 import { dirname, isAbsolute } from "node:path";
 import { errorCode } from "../../shared/errors.js";
 import { isRecord } from "../../shared/records.js";
-import { inside } from "../security/path.js";
+import { inside } from "../security/path-utils.js";
+import { OwnedProcessLifecycle } from "../processes/lifecycle.js";
 import {
   cancelCapture,
   captureInputLimit,
@@ -80,12 +81,6 @@ try {
   if (errorCode(error) !== "ENOENT") throw error;
 }
 
-const stop = (child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals) => {
-  if (!child.pid) return;
-  try {
-    process.kill(-child.pid, signal);
-  } catch {}
-};
 const sockets = new Set<Socket>();
 let captures = 0;
 const server = createServer((socket) => {
@@ -146,20 +141,10 @@ async function launch(socket: Socket, value: unknown) {
   child.stderr.resume();
   child.stdin.on("error", () => socket.destroy());
   child.on("error", () => socket.destroy());
-  let closed = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const interrupt = () => {
-    if (closed || timer) return;
-    stop(child, "SIGTERM");
-    timer = setTimeout(() => stop(child, "SIGKILL"), 1500);
-    timer.unref();
-  };
+  const lifetime = new OwnedProcessLifecycle(child);
+  const interrupt = () => lifetime.interrupt();
   socket.once("close", interrupt);
-  child.once("close", () => {
-    closed = true;
-    if (timer) clearTimeout(timer);
-    if (!capture) socket.end();
-  });
+  if (!capture) child.once("close", () => socket.end());
   if (capture) captureChild(socket, child, capture, interrupt);
   child.once("spawn", () => {
     if (socket.destroyed) return;

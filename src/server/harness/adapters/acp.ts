@@ -3,11 +3,10 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { HarnessError, type HarnessCapabilities } from "../../../shared/harness/contracts.js";
 import { recordOrEmpty as acpRecord, textOrEmpty as acpText } from "../../../shared/records.js";
-import type { HarnessAgentEvent, HarnessPrompt } from "../ports.js";
+import type { HarnessAgentEmit, HarnessPrompt } from "../ports.js";
 import { AcpThoughtProgress } from "./acp-thought-progress.js";
 
 export { acpRecord, acpText };
-export type AcpEmit = (event: HarnessAgentEvent) => Promise<void>;
 
 /** Keep protocol permission IDs and engine activity out of portable conversation history. */
 export class AcpTurnEvents {
@@ -23,7 +22,7 @@ export class AcpTurnEvents {
     return this.thoughts?.finish(status);
   }
 
-  async update(update: Record<string, unknown>, emit: AcpEmit) {
+  async update(update: Record<string, unknown>, emit: HarnessAgentEmit) {
     const kind = update.sessionUpdate;
     if (kind === "agent_thought_chunk") {
       const content = acpRecord(update.content);
@@ -45,7 +44,12 @@ export class AcpTurnEvents {
     }
   }
 
-  async request(method: string, params: Record<string, unknown>, sessionId: string | undefined, emit: AcpEmit | null) {
+  async request(
+    method: string,
+    params: Record<string, unknown>,
+    sessionId: string | undefined,
+    emit: HarnessAgentEmit | null,
+  ) {
     if (method !== "session/request_permission") throw new HarnessError("capabilityUnavailable");
     if (!emit || this.permissions.size >= 16 || params.sessionId !== sessionId)
       return { outcome: { outcome: "cancelled" } };

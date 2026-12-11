@@ -40,7 +40,10 @@ function resolveMedia(selection: Selection, catalog?: ExecutorCatalog) {
   const kind = creationMediaKind(selection.output);
   const preferred = selection.media?.kind === kind ? selection.media : undefined;
   const native = kind === "image" && selection.nativeImage === "available";
-  const executors = catalog?.executors.filter((item) => item.kind === kind && !item.credentialUnavailable) ?? [];
+  const executors =
+    catalog?.executors.filter(
+      (item) => item.kind === kind && !item.credentialUnavailable && !item.versionUnavailable,
+    ) ?? [];
   if (preferred) {
     if (preferred.source === "harness") return { choice: native ? preferred : undefined, unavailable: !native };
     const executor = executors.find((item) => item.id === preferred.executorId);
@@ -283,7 +286,9 @@ export class CreationMediaControls {
       this.apply("image", { kind: "image", source: "harness" });
       return;
     }
-    const executor = this.directory.catalog?.executors.find((item) => item.id === id && !item.credentialUnavailable);
+    const executor = this.directory.catalog?.executors.find(
+      (item) => item.id === id && !item.credentialUnavailable && !item.versionUnavailable,
+    );
     if (executor && (executor.kind === "image" || executor.kind === "video"))
       this.apply(executor.kind, { kind: executor.kind, source: "executor", executorId: id });
   }

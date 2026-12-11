@@ -1,10 +1,5 @@
-import type { StorageProvider } from "../../shared/storage/connection-catalog.js";
+import type { StorageProviderType } from "../../shared/storage/connection-catalog.js";
 import { systemPluginCatalog, type SystemPluginDefinition } from "./system-catalog.js";
-import { ObjectStorageError } from "../object-storage/contracts.js";
-
-type ObjectProviderType = { id: "s3" | "oss"; adapter: "object-s3"; defaultEndpoint: string; allowPathStyle: boolean };
-type DriveProviderType = { id: "google-drive"; adapter: "google-drive" };
-type StorageProviderType = ObjectProviderType | DriveProviderType;
 
 function parseObject(plugin: SystemPluginDefinition): StorageProviderType {
   if (
@@ -34,12 +29,4 @@ export function installedStorageTypes(): StorageProviderType[] {
     ]),
     (plugin) => plugin.data.scope === "registered",
   );
-}
-export function installedStorageProviderIds(): StorageProvider[] {
-  return installedStorageTypes().map((item) => item.id);
-}
-export function installedStorageType(provider: unknown) {
-  const type = installedStorageTypes().find((item) => item.id === provider);
-  if (!type) throw new ObjectStorageError("storageInvalidConfiguration");
-  return type;
 }

@@ -2,7 +2,7 @@
 title: Harness Runtimes
 ---
 
-PandaForce 0.2.20 supports **multiple Harness Runtimes**. Each runtime binds a native CLI engine and its account connection, exposing that engine's model catalog and reasoning levels. In conversations, assistants/Bots and supported creation settings, pick **Harness Runtime → model → reasoning level**.
+PandaForce 0.2.21 supports **multiple Harness Runtimes**. Each runtime binds a native CLI engine and its account connection, exposing that engine's model catalog and reasoning levels. In conversations, assistants/Bots and supported creation settings, pick **Harness Runtime → model → reasoning level**.
 
 The published Rocky Linux 9 (`linux/amd64`) image bundles **five Harness CLIs** (**Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2** and **Qwen Code CLI 0.29.6**) alongside Miniforge3 / Conda 26.9.4 and the creative toolchain. Optional host and container profiles also support **Claude Code** and **Antigravity CLI**.
 
@@ -10,7 +10,7 @@ For task runtimes, editable documents and media renderers, see [Creation on a se
 
 ## Supported runtimes at a glance
 
-| Engine | Bundled in `0.2.20` | Container setup | Linux host setup |
+| Engine | Bundled in `0.2.21` | Container setup | Linux host setup |
 | --- | --- | --- | --- |
 | **Codex CLI** (`0.171.0`) | Yes | Standard Compose service + `codex login --device-auth` | Host daemon via [shared mode](installation.md#use-codex-already-installed-on-the-host) or named `codex` socket profile |
 | **Grok Build** (`1.0.89`) | Yes | `docker-compose.grok.yml` + device login in `grok-auth` | `grok agent stdio` with native `GROK_HOME` via socket bridge |
@@ -22,7 +22,7 @@ For task runtimes, editable documents and media renderers, see [Creation on a se
 
 ## Install the matching release
 
-Clone the `main` branch for the installation configuration and start the published `hiforceai/panda-force:0.2.20` image:
+Clone the `main` branch for the installation configuration and start the published `hiforceai/panda-force:0.2.21` image:
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -54,7 +54,7 @@ The standard Compose file persists `CODEX_HOME=/home/codex/.codex`. See [Model p
 
 ## Enable Grok Build with managed account renewal
 
-From the same checkout, add the Grok overlay—all three services default to the same `0.2.20` image:
+From the same checkout, add the Grok overlay—all three services default to the same `0.2.21` image:
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml pull
@@ -73,7 +73,7 @@ For broker architecture and systemd unit details, see [deploy/harness/README.md]
 
 ## ZCode
 
-The `0.2.20` image bundles **ZCode CLI 0.17.1** for streaming conversations, visible thinking/tool activity, approvals and session resumption.
+The `0.2.21` image bundles **ZCode CLI 0.17.1** for streaming conversations, visible thinking/tool activity, approvals and session resumption.
 
 1. Copy the [example provider file](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/zcode-provider.example.json) to a private path outside your checkout, fill in your BigModel Coding Plan key, and ensure the container user can read it.
 2. Start PandaForce with the ZCode overlay (keep any existing overlays such as Grok):
@@ -89,7 +89,7 @@ The provider file is mounted read-only. Plan usage is tracked on your provider's
 
 ## MiniMax Code
 
-The `0.2.20` image bundles **MiniMax Code CLI 0.8.2** (`mcode`). Follow the [MiniMax Code Compose setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code) and authorize your account in the browser:
+The `0.2.21` image bundles **MiniMax Code CLI 0.8.2** (`mcode`). Follow the [MiniMax Code Compose setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code) and authorize your account in the browser:
 
 - Mainland China: `mcode login --region cn --no-browser`
 - International: `mcode login --region global --no-browser`
@@ -101,7 +101,7 @@ Account state is stored in its own persistent directory. Open **Settings → Har
 
 ## Qwen Code
 
-The `0.2.20` image bundles **Qwen Code CLI 0.29.6**, speaking native ACP (`qwen --acp`) with visible reasoning, image input, session resumption and unified permission modes. See [Qwen Code setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code) for Compose, process-worker and host-bridge instructions.
+The `0.2.21` image bundles **Qwen Code CLI 0.29.6**, speaking native ACP (`qwen --acp`) with visible reasoning, image input, session resumption and unified permission modes. See [Qwen Code setup](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code) for Compose, process-worker and host-bridge instructions.
 
 ### Qwen mid-turn steering
 
@@ -195,7 +195,7 @@ Developers building custom images can follow the [container build guide](buildin
 Run the media, Harness process and terminal workers when you want to configure creation executors. Use the following overlays with the same Compose project and state volumes as your existing installation.
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.20
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.21
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

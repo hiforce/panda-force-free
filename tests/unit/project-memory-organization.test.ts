@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { runPandaCli } from "../../src/cli/application.js";
-import type { HarnessConversation, HarnessHistoryEvent } from "../../src/shared/harness/contracts.js";
+import type {
+  HarnessAttachment,
+  HarnessConversation,
+  HarnessHistoryEvent,
+} from "../../src/shared/harness/contracts.js";
 import { runHarnessHistoryQuery } from "../../src/server/harness/history-cli.js";
 import { save } from "../../src/server/harness/records.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
@@ -46,6 +50,8 @@ test("organization uses only completed shared-history turns and never holds a fo
     release = Promise.withResolvers<void>();
   let hold = false;
   const seen: string[][] = [];
+  const captured: Array<{ cwd: string; id: string }> = [];
+  const preview = { mimeType: "image/jpeg" as const, base64: "Zml4dHVyZQ==", name: "memory.jpg" };
   const models: ModelReviewPort = {
     async resolve(_owner, value) {
       return value;
@@ -89,11 +95,19 @@ test("organization uses only completed shared-history turns and never holds a fo
       () => now,
       async () => ({ projectId, checkpoint: { throughBytes: 0, throughSeq: 0 } }),
       models,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async (cwd, { id }) => {
+        captured.push({ cwd, id });
+        return preview;
+      },
     );
   let memory = worker();
   try {
     await metadata.transaction((tx) => save(tx, "conversation:" + id, "conversation", owner, conversation));
-    const send = async (text: string) => {
+    const send = async (text: string, attachments: HarnessAttachment[] = []) => {
       const userMessageId = randomUUID(),
         assistantMessageId = randomUUID(),
         runId = randomUUID();
@@ -114,7 +128,7 @@ test("organization uses only completed shared-history turns and never holds a fo
             model: "other-model",
             status: "complete",
             createdAt: now,
-            attachments: [],
+            attachments,
           },
         };
         conversation.lastSeq = seq + 1;
@@ -170,11 +184,11 @@ test("organization uses only completed shared-history turns and never holds a fo
     ]);
     expect((await memory.catalog(owner, projectId))[0]).toMatchObject({ key: "cache-ttl", value: "24 hours" });
     await metadata.transaction((tx) =>
-      memory.writer.configureSource(tx, conversation, { revision: 0, paused: true, revoke: false }),
+      memory.sourceChanges.configureSource(tx, conversation, { revision: 0, paused: true, revoke: false }),
     );
     await send("This was sent while memory was paused.");
     await metadata.transaction((tx) =>
-      memory.writer.configureSource(tx, conversation, { revision: 1, paused: false, revoke: false }),
+      memory.sourceChanges.configureSource(tx, conversation, { revision: 1, paused: false, revoke: false }),
     );
     await send("This was sent after resuming memory.");
     const task = await memory.organization.backfills.start(
@@ -186,6 +200,15 @@ test("organization uses only completed shared-history turns and never holds a fo
     expect(seen.at(-1)).toContain("This was sent after resuming memory.");
     expect(seen.at(-1)).not.toContain("This was sent while memory was paused.");
     expect(await memory.catalog(owner, projectId)).toHaveLength(1);
+
+    await send("請記住這張照片，青杉港晨跑活動的紀念照片。", [
+      { id: "visual-attachment", name: "memory.jpg", kind: "image", mimeType: "image/jpeg", bytes: 7 },
+    ]);
+    await memory.organization.processPending();
+    expect(captured).toEqual([{ cwd: directory, id: "visual-attachment" }]);
+    expect((await metadata.list("project-memory-evidence")).map(({ data }) => JSON.parse(data))).toContainEqual(
+      expect.objectContaining({ key: expect.stringMatching(/^visual-memory-/), preview }),
+    );
   } finally {
     release.resolve();
     await memory.close();

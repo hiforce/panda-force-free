@@ -55,7 +55,7 @@ title: 状态、文件与备份
 
 ## 数据卷与备份
 
-标准 Compose 服务 `panda-force`（`hiforceai/panda-force:0.2.20`）使用三个命名卷（带 Compose 项目名前缀）：
+标准 Compose 服务 `panda-force`（`hiforceai/panda-force:0.2.21`）使用三个命名卷（带 Compose 项目名前缀）：
 
 - `panda-force-state` — 应用配置、日志、原件存储元数据及 SQLite 数据库
 - `panda-force-model-state` — Codex 配置与会话状态

@@ -12,7 +12,6 @@ import { executeMatchedRoute, type Route, type RouteContext } from "../http/rout
 import { ObjectStorageError } from "./contracts.js";
 import { type GoogleStorageConsent } from "./google-consent.js";
 import { type StorageRegistration } from "./registration.js";
-import { installedStorageProviderIds, installedStorageType } from "../plugins/storage-types.js";
 
 const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
 function failure(context: RouteContext, status: number, messageId: MessageId) {
@@ -43,7 +42,7 @@ export function storageRegistrationRoutes(options: {
         return respondJson(
           context.res,
           200,
-          { connections: await options.storage.list(), providers: installedStorageProviderIds() },
+          { connections: await options.storage.list(), providers: options.storage.providerIds() },
           headers,
         );
       const input = await readJsonBody(context.req, 32768);
@@ -51,7 +50,7 @@ export function storageRegistrationRoutes(options: {
         await options.storage.rotateObject(input);
         return respondJson(context.res, 200, { saved: true }, headers);
       }
-      if (installedStorageType(input?.provider).adapter === "google-drive") {
+      if (options.storage.providerType(input?.provider).adapter === "google-drive") {
         const session = passwordSessionToken(context.req),
           origin = context.req.headers.origin;
         if (!session || !origin) return failure(context, 403, "storageConnections.administrator");

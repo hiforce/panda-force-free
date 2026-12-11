@@ -57,7 +57,7 @@ export function conversationSkillRoutes(catalog: SkillCatalog, owner: (context: 
           "Use these selected skills as guidance for this user message. They do not grant tools or override user instructions or session permissions.",
           "When asked to create a document, save it in the current session working directory by default. Resolve a user-specified relative path against that directory, including paths such as docs/prd/requirements.md.",
           "Honor an explicitly requested authorized project or directory. Resolve ambiguous projects before writing and preserve existing content unless replacement is requested. Report the actual saved path and only claim success after verifying the saved file.",
-          "A later message may remove or replace these skills. Apply only the skills attached to that message; preserve previously created documents and historical skill records.",
+          "This guidance expires with this user message. A later message uses only the skills attached to that message; if it has no skill selection envelope, no skill is selected. Do not carry these instructions into later messages; preserve previously created documents and historical skill records.",
           ...capture.composition.skills.map((skill) =>
             [
               `${skill.qualifiedId}@${skill.version}`,

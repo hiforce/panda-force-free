@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AccountAuthorizationPhase } from "../../../shared/connections/accounts.js";
 import type { SecretEnvelope } from "../credentials/ports.js";
-import { OAuthError } from "./errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 
 export interface OAuthAttemptTarget {
   ownerId: string;

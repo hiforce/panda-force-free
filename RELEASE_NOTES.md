@@ -2,6 +2,13 @@
 
 [简体中文](./RELEASE_NOTES-zh.md) · [Complete version history and packaging guide](./panda-docs/docs/releases.md)
 
+## v0.2.21
+
+Fixes current authorization for native project memory, MySQL cross-domain reads with small connection pools, and recovery of version-bound media executor jobs. OAuth and Drive cancellation now cover deferred dispatch, stalled responses and downloads without interrupting other callers sharing a token refresh.
+
+Executor recovery distinguishes an unavailable protocol version from revoked credentials and preserves the original task ID. Returning from an older writer can conservatively stop historical jobs rather than restore an interrupted authorization history. No application database schema migration or base image refresh is required.
+[Install](./panda-docs/docs/installation.md) · [Details](./panda-docs/docs/releases.md#0221)
+
 ## v0.2.20
 
 Adds a verified Miniforge3 / Conda 26.9.4 layer to the default Rocky Linux 9 base pair, renews active Harness turn deadlines on native activity, and centralizes runtime provider registration.

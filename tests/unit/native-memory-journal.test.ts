@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { HarnessError } from "../../src/shared/harness/contracts.js";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
-import { NativeMemoryJournal } from "../../src/server/project-memory/native-journal.js";
+import { NativeMemoryJournal, type NativeMemoryJournalEvent } from "../../src/server/project-memory/native-journal.js";
+import { nativeMemoryKind } from "../../src/server/project-memory/records.js";
 import { ProjectMemory } from "../../src/server/project-memory/service.js";
 import { memoryFixtureOrganizer, memoryFixturePolicy } from "../support/memory-organization.js";
 
@@ -119,6 +121,191 @@ test("native memory journals completed turns from the enabled interval and resum
     await expect(
       memory.sourceHistory.sourceLocation("other-owner", destination.projectId, entry.conversationId, entry.messageId),
     ).rejects.toMatchObject({ status: 404 });
+  } finally {
+    await journal.close();
+    await memory.close();
+    await metadata.close();
+    await rm(directory, { force: true, recursive: true });
+  }
+}, 30000);
+
+test("native memory enforces current contribute authorization, purges pending on revocation, audits without text and recovers on re-authorization", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "panda-native-memory-auth-"));
+  const metadata = new SQLiteHarnessMetadata(join(directory, "memory.sqlite"));
+  let now = Date.now();
+  let denied = false;
+  let authorizationCalls = 0;
+  const audits: NativeMemoryJournalEvent[] = [];
+  const history = new JsonlHarnessHistory(directory, () => now);
+  const destination = { owner: "owner", id: "native-auth-thread", projectId: "atlas", cwd: directory };
+  const memory = new ProjectMemory(
+    metadata,
+    history,
+    async (_source, access) => {
+      authorizationCalls++;
+      if (denied && access === "contribute") throw new HarnessError("forbidden", 403);
+    },
+    undefined,
+    () => now,
+    undefined,
+    memoryFixtureOrganizer,
+    undefined,
+    undefined,
+    async (id) => (id === destination.id ? { projectId: destination.projectId, checkpoint: null } : null),
+  );
+  let journal = new NativeMemoryJournal(
+    metadata,
+    history,
+    memory,
+    () => now,
+    (event) => audits.push(event),
+  );
+  const drain = async () => {
+    await journal.close();
+    journal = new NativeMemoryJournal(
+      metadata,
+      history,
+      memory,
+      () => now,
+      (event) => audits.push(event),
+    );
+    await memory.organization.processPending();
+  };
+  try {
+    await memory.policies.configure(destination.owner, destination.projectId, {
+      revision: 0,
+      write: true,
+      recall: true,
+      model: memoryFixturePolicy,
+    });
+    // Unauthorized enable is rejected directly.
+    denied = true;
+    await expect(journal.configure(destination, 0, true)).rejects.toMatchObject({ status: 403 });
+    denied = false;
+
+    await journal.configure(destination, 0, true);
+    // Stage an in-progress turn while authorized.
+    now++;
+    journal.observe({
+      method: "turn/started",
+      params: { threadId: destination.id, turn: { id: "turn-before-revoke" } },
+    });
+    now++;
+    journal.observe({
+      method: "item/completed",
+      params: {
+        threadId: destination.id,
+        turnId: "turn-before-revoke",
+        item: {
+          id: "staged-item",
+          type: "userMessage",
+          content: [{ type: "text", text: "Project convention: staged secret = before revoke" }],
+        },
+      },
+    });
+    await drain();
+    expect(
+      (await metadata.list(nativeMemoryKind, destination.owner)).some((row) => row.data.includes("staged secret")),
+    ).toBe(true);
+
+    // Revoke contribute authorization while membership and source config remain active.
+    const beforeRevoke = await journal.view(destination);
+    authorizationCalls = 0;
+    denied = true;
+    // Idempotent enable must still verify current contribute authorization before returning.
+    await expect(journal.configure(destination, beforeRevoke.revision, true)).rejects.toMatchObject({ status: 403 });
+    expect(authorizationCalls).toBe(1);
+    authorizationCalls = 0;
+    now++;
+    journal.observe({
+      method: "item/completed",
+      params: {
+        threadId: destination.id,
+        turnId: "turn-before-revoke",
+        item: {
+          id: "revoked-item",
+          type: "userMessage",
+          content: [{ type: "text", text: "Project convention: revoked secret = never stage" }],
+        },
+      },
+    });
+    now++;
+    journal.observe({
+      method: "turn/started",
+      params: { threadId: destination.id, turn: { id: "turn-while-revoked" } },
+    });
+    now++;
+    journal.observe({
+      method: "turn/completed",
+      params: {
+        threadId: destination.id,
+        turn: {
+          id: "turn-while-revoked",
+          status: "completed",
+          items: [
+            {
+              id: "revoked-turn-item",
+              type: "userMessage",
+              content: [{ type: "text", text: "Project convention: revoked turn = never commit" }],
+            },
+          ],
+        } as { id: string },
+      },
+    });
+    await drain();
+    expect(authorizationCalls).toBeGreaterThan(0);
+    const rowsAfterRevoke = await metadata.list(nativeMemoryKind, destination.owner);
+    expect(rowsAfterRevoke.some((row) => row.data.includes("staged secret"))).toBe(false);
+    expect(rowsAfterRevoke.some((row) => row.data.includes("revoked secret"))).toBe(false);
+    expect(rowsAfterRevoke.some((row) => row.data.includes("revoked turn"))).toBe(false);
+    expect(await memory.catalog(destination.owner, destination.projectId)).toEqual([]);
+    expect(audits.some((event) => event.kind === "authorizationDenied" && event.clearedPending)).toBe(true);
+    expect(JSON.stringify(audits)).not.toContain("secret");
+    expect(JSON.stringify(audits)).not.toContain("revoked turn");
+
+    // Re-authorization recovers for new turns without resurrecting the purged turn.
+    denied = false;
+    now++;
+    journal.observe({
+      method: "turn/completed",
+      params: { threadId: destination.id, turn: { id: "turn-before-revoke", status: "completed" } as { id: string } },
+    });
+    now++;
+    journal.observe({
+      method: "turn/started",
+      params: { threadId: destination.id, turn: { id: "turn-after-restore" } },
+    });
+    now++;
+    journal.observe({
+      method: "turn/completed",
+      params: {
+        threadId: destination.id,
+        turn: {
+          id: "turn-after-restore",
+          status: "completed",
+          items: [
+            {
+              id: "restored-item",
+              type: "userMessage",
+              content: [{ type: "text", text: "Project convention: recovery cadence = hourly" }],
+            },
+          ],
+        } as { id: string },
+      },
+    });
+    await drain();
+    let entries = await memory.catalog(destination.owner, destination.projectId);
+    for (let index = 0; index < 80 && entries.length < 1; index++) {
+      await Bun.sleep(25);
+      entries = await memory.catalog(destination.owner, destination.projectId);
+    }
+    expect(entries.map(({ key, value }) => ({ key, value }))).toEqual([{ key: "recovery-cadence", value: "hourly" }]);
+
+    // Disabling/pausing remains allowed even after contribute authorization is revoked.
+    const currentView = await journal.view(destination);
+    denied = true;
+    const pausedView = await journal.configure(destination, currentView.revision, false);
+    expect(pausedView.paused).toBe(true);
   } finally {
     await journal.close();
     await memory.close();

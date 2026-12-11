@@ -63,9 +63,14 @@ export class MediaCliRegistry {
     return item.preRegistered || (await this.receipt(item))?.fingerprint === item.fingerprint;
   }
 
-  async available(id: string) {
-    const item = this.packages.find(({ preset }) => preset.id === id);
-    return !item || this.registered(item);
+  async available(id: string, version?: number) {
+    const matches = this.packages.filter(({ preset }) => preset.id === id);
+    if (!matches.length) return true;
+    const item =
+      version === undefined
+        ? matches.reduce((latest, current) => (current.preset.version > latest.preset.version ? current : latest))
+        : matches.find(({ preset }) => preset.version === version);
+    return item ? this.registered(item) : false;
   }
 
   async catalog(): Promise<CreationMediaCliRegistration[]> {
@@ -87,10 +92,11 @@ export class MediaCliRegistry {
   }
 
   private find(id: string, revision: number) {
-    const item = this.packages.find(({ preset }) => preset.id === id);
-    if (!item) throw new MediaExecutorError("notFound");
-    if (item.preset.version !== revision) throw new MediaExecutorError("conflict");
-    return item;
+    const matches = this.packages.filter(({ preset }) => preset.id === id);
+    if (!matches.length) throw new MediaExecutorError("notFound");
+    const exact = matches.find(({ preset }) => preset.version === revision);
+    if (!exact) throw new MediaExecutorError("conflict");
+    return exact;
   }
 
   instructions(id: string, revision: number) {

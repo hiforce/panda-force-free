@@ -91,5 +91,7 @@ export const apiMediaPresets: readonly ApiMediaPreset[] = systemPluginCatalog()
       ["media-api", apiPreset],
       ["media-cli", cliExecutorDefinition],
     ]),
+    undefined,
+    { includeRetained: true },
   )
   .filter((preset): preset is ApiMediaPreset => preset !== null);

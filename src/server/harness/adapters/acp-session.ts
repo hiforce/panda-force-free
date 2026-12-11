@@ -4,13 +4,14 @@ import { addTokenCounts, tokenUsage } from "../../../shared/engine/usage.js";
 import type { TokenCount } from "../../../shared/engine/types.js";
 import type {
   HarnessAgent,
+  HarnessAgentEmit,
   HarnessNativeSession,
   HarnessOpenOptions,
   HarnessPrompt,
   HarnessSteering,
   HarnessSteeringInput,
 } from "../ports.js";
-import { AcpTurnEvents, acpPrompt, acpRecord as record, acpText as text, type AcpEmit } from "./acp.js";
+import { AcpTurnEvents, acpPrompt, acpRecord as record, acpText as text } from "./acp.js";
 import { AcpSteering } from "./acp-steering.js";
 import { activeToolPermission } from "./active-tool-permission.js";
 import { HarnessStdioTransport } from "./stdio.js";
@@ -38,7 +39,7 @@ export class AcpSessionAgent implements HarnessAgent {
   private readonly events: AcpTurnEvents;
   private readonly setup: AcpSessionSetup;
   private readonly turnSteering: AcpSteering;
-  private emit: AcpEmit | null = null;
+  private emit: HarnessAgentEmit | null = null;
   private promptEpoch = 0;
   private closing = false;
   private cancelled = false;
@@ -94,7 +95,7 @@ export class AcpSessionAgent implements HarnessAgent {
     }
   }
 
-  async prompt(session: HarnessNativeSession, input: HarnessPrompt, emit: AcpEmit) {
+  async prompt(session: HarnessNativeSession, input: HarnessPrompt, emit: HarnessAgentEmit) {
     if (this.emit || this.setup.current?.id !== session.id) throw new HarnessPromptError("busy", false, 409);
     if (input.continuation) this.cancelled = false;
     this.promptEpoch++;

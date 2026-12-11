@@ -10,7 +10,7 @@ import {
 import type { CredentialEncryption, CredentialStore } from "../credentials/ports.js";
 import type { OAuthConnectionOwner } from "../oauth/owner-port.js";
 import type { OAuthAttemptTarget } from "../oauth/attempt-policy.js";
-import { OAuthError } from "../oauth/errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import { ConnectionError } from "../errors.js";
 import { connectionId, connectionVersion } from "../validation.js";
 import { accountInput, accountUpdate } from "./input.js";

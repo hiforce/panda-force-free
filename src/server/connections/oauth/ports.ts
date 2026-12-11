@@ -20,9 +20,7 @@ export interface OAuthProvider {
   refresh(tokens: OAuthTokens): Promise<OAuthTokens>;
   identity(tokens: OAuthTokens): Promise<OAuthAccount>;
 }
-export interface OAuthJsonTransport {
-  request(url: string, init: RequestInit): Promise<Record<string, unknown>>;
-}
+export type { OAuthJsonTransport } from "../../security/oauth/http.js";
 
 export interface OAuthAttemptRecords {
   encryptedCount(): number;

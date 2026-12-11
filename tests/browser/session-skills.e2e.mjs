@@ -87,6 +87,7 @@ try {
       assert.equal(turns.length, 1, "Repeated submit must coalesce before skill capture and native dispatch");
       const sent = sessionSkillsFromInput(turns[0].params.input);
       assert.equal(sent[0].selection.id, "software-prd");
+      assert(turns[0].params.input.some((part) => part.text?.includes("if it has no skill selection envelope")));
       if (locale === "en") {
         assert.equal(
           await page.locator("#prompt").inputValue(),
@@ -156,6 +157,10 @@ try {
         .find((call) => ["turn/start", "turn/steer"].includes(call.method));
       assert(followup);
       assert.deepEqual(sessionSkillsFromInput(followup.params.input), []);
+      assert(
+        !followup.params.input.some((part) => part.text?.includes("<panda_session_skills>")),
+        "A follow-up without selected skills must not include an empty skill envelope",
+      );
       assert.equal(sent[0].selection.id, "software-prd", "An old request is immutable after picker edits");
       await page.locator('[data-composer-control="add"]').click();
       await page.locator("[data-session-skills]").click();

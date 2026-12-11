@@ -778,6 +778,22 @@ test("OAuth consent and account services cannot import a platform adapter", () =
   ]);
 });
 
+test("storage descriptor and OAuth composition boundaries reject cross-domain imports", () => {
+  const result = graph({
+    "server/object-storage/registration.ts": 'import type { Descriptor } from "../plugins/storage-types.js";',
+    "server/object-storage/browser.ts": 'import "../connections/oauth/http.js";',
+    "server/connections/integration/runtime.ts": 'import "../../plugins/storage-types.js";',
+    "server/plugins/storage-types.ts": "export interface Descriptor {}",
+    "server/connections/oauth/http.ts": "export {};",
+    "server/application/workspace.ts": 'import "../plugins/storage-types.js";',
+  });
+  expect(result.violations.map(({ from, to }) => [from, to]).sort()).toEqual([
+    ["server/connections/integration/runtime.ts", "server/plugins/storage-types.ts"],
+    ["server/object-storage/browser.ts", "server/connections/oauth/http.ts"],
+    ["server/object-storage/registration.ts", "server/plugins/storage-types.ts"],
+  ]);
+});
+
 test("plugin approval, persistence and presentation catalogs retain independent ownership", () => {
   const result = graph({
     "server/plugins/service.ts": 'import "./storage/repository.js";import "../documents/service.js";',

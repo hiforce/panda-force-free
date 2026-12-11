@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OAuthAttempts, oauthStateHash, type OAuthAttempt } from "../../src/server/connections/oauth/attempts.js";
-import { createPkce } from "../../src/server/connections/oauth/pkce.js";
+import { createPkce } from "../../src/server/security/oauth/pkce.js";
 import { CredentialCipher } from "../../src/server/security/crypto/cipher.js";
 
 const target = () => ({

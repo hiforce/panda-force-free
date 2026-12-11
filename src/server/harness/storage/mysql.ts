@@ -1,11 +1,18 @@
 import type { SQL } from "bun";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mysqlInteger } from "../../database/mysql-model.js";
+import type { MySQLReader } from "../../database/mysql-transaction-session.js";
 import { HarnessError } from "../../../shared/harness/contracts.js";
 import type { HarnessMetadata, HarnessMetadataTransaction, HarnessRecord, HarnessRecordList } from "../ports.js";
 
 /** A database guard fences metadata and the corresponding committed JSONL offsets across application processes. */
 export class MySQLHarnessMetadata implements HarnessMetadata {
+  private readonly context = new AsyncLocalStorage<SQL>();
   constructor(private readonly pool: SQL) {}
+  /** Let trusted read adapters reuse the active transaction connection without adopting its write fence. */
+  readConnection<T>(read: (sql?: MySQLReader) => T): T {
+    return read(this.context.getStore());
+  }
   private port(sql: SQL): HarnessMetadataTransaction {
     const record = (row: HarnessRecord): HarnessRecord => ({
       ...row,
@@ -48,7 +55,7 @@ export class MySQLHarnessMetadata implements HarnessMetadata {
     return this.pool.begin(async (sql) => {
       await sql`INSERT INTO panda_force_harness_guard(id) VALUES(1) ON DUPLICATE KEY UPDATE id=VALUES(id)`;
       await sql`SELECT id FROM panda_force_harness_guard WHERE id=1 FOR UPDATE`;
-      return work(this.port(sql));
+      return this.context.run(sql, () => work(this.port(sql)));
     });
   }
   close() {}

@@ -11,6 +11,7 @@ const errorStatus: Partial<Record<MediaExecutorError["code"], number>> = {
   invalidInput: 400,
   notFound: 404,
   conflict: 409,
+  versionUnavailable: 409,
   authentication: 422,
   rateLimited: 429,
 };

@@ -3,8 +3,10 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CreationMediaCredential } from "../../../../shared/creation/media-executors.js";
-import type { CredentialCipher } from "../../../security/crypto/cipher.js";
+import { CredentialCipher } from "../../../security/crypto/cipher.js";
+import { connectionKey } from "../../../connections/integration/key-provider.js";
 import { MediaExecutorError } from "../../media-executors/contracts.js";
+import type { StoredExecutor } from "./executor-revisions.js";
 
 type StoredCredential = CreationMediaCredential & { keyRevision: number; envelope: string | null };
 type CredentialInput = Pick<CreationMediaCredential, "id" | "name" | "target" | "revision" | "baseUrl"> & {
@@ -75,6 +77,13 @@ export class MediaCredentials {
     return { ...projection(row), keyRevision: row.keyRevision };
   }
 
+  /** Inspect active credential revision without requiring an installed preset catalog. */
+  inspect(owner: string, id: string) {
+    const row = this.find(owner, id);
+    if (!row?.envelope) throw new MediaExecutorError("notFound");
+    return { ...projection(row), keyRevision: row.keyRevision };
+  }
+
   async resolve(owner: string, id: string, target: string) {
     const row = this.find(owner, id);
     if (!row?.envelope || row.target !== target) throw new MediaExecutorError("notFound");
@@ -138,3 +147,29 @@ export class MediaCredentials {
     throw new MediaExecutorError("conflict");
   }
 }
+
+/** Legacy inline secrets and reusable credentials share the worker's existing key ring. */
+export function mediaExecutorCredentials(root: string, countRevisions: () => number, env: NodeJS.ProcessEnv) {
+  const key = connectionKey(
+    root,
+    { count: () => shared.count() + countRevisions() },
+    { PANDA_FORCE_CONNECTION_KEY_FILE: env.PANDA_FORCE_MEDIA_EXECUTOR_KEY_FILE },
+  );
+  const cipher = new CredentialCipher(key.provider);
+  const shared = new MediaCredentials(root, cipher);
+  return {
+    shared,
+    open(owner: string, executor: StoredExecutor) {
+      return cipher.open(executorBinding(owner, executor.id, executor.preset), executor.envelope);
+    },
+    seal(owner: string, id: string, preset: string, credential: Record<string, unknown>) {
+      return cipher.seal(executorBinding(owner, id, preset), credential);
+    },
+  };
+}
+
+function executorBinding(owner: string, id: string, preset: string) {
+  return { ownerId: owner, connectionId: id, connectorId: preset };
+}
+
+export type MediaExecutorCredentials = ReturnType<typeof mediaExecutorCredentials>;

@@ -6,6 +6,11 @@ export const registeredStorageId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab]
 export const storageProviders = ["s3", "oss", "google-drive"] as const;
 export type StorageProvider = (typeof storageProviders)[number];
 
+/** Server composition binds validated provider descriptors; storage does not discover plugins. */
+export type StorageProviderType =
+  | { id: "s3" | "oss"; adapter: "object-s3"; defaultEndpoint: string; allowPathStyle: boolean }
+  | { id: "google-drive"; adapter: "google-drive" };
+
 export type RegisteredStorageConnection = {
   id: string;
   name: string;

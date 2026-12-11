@@ -4,7 +4,7 @@ title: 安装、登录与数据库选择
 
 ## 运行方式与引擎位置 {#understand-what-runs-where}
 
-PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调度底层 AI 引擎。`0.2.20` 公开镜像已内置 **Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1**、**MiniMax Code CLI 0.8.2**、**Qwen Code CLI 0.29.6**、**Miniforge3 / Conda 26.9.4** 以及完整创作工具链。PandaForce 管理员账号与各模型服务商账号完全独立。
+PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调度底层 AI 引擎。`0.2.21` 公开镜像已内置 **Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1**、**MiniMax Code CLI 0.8.2**、**Qwen Code CLI 0.29.6**、**Miniforge3 / Conda 26.9.4** 以及完整创作工具链。PandaForce 管理员账号与各模型服务商账号完全独立。
 
 多引擎配置（Grok Build、ZCode、MiniMax Code、Qwen Code、Claude Code、Antigravity）见 [Harness Runtime 配置指南](harness-runtimes.md)。下方「共享模式」专门针对宿主机已有的 Codex 守护进程。
 
@@ -17,7 +17,7 @@ PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调
 
 ## 安装公开镜像
 
-当前发行镜像为 **`hiforceai/panda-force:0.2.20`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
+当前发行镜像为 **`hiforceai/panda-force:0.2.21`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.20
+  hiforceai/panda-force:0.2.21
 
 docker logs panda-force-host
 ```

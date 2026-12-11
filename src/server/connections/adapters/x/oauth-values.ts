@@ -1,5 +1,5 @@
 import type { OAuthTokens, OAuthAccount } from "../../oauth/ports.js";
-import { OAuthError } from "../../oauth/errors.js";
+import { OAuthError } from "../../../security/oauth/errors.js";
 
 export const xScopes = ["tweet.read", "users.read", "tweet.write", "media.write", "offline.access"] as const;
 export function oauthString(value: unknown, max: number) {

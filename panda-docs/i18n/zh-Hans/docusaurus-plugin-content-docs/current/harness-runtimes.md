@@ -2,7 +2,7 @@
 title: Harness Runtime 配置指南
 ---
 
-PandaForce 0.2.20 支持**多个 Harness Runtime**。每个运行实例对应一个原生 CLI 引擎与独立账户连接，并提供该引擎的模型列表与推理强度档位。在会话、助理/Bot 以及支持的创作设置中，统一按 **Harness Runtime → 模型 → 推理强度** 选择。
+PandaForce 0.2.21 支持**多个 Harness Runtime**。每个运行实例对应一个原生 CLI 引擎与独立账户连接，并提供该引擎的模型列表与推理强度档位。在会话、助理/Bot 以及支持的创作设置中，统一按 **Harness Runtime → 模型 → 推理强度** 选择。
 
 公开的 Rocky Linux 9（`linux/amd64`）镜像内置了**五种 Harness CLI**（**Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1**、**MiniMax Code CLI 0.8.2** 和 **Qwen Code CLI 0.29.6**），同时预装 Miniforge3 / Conda 26.9.4 与完整创作工具链；此外还支持按需接入宿主机或容器版的 **Claude Code** 与 **Antigravity CLI**。
 
@@ -10,7 +10,7 @@ PandaForce 0.2.20 支持**多个 Harness Runtime**。每个运行实例对应一
 
 ## 支持的运行环境一览
 
-| 引擎 | `0.2.20` 内置 | 容器模式配置 | Linux 宿主机模式配置 |
+| 引擎 | `0.2.21` 内置 | 容器模式配置 | Linux 宿主机模式配置 |
 | --- | --- | --- | --- |
 | **Codex CLI**（`0.171.0`） | 是 | 标准 Compose 服务 + `codex login --device-auth` | 启动宿主机守护进程，使用[共享模式](installation.md#use-codex-already-installed-on-the-host)或命名 `codex` socket 配置档 |
 | **Grok Build**（`1.0.89`） | 是 | `docker-compose.grok.yml` + 在 `grok-auth` 完成设备登录 | 通过 socket 桥接运行 `grok agent stdio`（复用原生 `GROK_HOME`） |
@@ -22,7 +22,7 @@ PandaForce 0.2.20 支持**多个 Harness Runtime**。每个运行实例对应一
 
 ## 安装配套发行版
 
-从 `main` 分支获取安装配置，并启动公开的 `hiforceai/panda-force:0.2.20` 镜像：
+从 `main` 分支获取安装配置，并启动公开的 `hiforceai/panda-force:0.2.21` 镜像：
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -54,7 +54,7 @@ docker compose restart panda-force
 
 ## 启用 Grok Build 与托管账户续期
 
-在同一仓库目录叠加 Grok 配置，三个服务默认使用相同的 `0.2.20` 镜像：
+在同一仓库目录叠加 Grok 配置，三个服务默认使用相同的 `0.2.21` 镜像：
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml pull
@@ -73,7 +73,7 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
 
 ## ZCode
 
-`0.2.20` 镜像内置 **ZCode CLI 0.17.1**，支持流式对话、可见思考与工具活动、审批确认以及会话续接。
+`0.2.21` 镜像内置 **ZCode CLI 0.17.1**，支持流式对话、可见思考与工具活动、审批确认以及会话续接。
 
 1. 将 [Provider 配置示例](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/zcode-provider.example.json) 复制到仓库外的私有路径，填入你的 BigModel Coding Plan API Key，并确保容器运行用户可读。
 2. 叠加 ZCode Compose 文件启动（如已启用 Grok，请同时保留 Grok 叠加文件）：
@@ -89,7 +89,7 @@ Provider 文件以只读方式挂载，套餐额度以服务商后台为准。
 
 ## MiniMax Code
 
-`0.2.20` 镜像内置 **MiniMax Code CLI 0.8.2**（`mcode`）。按 [MiniMax Code Compose 配置](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code) 启动后，在浏览器完成授权：
+`0.2.21` 镜像内置 **MiniMax Code CLI 0.8.2**（`mcode`）。按 [MiniMax Code Compose 配置](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#minimax-code) 启动后，在浏览器完成授权：
 
 - 中国大陆账号：`mcode login --region cn --no-browser`
 - 国际站账号：`mcode login --region global --no-browser`
@@ -101,7 +101,7 @@ Provider 文件以只读方式挂载，套餐额度以服务商后台为准。
 
 ## Qwen Code
 
-`0.2.20` 镜像内置 **Qwen Code CLI 0.29.6**，原生支持 ACP 协议（`qwen --acp`）、可见思考、图片输入、会话续接和统一权限模式。Compose、独立进程工作器及宿主机桥接配置见 [Qwen Code 接入指南](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code)。
+`0.2.21` 镜像内置 **Qwen Code CLI 0.29.6**，原生支持 ACP 协议（`qwen --acp`）、可见思考、图片输入、会话续接和统一权限模式。Compose、独立进程工作器及宿主机桥接配置见 [Qwen Code 接入指南](https://github.com/hiforce/panda-force-free/blob/main/deploy/harness/README.md#qwen-code)。
 
 ### Qwen 轮中插话
 
@@ -195,7 +195,7 @@ docker compose exec panda-force panda-tools doctor
 需要配置创作执行器时，启动媒体、Harness 进程和终端工作服务。使用以下 Compose 扩展，并沿用已有安装的项目名称和数据卷。
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.20
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.21
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

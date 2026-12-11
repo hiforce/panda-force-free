@@ -1,5 +1,5 @@
 import type { OAuthTokens } from "./ports.js";
-import { OAuthError } from "./errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 
 /** Validate decrypted values at the credential boundary, not in platform-specific callers. */
 export function oauthTokenValue(value: unknown): OAuthTokens {

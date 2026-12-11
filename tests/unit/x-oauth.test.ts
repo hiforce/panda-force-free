@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { XOAuthProvider } from "../../src/server/connections/adapters/x/oauth.js";
 import { xTokens } from "../../src/server/connections/adapters/x/oauth-values.js";
-import { OAuthHttp } from "../../src/server/connections/oauth/http.js";
-import { createPkce, pkceChallenge } from "../../src/server/connections/oauth/pkce.js";
+import { OAuthHttp } from "../../src/server/security/oauth/http.js";
+import { createPkce, pkceChallenge } from "../../src/server/security/oauth/pkce.js";
 import type { OAuthJsonTransport } from "../../src/server/connections/oauth/ports.js";
 
 const config = { clientId: "fixture-client", callbackUrl: "https://panda.example.com/api/connections/x/callback" };
@@ -168,4 +168,207 @@ test("OAuth HTTP bounds response size and duration and rejects non-object JSON",
     "authorizationUnavailable",
   );
   expect(calls).toBe(1);
+});
+
+test("OAuth HTTP respects pre-aborted caller signals without calling transport", async () => {
+  let calls = 0;
+  const http = new OAuthHttp(
+    fakeFetch(async () => {
+      calls++;
+      return Response.json({ ok: true });
+    }),
+    5000,
+  );
+  await expect(
+    http.request("https://api.x.com/2/oauth2/token", {
+      method: "POST",
+      signal: AbortSignal.abort(),
+    }),
+  ).rejects.toThrow("authorizationUnavailable");
+  expect(calls).toBe(0);
+});
+
+test("OAuth HTTP cancels before deferred dispatch without invoking transport", async () => {
+  let calls = 0;
+  const caller = new AbortController();
+  const http = new OAuthHttp(
+    fakeFetch(async () => {
+      calls++;
+      return Response.json({ ok: true });
+    }),
+  );
+  const pending = http.request("https://example.test/token", { method: "POST", signal: caller.signal });
+  caller.abort();
+  await expect(pending).rejects.toThrow("authorizationUnavailable");
+  expect(calls).toBe(0);
+});
+
+test("OAuth HTTP bounds fragmented empty bodies and yields to caller cancellation", async () => {
+  let parts = 0;
+  let cancelled = 0;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        parts++;
+        controller.enqueue(new Uint8Array());
+      },
+      cancel() {
+        cancelled++;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const http = new OAuthHttp(
+    fakeFetch(
+      async () =>
+        new Response(stream, {
+          headers: { "content-type": "application/json" },
+        }),
+    ),
+  );
+  await expect(http.request("https://example.test/token", {})).rejects.toThrow("invalidOAuthResponse");
+  expect(parts).toBeLessThanOrEqual(16384);
+  expect(cancelled).toBe(1);
+  expect(stream.locked).toBe(false);
+
+  const caller = new AbortController();
+  let reads = 0;
+  const abortable = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (++reads === 1) setImmediate(() => caller.abort());
+        controller.enqueue(new Uint8Array());
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const abortHttp = new OAuthHttp(
+    fakeFetch(
+      async () =>
+        new Response(abortable, {
+          headers: { "content-type": "application/json" },
+        }),
+    ),
+  );
+  await expect(abortHttp.request("https://example.test/token", { signal: caller.signal })).rejects.toThrow(
+    "authorizationUnavailable",
+  );
+  expect(reads).toBeLessThanOrEqual(128);
+  expect(abortable.locked).toBe(false);
+});
+
+test("OAuth HTTP aborts failed response transport and releases its reader", async () => {
+  let seen: AbortSignal | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("oversized"));
+    },
+  });
+  const http = new OAuthHttp(
+    fakeFetch(async (_url, init) => {
+      seen = init?.signal ?? undefined;
+      return new Response(stream, { headers: { "content-type": "application/json" } });
+    }),
+    5000,
+    4,
+  );
+  await expect(http.request("https://example.test/token", {})).rejects.toThrow("invalidOAuthResponse");
+  expect(seen?.aborted).toBe(true);
+  expect(stream.locked).toBe(false);
+});
+
+test("OAuth HTTP propagates caller abort during send and cancels late or stalled response bodies", async () => {
+  const caller = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const lateResponse = Promise.withResolvers<Response>();
+  const lateCancelled = Promise.withResolvers<void>();
+  let seenSignal: AbortSignal | undefined;
+  const http = new OAuthHttp(
+    fakeFetch(async (_url, init) => {
+      seenSignal = init?.signal ?? undefined;
+      started.resolve();
+      return await lateResponse.promise;
+    }),
+    5000,
+  );
+  const pending = http.request("https://api.x.com/2/oauth2/token", { method: "POST", signal: caller.signal });
+  await started.promise;
+  expect(seenSignal?.aborted).toBe(false);
+  caller.abort();
+  expect(seenSignal?.aborted).toBe(true);
+  await expect(pending).rejects.toThrow("authorizationUnavailable");
+  lateResponse.resolve(
+    new Response(
+      new ReadableStream({
+        cancel() {
+          lateCancelled.resolve();
+        },
+      }),
+      { headers: { "content-type": "application/json" } },
+    ),
+  );
+  await lateCancelled.promise;
+
+  const bodyCaller = new AbortController();
+  const reading = Promise.withResolvers<void>();
+  const streamCancelled = Promise.withResolvers<void>();
+  const stalledBodyHttp = new OAuthHttp(
+    fakeFetch(async () => {
+      const stream = new ReadableStream(
+        {
+          pull() {
+            reading.resolve();
+            return new Promise(() => {});
+          },
+          cancel() {
+            streamCancelled.resolve();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(stream, { headers: { "content-type": "application/json" } });
+    }),
+    5000,
+  );
+  const bodyPending = stalledBodyHttp.request("https://api.x.com/2/users/me", { signal: bodyCaller.signal });
+  await reading.promise;
+  bodyCaller.abort();
+  await expect(bodyPending).rejects.toThrow("authorizationUnavailable");
+  await streamCancelled.promise;
+
+  const raceCaller = new AbortController();
+  const racePull = Promise.withResolvers<void>();
+  const raceCancelled = Promise.withResolvers<void>();
+  const raceHttp = new OAuthHttp(
+    fakeFetch(async () => {
+      const stream = new ReadableStream({
+        pull() {
+          racePull.resolve();
+          return new Promise(() => {});
+        },
+        cancel() {
+          raceCancelled.resolve();
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "application/json" } });
+    }),
+    5000,
+  );
+  const racePending = raceHttp.request("https://api.x.com/2/users/me", { signal: raceCaller.signal });
+  await racePull.promise;
+  raceCaller.abort();
+  await expect(racePending).rejects.toThrow("authorizationUnavailable");
+  await raceCancelled.promise;
+
+  let okSignal: AbortSignal | undefined;
+  const longLived = new AbortController();
+  const okHttp = new OAuthHttp(
+    fakeFetch(async (_url, init) => {
+      okSignal = init?.signal ?? undefined;
+      return Response.json({ ok: true });
+    }),
+    5000,
+  );
+  expect(await okHttp.request("https://api.x.com/2/users/me", { signal: longLived.signal })).toEqual({ ok: true });
+  expect(okSignal?.aborted).toBe(false);
 });

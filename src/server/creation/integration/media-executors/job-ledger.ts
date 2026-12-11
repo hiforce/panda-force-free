@@ -105,6 +105,7 @@ function absence(error: unknown): undefined {
 
 /** Stores the existing dispatch, provider receipt and result formats together. */
 export class MediaJobLedger {
+  private readonly jobsRoot: string;
   private readonly jobs: FilePackageContent<Entry>;
   private readonly references: FilePackageContent<Reference>;
   private readonly pending: FilePackageContent<PendingMediaJob>;
@@ -112,7 +113,8 @@ export class MediaJobLedger {
   private readonly pendingRoot: string;
 
   constructor(root: string) {
-    this.jobs = new FilePackageContent(join(root, "jobs"), {
+    this.jobsRoot = join(root, "jobs");
+    this.jobs = new FilePackageContent(this.jobsRoot, {
       maxBytes: 4096,
       encode: async (item) => Buffer.from(stableJson(entry(item))),
       decode: async (bytes) => entry(JSON.parse(Buffer.from(bytes).toString("utf8"))),
@@ -187,6 +189,12 @@ export class MediaJobLedger {
 
   record(identity: Identity, fields: Omit<Entry, keyof Identity>) {
     return this.jobs.insert({ slot: identity.slot, signature: identity.signature, ...fields });
+  }
+
+  /** Only for errors proven to fail before any outbound provider request was sent. */
+  async releaseUnsentDispatch(identity: Identity) {
+    const id = digest(stableJson({ slot: identity.slot, stage: "dispatch" }));
+    await unlink(join(this.jobsRoot, id + ".json")).catch(absence);
   }
 
   async remember(identity: Reference) {

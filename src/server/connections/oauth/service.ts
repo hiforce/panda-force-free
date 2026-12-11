@@ -3,9 +3,9 @@ import { StorageEvaluation, type StorageMode, type StorageValue } from "../../..
 import type { CredentialEncryption, SecretEnvelope } from "../credentials/ports.js";
 import type { OAuthAttempt } from "./attempt-policy.js";
 import type { OAuthAttemptStore } from "./attempt-store.js";
-import { OAuthError } from "./errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import type { OAuthConnectionOwner } from "./owner-port.js";
-import { createPkce } from "./pkce.js";
+import { createPkce } from "../../security/oauth/pkce.js";
 import { oauthTokenValue } from "./tokens.js";
 
 type ConsentAttempts = Pick<

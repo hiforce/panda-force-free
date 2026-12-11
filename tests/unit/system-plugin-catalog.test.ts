@@ -14,7 +14,7 @@ import {
   type HarnessProfileProvider,
 } from "../../src/server/harness/profile-provider.js";
 import { harnessProfileProviders } from "../../src/server/harness/profile-providers.js";
-import { installedStorageProviderIds, installedStorageType } from "../../src/server/plugins/storage-types.js";
+import { installedStorageTypes } from "../../src/server/plugins/storage-types.js";
 import { apiMediaPresets } from "../../src/server/creation/integration/media-executors/presets.js";
 
 const roots: string[] = [];
@@ -86,8 +86,8 @@ test("installed definitions preserve executor and storage identities and valid n
   ).toEqual(apiMediaPresets.map(({ id }) => id));
   expect(apiMediaPresets).toHaveLength(14);
   expect(catalog.require("executor", "installed-cli").adapterId).toBe("media-cli");
-  expect(installedStorageProviderIds()).toEqual(["s3", "oss", "google-drive"]);
-  expect(installedStorageType("oss")).toEqual({
+  expect(installedStorageTypes().map(({ id }) => id)).toEqual(["s3", "oss", "google-drive"]);
+  expect(installedStorageTypes().find(({ id }) => id === "oss")).toEqual({
     id: "oss",
     adapter: "object-s3",
     defaultEndpoint: "https://s3.oss-{region}.aliyuncs.com",

@@ -5,6 +5,11 @@ import type { RemoteSites } from "../../shared/connections/remote-files.js";
 import type { AccountProviderFactory } from "../connections/accounts/ports.js";
 import { SocialAccountRepository } from "../connections/accounts/repository.js";
 import { LocalTargets } from "../connections/adapters/local-targets.js";
+import { localConnector } from "../connections/adapters/local-connector.js";
+import { sftpConnector } from "../connections/adapters/sftp-connector.js";
+import type { ConnectionConnector, ConnectionSecrets } from "../connections/connector-port.js";
+import { ConnectionRegistry } from "../connections/registry.js";
+import { systemPluginCatalog, type SystemPluginDefinition } from "../plugins/system-catalog.js";
 import { XOAuthProvider } from "../connections/adapters/x/oauth.js";
 import { CredentialRepository } from "../connections/credentials/repository.js";
 import { ConnectionError } from "../connections/errors.js";
@@ -15,7 +20,7 @@ import { createMySQLPublicationConnections } from "../connections/integration/my
 import { mysqlConnectionKey } from "../connections/integration/mysql-key-provider.js";
 import type { PublicationConnectionRuntime } from "../connections/integration/runtime.js";
 import { OAuthAttempts } from "../connections/oauth/attempts.js";
-import { OAuthHttp } from "../connections/oauth/http.js";
+import { OAuthHttp } from "../security/oauth/http.js";
 import type { ConnectionPersistence } from "../connections/persistence.js";
 import { ConnectionRepository } from "../connections/repository.js";
 import { SftpSites } from "../remote-files/site.js";
@@ -39,6 +44,33 @@ function protectedConnectionRoots(stateRoot: string, keyPath: string, sourceRoot
   ];
 }
 
+/** Only application composition binds installed descriptors to native publication adapters. */
+function publicationRegistry(
+  runtime: Pick<PublicationConnectionRuntime, "targets" | "sites">,
+  secrets: ConnectionSecrets,
+) {
+  const adapters = new Map<string, () => ConnectionConnector>([
+    ["publication-local", () => localConnector(runtime.targets)],
+    ["publication-sftp", () => sftpConnector(runtime.sites, secrets)],
+  ]);
+  return new ConnectionRegistry(
+    systemPluginCatalog().bind(
+      "storage",
+      new Map(
+        Array.from(adapters, ([id, factory]) => [
+          id,
+          (plugin: SystemPluginDefinition) => {
+            const adapter = factory();
+            if (adapter.id !== plugin.typeId) throw new Error("Storage publication plugin identity mismatch");
+            return adapter;
+          },
+        ]),
+      ),
+      (plugin) => plugin.data.scope === "publication",
+    ),
+  );
+}
+
 function connectionRuntime(
   options: ConnectionOptions,
   key: ReturnType<typeof connectionKey>,
@@ -51,6 +83,7 @@ function connectionRuntime(
     cipher,
     targets,
     sites,
+    registry: (secrets) => publicationRegistry({ targets, sites }, secrets),
     providers: options.providers ?? { x: (config) => new XOAuthProvider(config, new OAuthHttp()) },
   };
 }

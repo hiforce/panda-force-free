@@ -248,6 +248,7 @@
   "credentialRemoveInUse": "删除后，关联的执行器需要重新选择凭证才能使用。",
   "credentialUses": "{count, number} 个执行器使用",
   "credentialUnavailable": "请重新选择凭证。",
+  "executorVersionUnavailable": "预设版本不可用，请重新配置以更新。",
   "credentialConflict": "此凭证已变更。请重新打开页面加载最新版本。",
   "credentialInvalid": "请检查凭证名称、Key 和服务地址。",
   "credentialTryAgain": "凭证操作未完成，请重试。",

@@ -73,6 +73,7 @@ export interface CreationMediaExecutor {
   model?: string;
   credentialId?: string;
   credentialUnavailable?: true;
+  versionUnavailable?: true;
   revision: number;
   status: "connected" | "unverified";
 }

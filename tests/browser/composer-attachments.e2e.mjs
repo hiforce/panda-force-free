@@ -232,11 +232,10 @@ try {
   );
   assert.equal(imageOnly.params.input.filter((item) => item.type === "localImage").length, 1);
   assert.equal(imageOnly.params.input[0].type, "localImage");
-  assert(
-    imageOnly.params.input
-      .filter((item) => item.type === "text")
-      .every((item) => item.text.includes("<panda_session_skills>")),
-    "Image-only input contains only the explicit empty skill selection metadata",
+  assert.equal(
+    imageOnly.params.input.filter((item) => item.type === "text").length,
+    0,
+    "Image-only input without selected skills must not contain empty skill metadata",
   );
   await page.evaluate(
     (call) =>
@@ -354,6 +353,14 @@ try {
   await page.evaluate(() => globalThis.__pandaForceDebug.openThread("upload-owner"));
   await page.waitForFunction(() => globalThis.__pandaForceDebug.state.composerAttachments[0]?.status === "ready");
   assert.equal(await page.locator(".composer-attachment-name").textContent(), "slow.txt");
+  const submissions = await page.evaluate(() =>
+    window.__attachmentCalls.filter((call) => ["turn/start", "turn/steer", "thread/queue/add"].includes(call.method)),
+  );
+  assert.ok(submissions.length > 0);
+  assert.ok(
+    submissions.every((call) => !call.params.input.some((item) => item.text?.includes("<panda_session_skills>"))),
+    "Unselected skills must stay absent in every normal, queued, steered and retried submission",
+  );
   assert.deepEqual(errors, []);
   console.log("Attachment upload, image/file send, queue, steer, recovery, clipboard/drop and draft checks passed.");
 } finally {

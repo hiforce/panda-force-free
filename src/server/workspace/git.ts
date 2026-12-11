@@ -49,13 +49,13 @@ export function readGitStatus(cwd: string, allowedRoots: readonly string[] = [])
   const repo = resolveRepo(cwd, allowedRoots);
   const raw = runGit(repo.root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
   const records = raw.split("\0").filter(Boolean);
-  const entries = [];
+  const entries: { path: string; oldPath?: string; indexStatus: string; worktreeStatus: string; status: string }[] = [];
   for (let i = 0; i < records.length; i += 1) {
     const record = records[i];
     const indexStatus = record[0] || " ";
     const worktreeStatus = record[1] || " ";
     let path = record.slice(3);
-    let oldPath;
+    let oldPath: string | undefined;
     if (/^[RC]/.test(indexStatus) || /^[RC]/.test(worktreeStatus)) {
       oldPath = path;
       path = records[++i] || path;
@@ -126,7 +126,7 @@ export function readGitHistory(
     "--",
     safe,
   ]).split("\0");
-  const items = [];
+  const items: { hash: string; shortHash: string; author: string; date: string; subject: string }[] = [];
   for (let i = 0; i + 4 < fields.length && items.length < max; i += 5) {
     if (!fields[i]) continue;
     items.push({

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { OAuthError } from "./errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import type { OAuthAttemptRecords } from "./ports.js";
 import { OAuthAttemptStore } from "./attempt-store.js";
 

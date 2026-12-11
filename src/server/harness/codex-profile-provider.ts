@@ -5,7 +5,7 @@ import { resolveAppServerConnection } from "../bridge/app-server-connection.js";
 import { createCodexApplicationEngine } from "../engines/application-tools/codex.js";
 import { createCodexDriver } from "../engines/codex.js";
 import { installedHarnessType } from "../plugins/harness-types.js";
-import { CodexHarnessAgent } from "./adapters/codex.js";
+import { createCodexHarnessAgent } from "./adapters/codex.js";
 import { managedCodexFactory } from "./codex-profile.js";
 import { connectedCodexProfile } from "./connected-codex-profile.js";
 import { operatorSocketPath, profileEntries, profileIdentity } from "./profile-configuration.js";
@@ -31,7 +31,7 @@ function codexSocketFactory(
         version: "1",
         isShuttingDown: () => shuttingDown,
       });
-      return new CodexHarnessAgent(
+      return createCodexHarnessAgent(
         isolated,
         () => {
           shuttingDown = true;

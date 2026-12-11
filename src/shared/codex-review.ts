@@ -66,7 +66,7 @@ function fileChangeKind(kind: unknown) {
 }
 
 export function unifiedDiffFromFileChanges(changes: readonly unknown[] = []) {
-  const sections = [];
+  const sections: string[] = [];
   for (const change of changes) {
     if (!isRecord(change)) continue;
     const path = String(change.path || change.filePath || "");
@@ -112,8 +112,8 @@ export function splitDiffHunk(hunk: Pick<DataView<DiffHunk>, "lines"> = { lines:
       index++;
       continue;
     }
-    const deletes = [];
-    const adds = [];
+    const deletes: DiffLine[] = [];
+    const adds: DiffLine[] = [];
     while (index < lines.length && lines[index].type === "delete") deletes.push(lines[index++]);
     while (index < lines.length && lines[index].type === "add") adds.push(lines[index++]);
     const count = Math.max(deletes.length, adds.length);

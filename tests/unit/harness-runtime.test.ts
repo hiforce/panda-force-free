@@ -3024,7 +3024,7 @@ test("ZCode verifies native access before each new or resumed session can run", 
 
 describe("Codex Harness adapter lifecycle", () => {
   test("applies the selected native approval and sandbox policies on every resumed turn", async () => {
-    const { CodexHarnessAgent } = await import("../../src/server/harness/adapters/codex.js");
+    const { createCodexHarnessAgent } = await import("../../src/server/harness/adapters/codex.js");
     type Driver = import("../../src/shared/engine/contracts.js").EngineDriver;
     let listener: Parameters<Driver["subscribe"]>[0] | undefined;
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -3047,7 +3047,7 @@ describe("Codex Harness adapter lifecycle", () => {
         return { turn: { id: "turn", status: "completed" } };
       },
     } as unknown as Driver;
-    const agent = new CodexHarnessAgent(driver);
+    const agent = createCodexHarnessAgent(driver);
     const turn = {
       text: "hello",
       attachments: [],
@@ -3098,7 +3098,7 @@ describe("Codex Harness adapter lifecycle", () => {
     await agent.close();
   });
   test("retains a verified terminal event when the dispatch acknowledgement is lost", async () => {
-    const { CodexHarnessAgent } = await import("../../src/server/harness/adapters/codex.js");
+    const { createCodexHarnessAgent } = await import("../../src/server/harness/adapters/codex.js");
     type Driver = import("../../src/shared/engine/contracts.js").EngineDriver;
     let listener: Parameters<Driver["subscribe"]>[0] | undefined;
     const calls: string[] = [],
@@ -3126,7 +3126,7 @@ describe("Codex Harness adapter lifecycle", () => {
         throw Error("Dispatch acknowledgement lost");
       },
     } as unknown as Driver;
-    const agent = new CodexHarnessAgent(driver),
+    const agent = createCodexHarnessAgent(driver),
       session = await agent.load("native", "/workspace");
     const result = await agent.prompt(
       session,

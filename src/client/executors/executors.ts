@@ -4,7 +4,14 @@ import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { runtimeRequest } from "../runtime-access/request.js";
 import { localizeAttribute, localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
-import { categoryIcons, categoryLabels, executorCategory, executorEndpoint, providerName } from "./executor-catalog.js";
+import {
+  boundExecutorPreset,
+  categoryIcons,
+  categoryLabels,
+  executorCategory,
+  executorEndpoint,
+  providerName,
+} from "./executor-catalog.js";
 import type { ExecutorCatalog } from "./executor-catalog.js";
 import { executorIcon } from "./executor-brands.js";
 import { createExecutorDialog } from "./executor-dialog.js";
@@ -106,7 +113,7 @@ export function createExecutorSettings(t: Translate) {
   function category(item: CreationMediaExecutor) {
     return executorCategory(
       item.kind,
-      catalog?.presets.find((entry) => entry.id === item.preset),
+      boundExecutorPreset(catalog, item) ?? catalog?.presets.find((entry) => entry.id === item.preset),
     );
   }
 
@@ -129,16 +136,18 @@ export function createExecutorSettings(t: Translate) {
 
   function row(item: CreationMediaExecutor) {
     const node = document.createElement("li");
-    const preset = catalog?.presets.find((entry) => entry.id === item.preset);
+    const preset = boundExecutorPreset(catalog, item);
+    const latestPreset = catalog?.presets.find((entry) => entry.id === item.preset);
+    const displayPreset = preset ?? latestPreset;
     const kind = category(item);
     node.className = "executor-row";
     setMessageHtml(
       node,
       `
-      ${preset?.provider ? `<span class="executor-row-icon">${executorIcon(preset.provider)}</span>` : codexIcon(categoryIcons[kind], "executor-row-icon")}
+      ${displayPreset?.provider ? `<span class="executor-row-icon">${executorIcon(displayPreset.provider)}</span>` : codexIcon(categoryIcons[kind], "executor-row-icon")}
       <div class="executor-row-copy"><h2></h2><p></p></div>
-      <span class="executor-state" data-state="${item.status === "connected" && !item.credentialUnavailable ? "connected" : "unverified"}">
-        ${messageHtml(item.credentialUnavailable ? "creation.credentialUnavailable" : item.status === "connected" ? "creation.executorConnected" : "creation.executorUnverified", {}, t)}
+      <span class="executor-state" data-state="${item.status === "connected" && !item.credentialUnavailable && !item.versionUnavailable ? "connected" : "unverified"}">
+        ${messageHtml(item.versionUnavailable ? "creation.executorVersionUnavailable" : item.credentialUnavailable ? "creation.credentialUnavailable" : item.status === "connected" ? "creation.executorConnected" : "creation.executorUnverified", {}, t)}
       </span>
       <div class="executor-row-actions">
         <button type="button" class="wb-button" data-media-configure>${messageHtml("creation.executorConfigure", {}, t)}</button>
@@ -156,7 +165,7 @@ export function createExecutorSettings(t: Translate) {
     const selected = preset?.models.find((model) => model.id === item.model)?.name ?? item.model;
     const metadata = [
       t(categoryLabels[kind]),
-      preset && providerName(t, preset),
+      displayPreset && providerName(t, displayPreset),
       selected !== item.name && selected,
       catalog?.credentials?.find((credential) => credential.id === item.credentialId)?.name,
     ].filter(Boolean);
@@ -167,7 +176,7 @@ export function createExecutorSettings(t: Translate) {
     const doRemove = confirm.querySelector<HTMLButtonElement>("[data-executor-confirm]")!;
     const cancel = confirm.querySelector<HTMLButtonElement>("[data-executor-cancel]")!;
     configure.dataset.mediaConfigure = item.id;
-    configure.disabled = !preset;
+    configure.disabled = !latestPreset;
     configure.onclick = () => edit(configure, item);
     remove.onclick = () => {
       confirm.hidden = false;

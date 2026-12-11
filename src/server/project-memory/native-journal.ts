@@ -1,8 +1,9 @@
 import type { EngineEnvelope } from "../../shared/engine/contracts.js";
+import { errorCode, errorStatus } from "../../shared/errors.js";
 import { HarnessError, type HarnessHistoryEvent } from "../../shared/harness/contracts.js";
 import { isRecord } from "../../shared/records.js";
 import type { ConversationHistory } from "../conversation-history/ports.js";
-import type { RecordStore } from "../storage-records/contracts.js";
+import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
 import { decode, save } from "./storage/values.js";
 import {
   nativeMemoryIdentity,
@@ -13,17 +14,61 @@ import {
 } from "./records.js";
 import { visibleNativeMemoryText } from "./rules.js";
 import type { ProjectMemory } from "./service.js";
+import type { ScopedConversation } from "./source-access.js";
 
 type Item = { id: string; role: "user" | "assistant"; text: string };
 type NativeSource = MemoryConversation & {
   nativeId: string;
   enabledAt: number;
   pending?: { turnId: string; startedAt: number; items: Item[] };
+  lastAuthorizationDenied?: { observedAt: number; stage: "stage" | "commit"; clearedPending: boolean };
 };
 type Destination = { owner: string; projectId: string; id: string; cwd: string };
 
+export type NativeMemoryJournalEvent =
+  | {
+      kind: "authorizationDenied";
+      sourceId: string;
+      owner: string;
+      projectId: string;
+      stage: "stage" | "commit";
+      clearedPending: boolean;
+      observedAt: number;
+    }
+  | {
+      kind: "recordFailed";
+      sourceId: string;
+      stage: "observe";
+      code: string;
+      retryable: boolean;
+      observedAt: number;
+    };
+
 const nativeIdPattern = /^[a-zA-Z0-9-]{1,128}$/u;
 const itemIdPattern = /^[a-zA-Z0-9_.:-]{1,180}$/u;
+const auditThrottleMs = 60_000;
+const maxAuditEntries = 256;
+
+const authorizationDenied = (error: unknown) =>
+  [403, 404].includes(errorStatus(error)) || ["forbidden", "notFound"].includes(errorCode(error));
+
+function recordDiagnostic(
+  recent: Map<string, number>,
+  event: NativeMemoryJournalEvent,
+  report?: (event: NativeMemoryJournalEvent) => void,
+) {
+  const bucket =
+    event.kind === "authorizationDenied"
+      ? `${event.kind}:${event.sourceId}:${event.stage}:${event.clearedPending}`
+      : `${event.kind}:${event.sourceId}:${event.code}`;
+  const previous = recent.get(bucket);
+  if (previous !== undefined && event.observedAt - previous < auditThrottleMs) return;
+  if (recent.size >= maxAuditEntries) recent.clear();
+  recent.set(bucket, event.observedAt);
+  if (report) report(event);
+  else console.warn("[project-memory:native-journal]", JSON.stringify(event));
+}
+
 function item(value: unknown): Item | undefined {
   if (!isRecord(value) || typeof value.id !== "string" || !itemIdPattern.test(value.id)) return;
   const role = value.type === "userMessage" ? "user" : value.type === "agentMessage" ? "assistant" : undefined;
@@ -44,8 +89,53 @@ function item(value: unknown): Item | undefined {
   return { id: value.id, role, text: cleaned };
 }
 
+async function appendTurnHistory(
+  tx: RecordTransaction,
+  history: ConversationHistory,
+  source: NativeSource,
+  runId: string,
+  startedAt: number,
+  user: readonly Item[],
+  assistant: Item | undefined,
+) {
+  const events: HarnessHistoryEvent[] = [];
+  // One evidence anchor for each user item, including a steering message in the same completed turn.
+  for (const [index, part] of user.entries()) {
+    const currentRun = index === 0 ? runId : nativeMemoryIdentity(runId, part.id);
+    const messageId = nativeMemoryIdentity(currentRun, part.id);
+    const assistantId = nativeMemoryIdentity(currentRun, "assistant");
+    const seq = ++source.lastSeq;
+    events.push({
+      type: "message",
+      seq,
+      message: {
+        id: messageId,
+        seq,
+        runId: currentRun,
+        role: "user",
+        runtimeId: "codex",
+        model: null,
+        text: part.text,
+        status: "complete",
+        attachments: [],
+        createdAt: startedAt,
+      },
+    });
+    if (assistant) events.push({ type: "text", seq: ++source.lastSeq, messageId: assistantId, text: assistant.text });
+    await save(tx, "run:" + currentRun, "memory-native-turn", source.owner, {
+      owner: source.owner,
+      conversationId: source.id,
+      userMessageId: messageId,
+      assistantMessageId: assistantId,
+      status: "complete",
+    });
+  }
+  source.historyBytes = await history.append(source.owner, source.id, source.historyBytes, events);
+}
+
 export class NativeMemoryJournal {
   private readonly inflight = new Map<string, Promise<void>>();
+  private readonly recentAudits = new Map<string, number>();
   private closed = false;
 
   constructor(
@@ -53,12 +143,23 @@ export class NativeMemoryJournal {
     private readonly history: ConversationHistory,
     private readonly memory: ProjectMemory,
     private readonly now: () => number = Date.now,
+    private readonly report?: (event: NativeMemoryJournalEvent) => void,
   ) {}
 
   private source(destination: Destination, stored: NativeSource | null) {
     if (stored && (stored.owner !== destination.owner || stored.projectId !== destination.projectId))
       throw new HarnessError("notFound", 404);
     return stored;
+  }
+
+  private async contributionAllowed(scope: ScopedConversation): Promise<boolean> {
+    try {
+      await this.memory.sources.authorize(scope, "contribute");
+      return true;
+    } catch (error) {
+      if (authorizationDenied(error)) return false;
+      throw error;
+    }
   }
 
   async view(destination: Destination) {
@@ -85,8 +186,6 @@ export class NativeMemoryJournal {
       const previous = this.source(destination, decode<NativeSource>(await tx.get(key)));
       const config = await this.memory.sources.source(id, tx);
       if (config.revision !== revision) throw new HarnessError("conflict", 409);
-      if (previous && (config.pausedAfterSeq === undefined) === enabled) return;
-      if (!previous && !enabled) return;
       const source: NativeSource = previous ?? {
         id,
         owner: destination.owner,
@@ -99,6 +198,9 @@ export class NativeMemoryJournal {
         revision: 0,
         enabledAt: this.now(),
       };
+      if (enabled) await this.memory.sources.authorize(source, "contribute");
+      if (previous && (config.pausedAfterSeq === undefined) === enabled) return;
+      if (!previous && !enabled) return;
       await this.memory.sourceChanges.configureSource(tx, source, {
         revision,
         write: true,
@@ -134,7 +236,21 @@ export class NativeMemoryJournal {
     const status = turn?.status;
     const work = (this.inflight.get(id) ?? Promise.resolve())
       .then(() => this.record(id, turnId, items, observedAt, started, completed ? status === "completed" : null))
-      .catch(() => {})
+      .catch((error: unknown) => {
+        const code = errorCode(error) ?? (error instanceof Error ? error.name : "unknown");
+        recordDiagnostic(
+          this.recentAudits,
+          {
+            kind: "recordFailed",
+            sourceId: nativeMemorySourceId(id),
+            stage: "observe",
+            code,
+            retryable: !authorizationDenied(error),
+            observedAt,
+          },
+          this.report,
+        );
+      })
       .finally(() => {
         if (this.inflight.get(id) === work) this.inflight.delete(id);
       });
@@ -151,17 +267,70 @@ export class NativeMemoryJournal {
   ) {
     const id = nativeMemorySourceId(nativeId);
     const key = nativeMemoryKey(id);
-    if (!(await this.metadata.read(key))) return;
+    const stage = terminal === null ? "stage" : "commit";
+    const existing = decode<NativeSource>(await this.metadata.read(key));
+    if (!existing) return;
+    const existingConfig = await this.memory.sources.source(id);
+    const active =
+      existingConfig.write === true && existingConfig.pausedAfterSeq === undefined && observedAt > existing.enabledAt;
+    if (!active && !existing.pending) return;
+    const preScope = active ? await this.memory.sources.scope(existing) : null;
+    const preInScope = !!preScope && preScope.projectId === existing.projectId;
+    if ((!preInScope || !(await this.contributionAllowed(preScope))) && !existing.pending) {
+      if (preScope && preInScope) {
+        recordDiagnostic(
+          this.recentAudits,
+          {
+            kind: "authorizationDenied",
+            sourceId: id,
+            owner: existing.owner,
+            projectId: preScope.projectId,
+            stage,
+            clearedPending: false,
+            observedAt,
+          },
+          this.report,
+        );
+      }
+      return;
+    }
+    let auditEvent: NativeMemoryJournalEvent | undefined;
     const queued = await this.metadata.transaction(async (tx) => {
       const source = decode<NativeSource>(await tx.get(key));
       const config = await this.memory.sources.source(id, tx);
-      if (!source || config.write !== true || config.pausedAfterSeq !== undefined || observedAt <= source.enabledAt)
+      if (!source) return false;
+      const clearPending = async (denied = false) => {
+        if (!source.pending) return false;
+        delete source.pending;
+        if (denied) source.lastAuthorizationDenied = { observedAt, stage, clearedPending: true };
+        await save(tx, key, nativeMemoryKind, source.owner, source);
+        return true;
+      };
+      if (config.write !== true || config.pausedAfterSeq !== undefined) {
+        await clearPending();
         return false;
+      }
+      if (observedAt <= source.enabledAt) return false;
       const scope = await this.memory.sources.scope(source);
-      if (!scope || scope.projectId !== source.projectId) return false;
+      if (!scope || scope.projectId !== source.projectId) {
+        await clearPending();
+        return false;
+      }
+      if (!(await this.contributionAllowed(scope))) {
+        const clearedPending = await clearPending(true);
+        auditEvent = {
+          kind: "authorizationDenied",
+          sourceId: id,
+          owner: source.owner,
+          projectId: scope.projectId,
+          stage,
+          clearedPending,
+          observedAt,
+        };
+        return false;
+      }
       const runId = nativeMemoryIdentity("native-memory-turn", id, turnId);
-      const recordId = "run:" + runId;
-      if (await tx.get(recordId)) return false;
+      if (await tx.get("run:" + runId)) return false;
       const pending = source.pending;
       if (!started && pending?.turnId !== turnId) return false;
       const captured = new Map(pending?.turnId === turnId ? pending.items.map((part) => [part.id, part]) : []);
@@ -188,44 +357,12 @@ export class NativeMemoryJournal {
         await save(tx, key, nativeMemoryKind, source.owner, source);
         return false;
       }
-      const events: HarnessHistoryEvent[] = [];
-      // One evidence anchor for each user item, including a steering message in the same completed turn.
-      for (const [index, part] of user.entries()) {
-        const currentRun = index === 0 ? runId : nativeMemoryIdentity(runId, part.id);
-        const messageId = nativeMemoryIdentity(currentRun, part.id);
-        const assistantId = nativeMemoryIdentity(currentRun, "assistant");
-        const seq = ++source.lastSeq;
-        events.push({
-          type: "message",
-          seq,
-          message: {
-            id: messageId,
-            seq,
-            runId: currentRun,
-            role: "user",
-            runtimeId: "codex",
-            model: null,
-            text: part.text,
-            status: "complete",
-            attachments: [],
-            createdAt: pending!.startedAt,
-          },
-        });
-        if (assistant)
-          events.push({ type: "text", seq: ++source.lastSeq, messageId: assistantId, text: assistant.text });
-        await save(tx, "run:" + currentRun, "memory-native-turn", source.owner, {
-          owner: source.owner,
-          conversationId: source.id,
-          userMessageId: messageId,
-          assistantMessageId: assistantId,
-          status: "complete",
-        });
-      }
-      source.historyBytes = await this.history.append(source.owner, source.id, source.historyBytes, events);
+      await appendTurnHistory(tx, this.history, source, runId, pending!.startedAt, user, assistant);
       await save(tx, key, nativeMemoryKind, source.owner, source);
       await this.memory.organization.queue.enqueue(tx, boundary, source.historyBytes, source.lastSeq);
       return true;
     });
+    if (auditEvent) recordDiagnostic(this.recentAudits, auditEvent, this.report);
     if (queued) this.memory.wake();
   }
 

@@ -1,68 +1,32 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
-import type {
-  ApplicationImageRenderer,
-  ApplicationRuntimePurpose,
-  ApplicationRuntimeSelection,
-  ApplicationRuntimeScope,
-} from "../engines/application-tools/runtime-port.js";
-import type { ApplicationToolEngine } from "../../shared/engine/application-tools.js";
+import type { ApplicationRuntimeScope } from "../engines/application-tools/runtime-port.js";
 import type { RuntimeCreationResult } from "../../shared/harness/runtime-creation.js";
-import {
-  HarnessError,
-  type HarnessCatalog,
-  type HarnessPermissionMode,
-  type HarnessRuntime,
-  type HarnessRuntimeView,
-  type HarnessProfileView,
-} from "../../shared/harness/contracts.js";
+import { HarnessError, type HarnessPermissionMode, type HarnessRuntime } from "../../shared/harness/contracts.js";
 import type { HarnessModelConnections } from "./model-connections.js";
-import type { HarnessAgentFactory, HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
+import type { HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
 import { decode, save } from "./records.js";
 import { openRegistryAgent, RuntimeObservations } from "./registry-agents.js";
+import { runtimeKey, writeRuntimeSettings, type RuntimeSettings, type Defaults } from "./registry-settings.js";
 import {
-  runtimeCreationScope,
-  runtimeKey,
-  writeRuntimeSettings,
-  type RuntimeSettings,
-  type Defaults,
-} from "./registry-settings.js";
-export interface HarnessProfile extends HarnessProfileView {
-  factory: HarnessAgentFactory;
-  conversationOnly?: boolean;
-  /** Newly reviewed application adapters require the operator to opt in. */
-  creationRequiresOptIn?: boolean;
-  applicationScopes?: readonly ApplicationRuntimeScope[];
-  isolatedApplicationWorkspace?: boolean;
-  applicationEngine?(
-    selection: ApplicationRuntimeSelection,
-    directory: string,
-    purpose: ApplicationRuntimePurpose,
-  ): ApplicationToolEngine;
-  hostSocket?: boolean;
-  creationImage?: ApplicationImageRenderer;
-}
-export type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
-
-type RuntimeAudience = "conversation" | "application";
-
-function runtimeAvailableTo(runtime: HarnessRuntime, principal: HarnessPrincipal, audience: RuntimeAudience) {
-  return (
-    principal.administrator ||
-    runtime.access === "members" ||
-    (audience === "application" && runtime.id === "codex" && runtime.profileId === "codex")
-  );
-}
+  HarnessRuntimeCatalog,
+  runtimeAvailableTo,
+  type HarnessProfile,
+  type RuntimeAudience,
+} from "./registry-catalog.js";
+export type { HarnessProfile, HarnessPrincipal } from "./registry-catalog.js";
 
 /** Profiles are operator-owned execution capabilities. Browser configuration can only select an installed profile. */
 export class HarnessRegistry {
   private readonly profiles = new Map<string, HarnessProfile>();
   private readonly observations = new RuntimeObservations();
+  private readonly runtimeCatalog: HarnessRuntimeCatalog;
   constructor(
     readonly metadata: HarnessMetadata,
     profiles: readonly HarnessProfile[],
     private readonly modelConnections?: HarnessModelConnections,
   ) {
+    this.runtimeCatalog = new HarnessRuntimeCatalog(metadata, this.profiles, this.observations, modelConnections);
     for (const profile of profiles) {
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(profile.id) || this.profiles.has(profile.id))
         throw new HarnessError("invalidInput");
@@ -100,64 +64,14 @@ export class HarnessRegistry {
     if (!this.profiles.has(runtime.profileId)) throw new HarnessError("unavailable", 503);
     return runtime;
   }
-  async catalog(principal: HarnessPrincipal, audience: RuntimeAudience = "conversation"): Promise<HarnessCatalog> {
-    const defaults = decode<Defaults>(await this.metadata.read("defaults"));
-    const values = (await this.metadata.list("runtime")).map((row) => decode<HarnessRuntime>(row)!);
-    return {
-      revision: defaults?.revision ?? 0,
-      defaultRuntimeId: defaults?.runtimeId ?? "",
-      canManage: principal.administrator,
-      ...(principal.administrator ? { creationScope: runtimeCreationScope(principal.owner) } : {}),
-      profiles: principal.administrator
-        ? [...this.profiles.values()].map(
-            ({
-              factory: _factory,
-              conversationOnly: _scope,
-              creationRequiresOptIn: optIn,
-              applicationScopes: _applicationScopes,
-              isolatedApplicationWorkspace: _isolated,
-              applicationEngine: _applicationEngine,
-              hostSocket: socket,
-              creationImage: _creationImage,
-              ...view
-            }) => ({
-              ...view,
-              creationSupported: this.supportsApplication(view.id, "creation"),
-              creationDefaultEnabled: this.supportsApplication(view.id, "creation") && !optIn,
-              connectionSource: socket
-                ? "host"
-                : (view.connectionSource ?? (view.deployment === "remote" ? "remote" : "process")),
-            }),
-          )
-        : [],
-      ...(principal.administrator && this.modelConnections
-        ? { modelConnections: await this.modelConnections.catalog(principal) }
-        : {}),
-      runtimes: values
-        .filter(
-          (runtime) =>
-            !runtime.archivedAt &&
-            (principal.administrator || (runtime.enabled && runtimeAvailableTo(runtime, principal, audience))),
-        )
-        .map((runtime) => this.view(runtime, defaults?.runtimeId)),
-    };
+  catalog(principal: HarnessPrincipal, audience: RuntimeAudience = "conversation") {
+    return this.runtimeCatalog.catalog(principal, audience);
   }
   supportsApplication(profileId: string, scope?: ApplicationRuntimeScope) {
-    const profile = this.profiles.get(profileId);
-    return (
-      !!profile &&
-      (scope === "project-memory"
-        ? profile.applicationScopes?.includes(scope) === true
-        : !profile.conversationOnly || (scope !== undefined && profile.applicationScopes?.includes(scope) === true))
-    );
+    return this.runtimeCatalog.supportsApplication(profileId, scope);
   }
   allowsApplication(runtime: HarnessRuntime, scope?: ApplicationRuntimeScope) {
-    return (
-      this.supportsApplication(runtime.profileId, scope) &&
-      (scope !== "bots" || runtime.botEnabled !== false) &&
-      (scope !== "creation" ||
-        (runtime.creationEnabled ?? !this.profiles.get(runtime.profileId)?.creationRequiresOptIn))
-    );
+    return this.runtimeCatalog.allowsApplication(runtime, scope);
   }
   hasCreationImage() {
     return [...this.profiles.values()].some((profile) => !!profile.creationImage);
@@ -174,30 +88,8 @@ export class HarnessRegistry {
   usesHostSocket(profileId: string) {
     return this.profiles.get(profileId)?.hostSocket === true;
   }
-  view(runtime: HarnessRuntime, defaultId?: string): HarnessRuntimeView {
-    const { info, error } = this.observations.read(runtime.id, runtime.revision) ?? {};
-    const profile = this.profiles.get(runtime.profileId);
-    return {
-      ...runtime,
-      botEnabled: runtime.botEnabled !== false,
-      botSupported: this.supportsApplication(runtime.profileId, "bots"),
-      creationSupported: this.supportsApplication(runtime.profileId, "creation"),
-      creationEnabled: this.allowsApplication(runtime, "creation"),
-      deployment: profile?.deployment ?? "local",
-      ...(profile
-        ? ({
-            connectionSource: profile.hostSocket
-              ? "host"
-              : (profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process")),
-          } as const)
-        : {}),
-      isDefault: runtime.id === defaultId,
-      status: error ?? (profile ? (info ? "ready" : "unknown") : "unavailable"),
-      capabilities: info?.capabilities ?? null,
-      ...(info?.protocol ? { protocol: info.protocol } : {}),
-      models: info?.models ?? [],
-      ...(error ? { error } : {}),
-    };
+  view(runtime: HarnessRuntime, defaultId?: string) {
+    return this.runtimeCatalog.view(runtime, defaultId);
   }
   async configure(principal: HarnessPrincipal, input: RuntimeSettings) {
     await this.configureRuntime(principal, input);

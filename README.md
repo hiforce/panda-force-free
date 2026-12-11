@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/releases/tag/v0.2.20"><img src="https://img.shields.io/badge/Release-v0.2.20-2496ED" width="105" height="20" alt="Release v0.2.20" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.21"><img src="https://img.shields.io/badge/Release-v0.2.21-2496ED" width="105" height="20" alt="Release v0.2.21" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT license" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="Languages: TypeScript and JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub image for Linux amd64" /></a>
@@ -14,7 +14,7 @@
 
 PandaForce is a self-hosted AI workspace with a friendly kung-fu panda at its heart. Create illustrations, slides, web pages and documents with reusable skills, run multiple AI coding engines side by side, and put repeatable work behind a durable Bot API.
 
-**Current release:** `v0.2.20` · [Release notes](./RELEASE_NOTES.md)
+**Current release:** `v0.2.21` · [Release notes](./RELEASE_NOTES.md)
 
 ## What you can do
 
@@ -88,7 +88,7 @@ Available outputs depend on your configured model and rendering tools. Video cur
 
 ## Quick start
 
-Clone the **`main` branch** for the installation files and run **`hiforceai/panda-force:0.2.20`** (**Linux amd64**, Rocky Linux 9). The published image bundles **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2**, **Qwen Code CLI 0.29.6**, **Miniforge3 / Conda 26.9.4**, Bun, Node.js, Python, LibreOffice, PDF/OCR, fonts, Chromium and FFmpeg. You only need Git and Docker with Compose on the host.
+Clone the **`main` branch** for the installation files and run **`hiforceai/panda-force:0.2.21`** (**Linux amd64**, Rocky Linux 9). The published image bundles **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2**, **Qwen Code CLI 0.29.6**, **Miniforge3 / Conda 26.9.4**, Bun, Node.js, Python, LibreOffice, PDF/OCR, fonts, Chromium and FFmpeg. You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git

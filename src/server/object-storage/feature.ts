@@ -1,4 +1,5 @@
 import { isAbsolute, join } from "node:path";
+import type { StorageProviderType } from "../../shared/storage/connection-catalog.js";
 import type { RouteContext } from "../http/router.js";
 import { OriginalStorageConfiguration } from "./configuration.js";
 import { PrivateStorageFiles } from "./private-files.js";
@@ -13,6 +14,7 @@ import { storageBrowserRoutes } from "./browser-routes.js";
 export function createOriginalStorageFeature(options: {
   stateRoot: string;
   privateParent?: string;
+  providers: readonly StorageProviderType[];
   administrator(context: RouteContext): boolean;
   authenticationConfigured(): boolean;
 }) {
@@ -22,7 +24,7 @@ export function createOriginalStorageFeature(options: {
     configuration = new OriginalStorageConfiguration(files, (id): ReturnType<StorageRegistration["objectTarget"]> =>
       storage.objectTarget(id),
     ),
-    storage = new StorageRegistration(files, configuration),
+    storage = new StorageRegistration(files, configuration, options.providers),
     google = new GoogleStorageConsent(storage),
     objects = new OriginalObjectStorage(configuration, options.authenticationConfigured);
   return {

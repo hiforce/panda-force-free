@@ -6,13 +6,12 @@ import type { EngineDriver, EngineEvent } from "../../../shared/engine/contracts
 import type {
   HarnessAgent,
   HarnessAgentEvent,
-  HarnessAgentInfo,
   HarnessNativeSession,
   HarnessPrompt,
   HarnessSteering,
 } from "../ports.js";
 import { CodexProgress } from "./codex-progress.js";
-import { rememberApplicationSession } from "../../engines/application-tools/sessions.js";
+import { CodexSessionSetup } from "./codex-session.js";
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments">) {
@@ -25,16 +24,8 @@ function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments">) {
     ),
   ];
 }
-function codexCatalogMetadata(data: unknown): Pick<HarnessAgentInfo, "protocol" | "catalogPhase"> {
-  return {
-    catalogPhase: "initialize",
-    ...(Array.isArray(data) ? { protocol: "codex-app-server/model-list" as const } : {}),
-  };
-}
-
 /** Adapts the existing Codex driver without creating or stopping the application's shared daemon. */
 export class CodexHarnessAgent implements HarnessAgent {
-  private session: HarnessNativeSession | null = null;
   private unsubscribe: (() => void) | null = null;
   private emitter: ((event: HarnessAgentEvent) => Promise<void>) | null = null;
   private completion: {
@@ -49,93 +40,20 @@ export class CodexHarnessAgent implements HarnessAgent {
   private progress = new CodexProgress();
   private terminal: "complete" | "cancelled" | null = null;
   private readonly permissions = new Set<string>();
-  private permissionMode: HarnessPermissionMode = "ask";
   constructor(
-    private readonly driver: EngineDriver,
+    private readonly setup: CodexSessionSetup,
     private readonly disposeDriver?: () => void | Promise<void>,
-    private readonly persistent = false,
-    private readonly fixedConnectorModel?: string,
   ) {
-    this.unsubscribe = driver.subscribe((event) => this.event(event));
+    this.unsubscribe = setup.driver.subscribe((event) => this.event(event));
   }
-  async initialize(): Promise<HarnessAgentInfo> {
-    const result = record(await this.driver.execute("model.list", {}));
-    const info: HarnessAgentInfo = {
-      ...codexCatalogMetadata(result.data),
-      capabilities: {
-        text: true,
-        imageInput: true,
-        fileInput: true,
-        tools: true,
-        permissions: true,
-        permissionModes: this.fixedConnectorModel ? ["ask"] : ["ask", "full-access"],
-        load: this.persistent,
-        models: true,
-        imageGeneration: "unknown",
-      },
-      currentModel: null,
-      commands: [],
-      models: (Array.isArray(result.data) ? result.data : [])
-        .map((value) => record(value))
-        .filter((value) => typeof value.id === "string" && value.hidden !== true)
-        .map((value) => ({
-          id: text(value.model) || text(value.id),
-          name: text(value.displayName) || text(value.id),
-          isDefault: value.isDefault === true,
-          defaultEffort: text(value.defaultReasoningEffort) || null,
-          efforts: (Array.isArray(value.supportedReasoningEfforts) ? value.supportedReasoningEfforts : [])
-            .map((effort) => record(effort))
-            .map((effort) => ({ id: text(effort.reasoningEffort), name: text(effort.reasoningEffort) })),
-        })),
-    };
-    if (this.fixedConnectorModel) {
-      const matching = info.models.find((model) => model.id === this.fixedConnectorModel);
-      info.models = [
-        {
-          ...(matching ?? { id: this.fixedConnectorModel, name: this.fixedConnectorModel, efforts: [] }),
-          isDefault: true,
-        },
-      ];
-      info.currentModel = this.fixedConnectorModel;
-    }
-    return info;
-  }
-  private async open(cwd: string, id?: string, permissionMode: HarnessPermissionMode = "ask") {
-    if (this.fixedConnectorModel && permissionMode !== "ask") throw new HarnessError("capabilityUnavailable");
-    if (permissionMode !== "ask" && permissionMode !== "full-access") throw new HarnessError("capabilityUnavailable");
-    this.permissionMode = permissionMode;
-    const result = id
-      ? await this.driver.sessions.resume(id).catch((error: unknown) => {
-          if (error instanceof Error && /^no rollout found for thread\b/i.test(error.message))
-            throw new HarnessError("notFound", 404);
-          throw error;
-        })
-      : record(
-          record(
-            await this.driver.execute("session.create", {
-              cwd,
-              ...(this.fixedConnectorModel
-                ? { model: this.fixedConnectorModel, modelProvider: "panda_connector" }
-                : {}),
-              ephemeral: !this.persistent,
-              approvalPolicy: permissionMode === "full-access" ? "never" : "on-request",
-              sandbox: permissionMode === "full-access" ? "danger-full-access" : "workspace-write",
-            }),
-          ).thread,
-        );
-    if (typeof result.id !== "string" || !result.id || (id && result.id !== id))
-      throw new HarnessError("invalidProtocol", 503);
-    if (result.cwd && result.cwd !== cwd) throw new HarnessError("workspaceUnavailable", 409);
-    this.session = { id: result.id, cwd };
-    rememberApplicationSession(result.id);
-    return this.session;
+  initialize() {
+    return this.setup.initialize();
   }
   create(cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    return this.open(cwd, undefined, options?.permissionMode);
+    return this.setup.create(cwd, options);
   }
   load(id: string, cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    rememberApplicationSession(id);
-    return this.open(cwd, id, options?.permissionMode);
+    return this.setup.load(id, cwd, options);
   }
   private event(event: EngineEvent) {
     if (event.kind === "disconnected") {
@@ -146,14 +64,14 @@ export class CodexHarnessAgent implements HarnessAgent {
     if (event.kind !== "notification" && event.kind !== "approval") return;
     const envelope = event.envelope,
       params = envelope.params ?? {};
-    if (!this.emitter || !this.session || params.threadId !== this.session.id) return;
+    if (!this.emitter || !this.setup.session || params.threadId !== this.setup.session.id) return;
     const emit = this.emitter;
     if (event.kind === "approval") {
       this.progress.flush();
       const id = String(event.envelope.id),
         model = event.envelope.surface?.kind === "approval" ? event.envelope.surface.model : null;
       if (!model) {
-        this.driver.respond(event.envelope.id, undefined, { code: -32601, message: "Interaction unavailable" });
+        this.setup.driver.respond(event.envelope.id, undefined, { code: -32601, message: "Interaction unavailable" });
         return;
       }
       this.permissions.add(id);
@@ -173,7 +91,7 @@ export class CodexHarnessAgent implements HarnessAgent {
       );
     } else if (envelope.method === "turn/started") {
       this.turnId = text(record(params.turn).id);
-      if (this.cancelled) void this.cancel(this.session).catch(() => {});
+      if (this.cancelled) void this.cancel(this.setup.session).catch(() => {});
       this.notifications = this.notifications.then(() => emit({ type: "activity" }));
     } else if (envelope.method === "turn/completed") {
       this.turnEnded = true;
@@ -201,9 +119,9 @@ export class CodexHarnessAgent implements HarnessAgent {
     this.notifications.catch((error) => this.completion?.reject(error));
   }
   async prompt(session: HarnessNativeSession, input: HarnessPrompt, emit: (event: HarnessAgentEvent) => Promise<void>) {
-    if (this.fixedConnectorModel && input.model && input.model !== this.fixedConnectorModel)
+    if (this.setup.fixedConnectorModel && input.model && input.model !== this.setup.fixedConnectorModel)
       throw new HarnessError("invalidInput");
-    if (this.emitter || session.id !== this.session?.id) throw new HarnessError("busy", 409);
+    if (this.emitter || session.id !== this.setup.session?.id) throw new HarnessError("busy", 409);
     if (this.cancelled) return { stopReason: "cancelled" as const };
     this.terminal = null;
     this.turnEnded = false;
@@ -223,7 +141,7 @@ export class CodexHarnessAgent implements HarnessAgent {
       if (input.beforeDispatch) await input.beforeDispatch();
       if (this.cancelled) return { stopReason: "cancelled" as const };
       const result = record(
-        await this.driver.execute("input.start", {
+        await this.setup.driver.execute("input.start", {
           threadId: session.id,
           input: [
             ...nativeInput(input),
@@ -232,12 +150,14 @@ export class CodexHarnessAgent implements HarnessAgent {
               url: `data:${item.mimeType};base64,${item.base64}`,
             })),
           ],
-          ...(this.fixedConnectorModel || input.model ? { model: this.fixedConnectorModel || input.model } : {}),
+          ...(this.setup.fixedConnectorModel || input.model
+            ? { model: this.setup.fixedConnectorModel || input.model }
+            : {}),
           ...(input.effort ? { effort: input.effort } : {}),
-          approvalPolicy: this.permissionMode === "full-access" ? "never" : "on-request",
+          approvalPolicy: this.setup.permissionMode === "full-access" ? "never" : "on-request",
           approvalsReviewer: "user",
           sandboxPolicy:
-            this.permissionMode === "full-access"
+            this.setup.permissionMode === "full-access"
               ? { type: "dangerFullAccess" }
               : {
                   type: "workspaceWrite",
@@ -272,9 +192,9 @@ export class CodexHarnessAgent implements HarnessAgent {
     return Boolean(this.emitter && this.turnId && !this.cancelled && !this.turnEnded);
   }
   private async steer(session: HarnessNativeSession, input: Pick<HarnessPrompt, "text" | "attachments">) {
-    if (session.id !== this.session?.id || !this.canSteer()) throw new HarnessPromptError("busy", false, 409);
+    if (session.id !== this.setup.session?.id || !this.canSteer()) throw new HarnessPromptError("busy", false, 409);
     try {
-      await this.driver.execute("input.steer", {
+      await this.setup.driver.execute("input.steer", {
         threadId: session.id,
         expectedTurnId: this.turnId,
         input: nativeInput(input),
@@ -292,26 +212,26 @@ export class CodexHarnessAgent implements HarnessAgent {
   }
   async cancel(session: HarnessNativeSession) {
     this.cancelled = true;
-    if (session.id !== this.session?.id) throw new HarnessError("notFound", 404);
-    if (this.turnId) await this.driver.execute("input.interrupt", { threadId: session.id, turnId: this.turnId });
+    if (session.id !== this.setup.session?.id) throw new HarnessError("notFound", 404);
+    if (this.turnId) await this.setup.driver.execute("input.interrupt", { threadId: session.id, turnId: this.turnId });
   }
   async respondPermission(id: string, optionId: string | null) {
     if (!this.permissions.has(id) || (optionId && !["primary", "deny", "leading", "scoped"].includes(optionId)))
       throw new HarnessError("invalidInput");
-    this.driver.respond(id, { choiceId: optionId ?? "cancel" });
+    this.setup.driver.respond(id, { choiceId: optionId ?? "cancel" });
     this.permissions.delete(id);
     this.turnDeadline?.touch();
   }
   async close() {
     for (const id of this.permissions) {
       try {
-        this.driver.respond(id, { choiceId: "cancel" });
+        this.setup.driver.respond(id, { choiceId: "cancel" });
       } catch {}
     }
     this.permissions.clear();
-    if (this.emitter && this.session) {
+    if (this.emitter && this.setup.session) {
       try {
-        await this.cancel(this.session);
+        await this.cancel(this.setup.session);
       } catch {}
     }
     this.completion?.reject(new HarnessError("deliveryUncertain", 409));
@@ -319,4 +239,13 @@ export class CodexHarnessAgent implements HarnessAgent {
     this.unsubscribe = null;
     await this.disposeDriver?.();
   }
+}
+
+export function createCodexHarnessAgent(
+  driver: EngineDriver,
+  disposeDriver?: () => void | Promise<void>,
+  persistent = false,
+  fixedConnectorModel?: string,
+) {
+  return new CodexHarnessAgent(new CodexSessionSetup(driver, persistent, fixedConnectorModel), disposeDriver);
 }

@@ -196,27 +196,6 @@
       "nesting": 0,
       "parameters": 1
     },
-    "[\"server/creation/integration/media-executors/api-provider.ts\",[\"FunctionDeclaration\",\"mediaApiProvider\",1]]": {
-      "lines": 263,
-      "complexity": 3,
-      "totalComplexity": 88,
-      "nesting": 1,
-      "parameters": 2
-    },
-    "[\"server/creation/integration/media-executors/service.ts\",[\"class\",\"CreationMediaExecutors\",1],[\"MethodDeclaration\",\"save\",1]]": {
-      "lines": 72,
-      "complexity": 43,
-      "totalComplexity": 43,
-      "nesting": 1,
-      "parameters": 2
-    },
-    "[\"server/creation/integration/media-executors/service.ts\",[\"class\",\"CreationMediaExecutors\",1]]": {
-      "lines": 432,
-      "methods": 26,
-      "dependencies": 3,
-      "fields": 9,
-      "complexity": 43
-    },
     "[\"server/creation/integration/rendering/native-image.ts\",[\"class\",\"NativeImageRenderer\",1]]": {
       "lines": 292,
       "methods": 5,
@@ -259,26 +238,19 @@
       "nesting": 1,
       "parameters": 1
     },
-    "[\"server/harness/adapters/codex.ts\",[\"class\",\"CodexHarnessAgent\",1]]": {
-      "lines": 261,
-      "methods": 11,
-      "dependencies": 3,
-      "fields": 13,
-      "complexity": 22
-    },
     "[\"server/harness/adapters/grok.ts\",[\"class\",\"GrokHarnessAgent\",1]]": {
-      "lines": 353,
-      "methods": 14,
+      "lines": 327,
+      "methods": 13,
       "dependencies": 1,
       "fields": 15,
       "complexity": 21
     },
     "[\"server/harness/adapters/stdio.ts\",[\"class\",\"HarnessStdioTransport\",1]]": {
-      "lines": 309,
-      "methods": 12,
+      "lines": 297,
+      "methods": 11,
       "dependencies": 1,
-      "fields": 13,
-      "complexity": 27
+      "fields": 12,
+      "complexity": 26
     },
     "[\"server/harness/storage/history.ts\",[\"class\",\"JsonlHarnessHistory\",1]]": {
       "lines": 292,

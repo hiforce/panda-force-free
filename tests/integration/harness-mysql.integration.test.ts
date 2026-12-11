@@ -10,12 +10,19 @@ import { mkdtemp, rm, chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Database } from "bun:sqlite";
-import { isolatedMySQLDatabase } from "../support/mysql-database.js";
+import { isolatedMySQLDatabase, settlesBefore } from "../support/mysql-database.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlHarnessModule } from "../../src/server/database/modules/harness.js";
+import { mysqlProjectsModule } from "../../src/server/database/modules/projects.js";
+import { mysqlContentAccessModule } from "../../src/server/database/modules/content-access.js";
 import { mysqlDataMigrationModule } from "../../src/server/database/modules/migrations.js";
 import { MySQLHarnessMetadata } from "../../src/server/harness/storage/mysql.js";
+import { MySQLProjectCatalog } from "../../src/server/projects/mysql-catalog.js";
+import { MySQLContentAccessStore } from "../../src/server/content-access/storage/mysql.js";
+import { ContentScopeAccess } from "../../src/server/content-access/access.js";
+import { NativeMemoryJournal, type NativeMemoryJournalEvent } from "../../src/server/project-memory/native-journal.js";
+import { nativeMemoryKind } from "../../src/server/project-memory/records.js";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { migrateHarnessSnapshot } from "../../src/server/harness/storage/migrate.js";
 import { HarnessRegistry, type HarnessProfile } from "../../src/server/harness/registry.js";
@@ -451,4 +458,244 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
     }
   },
   60000,
+);
+
+test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+  "MySQL max=2 small pool avoids cross-domain transaction starvation and enforces native memory revocation",
+  async () => {
+    const fixture = await isolatedMySQLDatabase("smallpool", { max: 2 });
+    const root = await mkdtemp(join(tmpdir(), "panda-mysql-smallpool-"));
+    try {
+      const schema = new DatabaseRegistry()
+        .register(mysqlHarnessModule)
+        .register(mysqlProjectsModule)
+        .register(mysqlContentAccessModule);
+      await schema.upgrade(new MySQLSchemaConnection(fixture.sql));
+      const harness = new MySQLHarnessMetadata(fixture.sql);
+      const catalog = new MySQLProjectCatalog(fixture.sql, {
+        readConnection: (read) => harness.readConnection(read),
+      });
+      const adminOwner = "a".repeat(64);
+      const memberOwner = "b".repeat(64);
+      const accessStore = new MySQLContentAccessStore(catalog);
+      const access = new ContentScopeAccess(
+        { mode: "private", administrators: new Set([adminOwner]) },
+        accessStore,
+        () => null,
+      );
+      let now = Date.now();
+      const history = new JsonlHarnessHistory(join(root, "history"), () => now);
+      const authorizeProject = async (owner: string, project: string, action: "read" | "contribute" = "read") => {
+        if (project !== "personal") await catalog.project(project);
+        await access.require(owner, project, action);
+      };
+      const snapshot = await catalog.save({ code: "atlas", name: "Atlas", description: "Small pool test" }, 0);
+      const projectId = snapshot.projects[0]!.id;
+      const grants0 = await accessStore.grants(projectId);
+      await accessStore.set(adminOwner, projectId, memberOwner, "contributor", grants0.revision, now);
+
+      const managedId = randomUUID();
+      const recallId = randomUUID();
+      const nativeId = "native-smallpool-thread";
+      await catalog.bindSession(projectId, { id: "harness:" + managedId, name: "Managed", cwd: root });
+      await catalog.bindSession(projectId, { id: "harness:" + recallId, name: "Recall", cwd: root });
+      await catalog.bindSession(projectId, { id: nativeId, name: "Native", cwd: root });
+
+      const memory = new ProjectMemory(
+        harness,
+        history,
+        async (source, action) => {
+          if (!source.projectId) throw new Error("missingProject");
+          await authorizeProject(source.owner, source.projectId, action);
+        },
+        undefined,
+        () => now,
+        (id) => catalog.sessionMembership("harness:" + id),
+        memoryFixtureOrganizer,
+        undefined,
+        undefined,
+        (id) => catalog.sessionMembership(id),
+        authorizeProject,
+      );
+      await memory.policies.configure(memberOwner, projectId, {
+        revision: 0,
+        write: true,
+        recall: true,
+        model: memoryFixturePolicy,
+      });
+
+      const text = "Project convention [release]: archive interval = weekly";
+      const messageId = randomUUID();
+      const runId = randomUUID();
+      const historyBytes = await history.append(memberOwner, managedId, 0, [
+        {
+          type: "message",
+          seq: 1,
+          message: {
+            id: messageId,
+            seq: 1,
+            role: "user",
+            text,
+            runId,
+            runtimeId: "codex",
+            model: null,
+            attachments: [],
+            status: "complete",
+            createdAt: now,
+          },
+        },
+      ]);
+      const conversation = {
+        id: managedId,
+        owner: memberOwner,
+        projectId,
+        revision: 0,
+        cwd: root,
+        archivedAt: null,
+        historyBytes,
+        lastSeq: 1,
+      };
+      await harness.transaction(async (tx) => {
+        expect(catalog.inTransaction).toBe(false);
+        await save(tx, "conversation:" + managedId, "conversation", memberOwner, conversation);
+        await stageCompletedMemory(tx, memory, conversation, { id: messageId, runId, seq: 1 });
+      });
+      await runDueMemory(harness, memory);
+
+      const recallConversation = { ...conversation, id: recallId, historyBytes: 0, lastSeq: 0 };
+      // Two concurrent harness transactions on a max=2 pool performing cross-domain membership + authorization reads
+      // must both complete cleanly without starving the pool.
+      const concurrent = await settlesBefore(
+        Promise.all([
+          harness.transaction(async (tx) => {
+            await Bun.sleep(25);
+            return memory.retrieval.recall(tx, recallConversation, "What is the release archive interval?", []);
+          }),
+          harness.transaction(async (tx) => {
+            await Bun.sleep(25);
+            return memory.retrieval.recall(tx, recallConversation, "What is the release archive interval?", []);
+          }),
+        ]),
+        3000,
+      );
+      expect(concurrent).not.toBe("waiting");
+      if (concurrent !== "waiting") {
+        expect(concurrent[0]).toHaveLength(1);
+        expect(concurrent[1]).toHaveLength(1);
+      }
+
+      // Native memory revocation + pending purge + re-authorization on MySQL max=2.
+      const audits: NativeMemoryJournalEvent[] = [];
+      let journal = new NativeMemoryJournal(
+        harness,
+        history,
+        memory,
+        () => now,
+        (event) => audits.push(event),
+      );
+      const destination = { owner: memberOwner, projectId, id: nativeId, cwd: root };
+      await journal.configure(destination, 0, true);
+      now++;
+      journal.observe({ method: "turn/started", params: { threadId: nativeId, turn: { id: "t1" } } });
+      now++;
+      journal.observe({
+        method: "item/completed",
+        params: {
+          threadId: nativeId,
+          turnId: "t1",
+          item: {
+            id: "i1",
+            type: "userMessage",
+            content: [{ type: "text", text: "Project convention: pending before revoke = alpha" }],
+          },
+        },
+      });
+      await journal.close();
+
+      // Downgrade member from contributor to reader while session membership stays intact.
+      const grants1 = await accessStore.grants(projectId);
+      await accessStore.set(adminOwner, projectId, memberOwner, "reader", grants1.revision, ++now);
+      journal = new NativeMemoryJournal(
+        harness,
+        history,
+        memory,
+        () => now,
+        (event) => audits.push(event),
+      );
+      now++;
+      journal.observe({
+        method: "item/completed",
+        params: {
+          threadId: nativeId,
+          turnId: "t1",
+          item: {
+            id: "i2",
+            type: "userMessage",
+            content: [{ type: "text", text: "Project convention: revoked body = beta" }],
+          },
+        },
+      });
+      await journal.close();
+      const rowsAfterDowngrade = await harness.list(nativeMemoryKind, memberOwner);
+      expect(rowsAfterDowngrade.some((row) => row.data.includes("pending before revoke"))).toBe(false);
+      expect(rowsAfterDowngrade.some((row) => row.data.includes("revoked body"))).toBe(false);
+      expect(audits.some((event) => event.kind === "authorizationDenied" && event.clearedPending)).toBe(true);
+      expect(JSON.stringify(audits)).not.toContain("revoked body");
+
+      // Block member completely and verify recall inside transaction returns empty.
+      const grants2 = await accessStore.grants(projectId);
+      await accessStore.set(adminOwner, projectId, memberOwner, "blocked", grants2.revision, ++now);
+      const blockedRecall = await settlesBefore(
+        harness.transaction((tx) =>
+          memory.retrieval.recall(tx, recallConversation, "What is the release archive interval?", []),
+        ),
+        3000,
+      );
+      expect(blockedRecall).toEqual([]);
+
+      // Restore contributor access and verify native memory collection recovers.
+      const grants3 = await accessStore.grants(projectId);
+      await accessStore.set(adminOwner, projectId, memberOwner, "contributor", grants3.revision, ++now);
+      journal = new NativeMemoryJournal(
+        harness,
+        history,
+        memory,
+        () => now,
+        (event) => audits.push(event),
+      );
+      now++;
+      journal.observe({ method: "turn/started", params: { threadId: nativeId, turn: { id: "t2" } } });
+      now++;
+      journal.observe({
+        method: "turn/completed",
+        params: {
+          threadId: nativeId,
+          turn: {
+            id: "t2",
+            status: "completed",
+            items: [
+              {
+                id: "i3",
+                type: "userMessage",
+                content: [{ type: "text", text: "Project convention: restored cadence = daily" }],
+              },
+            ],
+          } as { id: string },
+        },
+      });
+      await journal.close();
+      await runDueMemory(harness, memory);
+      let finalEntries = await memory.catalog(memberOwner, projectId);
+      for (let i = 0; i < 80 && finalEntries.length < 2; i++) {
+        await Bun.sleep(25);
+        finalEntries = await memory.catalog(memberOwner, projectId);
+      }
+      expect(finalEntries.map(({ key }) => key).sort()).toEqual(["archive-interval", "restored-cadence"]);
+      await memory.close();
+    } finally {
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30000,
 );

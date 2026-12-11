@@ -94,7 +94,7 @@ export async function readComposerHistory(codexHome: string, options: ComposerHi
     const start = Math.max(0, size - maxBytes);
     const lines = (await readWindow(file, start, size)).toString("utf8").split("\n");
     if (start) lines.shift(); // The first line may have been cut mid-record.
-    const entries = [],
+    const entries: { text: string }[] = [],
       decisions = new Map<string, boolean>();
     for (const line of lines) {
       const prompt = parsePrompt(line);
@@ -145,7 +145,7 @@ export async function readComposerHistoryPage(
     if (!end) return { entries: [], nextCursor: null };
     const start = Math.max(0, end - maxBytes);
     const buffer = await readWindow(source, start, end);
-    const entries = [],
+    const entries: { text: string }[] = [],
       decisions = new Map<string, boolean>();
     let position = buffer.length,
       consumed = end,

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { OAuthProvider, OAuthJsonTransport, OAuthTokens } from "../../oauth/ports.js";
-import { OAuthError } from "../../oauth/errors.js";
+import { OAuthError } from "../../../security/oauth/errors.js";
 import { oauthString, xTokens, xAccount, xScopes } from "./oauth-values.js";
 
 export interface XOAuthConfiguration {

@@ -32,21 +32,76 @@ interface WorkbenchEventsOptions {
   };
 }
 
-export function bindWorkbenchEvents({
+type WorkbenchCommand = [string, (element: HTMLElement) => void | Promise<void>];
+
+function projectWorkbenchCommands({
+  navigate,
+  routes,
+  projects,
+  sessions,
+  catalog,
+  refresh,
+}: Pick<
+  WorkbenchEventsOptions,
+  "navigate" | "routes" | "projects" | "sessions" | "catalog" | "refresh"
+>): WorkbenchCommand[] {
+  return [
+    [
+      "project",
+      ({ dataset }) => {
+        if (dataset.projectId) navigate("/project?id=" + encodeURIComponent(dataset.projectId));
+      },
+    ],
+    ["create-project", () => projects.edit()],
+    ["project-edit", ({ dataset }) => projects.edit(catalog.get(dataset.projectId || ""))],
+    ["project-link", ({ dataset }) => projects.associate(dataset.projectId || null)],
+    [
+      "session-project",
+      ({ dataset }) => {
+        if (dataset.id) return projects.associateSession(dataset.id);
+      },
+    ],
+    [
+      "project-new",
+      ({ dataset }) => {
+        routes.startNewTask({ projectId: dataset.projectId });
+      },
+    ],
+    [
+      "pin",
+      ({ dataset }) => {
+        if (!dataset.projectId) return;
+        sessions.toggleProjectPinned("project:" + dataset.projectId);
+        refresh();
+      },
+    ],
+    [
+      "session-options",
+      (element) => {
+        if (element.dataset.id) sessions.openSessionMenu(element.dataset.id, element);
+      },
+    ],
+  ];
+}
+
+function bindWorkbenchCommands({
   t,
   navigate,
   openSession,
   startCreation,
   routes,
-  projects,
-  sessions,
   shell,
-  catalog,
   dialogs,
   introduction,
-  refresh,
-  filters,
-}: WorkbenchEventsOptions) {
+  projectCommands,
+  setTaskFilter,
+}: Pick<
+  WorkbenchEventsOptions,
+  "t" | "navigate" | "openSession" | "startCreation" | "routes" | "shell" | "dialogs" | "introduction"
+> & {
+  projectCommands: WorkbenchCommand[];
+  setTaskFilter: WorkbenchEventsOptions["filters"]["setTaskFilter"];
+}) {
   const commands = new Map<string, (element: HTMLElement) => void | Promise<void>>([
     ["close", () => dialogs.close()],
     [
@@ -68,33 +123,6 @@ export function bindWorkbenchEvents({
         if (dataset.id) openSession(dataset.id);
       },
     ],
-    [
-      "project",
-      ({ dataset }) => {
-        if (dataset.projectId) navigate("/project?id=" + encodeURIComponent(dataset.projectId));
-      },
-    ],
-    ["create-project", () => projects.edit()],
-    ["project-edit", ({ dataset }) => projects.edit(catalog.get(dataset.projectId || ""))],
-    ["project-link", ({ dataset }) => projects.associate(dataset.projectId || null)],
-    [
-      "session-options",
-      (element) => {
-        if (element.dataset.id) sessions.openSessionMenu(element.dataset.id, element);
-      },
-    ],
-    [
-      "session-project",
-      ({ dataset }) => {
-        if (dataset.id) return projects.associateSession(dataset.id);
-      },
-    ],
-    [
-      "project-new",
-      ({ dataset }) => {
-        routes.startNewTask({ projectId: dataset.projectId });
-      },
-    ],
     ["folder", () => shell.chooseFolder()],
     ["settings", ({ dataset }) => navigate("/settings/" + (dataset.page || "general-settings"))],
     ["search", () => dialogs.openSearch()],
@@ -112,27 +140,20 @@ export function bindWorkbenchEvents({
     [
       "running",
       () => {
-        filters.setTaskFilter("common.inProgress");
+        setTaskFilter("common.inProgress");
         navigate("tasks");
       },
     ],
     [
       "review",
       () => {
-        filters.setTaskFilter("workbench.needsReview");
+        setTaskFilter("workbench.needsReview");
         navigate("tasks");
       },
     ],
     ["dismiss-intro", introduction.dismiss],
     ["files", () => shell.openFiles()],
-    [
-      "pin",
-      ({ dataset }) => {
-        if (!dataset.projectId) return;
-        sessions.toggleProjectPinned("project:" + dataset.projectId);
-        refresh();
-      },
-    ],
+    ...projectCommands,
   ]);
 
   async function activate(event: MouseEvent) {
@@ -156,6 +177,9 @@ export function bindWorkbenchEvents({
   document.addEventListener("click", (event) => {
     void activate(event).catch(dialogs.showActionError);
   });
+}
+
+function bindWorkbenchFilters({ filters, navigate }: Pick<WorkbenchEventsOptions, "filters" | "navigate">) {
   document.addEventListener("input", ({ target }) => {
     if (!(target instanceof HTMLInputElement)) return;
     if (target.id === "projectSessionSearch") filters.searchProjectSessions(target.value);
@@ -177,6 +201,16 @@ export function bindWorkbenchEvents({
       filters.renderTaskResults();
     }
   });
+}
+
+export function bindWorkbenchEvents(options: WorkbenchEventsOptions) {
+  const { navigate, routes, dialogs, filters } = options;
+  bindWorkbenchCommands({
+    ...options,
+    projectCommands: projectWorkbenchCommands(options),
+    setTaskFilter: filters.setTaskFilter,
+  });
+  bindWorkbenchFilters(options);
   window.addEventListener("popstate", () => {
     navigate(location.pathname + location.search + location.hash, { replace: true });
   });

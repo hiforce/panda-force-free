@@ -5,7 +5,7 @@ import { OAuthConsent } from "../oauth/service.js";
 import type { ConnectionPersistence } from "../persistence.js";
 import { ConnectionSecretService } from "../secret-service.js";
 import { ConnectionService } from "../service.js";
-import { publicationConnectionRegistry, type PublicationConnectionRuntime } from "./runtime.js";
+import type { PublicationConnectionRuntime } from "./runtime.js";
 
 export function createMySQLPublicationConnections(
   options: PublicationConnectionRuntime & {
@@ -28,7 +28,7 @@ export function createMySQLPublicationConnections(
   const consent = new OAuthConsent(storage.attempts, cipher, accounts, "async");
   const accountTokens = new AccountTokens(accounts, storage.secrets, cipher, undefined, "async");
   let credentials: ConnectionSecretService;
-  const registry = publicationConnectionRegistry(options, {
+  const registry = options.registry({
     read: (owner, connection) => credentials.read(owner, connection),
   });
   const connections = new ConnectionService(storage.records, registry, requireProject, "async", storage.transaction);

@@ -6,7 +6,7 @@ import {
   type StorageValue,
 } from "../../../shared/storage/session.js";
 import type { SecretEnvelope } from "../credentials/ports.js";
-import { OAuthError } from "./errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import {
   assertOAuthAccountBinding,
   assertOAuthAttemptCapacity,

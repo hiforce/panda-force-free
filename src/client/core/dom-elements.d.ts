@@ -88,6 +88,7 @@ export interface InterfaceElements {
   "#connectionEditor": HTMLElementTagNameMap["div"];
   "#connectionNotice": HTMLElementTagNameMap["p"];
   "#connectionPicker": HTMLElementTagNameMap["select"];
+  "#connector-editor-title": HTMLElementTagNameMap["h2"];
   "#contextUsage": HTMLElementTagNameMap["span"];
   "#conversation": HTMLElementTagNameMap["section"];
   "#conversationProjectPicker": HTMLElementTagNameMap["div"];

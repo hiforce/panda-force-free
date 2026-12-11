@@ -8,7 +8,7 @@ import type { SocialAccountService } from "../accounts/service.js";
 import type { AwaitablePublicationStore } from "../async-ports.js";
 import { CredentialError } from "../../security/crypto/errors.js";
 import { ConnectionError } from "../errors.js";
-import { OAuthError } from "../oauth/errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import type { OAuthConsent } from "../oauth/service.js";
 import { connectionId, connectionVersion } from "../validation.js";
 import { sendConsentResult } from "./consent-page.js";

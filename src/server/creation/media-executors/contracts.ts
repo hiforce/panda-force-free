@@ -13,6 +13,7 @@ export const mediaExecutorErrors = [
   "invalidInput",
   "notFound",
   "conflict",
+  "versionUnavailable",
   "authentication",
   "rateLimited",
   "unavailable",
@@ -61,10 +62,9 @@ export interface CreationMediaExecutorPort {
   cliCatalog(): Promise<CreationMediaCliRegistration[]>;
   cliInstructions(id: string, revision: number): Promise<CreationMediaCliInstructions>;
   registerCli(id: string, revision: number, fingerprint: string, signal: AbortSignal): Promise<void>;
-  list(
-    owner: string,
-  ): Promise<{
+  list(owner: string): Promise<{
     presets: CreationMediaPreset[];
+    retainedPresets?: CreationMediaPreset[];
     executors: CreationMediaExecutor[];
     credentials: CreationMediaCredential[];
   }>;

@@ -1,4 +1,3 @@
-import type { CreationTaskDetail } from "../../shared/creation/contracts.js";
 import { creationUpdateGeneration } from "../../shared/creation/contracts.js";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 import type { HarnessRuntimeView } from "../../shared/harness/contracts.js";
@@ -9,7 +8,7 @@ import type {
   SessionWorkspaceView,
 } from "../contracts/session-workspace.js";
 import { creationActive } from "./activity.js";
-import { CreationApiError, creationApiFor } from "./api.js";
+import { creationApiFor } from "./api.js";
 import { CreationSessionCommands } from "./session-commands.js";
 import { CreationSessionGoals } from "./session-goals.js";
 import type { CreationWorkspaceBridge } from "./session-port.js";
@@ -18,12 +17,8 @@ import { CreationSessionPreferences } from "./session-preferences.js";
 import { creationWorkspaceView } from "./session-projection.js";
 import { CreationSessionReader } from "./session-reader.js";
 import { creationSessionRoute } from "../navigation/creation-session-route.js";
-import {
-  readCreationSessionSnapshot,
-  removeCreationActivitySnapshot,
-  removeCreationSessionSnapshot,
-  storeCreationSessionSnapshot,
-} from "./session-snapshots.js";
+import { storeCreationSessionSnapshot } from "./session-snapshots.js";
+import { CreationSessionPresentation } from "./session-presentation.js";
 import { CreationSessionState } from "./session-state.js";
 import { CreationSessionTimeline } from "./session-timeline.js";
 import { creationCanUpdate } from "./state.js";
@@ -39,9 +34,10 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
   private readonly goals: CreationSessionGoals;
   private readonly landing: CreationSessionLanding;
   private readonly timeline: CreationSessionTimeline;
+  private readonly presentation: CreationSessionPresentation;
   constructor(
     private readonly t: Translate,
-    private readonly identity: string,
+    identity: string,
     navigate: (path: string) => void,
     private readonly projects: () => { id: string; name: string; code?: string }[],
     private readonly bridge: CreationWorkspaceBridge,
@@ -69,13 +65,22 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
         bridge.focusInput();
       },
     });
+    this.presentation = new CreationSessionPresentation(this.state, {
+      identity,
+      preferences: this.preferences,
+      timeline: this.timeline,
+      bridge,
+      sending: () => this.sending,
+      goalCommand: (command) => this.goalCommand(command),
+      dispatchPending: () => this.commands.dispatchPending(),
+    });
     this.reader = new CreationSessionReader(this.state, {
       api: () => this.api,
-      present: (task, rounds) => this.present(task, rounds),
+      present: (task, rounds) => this.presentation.present(task, rounds),
       cache: (task, rounds) =>
-        storeCreationSessionSnapshot(this.identity, this.state.route, task, rounds, this.state.conversation.snapshot()),
+        storeCreationSessionSnapshot(identity, this.state.route, task, rounds, this.state.conversation.snapshot()),
       paintEarlier: () => this.timeline.paintEarlier(),
-      failed: (error) => this.readFailed(error),
+      failed: (error) => this.presentation.readFailed(error),
       hidden: () => document.hidden,
     });
     const commandPorts: import("./session-commands.js").CommandPorts = {
@@ -89,7 +94,7 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       creationPreferences: (...args) => this.preferences.output.submission(...args),
       refresh: () => this.refresh(),
       renderPending: () => {
-        this.renderPending();
+        this.presentation.renderPending();
         this.bridge.changed();
       },
       navigate,
@@ -165,10 +170,10 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       this.landing.show(route.key, this.preferences.key);
     } else {
       this.timeline.openTask(root);
-      this.restoreSnapshot();
+      this.presentation.restoreSnapshot();
       void this.refresh();
     }
-    if (this.state.pending || this.state.pendingGoal || !route.id) this.renderPending();
+    if (this.state.pending || this.state.pendingGoal || !route.id) this.presentation.renderPending();
     else this.preferences.render();
     this.timeline.renderActions();
     this.bridge.changed();
@@ -219,69 +224,8 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
   renderSections(host: HTMLElement) {
     this.timeline.renderSections(host);
   }
-  private readFailed(error: unknown) {
-    this.timeline.readFailed(error);
-    if (error instanceof CreationApiError && [401, 403, 404].includes(error.status)) {
-      this.state.task = undefined;
-      this.timeline.clearReadContents();
-      this.state.previous.clear();
-      this.state.discardConversationHistory();
-      removeCreationSessionSnapshot(this.identity, this.state.route);
-      removeCreationActivitySnapshot(this.identity);
-      this.timeline.renderActions();
-      this.bridge.clear();
-      this.timeline.resetReadContents(document.querySelector<HTMLElement>("#conversation")!, false);
-      this.bridge.changed();
-    }
-  }
   async refresh() {
     await this.reader.refresh();
-  }
-  private restoreSnapshot() {
-    try {
-      const snapshot = readCreationSessionSnapshot(this.identity, this.state.route);
-      if (snapshot) {
-        if (snapshot.kind === "conversation") this.state.conversation.restore(snapshot.conversation);
-        this.present(snapshot.task, snapshot.rounds);
-        if (snapshot.kind === "conversation") this.timeline.paintEarlier();
-      }
-      if (this.state.task && !this.state.pending) {
-        this.timeline.refreshing();
-      }
-    } catch {
-      removeCreationSessionSnapshot(this.identity, this.state.route);
-      this.state.task = undefined;
-      this.state.previous.clear();
-      this.bridge.clear();
-      this.timeline.resetReadContents(document.querySelector<HTMLElement>("#conversation")!, true);
-    }
-  }
-  private present(task: CreationTaskDetail, rounds: CreationTaskDetail[]) {
-    const newlyCompleted =
-      task.state === "succeeded" && (this.state.task?.id !== task.id || this.state.task?.state !== "succeeded");
-    this.state.task = task;
-    this.preferences.inherit(task);
-    this.timeline.accept(task);
-    this.renderPending();
-    for (const round of rounds) this.state.previous.set(round.id, { task: round, at: Date.now() });
-    this.timeline.render(task, rounds);
-    if (newlyCompleted) window.dispatchEvent(new Event("panda-force:notifications-changed"));
-    this.timeline.renderActions();
-    this.bridge.changed();
-  }
-
-  private renderPending() {
-    this.timeline.renderUpdateNotice();
-    this.preferences.render();
-    const { epoch, task, pendingGoal, goalWriting, pending } = this.state;
-    this.timeline.renderRecovery({
-      task,
-      sending: this.sending,
-      goal: pendingGoal ? { busy: goalWriting, retry: () => this.goalCommand(pendingGoal) } : undefined,
-      submit: pending ? () => this.commands.dispatchPending() : undefined,
-      current: () => this.state.epoch === epoch,
-      repaint: () => this.renderPending(),
-    });
   }
   reportSubmissionError(message?: string) {
     this.preferences.output.reportSubmissionError(message);

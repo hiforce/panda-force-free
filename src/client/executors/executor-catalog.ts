@@ -13,8 +13,19 @@ export const executorEndpoint = "/api/personal/creation-media-executors";
 export interface ExecutorCatalog {
   configured?: boolean;
   presets: CreationMediaPreset[];
+  retainedPresets?: CreationMediaPreset[];
   executors: CreationMediaExecutor[];
   credentials?: CreationMediaCredential[];
+}
+
+export function boundExecutorPreset(
+  catalog: Pick<ExecutorCatalog, "presets" | "retainedPresets"> | undefined,
+  executor: Pick<CreationMediaExecutor, "preset" | "presetVersion">,
+) {
+  return (
+    catalog?.presets.find((entry) => entry.id === executor.preset && entry.version === executor.presetVersion) ??
+    catalog?.retainedPresets?.find((entry) => entry.id === executor.preset && entry.version === executor.presetVersion)
+  );
 }
 
 export const categoryLabels = {

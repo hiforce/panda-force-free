@@ -10,18 +10,63 @@ export type { MediaJobScope } from "./job-ledger.js";
 export type MediaRecoveryAction = boolean | "cancel";
 type Recovery = (scope: MediaJobScope) => MediaRecoveryAction | Promise<MediaRecoveryAction>;
 
+type VersionBackoffState = { attempts: number; nextCheckAt: number };
+
+function recordVersionBackoff(
+  map: Map<string, VersionBackoffState>,
+  slot: string,
+  pollDelayMs: number,
+  maxBackoffMs: number,
+  now: number,
+) {
+  const attempts = (map.get(slot)?.attempts ?? 0) + 1;
+  const delay = Math.min(maxBackoffMs, Math.max(pollDelayMs, 100) * 2 ** Math.min(attempts - 1, 6));
+  map.set(slot, { attempts, nextCheckAt: now + delay });
+}
+
+async function dispatchExternalSubmit(
+  ledger: MediaJobLedger,
+  executors: Pick<CreationMediaExecutorPort, "submit">,
+  submitting: Set<string>,
+  identity: Pick<PendingMediaJob, "slot" | "signature">,
+  scope: MediaJobScope,
+  prompt: string,
+  signal: AbortSignal,
+) {
+  submitting.add(identity.slot);
+  try {
+    return await executors.submit(scope.owner, scope.binding, identity.slot, prompt, signal);
+  } catch (error) {
+    if (!signal.aborted && error instanceof MediaExecutorError && error.code === "versionUnavailable") {
+      // versionUnavailable is guaranteed pre-dispatch (local catalog check before provider HTTP).
+      await ledger.releaseUnsentDispatch(identity);
+    } else if (
+      !signal.aborted &&
+      error instanceof MediaExecutorError &&
+      ["authentication", "rateLimited", "notFound", "failed", "invalidInput", "invalidResult"].includes(error.code)
+    )
+      await ledger.record(identity, { stage: "failed" });
+    throw error;
+  } finally {
+    submitting.delete(identity.slot);
+  }
+}
+
 /** Only the process holding a durable dispatch claim may submit a paid operation. Recovery only polls known IDs. */
 export class CreationMediaJobs {
   private readonly ledger: MediaJobLedger;
   private readonly polling = new Map<string, Promise<void>>();
   private readonly submitting = new Set<string>();
   private readonly saving = new Set<string>();
+  private readonly versionBackoff = new Map<string, VersionBackoffState>();
   private recovery?: { controller: AbortController; work: Promise<void> };
 
   constructor(
     root: string,
     private readonly executors: Pick<CreationMediaExecutorPort, "assertBound" | "submit" | "poll" | "cancel">,
     private readonly pollDelayMs = 1500,
+    private readonly now: () => number = Date.now,
+    private readonly maxVersionBackoffMs = 60_000,
   ) {
     this.ledger = new MediaJobLedger(root);
   }
@@ -48,7 +93,8 @@ export class CreationMediaJobs {
     if (stopped) return stopped;
     if (this.saving.has(identity.slot)) return "saving" as const;
     if (this.submitting.has(identity.slot)) return "generating" as const;
-    if (await this.ledger.acknowledged(identity, scope)) return "generating" as const;
+    if (await this.ledger.acknowledged(identity, scope))
+      return this.versionBackoff.has(identity.slot) ? ("versionUnavailable" as const) : ("generating" as const);
     if (await this.ledger.receipt(identity, "dispatch")) return "awaitingConfirmation" as const;
     if (await this.ledger.receipt(identity, "queued")) return "queued" as const;
     throw new MediaExecutorError("notFound");
@@ -80,8 +126,11 @@ export class CreationMediaJobs {
       signal.throwIfAborted();
       const reply = await this.executors.poll(job.scope.owner, job.scope.binding, job.taskId, signal).catch((error) => {
         if (error instanceof MediaExecutorError && error.code === "stoppedLocally") return;
+        if (error instanceof MediaExecutorError && error.code === "versionUnavailable")
+          recordVersionBackoff(this.versionBackoff, job.slot, this.pollDelayMs, this.maxVersionBackoffMs, this.now());
         throw error;
       });
+      this.versionBackoff.delete(job.slot);
       if (!reply) {
         // Retain the provider receipt before removing this job from the polling queue.
         await this.ledger.record(job, { stage: "pending", taskId: job.taskId });
@@ -100,6 +149,7 @@ export class CreationMediaJobs {
   }
 
   private async stop(job: PendingMediaJob, signal: AbortSignal, diagnostic: (error: unknown) => void) {
+    this.versionBackoff.delete(job.slot);
     if (
       !(await this.ledger.receipt(job, "result")) &&
       !(await this.ledger.receipt(job, "failed")) &&
@@ -150,6 +200,8 @@ export class CreationMediaJobs {
             if (action === "cancel") {
               await this.stop(job, signal, diagnostic);
             } else if (action) {
+              const backoff = this.versionBackoff.get(job.slot);
+              if (backoff && this.now() < backoff.nextCheckAt) continue;
               await this.advance(
                 job,
                 AbortSignal.any([signal, AbortSignal.timeout(45000)]),
@@ -157,7 +209,11 @@ export class CreationMediaJobs {
               );
             }
           } catch (error) {
-            if (!signal.aborted) diagnostic(error);
+            const repeatedVersionError =
+              error instanceof MediaExecutorError &&
+              error.code === "versionUnavailable" &&
+              (this.versionBackoff.get(id)?.attempts ?? 0) > 1;
+            if (!signal.aborted && !repeatedVersionError) diagnostic(error);
           }
         }
       } catch (error) {
@@ -198,7 +254,12 @@ export class CreationMediaJobs {
 
     let pending = await this.ledger.acknowledged(identity, scope);
     if (!pending) {
-      if (!(await this.ledger.record(identity, { stage: "dispatch" }))) {
+      const dispatched = await this.ledger.receipt(identity, "dispatch");
+      if (!dispatched) {
+        await check();
+        await this.executors.assertBound(scope.owner, scope.binding);
+      }
+      if (dispatched || !(await this.ledger.record(identity, { stage: "dispatch" }))) {
         const done = await this.ledger.result(identity);
         if (done) return done;
         pending = await this.ledger.acknowledged(identity, scope);
@@ -208,23 +269,15 @@ export class CreationMediaJobs {
         }
       } else {
         await check();
-        let started: MediaResult;
-        this.submitting.add(identity.slot);
-        try {
-          started = await this.executors.submit(scope.owner, scope.binding, identity.slot, prompt, signal);
-        } catch (error) {
-          if (
-            !signal.aborted &&
-            error instanceof MediaExecutorError &&
-            ["authentication", "rateLimited", "notFound", "failed", "invalidInput", "invalidResult"].includes(
-              error.code,
-            )
-          )
-            await this.ledger.record(identity, { stage: "failed" });
-          throw error;
-        } finally {
-          this.submitting.delete(identity.slot);
-        }
+        const started: MediaResult = await dispatchExternalSubmit(
+          this.ledger,
+          this.executors,
+          this.submitting,
+          identity,
+          scope,
+          prompt,
+          signal,
+        );
         if (started.state === "succeeded") {
           await this.store(identity, started);
           await check();

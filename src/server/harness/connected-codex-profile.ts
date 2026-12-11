@@ -1,7 +1,7 @@
 import { installedHarnessType } from "../plugins/harness-types.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { createCodexDriver } from "../engines/codex.js";
-import { CodexHarnessAgent } from "./adapters/codex.js";
+import { createCodexHarnessAgent } from "./adapters/codex.js";
 import type { HarnessModelConnections } from "./model-connections.js";
 import { openModelGateway } from "./model-gateway.js";
 import { prepareProfileHome, profileEnvironment } from "./profile-configuration.js";
@@ -85,7 +85,7 @@ export function connectedCodexProfile(
             version: "1",
             isShuttingDown: () => closed,
           });
-          return new CodexHarnessAgent(
+          return createCodexHarnessAgent(
             driver,
             async () => {
               if (closed) return;

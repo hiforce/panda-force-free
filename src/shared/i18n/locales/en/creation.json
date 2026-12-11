@@ -248,6 +248,7 @@
   "credentialRemoveInUse": "Linked executors will need another credential before you can use them.",
   "credentialUses": "{count, plural, one {# executor} other {# executors}}",
   "credentialUnavailable": "Select another credential.",
+  "executorVersionUnavailable": "Preset version unavailable. Reconfigure to update.",
   "credentialConflict": "This credential has changed. Reopen the page to load the current version.",
   "credentialInvalid": "Check the credential name, key, and service address.",
   "credentialTryAgain": "Could not complete the credential request. Try again.",

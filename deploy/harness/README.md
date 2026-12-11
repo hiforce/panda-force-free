@@ -1,12 +1,12 @@
 # Harness Runtime Deployment & Authentication Guide
 
-This guide covers operator deployment details for PandaForce `0.2.20` Harness Runtimes: Grok managed account renewal, named profiles, container overlays, Linux host bridges, and custom base layers.
+This guide covers operator deployment details for PandaForce `0.2.21` Harness Runtimes: Grok managed account renewal, named profiles, container overlays, Linux host bridges, and custom base layers.
 
 For end-user runtime selection and quick-start steps, see [panda-docs/docs/harness-runtimes.md](../../panda-docs/docs/harness-runtimes.md).
 
 ## Grok Build managed authentication
 
-Combine the standard Compose file with the Grok overlay (`0.2.20` application and helper services default to `hiforceai/panda-force:0.2.20`):
+Combine the standard Compose file with the Grok overlay (`0.2.21` application and helper services default to `hiforceai/panda-force:0.2.21`):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d
@@ -55,7 +55,7 @@ Expose operator profiles via the environment variables below, then register name
 
 ### Rebuild the Rocky base images with ZCode
 
-The `0.2.20` public Rocky `linux/amd64` bases already include ZCode (`/usr/local/bin/zcode` and `/opt/panda-zcode/zcode-builtin.json`). To rebuild the ZCode layer from the pinned archive in `scripts/build/zcode-runtime.lock.json`:
+The `0.2.21` public Rocky `linux/amd64` bases already include ZCode (`/usr/local/bin/zcode` and `/opt/panda-zcode/zcode-builtin.json`). To rebuild the ZCode layer from the pinned archive in `scripts/build/zcode-runtime.lock.json`:
 
 ```sh
 archive_url=$(node -p 'require("./scripts/build/zcode-runtime.lock.json").archive.url')
@@ -161,7 +161,7 @@ Run `node scripts/build/claude-runtime.mjs prepare /path/to/context/tools` (Node
 
 ### Docker Compose
 
-The `0.2.20` Linux amd64 image bundles **MiniMax Code CLI 0.8.2** (`mcode`). Start with the overlay and sign in (`--region cn` for mainland China, `--region global` for international accounts):
+The `0.2.21` Linux amd64 image bundles **MiniMax Code CLI 0.8.2** (`mcode`). Start with the overlay and sign in (`--region cn` for mainland China, `--region global` for international accounts):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.minimax-code.yml up -d
@@ -190,7 +190,7 @@ Add `{"id":"minimax-code","name":"MiniMax Code","kind":"minimax-code","socketPat
 
 ## Qwen Code
 
-The `0.2.20` image bundles **Qwen Code CLI 0.29.6** (`/usr/local/bin/qwen`) speaking native ACP (`qwen --acp`). Managed launches enable safe mode and disable auto-updates, telemetry, peer messaging and workflows.
+The `0.2.21` image bundles **Qwen Code CLI 0.29.6** (`/usr/local/bin/qwen`) speaking native ACP (`qwen --acp`). Managed launches enable safe mode and disable auto-updates, telemetry, peer messaging and workflows.
 
 1. Copy `deploy/harness/qwen-code-provider.example.json` to a private file and place the API key alone in a separate read-only file referenced via `QWEN_CODE_API_KEY` (never embed the key in the JSON).
 2. Set `baseUrl` (including `/v1`) to an OpenAI-compatible endpoint reachable from the **CLI process** (host `127.0.0.1` is not directly reachable inside a container).

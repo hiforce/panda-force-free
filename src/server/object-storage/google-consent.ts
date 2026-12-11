@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { googleStorageCallbackPath } from "../../shared/workspace-tools/storage.js";
 import type { SecretEnvelope } from "../security/crypto/contracts.js";
-import { OAuthHttp } from "../connections/oauth/http.js";
-import { createPkce } from "../connections/oauth/pkce.js";
+import { OAuthHttp } from "../security/oauth/http.js";
+import { createPkce } from "../security/oauth/pkce.js";
 import { invalidRegistration, registrationFields, type StorageRegistration } from "./registration.js";
 
 const lifetime = 10 * 60_000;

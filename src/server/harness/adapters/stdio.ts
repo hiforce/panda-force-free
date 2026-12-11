@@ -102,6 +102,51 @@ interface Pending {
   dispatched: boolean;
 }
 export const MAX_FRAME_BYTES = 4 * 1024 * 1024;
+function decodeRemoteError(value: unknown, dispatched: boolean, method: string) {
+  const code = isRecord(value) ? value.code : undefined;
+  return new HarnessTransportError(
+    code === -32000
+      ? "authentication"
+      : code === -32601
+        ? "capabilityUnavailable"
+        : code === -32002
+          ? "notFound"
+          : code === -32602
+            ? "invalidProtocol"
+            : "unavailable",
+    dispatched,
+    method,
+    typeof code === "number" ? code : undefined,
+  );
+}
+
+/** Owns incremental UTF-8 and newline framing for process/socket transports. */
+class HarnessLineDecoder {
+  private buffer = "";
+  private readonly decoder = new StringDecoder("utf8");
+  constructor(
+    private readonly frame: (line: string) => void,
+    private readonly stopped: () => boolean,
+    private readonly overflow: () => void,
+  ) {}
+  consume(data: Buffer) {
+    const chunk = this.decoder.write(data);
+    if (this.stopped()) return;
+    this.buffer += chunk;
+    while (true) {
+      const end = this.buffer.indexOf("\n");
+      if (end < 0) {
+        if (Buffer.byteLength(this.buffer) > MAX_FRAME_BYTES) this.overflow();
+        return;
+      }
+      const line = this.buffer.slice(0, end);
+      this.buffer = this.buffer.slice(end + 1);
+      if (line.trim()) this.frame(line);
+      if (this.stopped()) return;
+    }
+  }
+}
+
 /** Bounded bidirectional JSON-RPC; inbound request IDs never collide with outbound response pairing. */
 export class HarnessStdioTransport {
   private local: OwnedProcessLifecycle | null = null;
@@ -110,8 +155,11 @@ export class HarnessStdioTransport {
   private remote: WebSocket | null = null;
   private sequence = 0;
   private pending = new Map<number, Pending>();
-  private buffer = "";
-  private decoder = new StringDecoder("utf8");
+  private readonly lines = new HarnessLineDecoder(
+    (line) => this.receiveMessage(line),
+    () => !!this.failure || !!this.closing,
+    () => this.fail(new HarnessTransportError("invalidProtocol", true)),
+  );
   private notifications: Promise<void> = Promise.resolve();
   private notificationBytes = 0;
   private notificationFailure: HarnessTransportError | null = null;
@@ -147,7 +195,7 @@ export class HarnessStdioTransport {
         this.fail(e);
       });
       child.once("exit", () => this.fail(new HarnessTransportError("deliveryUncertain", true)));
-      child.stdout.on("data", (data: Buffer) => this.receive(this.decoder.write(data)));
+      child.stdout.on("data", (data: Buffer) => this.lines.consume(data));
       // Drain stderr without putting native diagnostics or credentials on the protocol/UI channel.
       child.stderr.on("data", () => {});
       child.stdin.on("error", () => this.fail(new HarnessTransportError("deliveryUncertain", true)));
@@ -206,7 +254,7 @@ export class HarnessStdioTransport {
   }
   private startSocket(path: string, launch?: NativeProcessPlan) {
     return new Promise<void>((resolve, reject) => {
-      const consume = (data: Buffer) => this.receive(this.decoder.write(data));
+      const consume = (data: Buffer) => this.lines.consume(data);
       const socket = launch ? openNativeProcessSocket(path, launch, resolve, consume) : connect(path);
       this.socket = socket;
       const unavailable = new HarnessTransportError("unavailable", false);
@@ -223,22 +271,6 @@ export class HarnessStdioTransport {
         this.fail(new HarnessTransportError("deliveryUncertain", true));
       });
     });
-  }
-  private receive(chunk: string) {
-    if (this.failure || this.closing) return;
-    this.buffer += chunk;
-    while (true) {
-      const end = this.buffer.indexOf("\n");
-      if (end < 0) {
-        if (Buffer.byteLength(this.buffer) > MAX_FRAME_BYTES)
-          this.fail(new HarnessTransportError("invalidProtocol", true));
-        return;
-      }
-      const line = this.buffer.slice(0, end);
-      this.buffer = this.buffer.slice(end + 1);
-      if (line.trim()) this.receiveMessage(line);
-      if (this.failure) return;
-    }
   }
   private receiveMessage(message: string) {
     if (this.failure || this.closing) return;
@@ -298,27 +330,10 @@ export class HarnessStdioTransport {
       void this.notifications.then(() => {
         if (this.notificationFailure) pending.reject(this.notificationFailure);
         else if (frame.error !== undefined)
-          pending.reject(this.remoteError(frame.error, pending.dispatched, pending.method));
+          pending.reject(decodeRemoteError(frame.error, pending.dispatched, pending.method));
         else pending.resolve(frame.result ?? {});
       });
     }
-  }
-  private remoteError(value: unknown, dispatched: boolean, method: string) {
-    const code = isRecord(value) ? value.code : undefined;
-    return new HarnessTransportError(
-      code === -32000
-        ? "authentication"
-        : code === -32601
-          ? "capabilityUnavailable"
-          : code === -32002
-            ? "notFound"
-            : code === -32602
-              ? "invalidProtocol"
-              : "unavailable",
-      dispatched,
-      method,
-      typeof code === "number" ? code : undefined,
-    );
   }
   private reply(id: string | number, method: string, params: Record<string, unknown>) {
     return dispatchHarnessReply(

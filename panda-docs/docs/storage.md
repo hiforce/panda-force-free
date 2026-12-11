@@ -55,7 +55,7 @@ In **Settings → Storage**, administrators can store new creative originals (im
 
 ## Volumes and backups
 
-The Compose service `panda-force` (`hiforceai/panda-force:0.2.20`) uses three named volumes (prefixed by Compose project name):
+The Compose service `panda-force` (`hiforceai/panda-force:0.2.21`) uses three named volumes (prefixed by Compose project name):
 
 - `panda-force-state` — application config, logs, original-storage metadata and SQLite database
 - `panda-force-model-state` — Codex configuration and sessions

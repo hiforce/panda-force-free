@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { chmod, chown, lstat, realpath } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { OwnedProcessLifecycle } from "../processes/lifecycle.js";
 
 interface HostAgentOptions {
   socketPath: string;
@@ -35,12 +36,6 @@ export async function serveHostAgent(options: HostAgentOptions) {
 
   const active = new Map<Socket, ChildProcessWithoutNullStreams>();
   let ready = false;
-  const stop = (child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals) => {
-    if (!child.pid) return;
-    try {
-      process.kill(-child.pid, signal);
-    } catch {}
-  };
   const server = createServer((socket) => {
     socket.on("error", () => socket.destroy());
     if (!ready || active.size >= 16) {
@@ -61,14 +56,8 @@ export async function serveHostAgent(options: HostAgentOptions) {
       active.delete(socket);
       socket.end();
     });
-    socket.once("close", () => {
-      stop(child, "SIGTERM");
-      if (active.has(socket)) {
-        const timer = setTimeout(() => stop(child, "SIGKILL"), 1500);
-        timer.unref();
-        child.once("close", () => clearTimeout(timer));
-      }
-    });
+    const lifetime = new OwnedProcessLifecycle(child);
+    socket.once("close", () => lifetime.interrupt());
     socket.pipe(child.stdin);
     child.stdout.pipe(socket);
   });

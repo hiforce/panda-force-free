@@ -3,6 +3,7 @@ import { sharedWorkspaceAllowed } from "../auth/users/access.js";
 import { publicationOwner } from "../connections/integration/identity.js";
 import { ProjectVisibilityStore } from "../misc/project-visibility.js";
 import { createOriginalStorageFeature } from "../object-storage/feature.js";
+import { installedStorageTypes } from "../plugins/storage-types.js";
 import { ProjectDirectoryPolicy } from "../projects/directory-policy.js";
 import { createApplicationDocuments } from "./documents.js";
 import { createApplicationExtensions } from "./extensions.js";
@@ -31,6 +32,7 @@ export async function createApplicationWorkspace(
   const storage = createOriginalStorageFeature({
     stateRoot: config.stateRoot,
     privateParent: process.env.PANDA_FORCE_ORIGINAL_STORAGE_PARENT,
+    providers: installedStorageTypes(),
     authenticationConfigured: passwordConfigured,
     administrator: (context) =>
       sharedWorkspaceAllowed(context.req) &&

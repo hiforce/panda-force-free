@@ -69,26 +69,52 @@ function freezeJson(value: unknown, depth = 0) {
 }
 export class SystemPluginCatalog {
   private readonly definitions: readonly SystemPluginDefinition[];
+  private readonly active: readonly SystemPluginDefinition[];
   constructor(definitions: SystemPluginDefinition[]) {
     const identities = new Set<string>();
     for (const plugin of definitions) {
-      const key = plugin.category + ":" + plugin.typeId;
+      const key = `${plugin.category}:${plugin.typeId}:${plugin.revision}`;
       if (identities.has(key)) throw new Error("Duplicate system plugin type: " + key);
       identities.add(key);
       freezeJson(plugin);
     }
     this.definitions = Object.freeze(
       [...definitions].sort(
+        (a, b) =>
+          a.category.localeCompare(b.category) ||
+          a.order - b.order ||
+          a.typeId.localeCompare(b.typeId) ||
+          b.revision - a.revision,
+      ),
+    );
+    const latest = new Map<string, SystemPluginDefinition>();
+    for (const plugin of this.definitions) {
+      const key = plugin.category + ":" + plugin.typeId;
+      const existing = latest.get(key);
+      if (!existing || plugin.revision > existing.revision) latest.set(key, plugin);
+    }
+    this.active = Object.freeze(
+      [...latest.values()].sort(
         (a, b) => a.category.localeCompare(b.category) || a.order - b.order || a.typeId.localeCompare(b.typeId),
       ),
     );
   }
   list(category: SystemPluginCategory): readonly SystemPluginDefinition[] {
+    return this.active.filter((plugin) => plugin.category === category);
+  }
+  revisions(category: SystemPluginCategory): readonly SystemPluginDefinition[] {
     return this.definitions.filter((plugin) => plugin.category === category);
   }
-  require(category: SystemPluginCategory, typeId: string): SystemPluginDefinition {
-    const definition = this.definitions.find((plugin) => plugin.category === category && plugin.typeId === typeId);
-    if (!definition) throw new Error("Unregistered system plugin type: " + category + ":" + typeId);
+  require(category: SystemPluginCategory, typeId: string, revision?: number): SystemPluginDefinition {
+    const pool = revision === undefined ? this.active : this.definitions;
+    const definition = pool.find(
+      (plugin) =>
+        plugin.category === category &&
+        plugin.typeId === typeId &&
+        (revision === undefined || plugin.revision === revision),
+    );
+    if (!definition)
+      throw new Error("Unregistered system plugin type: " + category + ":" + typeId + (revision ? `@${revision}` : ""));
     return definition;
   }
   /** Executable capabilities are bound only to native adapters supplied by trusted composition code. */
@@ -96,14 +122,14 @@ export class SystemPluginCatalog {
     category: SystemPluginCategory,
     adapters: ReadonlyMap<string, (definition: SystemPluginDefinition) => T>,
     include: (definition: SystemPluginDefinition) => boolean = () => true,
+    options?: { includeRetained?: boolean },
   ): T[] {
-    return this.list(category)
-      .filter(include)
-      .map((definition) => {
-        const adapter = adapters.get(definition.adapterId);
-        if (!adapter) throw new Error("Unsupported system plugin adapter: " + definition.adapterId);
-        return adapter(definition);
-      });
+    const source = options?.includeRetained ? this.revisions(category) : this.list(category);
+    return source.filter(include).map((definition) => {
+      const adapter = adapters.get(definition.adapterId);
+      if (!adapter) throw new Error("Unsupported system plugin adapter: " + definition.adapterId);
+      return adapter(definition);
+    });
   }
 }
 

@@ -41,6 +41,8 @@ export interface HarnessNativeSession {
   /** Authenticated session discovery can supersede the startup catalog. */
   info?: HarnessAgentInfo;
 }
+export type HarnessAgentEmit = (event: HarnessAgentEvent) => Promise<void>;
+
 export type HarnessAgentEvent =
   | { type: "activity" }
   | {

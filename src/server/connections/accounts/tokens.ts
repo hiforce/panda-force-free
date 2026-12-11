@@ -2,7 +2,7 @@ import type { AwaitableStore } from "../../../shared/async-store.js";
 import { StorageEvaluation, type StorageMode } from "../../../shared/storage/session.js";
 import type { CredentialEncryption, CredentialMetadata, CredentialStore } from "../credentials/ports.js";
 import { CredentialError } from "../../security/crypto/errors.js";
-import { OAuthError } from "../oauth/errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import type { OAuthTokens } from "../oauth/ports.js";
 import { oauthTokenValue } from "../oauth/tokens.js";
 import type { AccountTokenOwner, AccountTokenTarget, AccountTokenAccess } from "./token-port.js";

@@ -9,7 +9,7 @@ import { OAuthConsent } from "../oauth/service.js";
 import type { ConnectionRecords } from "../record-port.js";
 import { ConnectionSecretService } from "../secret-service.js";
 import { ConnectionService } from "../service.js";
-import { publicationConnectionRegistry, type PublicationConnectionRuntime } from "./runtime.js";
+import type { PublicationConnectionRuntime } from "./runtime.js";
 
 export function createPublicationConnections(
   options: PublicationConnectionRuntime & {
@@ -34,7 +34,7 @@ export function createPublicationConnections(
   const consent = new OAuthConsent(attempts, cipher, accounts);
   const accountTokens = new AccountTokens(accounts, secrets, cipher);
   let credentials: ConnectionSecretService;
-  const registry = publicationConnectionRegistry(options, {
+  const registry = options.registry({
     read: (owner, connection) => credentials.read(owner, connection),
   });
   const repository = options.openRecords();

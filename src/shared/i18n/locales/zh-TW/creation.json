@@ -248,6 +248,7 @@
   "credentialRemoveInUse": "刪除後，已連結的執行器必須重新選取憑證才能使用。",
   "credentialUses": "{count, number} 個執行器使用中",
   "credentialUnavailable": "請重新選取憑證。",
+  "executorVersionUnavailable": "預設版本無法使用，請重新設定以更新。",
   "credentialConflict": "此憑證已變更。請重新開啟頁面以載入最新版本。",
   "credentialInvalid": "請檢查憑證名稱、金鑰與服務網址。",
   "credentialTryAgain": "無法完成憑證操作，請再試一次。",

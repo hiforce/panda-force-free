@@ -29,6 +29,34 @@ type ActiveGrokPrompt = {
   interjection?: { id: string; settle(accepted: boolean): void };
 };
 
+function updateGrokModels(info: HarnessAgentInfo, models: Record<string, unknown>) {
+  if (!Array.isArray(models.availableModels)) return;
+  const values: HarnessModel[] = [];
+  for (const candidate of models.availableModels) {
+    const model = record(candidate),
+      meta = record(model._meta),
+      id = text(model.modelId);
+    if (!id) continue;
+    const efforts = Array.isArray(meta.reasoningEfforts)
+      ? meta.reasoningEfforts
+          .map((value) => record(value))
+          .filter((value) => typeof value.id === "string")
+          .map((value) => ({ id: text(value.id), name: text(value.label) || text(value.id) }))
+      : [];
+    values.push({
+      id,
+      name: text(model.name) || id,
+      isDefault: id === text(models.currentModelId),
+      defaultEffort: text(meta.defaultReasoningEffort) || null,
+      efforts,
+      ...(typeof meta.totalContextTokens === "number" ? { contextTokens: meta.totalContextTokens } : {}),
+    });
+  }
+  info.models = values;
+  info.currentModel = text(models.currentModelId) || null;
+  info.capabilities.models = values.length > 0;
+}
+
 /** ACP terminates here. It never exposes a Codex envelope or treats thought chunks as portable context. */
 export class GrokHarnessAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
@@ -96,7 +124,7 @@ export class GrokHarnessAgent implements HarnessAgent {
       this.info.capabilities.imageInput = prompts.image === true;
       this.info.capabilities.fileInput = prompts.embeddedContext === true;
       this.info.capabilities.load = capabilities.loadSession === true;
-      this.updateModels(record(record(result._meta).modelState));
+      updateGrokModels(this.info, record(record(result._meta).modelState));
       const methods = Array.isArray(result.authMethods) ? result.authMethods : [];
       if (methods.some((method) => record(method).id === "cached_token"))
         await this.authenticatedRequest("authenticate", { methodId: "cached_token", _meta: { headless: true } });
@@ -123,33 +151,6 @@ export class GrokHarnessAgent implements HarnessAgent {
       });
       return method === "authenticate" ? authenticated : this.transport.request(method, params);
     }
-  }
-  private updateModels(models: Record<string, unknown>) {
-    if (!Array.isArray(models.availableModels)) return;
-    const values: HarnessModel[] = [];
-    for (const candidate of models.availableModels) {
-      const model = record(candidate),
-        meta = record(model._meta),
-        id = text(model.modelId);
-      if (!id) continue;
-      const efforts = Array.isArray(meta.reasoningEfforts)
-        ? meta.reasoningEfforts
-            .map((value) => record(value))
-            .filter((value) => typeof value.id === "string")
-            .map((value) => ({ id: text(value.id), name: text(value.label) || text(value.id) }))
-        : [];
-      values.push({
-        id,
-        name: text(model.name) || id,
-        isDefault: id === text(models.currentModelId),
-        defaultEffort: text(meta.defaultReasoningEffort) || null,
-        efforts,
-        ...(typeof meta.totalContextTokens === "number" ? { contextTokens: meta.totalContextTokens } : {}),
-      });
-    }
-    this.info.models = values;
-    this.info.currentModel = text(models.currentModelId) || null;
-    this.info.capabilities.models = values.length > 0;
   }
   private async open(method: string, cwd: string, sessionId?: string, permissionMode: HarnessPermissionMode = "ask") {
     if (permissionMode !== "ask" && permissionMode !== "always-approve")
@@ -190,7 +191,7 @@ export class GrokHarnessAgent implements HarnessAgent {
     if (resolve(actual) !== resolve(cwd)) throw new HarnessError("workspaceUnavailable", 409);
     const id = text(result.sessionId) || sessionId;
     if (!id || (sessionId && id !== sessionId)) throw new HarnessError("invalidProtocol", 503);
-    this.updateModels(record(result.models));
+    updateGrokModels(this.info, record(result.models));
     const effortOption = (Array.isArray(result.configOptions) ? result.configOptions : [])
       .map(record)
       .find((option) => option.id === "reasoning_effort");
@@ -252,7 +253,7 @@ export class GrokHarnessAgent implements HarnessAgent {
           value: input.model,
         }),
       );
-      this.updateModels(record(result.models));
+      updateGrokModels(this.info, record(result.models));
     }
     if (input.effort)
       await this.transport.request("session/set_config_option", {

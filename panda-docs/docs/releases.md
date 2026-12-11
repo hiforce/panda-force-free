@@ -39,6 +39,18 @@ bun scripts/release/prepare-update.mjs \
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
 
+## 0.2.21
+
+Use Git tag `v0.2.21` and image `hiforceai/panda-force:0.2.21` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+- Check current contribute permission before native memory is enabled, staged, committed or queued. Revocation clears pending text; audit events omit conversation bodies and credentials.
+- Reuse the active MySQL transaction connection for trusted cross-domain authorization and ownership reads, keeping each domain's write transaction ownership. This prevents connection starvation with small pools.
+- Recover media jobs using the exact retained protocol version and original provider task ID. Missing versions remain recoverable; revoked or rotated credentials cannot reactivate old bindings. Normal key rotation still allows new jobs.
+- Preserve cancellation before actual OAuth dispatch; bound JSON response bytes and fragments and clean up stalled or late responses. Drive downloads carry both client cancellation and the internal deadline through response streaming. Concurrent token refreshes share ownership without one subscriber cancelling others.
+- Rollback boundary: a current-format job passing through an older configuration writer may stop conservatively after upgrade. Pure legacy records without a trusted authorization epoch use a bounded history check; recovery is never permission to resubmit an uncertain paid request.
+- Include the verified architecture boundary and responsibility refactors required by these fixes, and omit empty skill-context markers from ordinary conversation messages.
+- No application database schema migration. The existing pinned Rocky Linux 9 / Conda build and runtime bases are unchanged.
+
 ## 0.2.20
 
 Use Git tag `v0.2.20` and image `hiforceai/panda-force:0.2.20` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).

@@ -9,7 +9,7 @@ import type { PrivateStorageFiles } from "./private-files.js";
 import { PrivateS3Client, validateS3Connection, validateS3Credentials } from "./s3.js";
 import { storageCredentials, storageInteger, storageOperationId, storageRecord } from "./config-codec.js";
 import { storageSha256 } from "./sigv4.js";
-import { installedStorageType } from "../plugins/storage-types.js";
+import type { StorageProviderType } from "../../shared/storage/connection-catalog.js";
 
 export function invalidRegistration(): never {
   throw new ObjectStorageError("storageInvalidConfiguration");
@@ -53,6 +53,7 @@ export class StorageRegistration {
   constructor(
     readonly files: PrivateStorageFiles,
     private readonly original: OriginalStorageConfiguration,
+    private readonly providers: readonly StorageProviderType[],
   ) {
     this.cipher = new CredentialCipher({
       load: async () => {
@@ -60,6 +61,15 @@ export class StorageRegistration {
         return { id: createHash("sha256").update(bytes).digest("hex").slice(0, 16), bytes };
       },
     });
+  }
+
+  providerIds() {
+    return this.providers.map(({ id }) => id);
+  }
+  providerType(provider: unknown) {
+    const type = this.providers.find(({ id }) => id === provider);
+    if (!type) return invalidRegistration();
+    return type;
   }
 
   binding(id: string, provider: string) {
@@ -229,7 +239,7 @@ export class StorageRegistration {
 
   async addObjectStorage(input: unknown) {
     const { id, name, value, field } = registrationFields(input);
-    const type = installedStorageType(value.provider);
+    const type = this.providerType(value.provider);
     if (type.adapter !== "object-s3") return invalidRegistration();
     const provider = type.id;
     const bucket = field("bucket", 63),

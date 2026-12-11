@@ -1815,6 +1815,7 @@ export interface MessageParameters {
   "creation.executorStability": {  };
   "creation.executorText": {  };
   "creation.executorUnverified": {  };
+  "creation.executorVersionUnavailable": {  };
   "creation.executorVideo": {  };
   "creation.executorVolcengine": {  };
   "creation.executorXAi": {  };

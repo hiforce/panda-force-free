@@ -12,18 +12,22 @@ export async function createMySQLRuntimeStores(
   options: { stateRoot: string; homeDir: string; env?: NodeJS.ProcessEnv },
 ) {
   const env = options.env ?? process.env,
-    projectCatalog = runtimeStoreFactories.projects.create(sql),
+    harness = runtimeStoreFactories.harness.create(sql),
+    documents = runtimeStoreFactories.documents.create(sql),
+    projectCatalog = runtimeStoreFactories.projects.create(sql, {
+      readConnection: (read) =>
+        harness.readConnection((borrowed) => (borrowed ? read(borrowed) : documents.session.readConnection(read))),
+    }),
     search = searchConfiguration(options.stateRoot, env);
   const value = env.PANDA_FORCE_BOT_MAX_PENDING_PER_OWNER,
     maxPendingPerOwner = value === undefined ? 10000 : Number(value);
   if (!Number.isSafeInteger(maxPendingPerOwner) || maxPendingPerOwner < 1000 || maxPendingPerOwner > 1000000)
     throw Error("invalidBotQueueCapacity");
-  const documents = runtimeStoreFactories.documents.create(sql),
-    extensionStores = createMySQLExtensionStores(sql, {
-      documentTransaction: (work) => documents.session.transactionConnection(work),
-    });
+  const extensionStores = createMySQLExtensionStores(sql, {
+    documentTransaction: (work) => documents.session.transactionConnection(work),
+  });
   return {
-    harness: runtimeStoreFactories.harness.create(sql),
+    harness,
     ...runtimeStoreFactories.identity.create(sql),
     visibility: runtimeStoreFactories.settings.create(sql, options.homeDir),
     projectCatalog,

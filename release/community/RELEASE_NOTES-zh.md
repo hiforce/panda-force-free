@@ -2,6 +2,13 @@
 
 [English](./RELEASE_NOTES.md) · [完整版本历史与打包说明](./panda-docs/docs/releases.md)
 
+## v0.2.21
+
+修复原生项目记忆的当前授权校验、MySQL 小连接池下的跨领域只读查询，以及绑定协议版本的媒体执行器任务恢复。OAuth 和 Drive 的取消链路覆盖发送前竞态、停滞响应与下载，单个请求取消不会中断其他请求共享的令牌刷新。
+
+执行器恢复会区分协议版本暂不可用与凭据撤销，保留原始 taskId。旧程序写入后再升级时，历史任务可能保守停止，避免恢复已中断的授权历史。本版本不需要应用数据库表结构迁移，也无需更新基础镜像。
+[安装](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/installation.md) · [详细说明](./panda-docs/docs/releases.md#0221)
+
 ## v0.2.20
 
 在默认 Rocky Linux 9 基础镜像中集成经验证的 Miniforge3 / Conda 26.9.4，修复 Harness 活跃轮次超时问题，并统一运行实例 Provider 注册。

@@ -92,6 +92,20 @@ const graphRules = [
     { baselineFamily: "DEP-05", pathGroup: "bridgeEnginePaths" },
   ),
   rule(
+    "DEP-05.storage-connections-plugins",
+    /^server\/(?:connections|object-storage)\//,
+    /^server\/plugins\//,
+    "Connection and storage services receive installed descriptor contracts through application composition",
+    { baselineFamily: "DEP-05", reportDirect: true },
+  ),
+  rule(
+    "DEP-05.object-storage-connections",
+    /^server\/object-storage\//,
+    /^server\/connections\//,
+    "Object storage consumes neutral OAuth transport and credential contracts rather than connection internals",
+    { baselineFamily: "DEP-05", reportDirect: true },
+  ),
+  rule(
     "DEP-05.object-storage-creative",
     /^server\/object-storage\//,
     /^server\/creative\//,

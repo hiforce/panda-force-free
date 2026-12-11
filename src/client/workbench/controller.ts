@@ -24,6 +24,33 @@ import type { WorkbenchPort } from "../contracts/features.js";
 
 const INTRO_KEY = "panda-force-introduction-dismissed";
 
+function renderUnavailableSession(
+  content: HTMLElement,
+  id: string,
+  heading: ReturnType<typeof createWorkbenchViews>["heading"],
+  button: ReturnType<typeof createWorkbenchViews>["button"],
+) {
+  setMessageHtml(
+    content,
+    heading(
+      "common.sessionUnavailable",
+      "common.returnToSessionsOrRetryThisSession",
+      button("common.sessions", "route", 'data-route="tasks"'),
+    ) + button("common.retrySession", "task", `data-id="${escape(id)}"`),
+  );
+}
+
+function syncDocumentNavigationFocus(
+  route: ReturnType<typeof createWorkbenchRouting>["route"],
+  standaloneDocumentFocus: boolean,
+) {
+  const project = route.page === "project" || (route.page === "publish" && Boolean(route.projectId));
+  const active = standaloneDocumentFocus || project;
+  if (document.body.dataset.documentNavigationFocus === String(active)) return;
+  document.body.dataset.documentNavigationFocus = String(active);
+  dispatchEvent(new CustomEvent("panda-force:document-focus-changed", { detail: active }));
+}
+
 export function createWorkbench({
   state,
   t,
@@ -132,14 +159,7 @@ export function createWorkbench({
   const { creationWorkspace, composerMount, gadgetHome } = sessionViews;
   const registry = surfaces.register({ content, documents, tools, navigation, conversation: sessionViews });
 
-  function syncNavigationFocus() {
-    const { route } = routeOwner;
-    const project = route.page === "project" || (route.page === "publish" && Boolean(route.projectId));
-    const active = standaloneDocumentFocus || project;
-    if (document.body.dataset.documentNavigationFocus === String(active)) return;
-    document.body.dataset.documentNavigationFocus = String(active);
-    dispatchEvent(new CustomEvent("panda-force:document-focus-changed", { detail: active }));
-  }
+  const syncNavigationFocus = () => syncDocumentNavigationFocus(routeOwner.route, standaloneDocumentFocus);
 
   function render() {
     const { route, url: routeUrl } = routeOwner;
@@ -172,16 +192,7 @@ export function createWorkbench({
     projects: renderProjects,
     "project-sessions": renderProject,
     connections: renderConnections,
-    task() {
-      setMessageHtml(
-        content,
-        heading(
-          "common.sessionUnavailable",
-          "common.returnToSessionsOrRetryThisSession",
-          button("common.sessions", "route", 'data-route="tasks"'),
-        ) + button("common.retrySession", "task", `data-id="${escape(routeOwner.route.id)}"`),
-      );
-    },
+    task: () => renderUnavailableSession(content, routeOwner.route.id, heading, button),
   };
   function renderPage(
     active: WorkbenchView,

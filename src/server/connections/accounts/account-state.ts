@@ -1,6 +1,6 @@
 import type { SocialAccount, SocialAccountInput, SocialAccountUpdate } from "../../../shared/connections/accounts.js";
 import type { OAuthAttemptTarget } from "../oauth/attempt-policy.js";
-import { OAuthError } from "../oauth/errors.js";
+import { OAuthError } from "../../security/oauth/errors.js";
 import type { OAuthAccount, OAuthTokens } from "../oauth/ports.js";
 import { ConnectionError } from "../errors.js";
 import { accountInput } from "./input.js";

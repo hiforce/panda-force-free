@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import {
   storageBrowserApiPath,
   storageBrowserConnectionId,
@@ -8,7 +9,7 @@ import {
 } from "../../shared/workspace-tools/storage-browser.js";
 import { respondJson } from "../http/respond.js";
 import { executeMatchedRoute, type Route, type RouteContext } from "../http/router.js";
-import { driveBrowser } from "./browser-drive.js";
+import { driveBrowser, DriveTokenManager } from "./browser-drive.js";
 import { StorageBrowseError } from "./browser-errors.js";
 import { ObjectStorageError } from "./contracts.js";
 import type { StorageRegistration } from "./registration.js";
@@ -39,10 +40,12 @@ async function listStorage(
   folder: string,
   cursor: string,
   signal: AbortSignal,
+  driveTokens: DriveTokenManager,
+  send: typeof fetch,
 ): Promise<Omit<StorageBrowserPage, "provider" | "name">> {
   if ("secret" in connection) {
-    const drive = await driveBrowser(connection.secret);
-    return { location: connection.account, ...(await drive.list(folder, cursor)) };
+    const drive = await driveBrowser(connection.secret, send, { signal, tokens: driveTokens });
+    return { location: connection.account, ...(await drive.list(folder, cursor, signal)) };
   }
   const { profile, client } = connection.target;
   const base = profile.prefix ? profile.prefix + "/" : "";
@@ -65,18 +68,34 @@ async function listStorage(
   };
 }
 
-async function downloadStorage(connection: BrowserConnection, file: string, signal: AbortSignal) {
+async function downloadStorage(
+  connection: BrowserConnection,
+  file: string,
+  signal: AbortSignal,
+  driveTokens: DriveTokenManager,
+  send: typeof fetch,
+) {
   if ("secret" in connection) {
-    const drive = await driveBrowser(connection.secret);
+    const drive = await driveBrowser(connection.secret, send, { signal, tokens: driveTokens });
     return drive.download(file, signal);
   }
   const { profile, client } = connection.target;
   const base = profile.prefix ? profile.prefix + "/" : "";
   if (!file.startsWith(base) || !objectBrowserKey(file)) invalid();
-  return { name: file.split("/").at(-1)!, response: await client.browserDownload(file, signal) };
+  return { name: file.split("/").at(-1)!, response: await client.browserDownload(file, signal), signal };
 }
 
-async function sendDownload({ res }: RouteContext, { name, response }: Awaited<ReturnType<typeof downloadStorage>>) {
+async function sendDownload(
+  { res }: RouteContext,
+  { name, response, signal: downloadSignal }: Awaited<ReturnType<typeof downloadStorage>>,
+  signal: AbortSignal,
+) {
+  signal = AbortSignal.any([signal, downloadSignal]);
+  if (signal.aborted || res.destroyed) {
+    void response.body?.cancel().catch(() => {});
+    if (!res.destroyed && !res.writableEnded) throw new StorageBrowseError("unavailable", 503);
+    return;
+  }
   const length = response.headers.get("content-length");
   res.writeHead(200, {
     ...headers,
@@ -87,12 +106,20 @@ async function sendDownload({ res }: RouteContext, { name, response }: Awaited<R
       ? { "content-length": length }
       : {}),
   });
-  if (response.body) await pipeline(Readable.from(response.body), res);
-  else res.end();
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  try {
+    await pipeline(Readable.fromWeb(response.body as unknown as WebReadableStream<Uint8Array>), res, { signal });
+  } catch (error) {
+    if (!response.body.locked) void response.body.cancel().catch(() => {});
+    throw error;
+  }
 }
 
 function browserFailure(context: RouteContext, error: unknown) {
-  if (context.res.destroyed) return;
+  if (context.res.destroyed || context.res.writableEnded) return;
   if (context.res.headersSent) context.res.destroy();
   else respondFailure(context, error);
 }
@@ -101,7 +128,11 @@ export function storageBrowserRoutes(options: {
   storage: StorageRegistration;
   authenticationConfigured(): boolean;
   administrator(context: RouteContext): boolean;
+  driveTokens?: DriveTokenManager;
+  send?: typeof fetch;
 }): Route[] {
+  const send = options.send ?? fetch;
+  const driveTokens = options.driveTokens ?? new DriveTokenManager(send);
   return [
     {
       path: [storageBrowserApiPath, storageBrowserDownloadPath],
@@ -111,8 +142,11 @@ export function storageBrowserRoutes(options: {
         if (!options.authenticationConfigured() || !options.administrator(context))
           return respondJson(res, 403, { error: { messageId: "storageConnections.administrator" } }, headers);
         const controller = new AbortController();
-        const close = () => controller.abort();
-        res.once("close", close);
+        const close = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        if (res.destroyed && !res.writableEnded) controller.abort();
+        else res.once("close", close);
         try {
           await executeMatchedRoute(
             {
@@ -132,10 +166,17 @@ export function storageBrowserRoutes(options: {
                 )
                   invalid();
                 const registered = await options.storage.browseConnection(connection);
+                if (controller.signal.aborted) return;
                 if (!registered) throw new StorageBrowseError("missing", 404);
-                if (file) return sendDownload(context, await downloadStorage(registered, file, controller.signal));
+                if (file)
+                  return sendDownload(
+                    context,
+                    await downloadStorage(registered, file, controller.signal, driveTokens, send),
+                    controller.signal,
+                  );
                 const { provider, name } = registered;
-                const page = await listStorage(registered, folder, cursor, controller.signal);
+                const page = await listStorage(registered, folder, cursor, controller.signal, driveTokens, send);
+                if (controller.signal.aborted || res.destroyed || res.writableEnded) return;
                 respondJson(res, 200, { name, provider, ...page }, headers);
               },
             },

@@ -7,7 +7,12 @@ import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { executorIcon } from "../executors/executor-brands.js";
-import { categoryLabels, providerName, type ExecutorCatalog } from "../executors/executor-catalog.js";
+import {
+  boundExecutorPreset,
+  categoryLabels,
+  providerName,
+  type ExecutorCatalog,
+} from "../executors/executor-catalog.js";
 import { localizeAttribute, localizeText, setMessageHtml } from "../i18n/index.js";
 import { ModalDialog } from "../ui/modal-dialog.js";
 import { syncComposerPanelViewport } from "../ui/composer-panel-viewport.js";
@@ -18,7 +23,8 @@ export const executorFieldLabel = {
 } as const;
 
 export function mediaExecutorBrand(executor: CreationMediaExecutor, catalog?: ExecutorCatalog) {
-  const preset = catalog?.presets.find((entry) => entry.id === executor.preset);
+  const preset =
+    boundExecutorPreset(catalog, executor) ?? catalog?.presets.find((entry) => entry.id === executor.preset);
   return preset?.provider ?? (preset?.transport === "cli" ? "cli" : undefined);
 }
 
@@ -33,17 +39,18 @@ type PickerView = {
 };
 
 function executorRow(t: Translate, catalog: ExecutorCatalog, executor: CreationMediaExecutor, selected: boolean) {
-  const preset = catalog.presets.find(
-    (entry) => entry.id === executor.preset && entry.version === executor.presetVersion,
-  );
+  const preset = boundExecutorPreset(catalog, executor);
   const model = preset?.models.find((entry) => entry.id === executor.model)?.name ?? executor.model;
   const details = [preset && providerName(t, preset), model].filter(Boolean).join(" · ");
-  const status = executor.credentialUnavailable
-    ? "creation.mediaExecutorUnavailable"
-    : executor.status === "connected"
-      ? "creation.executorConnected"
-      : "creation.mediaUnverified";
-  return `<button type="button" class="composer-add-document-row" data-media-choice="${e(executor.id)}" aria-pressed="${selected}" ${executor.credentialUnavailable ? "disabled" : ""}>
+  const unavailable = !!executor.credentialUnavailable || !!executor.versionUnavailable;
+  const status = executor.versionUnavailable
+    ? "creation.executorVersionUnavailable"
+    : executor.credentialUnavailable
+      ? "creation.mediaExecutorUnavailable"
+      : executor.status === "connected"
+        ? "creation.executorConnected"
+        : "creation.mediaUnverified";
+  return `<button type="button" class="composer-add-document-row" data-media-choice="${e(executor.id)}" aria-pressed="${selected}" ${unavailable ? "disabled" : ""}>
     ${executorIcon(mediaExecutorBrand(executor, catalog))}
     <span><strong data-i18n-ignore>${e(executor.name)}</strong>${details ? `<small data-i18n-ignore>${e(details)}</small>` : ""}<small>${e(t(status))}</small></span>
     ${selected ? codexIcon("check") : ""}
@@ -55,9 +62,7 @@ function modelPicker(t: Translate, view: PickerView) {
   if (selected?.source !== "executor") return "";
   const executor = catalog?.executors.find((item) => item.id === selected.executorId);
   if (!executor || executor.model) return "";
-  const models =
-    catalog?.presets.find((item) => item.id === executor.preset && item.version === executor.presetVersion)?.models ??
-    [];
+  const models = boundExecutorPreset(catalog, executor)?.models ?? [];
   if (models.length < 2) return "";
   const options = models
     .map(

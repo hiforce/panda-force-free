@@ -157,6 +157,58 @@ function createWorkingFolderPicker(
   };
 }
 
+function refreshWorkspaceComposerPlaceholder({
+  $,
+  t,
+  state,
+  activeCreation,
+}: Pick<WorkspaceOptions, "$" | "t" | "state" | "activeCreation">) {
+  if (creationSessionRoute()) {
+    const creation = activeCreation();
+    localizeAttribute(
+      $("#prompt"),
+      "placeholder",
+      creation?.canUpdate
+        ? "creation.updateHint"
+        : creationSessionRoute()?.id
+          ? "creation.sessionComposerHint"
+          : "creation.startComposerHint",
+      undefined,
+      t,
+    );
+    return;
+  }
+  if (!state.active && state.composerMode === "local") {
+    localizeAttribute($("#prompt"), "placeholder", "workbench.describeATaskAddFilesOrStartWithAnIdea", undefined, t);
+    return;
+  }
+  const followUpType = state.active ? (state.active.source === "cloud" ? "cloud" : "local") : undefined;
+  if (
+    followUpType === "local" &&
+    state.composerMode === "local" &&
+    !state.goalMode &&
+    !state.planMode &&
+    state.placeholderText === null
+  ) {
+    localizeAttribute($("#prompt"), "placeholder", "composer.followUpHint", undefined, t);
+    return;
+  }
+  setOpaqueAttribute(
+    $("#prompt"),
+    "placeholder",
+    resolveComposerPlaceholder({
+      followUpType,
+      composerMode: state.composerMode,
+      cloudStartingState: state.cloudStartingState,
+      isBackgroundSubagentsPanelVisible: state.backgroundAgentsVisible,
+      isGoalModeActive: state.goalMode,
+      isPlanModeActive: state.planMode,
+      placeholderText: state.placeholderText,
+      isHome: !state.active,
+    }),
+  );
+}
+
 // Own workspace context and presentation while the folder picker manages directory navigation.
 export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
   const {
@@ -174,7 +226,6 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
     projectsPort,
     goalsPort,
     queuePort,
-    activeCreation,
   } = options;
   const workspaceContextRequestGate = createLatestRequestGate();
   const folderPicker = createWorkingFolderPicker(options, applyWorkingFolder, setProjectless);
@@ -238,52 +289,7 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
     if (workspace?.state === "ready" && state.workspaceContext?.cwd !== workspace.path) setWorkspace(workspace.path);
   }
 
-  function refreshComposerPlaceholder() {
-    if (creationSessionRoute()) {
-      const creation = activeCreation();
-      localizeAttribute(
-        $("#prompt"),
-        "placeholder",
-        creation?.canUpdate
-          ? "creation.updateHint"
-          : creationSessionRoute()?.id
-            ? "creation.sessionComposerHint"
-            : "creation.startComposerHint",
-        undefined,
-        t,
-      );
-      return;
-    }
-    if (!state.active && state.composerMode === "local") {
-      localizeAttribute($("#prompt"), "placeholder", "workbench.describeATaskAddFilesOrStartWithAnIdea", undefined, t);
-      return;
-    }
-    const followUpType = state.active ? (state.active.source === "cloud" ? "cloud" : "local") : undefined;
-    if (
-      followUpType === "local" &&
-      state.composerMode === "local" &&
-      !state.goalMode &&
-      !state.planMode &&
-      state.placeholderText === null
-    ) {
-      localizeAttribute($("#prompt"), "placeholder", "composer.followUpHint", undefined, t);
-      return;
-    }
-    setOpaqueAttribute(
-      $("#prompt"),
-      "placeholder",
-      resolveComposerPlaceholder({
-        followUpType,
-        composerMode: state.composerMode,
-        cloudStartingState: state.cloudStartingState,
-        isBackgroundSubagentsPanelVisible: state.backgroundAgentsVisible,
-        isGoalModeActive: state.goalMode,
-        isPlanModeActive: state.planMode,
-        placeholderText: state.placeholderText,
-        isHome: !state.active,
-      }),
-    );
-  }
+  const refreshComposerPlaceholder = () => refreshWorkspaceComposerPlaceholder(options);
 
   function setWorkspace(path: string, refreshProfiles = true) {
     const name = path.split("/").filter(Boolean).at(-1) || path,

@@ -10,7 +10,7 @@ export function normalizeProjectPath(value: unknown, home = "") {
   if (typeof value !== "string" || !value || value.includes("\0")) return null;
   const path = value === "~" || value.startsWith("~/") ? home + value.slice(1) : value;
   if (!path.startsWith("/")) return null;
-  const parts = [];
+  const parts: string[] = [];
   for (const part of path.split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") parts.pop();

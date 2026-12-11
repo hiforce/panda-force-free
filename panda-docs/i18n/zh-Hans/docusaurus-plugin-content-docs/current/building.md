@@ -2,7 +2,7 @@
 title: 编译源码与基础镜像
 ---
 
-PandaForce `0.2.20` 默认基于公开的 **Rocky Linux 9 创作构建/运行基础镜像对**（`rocky9-20261210`，`linux/amd64`），预装五种 Harness CLI、Miniforge3/Conda 以及完整创作工具链。完整清单、自建 CI 流程与私有仓库覆盖见 [基础镜像的内容与用途](base-images.md)。
+PandaForce `0.2.21` 默认基于公开的 **Rocky Linux 9 创作构建/运行基础镜像对**（`rocky9-20261210`，`linux/amd64`），预装五种 Harness CLI、Miniforge3/Conda 以及完整创作工具链。完整清单、自建 CI 流程与私有仓库覆盖见 [基础镜像的内容与用途](base-images.md)。
 
 ## 从源码运行 {#run-from-source}
 

@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { OAuthHttp } from "../../src/server/connections/oauth/http.js";
+import { OAuthHttp } from "../../src/server/security/oauth/http.js";
+import { installedStorageTypes } from "../../src/server/plugins/storage-types.js";
 import { OriginalStorageConfiguration } from "../../src/server/object-storage/configuration.js";
 import { GoogleStorageConsent } from "../../src/server/object-storage/google-consent.js";
 import { PrivateStorageFiles } from "../../src/server/object-storage/private-files.js";
@@ -20,7 +21,7 @@ async function fixture() {
   const path = join(root, "original-storage");
   const files = new PrivateStorageFiles(path);
   const original = new OriginalStorageConfiguration(files);
-  return { path, original, storage: new StorageRegistration(files, original) };
+  return { path, original, storage: new StorageRegistration(files, original, installedStorageTypes()) };
 }
 
 test("registers reusable S3 and OSS without changing original assignments, coalesces retries, and seals secrets", async () => {
@@ -157,7 +158,7 @@ test("rules resolve an existing named storage destination without duplicating cr
   const original = new OriginalStorageConfiguration(files, (id): ReturnType<StorageRegistration["objectTarget"]> =>
     connections.objectTarget(id),
   );
-  const connections = new StorageRegistration(files, original);
+  const connections = new StorageRegistration(files, original, installedStorageTypes());
   const legacyKeys = { accessKeyId: "legacyAccess", secretAccessKey: "legacySecret" },
     keys = { accessKeyId: "registeredAccess", secretAccessKey: "registeredSecret" },
     id = randomUUID(),

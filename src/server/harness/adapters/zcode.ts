@@ -1,6 +1,5 @@
 import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
 import { randomUUID } from "node:crypto";
-import { allowsNativeOutputWrite } from "../../engines/native-output-files.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
 import { recordOrEmpty as record, textOrEmpty as text } from "../../../shared/records.js";
 import type {
@@ -10,7 +9,7 @@ import type {
   HarnessSteering,
   HarnessSteeringInput,
 } from "../ports.js";
-import { activeToolPermission } from "./active-tool-permission.js";
+import { ZCodePermissions } from "./zcode-permissions.js";
 import { HarnessStdioTransport, HarnessTransportError } from "./stdio.js";
 import { ZCodeSessionSetup, type ZCodeAdapterOptions } from "./zcode-session.js";
 import { finishZCodeTurn, receiveZCodeTurnEvent, type ZCodeTurn, type ZCodeTurnResult } from "./zcode-turn-events.js";
@@ -39,7 +38,7 @@ export class ZCodeHarnessAgent implements HarnessAgent {
     send: (session, input) => this.guide(session, input),
   };
   private closing?: Promise<void>;
-  private readonly approvals = new Map<string, { choices: Map<string, string>; finish(decision: string): void }>();
+  private readonly permissions = new ZCodePermissions();
 
   constructor(private readonly options: ZCodeAdapterOptions) {
     this.transport = new HarnessStdioTransport({
@@ -134,53 +133,14 @@ export class ZCodeHarnessAgent implements HarnessAgent {
         : { nativeSearchEnhancementsEnabled: false };
     if (method !== "interaction/requestPermission") throw new HarnessError("capabilityUnavailable");
     const turn = this.turn;
-    if (
-      !turn ||
-      this.cancelled ||
-      this.closing ||
-      params.sessionId !== this.setup.current?.id ||
-      this.approvals.size >= 16
-    )
-      return { decision: "deny" };
-    if (this.options.application?.nativeOutput && params.toolName === "Write") {
-      const once =
-        Array.isArray(params.options) &&
-        params.options.some((value) => {
-          const option = record(value);
-          return option.kind === "allow_once" && record(option.response).decision === "allow";
-        });
-      if (!once) return { decision: "deny" };
-      return activeToolPermission(
-        () =>
-          this.turn === turn &&
-          !turn.terminalObserved &&
-          !this.closing &&
-          !this.cancelled &&
-          params.sessionId === this.setup.current?.id,
-        () => allowsNativeOutputWrite(this.options.cwd, record(params.input).file_path),
-        (allowed) => ({ decision: allowed ? "allow" : "deny" }),
-      );
-    }
-    const id = text(params.requestId),
-      choices = new Map<string, string>();
-    if (!id || this.approvals.has(id)) return { decision: "deny" };
-    const options = (Array.isArray(params.options) ? params.options : []).flatMap((value) => {
-      const option = record(value),
-        optionId = text(option.optionId),
-        decision = record(option.response).decision;
-      if (decision !== "deny" && (decision !== "allow" || option.kind !== "allow_once")) return [];
-      if (!optionId) return [];
-      choices.set(optionId, decision);
-      return [{ id: optionId, name: text(option.name), kind: decision === "allow" ? "allow_once" : "reject_once" }];
-    });
-    if (!options.length) return { decision: "deny" };
-    const response = new Promise<string>((finish) => this.approvals.set(id, { choices, finish }));
-    try {
-      await turn.emit({ type: "permission", id, title: text(params.reason) || text(params.toolName), options });
-      return { decision: await response };
-    } finally {
-      this.approvals.delete(id);
-    }
+    if (!turn) return { decision: "deny" };
+    return this.permissions.request(
+      params,
+      turn,
+      this.options.cwd,
+      !!this.options.application?.nativeOutput,
+      () => this.turn === turn && !this.cancelled && !this.closing && params.sessionId === this.setup.current?.id,
+    );
   }
 
   async prompt(session: HarnessNativeSession, input: HarnessPrompt, emit: ZCodeTurn["emit"]) {
@@ -247,14 +207,14 @@ export class ZCodeHarnessAgent implements HarnessAgent {
       deadline.dispose();
       this.turnDeadline = undefined;
       this.turn = undefined;
-      for (const pending of this.approvals.values()) pending.finish("deny");
+      this.permissions.denyAll();
     }
   }
 
   async cancel(session: HarnessNativeSession) {
     if (session.id !== this.setup.current?.id) throw new HarnessError("notFound", 404);
     this.cancelled = true;
-    for (const pending of this.approvals.values()) pending.finish("deny");
+    this.permissions.denyAll();
     const turn = this.turn;
     if (turn) {
       if (turn.v4) {
@@ -272,18 +232,13 @@ export class ZCodeHarnessAgent implements HarnessAgent {
   }
 
   async respondPermission(id: string, optionId: string | null) {
-    const pending = this.approvals.get(id);
-    if (!pending) throw new HarnessError("notFound", 404);
-    const decision = optionId === null ? "deny" : pending.choices.get(optionId);
-    if (!decision) throw new HarnessError("invalidInput");
-    this.approvals.delete(id);
-    pending.finish(decision);
+    this.permissions.respond(id, optionId);
     this.turnDeadline?.touch();
   }
 
   close() {
     return (this.closing ??= (async () => {
-      for (const pending of this.approvals.values()) pending.finish("deny");
+      this.permissions.denyAll();
       this.turn?.reject(new HarnessError("deliveryUncertain", 409));
       try {
         await this.transport.close();

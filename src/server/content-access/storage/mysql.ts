@@ -9,12 +9,14 @@ import type { SQL } from "bun";
 import { mysqlInteger } from "../../database/mysql-model.js";
 import { creatorFromProjectReceipt } from "./creation-receipt.js";
 import type { ContentAccessRepository } from "./ports.js";
+type SQLReader = Pick<SQL, "unsafe">;
 const roleValue = (role: unknown): ContentAccessRole | null => {
   if (role === null || role === "reader" || role === "contributor" || role === "blocked") return role;
   throw new ContentAccessError("unavailable");
 };
 interface MembershipCatalog {
   readonly sql: SQL;
+  readonly readSql?: SQLReader;
   readonly inTransaction: boolean;
   atomic<T>(work: () => Promise<T>): Promise<T>;
   view<T>(work: () => Promise<T>): Promise<T>;
@@ -23,6 +25,9 @@ interface MembershipCatalog {
 /** Membership and new-project reservations share the catalog transaction; no ACL cache can outlive revocation. */
 export class MySQLContentAccessStore implements ContentAccessRepository {
   constructor(private readonly catalog: MembershipCatalog) {}
+  private get readSql(): SQLReader {
+    return this.catalog.readSql ?? this.catalog.sql;
+  }
   private async protect<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
@@ -35,7 +40,7 @@ export class MySQLContentAccessStore implements ContentAccessRepository {
   }
   async revision() {
     return this.protect(async () => {
-      const r = (await this.catalog.sql`SELECT revision FROM panda_force_content_access_meta WHERE id=1`)[0];
+      const r = (await this.readSql.unsafe("SELECT revision FROM panda_force_content_access_meta WHERE id=1"))[0];
       return r ? mysqlInteger(r.revision) : 0;
     });
   }
@@ -43,8 +48,10 @@ export class MySQLContentAccessStore implements ContentAccessRepository {
     return this.protect(async () =>
       roleValue(
         (
-          await this.catalog
-            .sql`SELECT role FROM panda_force_content_access_grants WHERE owner=${owner} AND project=${project}`
+          await this.readSql.unsafe("SELECT role FROM panda_force_content_access_grants WHERE owner=? AND project=?", [
+            owner,
+            project,
+          ])
         )[0]?.role ?? null,
       ),
     );
@@ -58,7 +65,7 @@ export class MySQLContentAccessStore implements ContentAccessRepository {
       async () =>
         new Map(
           (
-            await this.catalog.sql.unsafe(
+            await this.readSql.unsafe(
               "SELECT project,role FROM panda_force_content_access_grants WHERE owner=? AND project IN (" +
                 projects.map(() => "?").join(",") +
                 ")",
@@ -74,15 +81,17 @@ export class MySQLContentAccessStore implements ContentAccessRepository {
   }
   async projectOwner(project: string) {
     return this.protect(async () => {
-      const [row] = await this.catalog
-        .sql`SELECT owner FROM panda_force_content_access_project_owners WHERE project=${project}`;
+      const [row] = await this.readSql.unsafe(
+        "SELECT owner FROM panda_force_content_access_project_owners WHERE project=?",
+        [project],
+      );
       return row ? contentAccessOwner(row.owner) : null;
     });
   }
   async projectOwners(projects: readonly string[]) {
     if (!projects.length) return new Map<string, string>();
     return this.protect(async () => {
-      const rows: { project: string; owner: string }[] = await this.catalog.sql.unsafe(
+      const rows: { project: string; owner: string }[] = await this.readSql.unsafe(
         "SELECT project,owner FROM panda_force_content_access_project_owners WHERE project IN (" +
           projects.map(() => "?").join(",") +
           ")",

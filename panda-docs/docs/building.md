@@ -55,7 +55,7 @@ Keep your existing account and workspace volumes when rebuilding. Packaging runs
 
 ## Container base images
 
-PandaForce `0.2.20` defaults to the public **Rocky Linux 9 creative build/runtime base pair** (`rocky9-20261210`, `linux/amd64`), bundling five Harness CLIs, Miniforge3/Conda and the complete creative toolchain. See [Base image contents and purpose](base-images.md) for the full inventory, `Dockerfile.ci` self-hosted CI workflow, and private registry overrides (`PANDA_FORCE_BUILD_BASE` / `PANDA_FORCE_RUNTIME_BASE` or `BUILD_BASE` / `RUNTIME_BASE`).
+PandaForce `0.2.21` defaults to the public **Rocky Linux 9 creative build/runtime base pair** (`rocky9-20261210`, `linux/amd64`), bundling five Harness CLIs, Miniforge3/Conda and the complete creative toolchain. See [Base image contents and purpose](base-images.md) for the full inventory, `Dockerfile.ci` self-hosted CI workflow, and private registry overrides (`PANDA_FORCE_BUILD_BASE` / `PANDA_FORCE_RUNTIME_BASE` or `BUILD_BASE` / `RUNTIME_BASE`).
 
 ## Build your own base images
 

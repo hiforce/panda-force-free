@@ -6,7 +6,7 @@ import { CredentialRepository } from "../../src/server/connections/credentials/r
 import { ConnectionVault } from "../../src/server/connections/credentials/vault.js";
 import { OAuthAttempts, type OAuthAttemptTarget } from "../../src/server/connections/oauth/attempts.js";
 import { OAuthConsent } from "../../src/server/connections/oauth/service.js";
-import { OAuthError } from "../../src/server/connections/oauth/errors.js";
+import { OAuthError } from "../../src/server/security/oauth/errors.js";
 import type { OAuthProvider } from "../../src/server/connections/oauth/ports.js";
 
 function fixture() {

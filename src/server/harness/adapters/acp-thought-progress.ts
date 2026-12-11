@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { HarnessAgentEvent } from "../ports.js";
-import type { AcpEmit } from "./acp.js";
+import type { HarnessAgentEvent, HarnessAgentEmit } from "../ports.js";
 
 type Progress = Extract<HarnessAgentEvent, { type: "progress" }>;
 type ThoughtBlock = {
   id: string;
-  emit: AcpEmit;
+  emit: HarnessAgentEmit;
   pending: string;
   timer?: ReturnType<typeof setTimeout>;
   writes: Promise<void>;
@@ -41,7 +40,7 @@ export class AcpThoughtProgress {
     return delta ? this.publish(block, "running", delta) : block.writes;
   }
 
-  async append(text: string, emit: AcpEmit) {
+  async append(text: string, emit: HarnessAgentEmit) {
     if (!this.block) {
       const block = { id: randomUUID(), emit, pending: "", writes: Promise.resolve() };
       this.block = block;

@@ -1,6 +1,7 @@
 import { MySQLHarnessMetadata } from "../../harness/storage/mysql.js";
 import { MySQLGadgetStore } from "../../gadget/mysql-store.js";
 import type { SQL } from "bun";
+import type { BorrowMySQLReader } from "../../database/mysql-session.js";
 import { MySQLIdentityCredentials } from "../../auth/mysql-credentials.js";
 import { MySQLLocalUsers } from "../../auth/users/mysql.js";
 import { MySQLSessionRevocations } from "../../auth/mysql-sessions.js";
@@ -34,7 +35,10 @@ function createDocumentScopedPublicationPersistence(
 }
 
 export const runtimeStoreFactories = {
-  projects: mysqlStoreFactory(["projects"], (sql: SQL) => new MySQLProjectCatalog(sql)),
+  projects: mysqlStoreFactory(
+    ["projects"],
+    (sql: SQL, options?: { readConnection?: BorrowMySQLReader }) => new MySQLProjectCatalog(sql, options),
+  ),
   identity: mysqlStoreFactory(["identity"], (sql: SQL) => ({
     credentials: new MySQLIdentityCredentials(sql),
     users: new MySQLLocalUsers(sql),

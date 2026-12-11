@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, open, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { errorCode } from "../../shared/errors.js";
 import type { EngineDriver } from "../../shared/engine/contracts.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { isRecord } from "../../shared/records.js";
 import { createCodexDriver } from "../engines/codex.js";
-import { CodexHarnessAgent } from "./adapters/codex.js";
+import { nativeProcessScratch } from "../engines/native-process.js";
+import { createCodexHarnessAgent } from "./adapters/codex.js";
 import type { HarnessAgentFactory } from "./ports.js";
 
 async function readSettings(path: string, maximumBytes: number) {
@@ -123,7 +124,7 @@ export function managedCodexFactory(
   let refresh: Promise<unknown> | undefined;
   return {
     async create(runtime, scope) {
-      if (!scope.persistentConversation) return new CodexHarnessAgent(accountDriver);
+      if (!scope.persistentConversation) return createCodexHarnessAgent(accountDriver);
       let account = readAccount(await readSettings(accountFile, 128 * 1024));
       if (account.needsRefresh) {
         refresh ??= accountDriver.execute("account.read", { refreshToken: true }).finally(() => (refresh = undefined));
@@ -142,7 +143,8 @@ export function managedCodexFactory(
       await chmod(home, 0o700);
       const configuration = await readSettings(join(source, "config.toml"), 256 * 1024);
       const processEnvironment = managedEnvironment(env, home, configuration);
-      const transient = await mkdtemp(join(tmpdir(), "panda-codex-settings-"));
+      // A relayed Codex process can only read snapshots on the shared worker mount.
+      const transient = await mkdtemp(join(await nativeProcessScratch(env), "panda-codex-settings-"));
       const cleanup = () => rm(transient, { recursive: true, force: true });
       try {
         await publishSettings(join(home, "config.toml"), join(transient, "config.toml"), configuration);
@@ -164,7 +166,7 @@ export function managedCodexFactory(
         version: "1",
         isShuttingDown: () => closed,
       });
-      return new CodexHarnessAgent(
+      return createCodexHarnessAgent(
         driver,
         async () => {
           if (closed) return;

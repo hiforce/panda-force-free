@@ -234,7 +234,7 @@ export function createWorkspacePreparation({
       if (steps.has(id)) retries.set(id, callback);
     },
     retry() {
-      const pending = [];
+      const pending: Promise<unknown>[] = [];
       for (const [id, step] of steps) {
         const run = retries.get(id);
         if (step.status === "ready" || !run) continue;
