@@ -10,6 +10,7 @@ import {
   type MediaRequest,
 } from "../../media-executors/contracts.js";
 import { decodedImage } from "../rendering/image-result.js";
+import type { MediaApiProtocolRegistry } from "./api-provider.js";
 import { mediaExecutorCredentials } from "./credentials.js";
 import { MediaExecutorCatalog } from "./executor-catalog.js";
 import { MediaExecutorConfiguration } from "./executor-configuration.js";
@@ -187,11 +188,12 @@ export class CreationMediaExecutors implements CreationMediaExecutorPort {
     env: NodeJS.ProcessEnv = process.env,
     send: typeof fetch = fetch,
     presets?: readonly ApiMediaPreset[],
+    protocols?: MediaApiProtocolRegistry,
   ) {
     const root = join(stateRoot, "creation-media");
     this.revisions = new MediaExecutorRevisions(root);
     this.credentials = mediaExecutorCredentials(root, () => this.revisions.count(), env);
-    this.catalog = new MediaExecutorCatalog(root, env, send, presets);
+    this.catalog = new MediaExecutorCatalog(root, env, send, presets, protocols);
     this.configuration = new MediaExecutorConfiguration(this.revisions, this.catalog, this.credentials);
   }
 

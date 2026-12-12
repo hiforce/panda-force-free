@@ -10,6 +10,7 @@ await mkdir(proof, { recursive: true });
 const app = await createAppFixture({
   nativeInputHistory: true,
   applicationMemory: true,
+  steerableCodex: true,
   completedTurnNotifications: true,
   startupTimeoutMs: 60000,
 });
@@ -103,6 +104,8 @@ try {
       await manual.click();
       const popup = page.locator("#sessionMemoryDialog");
       const save = popup.locator('button[type="submit"]');
+      if (mobile && locale === "en")
+        await popup.screenshot({ path: join(proof, "dialog-" + locale + "-" + width + ".png") });
       const value = "legacy verified " + locale;
       if (locale === "zh-CN") {
         const candidate = popup.getByRole("checkbox").first();
@@ -244,6 +247,113 @@ try {
         const pauseBox = await card.locator("[data-memory-control-button]").boundingBox();
         assert(Math.abs(primaryBox.y - pauseBox.y) <= 1, "Desktop session actions should share one row");
 
+        const completeVisibleRun = async (text) => {
+          await page.locator("#prompt").fill(text + " Start the comparison turn.");
+          const newRun = page.waitForResponse(
+            (response) => new URL(response.url()).pathname === dest + "/runs" && response.request().method() === "POST",
+          );
+          await page.locator("#sendButton").click();
+          const response = await newRun;
+          assert.equal(response.status(), 201);
+          const { runId } = await response.json();
+          await waitFor(async () => {
+            const snapshot = await api(dest);
+            return snapshot.run?.id === runId && snapshot.canSteer;
+          }).catch(async (error) => {
+            const snapshot = await api(dest);
+            throw new Error("Expected a visible steerable run; current status is " + snapshot.run?.status, {
+              cause: error,
+            });
+          });
+          await page.locator('#sessionExecutionSlot[data-state="running"]').waitFor();
+          await api(dest + "/steer", "POST", {
+            requestId: crypto.randomUUID(),
+            expectedTurnId: runId,
+            text,
+          });
+          await page.locator('#sessionExecutionSlot[data-state="completed"]').waitFor();
+        };
+
+        const summaryPath = dest + "/memory-summary";
+        const originalCount = (await api(summaryPath)).contributed;
+        const oldSummary = Promise.withResolvers();
+        const releaseSummary = Promise.withResolvers();
+        const isSummary = (url) => url.pathname === summaryPath;
+        let summaryReads = 0;
+        const holdSummary = async (route) => {
+          if (++summaryReads !== 1) return route.continue();
+          const response = await route.fetch();
+          const previous = await response.json();
+          oldSummary.resolve(previous.contributed);
+          await releaseSummary.promise;
+          await route.fulfill({ response, json: { ...previous, contributed: 9999 } }).catch(() => {});
+        };
+        await page.locator('#sessionInspector [data-session-action="close"]').click();
+        await page.route(isSummary, holdSummary);
+        try {
+          await open.first().click();
+          assert.equal(await oldSummary.promise, originalCount);
+          await completeVisibleRun(
+            "As a Taipei-based architecture consultant, dumplings and noodles are my favorites.",
+          );
+          const newCount = (await api(summaryPath)).contributed;
+          assert.equal(summaryReads, 1, "run transitions must coalesce while the old summary is held");
+          releaseSummary.resolve();
+          await card
+            .locator("[data-memory-contributed]")
+            .filter({ hasText: new RegExp("^" + newCount + "$") })
+            .waitFor();
+          await waitFor(() => summaryReads >= 2).catch((error) => {
+            throw new Error("One read must follow the stale response", { cause: error });
+          });
+          assert.equal(summaryReads, 2, "one fresh summary must follow the outdated response");
+        } finally {
+          releaseSummary.resolve();
+          await page.unroute(isSummary, holdSummary);
+        }
+
+        const isPolicy = (url) => url.pathname === dest + "/memory-policy";
+        const policyRequested = Promise.withResolvers();
+        const releasePolicy = Promise.withResolvers();
+        const blockedReview = "Memory preferences changed while this request was waiting.";
+        let policyWrites = 0;
+        let failureReads = 0;
+        const failPolicy = async (route) => {
+          if (route.request().method() !== "PATCH") return route.continue();
+          ++policyWrites;
+          policyRequested.resolve();
+          await releasePolicy.promise;
+          await route.fulfill({ status: 409, json: { error: blockedReview, code: "conflict" } });
+        };
+        const observeRead = (route) => {
+          ++failureReads;
+          return route.continue();
+        };
+        await page.route(isPolicy, failPolicy);
+        await page.route(isSummary, observeRead);
+        try {
+          await card.locator("[data-memory-control-button]").click();
+          await policyRequested.promise;
+          await completeVisibleRun("Personalize the feedback check without altering saved memory preferences.");
+          const rejected = page.waitForResponse(
+            (response) => isPolicy(new URL(response.url())) && response.request().method() === "PATCH",
+          );
+          releasePolicy.resolve();
+          assert.equal((await rejected).status(), 409);
+          const status = card.locator("[data-memory-control-status]");
+          await status.filter({ hasText: blockedReview }).waitFor();
+          assert.equal(failureReads, 0, "automatic refresh must not replace the failed save");
+          const retry = card.locator("[data-memory-control-main]:visible");
+          await retry.click();
+          await card.locator("[data-memory-control-counts]:visible").waitFor();
+          assert.equal(failureReads, 1, "retry should only read the current preference");
+          assert.equal(policyWrites, 1, "a rejected preference mutation must not be sent again");
+        } finally {
+          releasePolicy.resolve();
+          await page.unroute(isSummary, observeRead);
+          await page.unroute(isPolicy, failPolicy);
+        }
+
         await card.screenshot({ path: join(proof, "managed-" + locale + "-" + width + ".png") });
         if (await card.locator("[data-session-action=memory-history]").isVisible())
           await card.locator("[data-session-action=memory-history]").click();
@@ -255,6 +365,91 @@ try {
         await popup.locator('[data-memory-backfill] select[name="days"]').waitFor();
         assert.equal(await popup.locator("[data-session-memory-project]").count(), 0);
         await popup.locator("[data-close-memory]").click();
+
+        const settings = card.locator("[data-memory-control-settings]");
+        const form = popup.locator("[data-session-memory-form]");
+        const loadError = "Memory settings are temporarily unavailable.";
+        const held = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        let settingsReads = 0;
+        const testSettingsLoad = async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          settingsReads++;
+          if (settingsReads === 1) return route.fulfill({ status: 503, json: { error: loadError } });
+          if (settingsReads === 2) return route.continue();
+          held.resolve();
+          await release.promise;
+          await route.continue().catch(() => {});
+        };
+        await page.route(isPolicy, testSettingsLoad);
+        try {
+          await settings.click();
+          await popup.locator("[data-session-memory-status]").filter({ hasText: loadError }).waitFor();
+          await popup.locator("[data-memory-load-retry]").click();
+          await form.waitFor();
+          await popup.screenshot({ path: join(proof, "settings-" + locale + "-" + width + ".png") });
+          await page.keyboard.press("Escape");
+          await popup.waitFor({ state: "detached" });
+          assert(await settings.evaluate((button) => document.activeElement === button));
+          assert.equal(settingsReads, 2);
+
+          await settings.click();
+          await held.promise;
+          const cancelled = page.waitForEvent("requestfailed", {
+            predicate: (request) => isPolicy(new URL(request.url())) && request.method() === "GET",
+          });
+          await popup.locator("[data-close-memory]").click();
+          await cancelled;
+          await popup.waitFor({ state: "detached" });
+          assert(await settings.evaluate((button) => document.activeElement === button));
+          assert.equal(settingsReads, 3);
+        } finally {
+          release.resolve();
+          await page.unroute(isPolicy, testSettingsLoad);
+        }
+
+        const detailRoute = (url) => url.pathname === dest + "/memory";
+        const addSource = async (route) => {
+          const response = await route.fetch();
+          const payload = await response.json();
+          payload.recalls.unshift({
+            status: "sent",
+            references: [{ id: memoryEntry.id, sources: [entrySource] }],
+          });
+          await route.fulfill({ response, json: payload });
+        };
+        await page.route(detailRoute, addSource);
+        try {
+          await card
+            .locator("[data-session-action=memory-details]:visible, [data-session-action=memory-history]:visible")
+            .first()
+            .click();
+          const href =
+            "/task/" +
+            encodeURIComponent("harness:" + entrySource.conversationId) +
+            "?" +
+            new URLSearchParams({ project: atlas.id, memoryMessage: entrySource.messageId });
+          const source = popup.locator(`a[data-session-memory-source][href=${JSON.stringify(href)}]`).first();
+          const expectedSource = new URL(href, app.base);
+          const sourceTabPromise = context.waitForEvent("page");
+          await source.click({ modifiers: ["Control"] });
+          const sourceTab = await sourceTabPromise;
+          try {
+            await sourceTab.waitForURL(expectedSource.href);
+            assert(await popup.isVisible());
+          } finally {
+            await sourceTab.close();
+          }
+          await source.focus();
+          await source.press("Enter");
+          await page.waitForURL(expectedSource.href);
+          await popup.waitFor({ state: "detached" });
+          const openConversation = page.locator("[data-memory-source-open]:visible");
+          await openConversation.waitFor();
+          assert.equal(await openConversation.getAttribute("href"), "/task/old-alpha");
+        } finally {
+          await page.unroute(detailRoute, addSource);
+        }
       }
     } finally {
       await browser.close();

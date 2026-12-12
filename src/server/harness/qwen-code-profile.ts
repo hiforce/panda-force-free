@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { HarnessContextPolicy, HarnessModelContextPolicy } from "../../shared/harness/context-budget.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { isRecord, recordOrEmpty as acpRecord } from "../../shared/records.js";
 import { nativeProcessLaunchSocket, nativeProcessScratch } from "../engines/native-process.js";
@@ -10,6 +11,48 @@ import { connectedQwenProfile } from "./connected-qwen-profile.js";
 import { operatorPath, prepareProfileHome, profileEntries, profileIdentity } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
 import type { HarnessProfileProvider } from "./profile-provider.js";
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function qwenSettingsContextPolicy(settings: Record<string, unknown>): HarnessContextPolicy | undefined {
+  const providers = acpRecord(settings.modelProviders);
+  const byModel: Record<string, HarnessModelContextPolicy> = {};
+  const sharedOutputs = new Set<number>();
+  const sharedContexts = new Set<number>();
+  let entryCount = 0;
+  for (const [providerName, entries] of Object.entries(providers)) {
+    if (!Array.isArray(entries)) continue;
+    for (const raw of entries) {
+      const entry = acpRecord(raw);
+      const id = typeof entry.id === "string" ? entry.id : "";
+      const generation = acpRecord(entry.generationConfig);
+      const sampling = acpRecord(generation.samplingParams);
+      const maxOutputTokens = positiveInt(sampling.max_tokens);
+      const contextTokens = positiveInt(generation.contextWindowSize);
+      entryCount++;
+      if (maxOutputTokens !== undefined) sharedOutputs.add(maxOutputTokens);
+      if (contextTokens !== undefined) sharedContexts.add(contextTokens);
+      if (id && (maxOutputTokens !== undefined || contextTokens !== undefined)) {
+        const policy: HarnessModelContextPolicy = {
+          ...(contextTokens !== undefined ? { contextTokens } : {}),
+          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+        };
+        byModel[id] = policy;
+        byModel[`${id}(${providerName})`] = policy;
+      }
+    }
+  }
+  const singleOutput = entryCount === 1 && sharedOutputs.size === 1 ? [...sharedOutputs][0] : undefined;
+  const singleContext = entryCount === 1 && sharedContexts.size === 1 ? [...sharedContexts][0] : undefined;
+  if (singleOutput === undefined && singleContext === undefined && Object.keys(byModel).length === 0) return undefined;
+  return {
+    ...(singleContext !== undefined ? { contextTokens: singleContext } : {}),
+    ...(singleOutput !== undefined ? { maxOutputTokens: singleOutput } : {}),
+    ...(Object.keys(byModel).length > 0 ? { byModel } : {}),
+  };
+}
 
 export function qwenCodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): HarnessProfile[] {
   const profiles: HarnessProfile[] = [];
@@ -98,6 +141,7 @@ export function qwenCodeProfiles(stateRoot: string, env: NodeJS.ProcessEnv): Har
             },
             !!application,
             application,
+            qwenSettingsContextPolicy(managedSettings),
           );
         },
       },

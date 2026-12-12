@@ -1,16 +1,18 @@
 import {
   HARNESS_PERMISSION_MODES,
   type HarnessPermissionMode,
+  type HarnessPermissionPresentation,
   type HarnessRuntimeView,
   type HarnessConversation,
   type HarnessCapabilities,
 } from "../../shared/harness/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SessionControlView } from "../contracts/session-workspace.js";
+import { LEGACY_CODEX_RUNTIME_ID } from "./legacy-codex-adapter.js";
 
-const permissionMessages = {
+const defaultPermissionMessages = {
   ask: ["harness.permissionAsk", "harness.permissionAskDescription"],
-  "accept-edits": ["harness.permissionClaudeEdit", "harness.permissionClaudeEditDescription"],
+  "accept-edits": ["harness.permissionClaudeEdit", "harness.permissionAcceptEditsDescription"],
   plan: ["harness.permissionClaudePlan", "harness.permissionClaudePlanDescription"],
   "always-approve": ["harness.permissionAlways", "harness.permissionAlwaysDescription"],
   "deny-unapproved": ["harness.permissionClaudeDeny", "harness.permissionClaudeDenyDescription"],
@@ -21,7 +23,9 @@ interface PermissionSelection {
   id: string | null;
   sessionId: string;
   runtime:
-    | (Pick<HarnessRuntimeView, "id" | "kind"> & { capabilities: Pick<HarnessCapabilities, "permissionModes"> | null })
+    | (Pick<HarnessRuntimeView, "id" | "presentation"> & {
+        capabilities: Pick<HarnessCapabilities, "permissionModes"> | null;
+      })
     | undefined;
   managed: boolean;
   conversation: Pick<HarnessConversation, "permissionMode" | "activeRunId"> | undefined;
@@ -47,10 +51,11 @@ export class HarnessPermissionPreferences {
 
   controls(view: SessionControlView): SessionControlView {
     const selection = this.session.capture();
-    if (!selection.managed) return { ...view, sessionId: selection.sessionId, runtimeId: "codex" };
+    if (!selection.managed) return { ...view, sessionId: selection.sessionId, runtimeId: LEGACY_CODEX_RUNTIME_ID };
     const { runtime, conversation, sessionId } = selection;
     const available = runtime?.capabilities?.permissionModes ?? [];
-    const claude = runtime?.kind === "claude-code";
+    const presentation = runtime?.presentation?.permissions;
+    const showUnavailable = presentation?.showUnavailableModes === true;
     const allowed = view.permissions.some((item) => item.id === "full-access" && item.allowed);
     const key = permissionKey(selection);
     const busy = Boolean(conversation?.activeRunId) || this.saving.has(key);
@@ -62,8 +67,8 @@ export class HarnessPermissionPreferences {
       permissionOwner: "harness",
       permissionHint: "harness.permissionUnavailable",
       settingsHint: "harness.permissionNextTurn",
-      permissions: (claude ? HARNESS_PERMISSION_MODES : available).map((mode) =>
-        this.option(mode, available.includes(mode), claude, allowed, busy),
+      permissions: (showUnavailable ? HARNESS_PERMISSION_MODES : available).map((mode) =>
+        this.option(mode, available.includes(mode), presentation, allowed, busy),
       ),
     };
   }
@@ -71,28 +76,29 @@ export class HarnessPermissionPreferences {
   private option(
     mode: HarnessPermissionMode,
     offered: boolean,
-    claude: boolean,
+    presentation: HarnessPermissionPresentation | undefined,
     allowFullAccess: boolean,
     busy: boolean,
   ) {
+    const labels = presentation?.modeLabels;
     const [label, description] =
-      mode === "always-approve" && claude
-        ? (["harness.permissionClaudeAuto", "harness.permissionClaudeAutoDescription"] as const)
-        : mode === "accept-edits" && !claude
-          ? (["harness.permissionClaudeEdit", "harness.permissionAcceptEditsDescription"] as const)
-          : permissionMessages[mode];
+      labels && Object.hasOwn(labels, mode) && labels[mode] ? labels[mode] : defaultPermissionMessages[mode];
     const fullAccessBlocked = mode === "full-access" && !allowFullAccess;
-    const reason = !offered
-      ? "harness.permissionClaudeNotOffered"
-      : fullAccessBlocked
-        ? "harness.permissionClaudeFullRestricted"
+    const reasons = presentation?.unavailableReasons;
+    const reason =
+      presentation?.showUnavailableModes && reasons
+        ? !offered
+          ? reasons.notOffered
+          : fullAccessBlocked
+            ? reasons.fullAccessRestricted
+            : null
         : null;
     return {
       id: mode,
       label: this.t(label),
       description: this.t(description),
       allowed: offered && !busy && !fullAccessBlocked,
-      ...(claude && reason ? { unavailableReason: this.t(reason) } : {}),
+      ...(reason ? { unavailableReason: this.t(reason) } : {}),
     };
   }
 

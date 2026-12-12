@@ -1,4 +1,5 @@
 import { acpTurnIdleTimeout } from "./turn-idle-timeout.js";
+import type { ContextOccupancyObservation } from "../../../shared/harness/context-budget.js";
 import { HarnessError, HarnessPromptError } from "../../../shared/harness/contracts.js";
 import { addTokenCounts, tokenUsage } from "../../../shared/engine/usage.js";
 import type { TokenCount } from "../../../shared/engine/types.js";
@@ -33,6 +34,70 @@ function acpReportedUsage(value: unknown): TokenCount | undefined {
   })?.total;
 }
 
+interface AcpTurnUsageState {
+  total?: TokenCount;
+  last?: TokenCount;
+  gaugeUsed?: number;
+  gaugeSize?: number;
+  compacted?: boolean;
+}
+
+function lastRequestOccupancy(count: TokenCount | undefined): number | undefined {
+  if (!count) return undefined;
+  if (count.totalTokens !== undefined) return count.totalTokens;
+  if (count.inputTokens !== undefined || count.outputTokens !== undefined)
+    return (count.inputTokens ?? 0) + (count.outputTokens ?? 0);
+  return undefined;
+}
+
+function recordAcpUsageUpdate(
+  state: AcpTurnUsageState,
+  update: Record<string, unknown>,
+  reportedUsageFromUpdate?: (update: Record<string, unknown>) => unknown,
+): void {
+  if (update.sessionUpdate === "usage_update") {
+    // ACP usage_update is an instantaneous context occupancy gauge, not a cumulative billing counter.
+    if (typeof update.used === "number" && Number.isSafeInteger(update.used) && update.used >= 0)
+      state.gaugeUsed = update.used;
+    if (typeof update.size === "number" && Number.isSafeInteger(update.size) && update.size > 0)
+      state.gaugeSize = update.size;
+  }
+  if (update.sessionUpdate === "context_compacted" || record(update._meta).compacted === true) {
+    state.compacted = true;
+    state.gaugeUsed = undefined;
+    state.last = undefined;
+  }
+  if (reportedUsageFromUpdate) {
+    const usage = acpReportedUsage(reportedUsageFromUpdate(update));
+    if (usage) {
+      state.total = addTokenCounts(state.total, usage);
+      // Track the latest individual model call separately from cumulative turn billing.
+      state.last = usage;
+    }
+  }
+}
+
+function acpContextObservation(state: AcpTurnUsageState): ContextOccupancyObservation | undefined {
+  const occupiedTokens = state.gaugeUsed ?? lastRequestOccupancy(state.last);
+  const contextWindow = state.gaugeSize;
+  if (occupiedTokens !== undefined) {
+    return {
+      source: "provider",
+      occupiedTokens,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(state.compacted ? { compacted: true } : {}),
+    };
+  }
+  if (contextWindow !== undefined || state.compacted) {
+    return {
+      source: "unknown",
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(state.compacted ? { compacted: true } : {}),
+    };
+  }
+  return undefined;
+}
+
 /** Owns ACP turn dispatch, steering and the active approval lifetime. */
 export class AcpSessionAgent implements HarnessAgent {
   private readonly transport: HarnessStdioTransport;
@@ -44,7 +109,7 @@ export class AcpSessionAgent implements HarnessAgent {
   private closing = false;
   private cancelled = false;
   private promptDispatched = false;
-  private turnUsage: { total?: TokenCount } | null = null;
+  private turnUsage: AcpTurnUsageState | null = null;
   readonly steering: HarnessSteering = {
     ready: () => this.promptDispatched && !this.cancelled && !this.closing && this.turnSteering.ready(),
     send: (session, input) => this.steer(session, input),
@@ -87,10 +152,7 @@ export class AcpSessionAgent implements HarnessAgent {
     const update = record(params.update);
     this.turnSteering.observe(update);
     if (!this.setup.apply(update) && this.emit) {
-      if (this.turnUsage && this.settings.reportedUsageFromUpdate) {
-        const usage = acpReportedUsage(this.settings.reportedUsageFromUpdate(update));
-        if (usage) this.turnUsage.total = addTokenCounts(this.turnUsage.total, usage);
-      }
+      if (this.turnUsage) recordAcpUsageUpdate(this.turnUsage, update, this.settings.reportedUsageFromUpdate);
       await this.events.update(update, this.emit);
     }
   }
@@ -131,8 +193,9 @@ export class AcpSessionAgent implements HarnessAgent {
       if (result.stopReason !== "end_turn") throw new HarnessError("deliveryUncertain", 409);
       // A terminal turn total takes precedence; notification counters are the fallback, never an additional total.
       const usage = acpReportedUsage(result.usage) ?? this.turnUsage.total;
+      const context = acpContextObservation(this.turnUsage);
       thoughtStatus = "complete";
-      return { stopReason: "complete" as const, usage };
+      return { stopReason: "complete" as const, usage, ...(context ? { context } : {}) };
     } catch (error) {
       if (error instanceof Error && "nativeCode" in error && error.nativeCode === -32800)
         return { stopReason: "cancelled" as const };

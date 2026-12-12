@@ -2,13 +2,13 @@
 title: Upgrade PandaForce
 ---
 
-Upgrade to **`hiforceai/panda-force:0.2.21`** with the matching release configuration. Review the [release notes](releases.md#0220) beforehand. For a fresh install, see the [installation guide](installation.md).
+Upgrade to **`hiforceai/panda-force:0.2.22`** with the matching release configuration. Review the [release notes](releases.md#0220) beforehand. For a fresh install, see the [installation guide](installation.md).
 
 ## Before upgrading
 
 - **Back up first:** Back up application state, your SQLite/MySQL database, model-account storage, workspaces and attachments ([storage guide](storage.md)). Back up Grok accounts via their existing owner without duplicating rotating refresh tokens across separate homes.
 - **Keep project & volume names:** Preserve your Compose project name, `.env`, named volumes and administrator configuration.
-- **Check overrides:** Inspect `.env` and your shell for an older `PANDA_FORCE_IMAGE` override and update it to `hiforceai/panda-force:0.2.21` (or your mirrored registry tag).
+- **Check overrides:** Inspect `.env` and your shell for an older `PANDA_FORCE_IMAGE` override and update it to `hiforceai/panda-force:0.2.22` (or your mirrored registry tag).
 - **Keep rollback artifacts:** Retain the previous image digest and matching database backup before running schema migrations.
 
 ## Upgrade a standard installation

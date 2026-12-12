@@ -4,6 +4,7 @@ import { join, sep } from "node:path";
 import { cssLanguage } from "@codemirror/lang-css";
 import { trustedQualityReferences } from "./trusted-baseline.mjs";
 
+/** @param {string} path */
 const isStylesheet = (path) => path.endsWith(".css");
 
 export const interfaceStyleFiles = readdirSync("public", { recursive: true, withFileTypes: true })
@@ -14,6 +15,11 @@ export const interfaceStyleFiles = readdirSync("public", { recursive: true, with
 const legacyStyleFiles = ["public/style.css", "public/workbench.css"];
 const styleBaselineFile = new URL("./interface-style-baseline.json", import.meta.url);
 
+/**
+ * @param {import("@lezer/common").SyntaxNode} declaration
+ * @param {string} css
+ * @returns {string[]}
+ */
 function declarationScope(declaration, css) {
   const scope = [];
   for (let node = declaration.parent; node?.parent; node = node.parent)
@@ -21,8 +27,13 @@ function declarationScope(declaration, css) {
   return scope.reverse();
 }
 
-/** Parse declaration values, excluding selector IDs, URL fragments, comments and quoted text. */
+/**
+ * Parse declaration values, excluding selector IDs, URL fragments, comments and quoted text.
+ * @param {Record<string, string>} files
+ * @returns {Record<string, number>}
+ */
 export function interfaceStyleDebt(files) {
+  /** @type {Map<string, number>} */
   const debt = new Map();
   for (const [file, css] of Object.entries(files)) {
     if (!isStylesheet(file)) continue;
@@ -58,13 +69,20 @@ export function interfaceStyleDebt(files) {
   return Object.fromEntries([...debt].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)));
 }
 
+/**
+ * @param {Record<string, number>} actual
+ * @param {Record<string, number>} baseline
+ * @param {boolean} [exact]
+ * @returns {string[]}
+ */
 export function reviewInterfaceStyleDebt(actual, baseline, exact = true) {
   const failures = [];
   for (const key of new Set([...Object.keys(actual), ...Object.keys(baseline)])) {
     const found = actual[key] ?? 0;
     const allowed = baseline[key] ?? 0;
     if (found <= allowed && (!exact || found === allowed)) continue;
-    const [file, scope, property, kind, value] = JSON.parse(key);
+    const [file, scope, property, kind, value] =
+      /** @type {[string, string[], string, "color" | "important", string]} */ (JSON.parse(key));
     failures.push(
       `${file}: ${scope.join(" → ")} ${property} ${kind} ${value} has ${found} occurrence(s), expected ${allowed}`,
     );
@@ -72,6 +90,11 @@ export function reviewInterfaceStyleDebt(actual, baseline, exact = true) {
   return failures;
 }
 
+/**
+ * @param {string} reference
+ * @param {boolean} required
+ * @returns {Record<string, number> | null}
+ */
 function previousInterfaceStyles(reference, required) {
   const tree = spawnSync("git", ["ls-tree", "-r", "--name-only", "-z", reference, "--", "public/"], {
     encoding: "utf8",
@@ -80,6 +103,7 @@ function previousInterfaceStyles(reference, required) {
     if (required) throw new Error("Cannot read interface stylesheets from the required baseline reference");
     return null;
   }
+  /** @type {Record<string, string>} */
   const files = {};
   for (const file of tree.stdout.split("\0").filter(isStylesheet)) {
     const result = spawnSync("git", ["show", reference + ":" + file], { encoding: "utf8" });
@@ -89,7 +113,11 @@ function previousInterfaceStyles(reference, required) {
   return interfaceStyleDebt(files);
 }
 
-/** Checks the active shell and feature stylesheet boundaries, not visual taste. */
+/**
+ * Checks the active shell and feature stylesheet boundaries, not visual taste.
+ * @param {Record<string, string>} files
+ * @param {Record<string, number>} [baseline]
+ */
 export function inspectInterfaceStyles(files, baseline = JSON.parse(readFileSync(styleBaselineFile, "utf8"))) {
   const debt = interfaceStyleDebt(files);
   const failures = reviewInterfaceStyleDebt(debt, baseline);
@@ -141,7 +169,9 @@ export function inspectInterfaceStyles(files, baseline = JSON.parse(readFileSync
         );
     }
   }
-  for (const [, selectors, declarations] of (files["public/workbench.css"] || "").matchAll(/([^{}]+)\{([^{}]*)\}/g))
+  for (const [, selectors = "", declarations = ""] of (files["public/workbench.css"] || "").matchAll(
+    /([^{}]+)\{([^{}]*)\}/g,
+  ))
     if (
       selectors.split(",").some((selector) => /\.(?:window-brand|top-actions)\s*$/.test(selector)) &&
       declarations.includes("!important")
@@ -153,11 +183,12 @@ export function inspectInterfaceStyles(files, baseline = JSON.parse(readFileSync
     ["public/workbench.css", ".workbench-view"],
     ["public/settings-workspace.css", ".settings-page"],
   ]) {
+    if (!file || !selector) continue;
     const css = (files[file] || "").replace(/\/\*[\s\S]*?\*\//g, "");
     let found = false;
-    for (const [, selectors, declarations] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const [, selectors = "", declarations = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!selectors.split(",").some((entry) => entry.trim() === selector)) continue;
-      for (const [, property, value] of declarations.matchAll(/\b(padding(?:-[a-z-]+)?)\s*:\s*([^;]+);/g)) {
+      for (const [, property = "", value = ""] of declarations.matchAll(/\b(padding(?:-[a-z-]+)?)\s*:\s*([^;]+);/g)) {
         found = true;
         const expected = property === "padding-inline" ? "var(--pf-page-padding-inline)" : "var(--pf-page-padding)";
         if (value.trim() !== expected) failures.push(`${file}: ${selector} ${property} must share the page gutter`);
@@ -166,15 +197,16 @@ export function inspectInterfaceStyles(files, baseline = JSON.parse(readFileSync
     if (!found) failures.push(`${file}: page gutter contract is missing for ${selector}`);
   }
   const selectOwned = [...(files["public/workbench-forms.css"] || "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].some(
-    ([, selectors, declarations]) =>
+    ([, selectors = "", declarations = ""]) =>
       selectors.split(",").some((selector) => selector.trim() === ".wb-select") &&
       declarations.includes("appearance: none"),
   );
   if (!selectOwned) failures.push("Shared select component is missing");
   const counts = Object.fromEntries(legacyStyleFiles.map((file) => [file, { color: 0, important: 0 }]));
   for (const [key, count] of Object.entries(debt)) {
-    const [file, , , kind] = JSON.parse(key);
-    if (counts[file]) counts[file][kind] += count;
+    const [file, , , kind] = /** @type {[string, string[], string, "color" | "important"]} */ (JSON.parse(key));
+    const bucket = counts[file];
+    if (bucket) bucket[kind] += count;
   }
   return { checked: Object.keys(files).length, failures, legacyDebt: counts };
 }

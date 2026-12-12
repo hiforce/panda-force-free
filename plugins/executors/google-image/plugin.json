@@ -8,6 +8,7 @@
   "data": {
     "id": "google-image",
     "provider": "google",
+    "protocol": "google-interactions-image",
     "version": 1,
     "name": "Nano Banana",
     "kind": "image",

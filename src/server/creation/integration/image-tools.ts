@@ -119,7 +119,7 @@ export function creationImageTools(
     outputs: Pick<CreationOutputs, "invoke">;
     tasks: Pick<CreationOutputTasks, "get">;
     applicationImages?: Pick<ApplicationRuntimePort, "creationImage" | "hasCreationImage"> &
-      Partial<Pick<ApplicationRuntimePort, "discover">>;
+      Partial<Pick<ApplicationRuntimePort, "discover" | "creationCapabilities">>;
     generated?: CreationGeneratedOriginals;
     generators?: readonly CreationArtifactGenerator[];
   },
@@ -130,16 +130,16 @@ export function creationImageTools(
   primaryDefinitions[1]!.description =
     "Save this task's finished rendered artifact using its owned handle, true kind and concise title. This persists the original and returns a real receipt. Repeat calls return the same primary. Project, identity, filename and permissions belong to the application. Rendering alone is not a saved artifact; never substitute a brief, outline or script.";
   (primaryDefinitions[1]!.inputSchema.properties as Record<string, unknown>).kind = { type: "string", enum: kinds };
-  const capabilities = (owner: string, runtime: HarnessRuntimeView, model?: string) =>
-    harnessCreationCapabilities(
-      runtime,
-      async () => {
-        if (runtime.id === "codex" && runtime.profileId === "codex") return options.available();
-        const plugin = await options.applicationImages?.creationImage?.(owner, runtime.id);
-        return plugin?.version ? plugin.version() : false;
-      },
-      model,
-    );
+  const capabilities = (owner: string, runtime: HarnessRuntimeView, model?: string) => {
+    const probe = async () => {
+      if (runtime.id === "codex" && runtime.profileId === "codex") return options.available();
+      const plugin = await options.applicationImages?.creationImage?.(owner, runtime.id);
+      return plugin?.version ? plugin.version() : false;
+    };
+    return options.applicationImages?.creationCapabilities
+      ? options.applicationImages.creationCapabilities(runtime, probe, model)
+      : harnessCreationCapabilities(runtime, probe, model);
+  };
   async function nativeImage(owner: string, runtimeId: string, model: string) {
     try {
       const runtime = await options.applicationImages?.discover?.(owner, runtimeId, "creation");

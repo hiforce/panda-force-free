@@ -22,7 +22,7 @@ PandaForce 0.2.21 支持**多个 Harness Runtime**。每个运行实例对应一
 
 ## 安装配套发行版
 
-从 `main` 分支获取安装配置，并启动公开的 `hiforceai/panda-force:0.2.21` 镜像：
+从 `main` 分支获取安装配置，并启动公开的 `hiforceai/panda-force:0.2.22` 镜像：
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -195,7 +195,7 @@ docker compose exec panda-force panda-tools doctor
 需要配置创作执行器时，启动媒体、Harness 进程和终端工作服务。使用以下 Compose 扩展，并沿用已有安装的项目名称和数据卷。
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.21
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.22
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

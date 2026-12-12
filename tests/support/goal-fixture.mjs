@@ -1,6 +1,24 @@
 import { Database } from "bun:sqlite";
 
-/** Disposable native storage mirrors the installed protocol; it never opens an application or user database. */
+/**
+ * @typedef {{
+ *   threadId: string;
+ *   goalId: string;
+ *   objective: string;
+ *   status: string;
+ *   tokenBudget?: number | null;
+ *   tokensUsed?: number;
+ *   timeUsedSeconds?: number;
+ *   createdAt?: number;
+ *   updatedAt?: number;
+ * }} GoalFixtureRecord
+ */
+
+/**
+ * Disposable native storage mirrors the installed protocol; it never opens an application or user database.
+ * @param {string} path
+ * @param {readonly GoalFixtureRecord[]} goals
+ */
 export function seedGoalFixture(path, goals) {
   const db = new Database(path);
   try {

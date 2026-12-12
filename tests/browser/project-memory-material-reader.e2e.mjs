@@ -413,7 +413,7 @@ try {
 
       const row = page
         .locator(".project-memory-entry")
-        .filter({ has: page.getByRole("heading", { name: "accessibility", exact: true }) });
+        .filter({ has: page.getByRole("heading", { name: /^accessibility$/iu }) });
       await row.locator("[data-memory-sources] summary").click();
       await row.locator("[data-package-source]").click();
       const references = dialog.locator("[data-reference-materials]");

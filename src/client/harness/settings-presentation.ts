@@ -1,17 +1,12 @@
 import { escapeHtml } from "../../shared/html.js";
-import type { HarnessConnectionSource, HarnessKind, HarnessRuntimeView } from "../../shared/harness/contracts.js";
+import {
+  isHarnessGlyph,
+  type HarnessConnectionSource,
+  type HarnessPresentationMetadata,
+  type HarnessRuntimeView,
+} from "../../shared/harness/contracts.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { codexIcon } from "../core/codex-icons.js";
-
-const runtimeGlyph: Record<HarnessKind, string> = {
-  codex: "terminal",
-  "grok-build": "code",
-  zcode: "command",
-  antigravity: "compass",
-  "claude-code": "sparkles",
-  "minimax-code": "bot",
-  "qwen-code": "messageSquare",
-};
 
 export const sourceLabel = (source: HarnessConnectionSource): MessageId =>
   source === "host" ? "harness.sourceHost" : source === "remote" ? "harness.sourceRemote" : "harness.sourceProcess";
@@ -20,8 +15,9 @@ export function connectionSource(profile: { connectionSource?: HarnessConnection
   return profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process");
 }
 
-export function runtimeMark(kind?: HarnessKind) {
-  return `<span class="harness-runtime-mark" aria-hidden="true">${codexIcon(kind ? runtimeGlyph[kind] : "plug")}</span>`;
+export function runtimeMark(subject?: { presentation?: Pick<HarnessPresentationMetadata, "glyph"> } | null) {
+  const glyph = subject?.presentation?.glyph;
+  return `<span class="harness-runtime-mark" aria-hidden="true">${codexIcon(isHarnessGlyph(glyph) ? glyph : "plug")}</span>`;
 }
 
 export function runtimeStatus(t: Translate, runtime: HarnessRuntimeView) {

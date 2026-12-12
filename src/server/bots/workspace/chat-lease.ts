@@ -1,6 +1,13 @@
 import type { BotChatFailure, BotChatMessage } from "../../../shared/bots/workspace.js";
 import type { BotWorkspaceRecord, BotWorkspaceStorage, BotWorkspaceWrite } from "./storage.js";
-import { chatWrite, messageWrite, unchangedWrite, type BotChatState } from "./chat-records.js";
+import {
+  chatWrite,
+  engineCleanupData,
+  engineCleanupId,
+  messageWrite,
+  unchangedWrite,
+  type BotChatState,
+} from "./chat-records.js";
 
 export async function queueChatEngineCleanup(
   store: BotWorkspaceStorage,
@@ -9,8 +16,9 @@ export async function queueChatEngineCleanup(
   sessionId: string,
   model: string,
   runtimeId = "codex",
+  bindingId?: string,
 ) {
-  const key = { kind: "cleanup" as const, id: botId + ":engine:" + sessionId };
+  const key = { kind: "cleanup" as const, id: engineCleanupId(botId, sessionId, bindingId) };
   await store.batch(owner, {
     checks: [{ ...key, version: null }],
     puts: [
@@ -20,7 +28,7 @@ export async function queueChatEngineCleanup(
         state: "pending",
         dueAt: Date.now(),
         expiresAt: null,
-        data: { type: "engine", sessionId, model, runtimeId },
+        data: engineCleanupData(sessionId, model, runtimeId, bindingId),
       },
     ],
   });
@@ -59,25 +67,41 @@ export class BotChatLease {
     }
     return false;
   }
-  async bind(sessionId: string, model: string, runId?: string, toolset?: BotChatState["toolset"], runtimeId = "codex") {
+  async bind(
+    sessionId: string,
+    model: string,
+    runId?: string,
+    toolset?: BotChatState["toolset"],
+    runtimeId = "codex",
+    bindingId?: string,
+  ) {
     for (let retry = 0; retry < 8; retry++) {
       const current = await this.current();
       if (!current) {
-        await queueChatEngineCleanup(this.store, this.owner, this.botId, sessionId, model, runtimeId);
+        await queueChatEngineCleanup(this.store, this.owner, this.botId, sessionId, model, runtimeId, bindingId);
         throw new Error("Bot conversation generation changed");
       }
-      const cleanupKey =
-          current.data.sessionId && current.data.sessionId !== sessionId
-            ? { kind: "cleanup" as const, id: this.botId + ":engine:" + current.data.sessionId }
-            : null,
+      const replacedSession =
+          current.data.sessionId &&
+          (current.data.sessionId !== sessionId ||
+            (current.data.bindingId && bindingId && current.data.bindingId !== bindingId)),
+        cleanupKey = replacedSession
+          ? {
+              kind: "cleanup" as const,
+              id: engineCleanupId(this.botId, current.data.sessionId!, current.data.bindingId),
+            }
+          : null,
         priorCleanup = cleanupKey ? await this.store.get(this.owner, cleanupKey) : null,
-        state = {
+        nextBindingId = bindingId ?? (current.data.sessionId === sessionId ? current.data.bindingId : undefined),
+        state: BotChatState = {
           ...current.data,
           sessionId,
+          ...(nextBindingId ? { bindingId: nextBindingId } : {}),
           runtimeId,
           ...(toolset ? { toolset } : {}),
           pending: { ...current.data.pending!, ...(runId ? { runId } : {}) },
         };
+      if (!nextBindingId) delete state.bindingId;
       if (
         await this.store.batch(this.owner, {
           checks: [
@@ -94,12 +118,12 @@ export class BotChatLease {
                     state: "pending",
                     dueAt: Date.now(),
                     expiresAt: null,
-                    data: {
-                      type: "engine",
-                      sessionId: current.data.sessionId,
+                    data: engineCleanupData(
+                      current.data.sessionId!,
                       model,
-                      runtimeId: current.data.runtimeId ?? "codex",
-                    },
+                      current.data.runtimeId ?? "codex",
+                      current.data.bindingId,
+                    ),
                   },
                 ]
               : []),
@@ -142,7 +166,10 @@ export class BotChatLease {
       if (!message) return;
       const cleanupKey =
           current.data.sessionId && failure
-            ? { kind: "cleanup" as const, id: this.botId + ":engine:" + current.data.sessionId }
+            ? {
+                kind: "cleanup" as const,
+                id: engineCleanupId(this.botId, current.data.sessionId, current.data.bindingId),
+              }
             : null,
         priorCleanup = cleanupKey ? await this.store.get(this.owner, cleanupKey) : null,
         state: BotChatState = {
@@ -150,16 +177,17 @@ export class BotChatLease {
           sessionId: failure ? null : current.data.sessionId,
           pending: null,
           updatedAt: Date.now(),
-        },
-        puts: BotWorkspaceWrite[] = [
-          chatWrite(this.botId, state),
-          messageWrite(this.botId, {
-            ...message.data,
-            text: text.slice(0, 64000) || message.data.text,
-            status: failure ? "error" : "complete",
-            ...(failure ? { failure } : {}),
-          }),
-        ];
+        };
+      if (failure) delete state.bindingId;
+      const puts: BotWorkspaceWrite[] = [
+        chatWrite(this.botId, state),
+        messageWrite(this.botId, {
+          ...message.data,
+          text: text.slice(0, 64000) || message.data.text,
+          status: failure ? "error" : "complete",
+          ...(failure ? { failure } : {}),
+        }),
+      ];
       if (cleanupKey && !priorCleanup)
         puts.push({
           ...cleanupKey,
@@ -167,12 +195,12 @@ export class BotChatLease {
           state: "pending",
           dueAt: Date.now(),
           expiresAt: null,
-          data: {
-            type: "engine",
-            sessionId: current.data.sessionId,
-            model: current.data.pending!.bot.model,
-            runtimeId: current.data.runtimeId ?? "codex",
-          },
+          data: engineCleanupData(
+            current.data.sessionId!,
+            current.data.pending!.bot.model,
+            current.data.runtimeId ?? "codex",
+            current.data.bindingId,
+          ),
         });
       if (
         await this.store.batch(this.owner, {
@@ -198,9 +226,11 @@ export async function recoverBotChat(store: BotWorkspaceStorage, current: BotWor
   });
   if (!message) return;
   const cleanupKey = current.data.sessionId
-      ? { kind: "cleanup" as const, id: current.botId + ":engine:" + current.data.sessionId }
+      ? { kind: "cleanup" as const, id: engineCleanupId(current.botId, current.data.sessionId, current.data.bindingId) }
       : null,
-    prior = cleanupKey ? await store.get(current.owner, cleanupKey) : null;
+    prior = cleanupKey ? await store.get(current.owner, cleanupKey) : null,
+    recoveredState: BotChatState = { ...current.data, sessionId: null, pending: null, updatedAt: Date.now() };
+  delete recoveredState.bindingId;
   if (
     await store.batch(current.owner, {
       checks: [
@@ -209,7 +239,7 @@ export async function recoverBotChat(store: BotWorkspaceStorage, current: BotWor
         ...(cleanupKey ? [{ ...cleanupKey, version: prior?.version ?? null }] : []),
       ],
       puts: [
-        chatWrite(current.botId, { ...current.data, sessionId: null, pending: null, updatedAt: Date.now() }),
+        chatWrite(current.botId, recoveredState),
         messageWrite(current.botId, { ...message.data, status: "error", failure: "interrupted" }),
         ...(cleanupKey && !prior
           ? [
@@ -219,12 +249,12 @@ export async function recoverBotChat(store: BotWorkspaceStorage, current: BotWor
                 state: "pending",
                 dueAt: Date.now(),
                 expiresAt: null,
-                data: {
-                  type: "engine",
-                  sessionId: current.data.sessionId,
-                  model: current.data.pending.bot.model,
-                  runtimeId: current.data.runtimeId ?? "codex",
-                },
+                data: engineCleanupData(
+                  current.data.sessionId!,
+                  current.data.pending.bot.model,
+                  current.data.runtimeId ?? "codex",
+                  current.data.bindingId,
+                ),
               },
             ]
           : []),

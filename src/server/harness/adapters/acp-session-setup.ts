@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { HarnessError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
+import type { HarnessContextPolicy } from "../../../shared/harness/context-budget.js";
 import { recordOrEmpty as record, textOrEmpty as text } from "../../../shared/records.js";
 import type {
   HarnessAgentInfo,
@@ -43,6 +44,34 @@ export interface AcpSessionOptions {
   applicationTransport?: "http";
   applicationMeta?: Record<string, unknown>;
   allowApplicationTool?(tool: Record<string, unknown>): boolean | Promise<boolean>;
+  /** Effective context/output policy matching the runtime's generated or loaded native configuration. */
+  contextPolicy?: HarnessContextPolicy;
+}
+
+function positiveInt(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+  }
+  return undefined;
+}
+
+function modelLimits(entry: Record<string, unknown>) {
+  const meta = record(entry._meta);
+  const contextTokens = positiveInt(
+    meta.contextTokens,
+    meta.totalContextTokens,
+    meta.contextWindow,
+    meta.maxContextTokens,
+    entry.contextTokens,
+    entry.totalContextTokens,
+    entry.contextWindow,
+    entry.maxContextTokens,
+  );
+  const maxOutputTokens = positiveInt(meta.maxOutputTokens, meta.maxTokens, entry.maxOutputTokens, entry.maxTokens);
+  return {
+    ...(contextTokens !== undefined ? { contextTokens } : {}),
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+  };
 }
 
 function supportsExplicitActiveSteering(result: Record<string, unknown>, settings: AcpSessionOptions) {
@@ -90,6 +119,7 @@ export class AcpSessionSetup {
     private readonly settings: AcpSessionOptions,
   ) {
     this.info.capabilities.permissionModes = settings.permissionModes;
+    if (settings.contextPolicy) this.info.contextPolicy = structuredClone(settings.contextPolicy);
     this.permissionModeId = settings.permissionModeId ?? "mode";
   }
 
@@ -214,14 +244,23 @@ export class AcpSessionSetup {
     return this.options.find((entry) => entry.id === id);
   }
 
+  private optionEntries(option: Record<string, unknown> | undefined) {
+    return (Array.isArray(option?.options) ? option.options : []).flatMap((item) => {
+      const entry = record(item);
+      return Array.isArray(entry.options) ? entry.options.map(record) : [entry];
+    });
+  }
+
   private choices(option: Record<string, unknown> | undefined) {
-    return (Array.isArray(option?.options) ? option.options : [])
-      .flatMap((item) => {
-        const entry = record(item);
-        return Array.isArray(entry.options) ? entry.options.map(record) : [entry];
-      })
+    return this.optionEntries(option)
       .filter((entry) => text(entry.value) && text(entry.name))
       .map((entry) => ({ id: text(entry.value), name: text(entry.name) }));
+  }
+
+  private modelChoices(option: Record<string, unknown> | undefined) {
+    return this.optionEntries(option)
+      .filter((entry) => text(entry.value) && text(entry.name))
+      .map((entry) => ({ id: text(entry.value), name: text(entry.name), ...modelLimits(entry) }));
   }
 
   private updateOptions(value: unknown) {
@@ -232,7 +271,7 @@ export class AcpSessionSetup {
     const currentModel = text(models?.currentValue) || null;
     this.defaultModel ??= currentModel;
     this.info.currentModel = currentModel;
-    const offered = this.choices(models);
+    const offered = this.modelChoices(models);
     const current = offered.find((model) => model.id === currentModel);
     if (current) {
       this.discoveredModels.set(current.id, {

@@ -37,7 +37,11 @@ const pdf = materialPdf([
   draw("0 0.52 0.64"),
 ]);
 
-const app = await createAppFixture({ startupTimeoutMs: 60000, completedTurnNotifications: true });
+const app = await createAppFixture({
+  startupTimeoutMs: 60000,
+  completedTurnNotifications: true,
+  applicationMemory: true,
+});
 let source;
 let assets;
 try {
@@ -79,13 +83,26 @@ try {
       if (!source) {
         source = await project("design-origin");
         const policies = "/api/projects/" + source.id + "/memory-policy";
-        await api(policies, { ...(await api(policies)), write: true }, "PATCH");
+        const currentPolicy = await api(policies);
+        await api(
+          policies,
+          {
+            ...currentPolicy,
+            write: true,
+            model: {
+              ...currentPolicy.model,
+              enabled: true,
+              selection: { runtimeId: "codex", model: "gpt-fixture", effort: "medium" },
+            },
+          },
+          "PATCH",
+        );
         const conversations = "/api/personal/harness/conversations";
         const created = await api(conversations, { projectId: source.id });
         const current = conversations + "/" + created.conversation.id;
         await api(current + "/runs", {
           requestId: randomUUID(),
-          text: "Project convention [studio]: accessibility = place the ramp near the entrance",
+          text: "Project convention [release]: accessibility = place the ramp near the entrance",
         });
         const path = "/api/projects/" + source.id + "/";
         await waitFor(
@@ -170,7 +187,7 @@ try {
         await row(title).getByText(title, { exact: true }).click();
         await row(title).locator("[data-citation-add]").click();
         await editor.locator("[data-citation-reference]").waitFor();
-        await editor.locator("[data-citation-reference]").selectOption(JSON.stringify(["accessibility", "studio"]));
+        await editor.locator("[data-citation-reference]").selectOption(JSON.stringify(["accessibility", "project"]));
       };
       const save = async (title) => {
         await editor.locator("[data-citation-save]").click();
@@ -256,7 +273,7 @@ try {
         const exportWith = (key, number) =>
           request(path + "memory-export", {
             publicKey: backup.publicKey,
-            materials: [{ ...select, anchors: [{ key, scope: "studio", location: { kind: "slide", number } }] }],
+            materials: [{ ...select, anchors: [{ key, scope: "project", location: { kind: "slide", number } }] }],
           });
         assert.equal((await exportWith("accessibility", 3)).status(), 400);
         assert.equal((await exportWith("withdrawn-record", 2)).status(), 409);

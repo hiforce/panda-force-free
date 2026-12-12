@@ -11,13 +11,25 @@ import type {
 import { nativeOutputReader } from "../engines/native-output-files.js";
 import { applicationMcp } from "./application-mcp.js";
 import { harnessApplicationPrompts } from "./application-prompts.js";
+import {
+  claimLegacyApplicationSession,
+  createLegacyDefaultApplicationEngine,
+  createSessionBindingTracker,
+  resolveExistingApplicationSessionRuntime,
+} from "./legacy-codex-compat.js";
 import type { HarnessAgent } from "./ports.js";
 import type { HarnessPrincipal, HarnessRegistry } from "./registry.js";
+import {
+  acknowledgeApplicationSessionDeletion,
+  forgetApplicationSession,
+  inspectApplicationSessionDeleteReceipt,
+} from "./session-cleanup.js";
 import { openHarnessApplicationWorkspace, type ApplicationWorkspaceOptions } from "./workspaces.js";
 
 export interface HarnessApplicationEngineOptions extends ApplicationWorkspaceOptions {
   registry: HarnessRegistry;
   principal(owner: string): Promise<HarnessPrincipal>;
+  now?: () => number;
   runClock?: RunBudgetClock;
   codex(
     selection: ApplicationRuntimeSelection,
@@ -173,35 +185,180 @@ export function createApplicationEngine(
 ): ApplicationRuntimePort["engine"] {
   const { registry } = options;
   return (owner, selection, directory, purpose) => {
-    const runtimeId = selection.runtimeId || "codex";
+    const legacyId = registry.legacyDefaultApplicationRuntimeId();
+    const explicitId = selection.runtimeId;
     const scopeName = applicationScope(purpose);
     const resolveSelection = () => resolve(owner, selection, scopeName);
-    if (runtimeId === "codex") {
-      const engine = options.codex(selection, directory, purpose);
-      return {
-        ...engine,
-        async run(input, callbacks) {
-          return options.codex(await resolveSelection(), directory, purpose).run(input, callbacks);
-        },
-      };
-    }
-
+    const requireAuthorizedRuntime = async (actor: string, id: string) => {
+      const runtime = await registry.require(await options.principal(actor), id, "application");
+      if (!registry.allowsApplication(runtime, scopeName)) throw new HarnessError("capabilityUnavailable", 409);
+      return runtime;
+    };
     const directEngine = (runtime: HarnessRuntime, selected: ApplicationRuntimeSelection) => {
-      if (runtime.profileId === "codex") return options.codex(selected, directory, purpose);
+      if (registry.isLegacyApplicationProfile(runtime.profileId)) return options.codex(selected, directory, purpose);
       return registry.applicationEngine(runtime.profileId)?.(selected, directory, purpose);
     };
+    const forgetSession = (
+      sessionId: string,
+      forgetOptions?: Parameters<NonNullable<ApplicationToolEngine["forget"]>>[1],
+    ) =>
+      forgetApplicationSession({
+        metadata: registry.metadata,
+        owner,
+        sessionId,
+        explicitRuntimeId: explicitId,
+        purpose,
+        scopeName,
+        options: forgetOptions,
+        now: options.now,
+        verifyPrincipal: async () => {
+          await options.principal(owner);
+        },
+        requireRuntime: (id) => requireAuthorizedRuntime(owner, id),
+        isLegacyProfile: (profileId) => registry.isLegacyApplicationProfile(profileId),
+        resolveEngine: (runtime) => directEngine(runtime, { ...selection, runtimeId: runtime.id }),
+      });
+    const inspectForgetReceipt = (sessionId: string, cleanupId: string, bindingId?: string) =>
+      inspectApplicationSessionDeleteReceipt({
+        metadata: registry.metadata,
+        owner,
+        sessionId,
+        cleanupId,
+        bindingId,
+        explicitRuntimeId: explicitId,
+        purpose,
+        now: options.now,
+        verifyPrincipal: async () => {
+          await options.principal(owner);
+        },
+      });
+    const acknowledgeForget = (sessionId: string, cleanupId: string) =>
+      acknowledgeApplicationSessionDeletion({
+        metadata: registry.metadata,
+        owner,
+        sessionId,
+        cleanupId,
+        explicitRuntimeId: explicitId,
+        purpose,
+        now: options.now,
+        verifyPrincipal: async () => {
+          await options.principal(owner);
+        },
+      });
+    if (legacyId && explicitId === legacyId) {
+      return createLegacyDefaultApplicationEngine(
+        {
+          metadata: registry.metadata,
+          scopeName,
+          requireRuntime: requireAuthorizedRuntime,
+          resolveSelection,
+          forgetSession,
+          inspectForgetReceipt,
+          acknowledgeForget,
+          createCodexEngine: options.codex,
+        },
+        owner,
+        legacyId,
+        selection,
+        directory,
+        purpose,
+      );
+    }
+
     return {
-      id: "harness-" + runtimeId,
+      id: "harness-" + (explicitId || "default"),
       persistentSession: false,
-      async forget(id) {
-        if (id.startsWith("app-")) return;
-        const runtime = await registry.require(await options.principal(owner), runtimeId, "application");
-        const engine = directEngine(runtime, selection);
-        if (!engine) throw new HarnessError("invalidInput");
-        await engine.forget?.(id);
+      async resolveTarget() {
+        const principal = await options.principal(owner);
+        const preResolved = explicitId ? undefined : await resolveSelection();
+        const targetId = explicitId || preResolved!.runtimeId;
+        const runtime = await registry.require(principal, targetId, "application");
+        if (!registry.allowsApplication(runtime, scopeName)) throw new HarnessError("capabilityUnavailable", 409);
+        const selected = preResolved ?? { ...selection, runtimeId: runtime.id };
+        const engine =
+          legacyId && runtime.id === legacyId
+            ? options.codex(selected, directory, purpose)
+            : directEngine(runtime, selected);
+        return {
+          runtimeId: runtime.id,
+          persistentSession: Boolean(engine && engine.persistentSession !== false),
+        };
       },
+      async claimLegacySession(sessionId, claimOptions) {
+        const principal = await options.principal(owner);
+        const preResolved = explicitId ? undefined : await resolveSelection();
+        const targetId = explicitId || preResolved!.runtimeId;
+        const runtime = await registry.require(principal, targetId, "application");
+        if (!registry.allowsApplication(runtime, scopeName)) throw new HarnessError("capabilityUnavailable", 409);
+        return claimLegacyApplicationSession(
+          registry.metadata,
+          owner,
+          sessionId,
+          runtime,
+          purpose,
+          scopeName,
+          registry.isLegacyApplicationProfile(runtime.profileId),
+          claimOptions,
+        );
+      },
+      forget: forgetSession,
+      inspectForgetReceipt,
+      acknowledgeForget,
       async run(input, callbacks) {
         callbacks.signal.throwIfAborted();
+        const principal = await options.principal(owner);
+        callbacks.signal.throwIfAborted();
+        let preResolved: Awaited<ReturnType<ResolveRuntime>> | undefined;
+        let targetId: string;
+        let resumed: { readonly sessionId: string; readonly bindingId: string } | undefined;
+        if (input.sessionId) {
+          const existing = await resolveExistingApplicationSessionRuntime(
+            registry.metadata,
+            owner,
+            input.sessionId,
+            explicitId,
+            purpose,
+            input.bindingId,
+          );
+          targetId = existing.runtimeId;
+          resumed = { sessionId: input.sessionId, bindingId: existing.bindingId };
+        } else if (explicitId) {
+          targetId = explicitId;
+        } else {
+          preResolved = await resolveSelection();
+          targetId = preResolved.runtimeId;
+        }
+        callbacks.signal.throwIfAborted();
+        const runtime = await registry.require(principal, targetId, "application");
+        callbacks.signal.throwIfAborted();
+        if (!registry.allowsApplication(runtime, scopeName)) throw new HarnessError("capabilityUnavailable", 409);
+        const nextSelection = preResolved
+          ? async () => preResolved
+          : () => resolve(owner, { ...selection, runtimeId: runtime.id }, scopeName);
+        const runDirectEngine = async (engine: ApplicationToolEngine) => {
+          const persistSession = Boolean((input.persistent || input.sessionId) && engine.persistentSession !== false);
+          const bindSession = persistSession
+            ? createSessionBindingTracker(registry.metadata, owner, runtime, purpose, scopeName, resumed)
+            : undefined;
+          const result = await engine.run(input, {
+            ...callbacks,
+            async session(sessionId) {
+              const bindingId = await bindSession?.(sessionId);
+              await callbacks.session?.(sessionId, bindingId);
+            },
+            async started(scope) {
+              const bindingId = await bindSession?.(scope.sessionId);
+              await callbacks.started(bindingId ? { ...scope, bindingId } : scope);
+            },
+          });
+          if (result.sessionId) await bindSession?.(result.sessionId);
+          return result;
+        };
+        if (legacyId && targetId === legacyId) {
+          const selected = await nextSelection();
+          callbacks.signal.throwIfAborted();
+          return runDirectEngine(options.codex(selected, directory, purpose));
+        }
         if (
           scopeName === "project-memory" &&
           (input.sessionId ||
@@ -209,17 +366,15 @@ export function createApplicationEngine(
             input.tools.some(({ name }) => name !== "panda_memory_context" && name !== "panda_memory_submit"))
         )
           throw new HarnessError("capabilityUnavailable", 409);
-        const runtime = await registry.require(await options.principal(owner), runtimeId, "application");
-        callbacks.signal.throwIfAborted();
-        if (!registry.allowsApplication(runtime, scopeName)) throw new HarnessError("capabilityUnavailable", 409);
-        if (runtime.profileId === "codex" || registry.applicationEngine(runtime.profileId)) {
-          const selected = await resolveSelection();
+        if (registry.isLegacyApplicationProfile(runtime.profileId) || registry.applicationEngine(runtime.profileId)) {
+          const selected = await nextSelection();
           callbacks.signal.throwIfAborted();
-          return directEngine(runtime, selected)!.run(input, callbacks);
+          return runDirectEngine(directEngine(runtime, selected)!);
         }
+        if (input.sessionId) throw new HarnessError("capabilityUnavailable", 409);
         return runNativeApplication(
           options,
-          { runtime, owner, directory, purpose, scopeName, resolve: resolveSelection },
+          { runtime, owner, directory, purpose, scopeName, resolve: nextSelection },
           input,
           callbacks,
         );

@@ -8,6 +8,7 @@
   "data": {
     "id": "openai-text",
     "provider": "openai",
+    "protocol": "openai-model-catalog",
     "version": 1,
     "name": "OpenAI",
     "kind": "text",

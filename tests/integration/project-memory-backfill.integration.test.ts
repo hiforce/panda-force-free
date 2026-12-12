@@ -13,7 +13,13 @@ import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlHarnessModule } from "../../src/server/database/modules/harness.js";
 import { ProjectMemory } from "../../src/server/project-memory/service.js";
-import { conversationKey, type MemoryConversation } from "../../src/server/project-memory/records.js";
+import {
+  conversationKey,
+  evidenceKind,
+  nativeMemoryKey,
+  nativeMemoryKind,
+  type MemoryConversation,
+} from "../../src/server/project-memory/records.js";
 import { organizationCli } from "../../src/server/project-memory/organization-tools.js";
 import { extractMemoryClaims } from "../../src/server/project-memory/rules.js";
 import { isolatedMySQLDatabase } from "../support/mysql-database.js";
@@ -256,7 +262,12 @@ for (const backend of ["SQLite", "MySQL"] as const)
         const scanning = active.organization.backfills.processNext();
         await read.promise;
         await second.transaction((tx) =>
-          reopened.writer.configureSource(tx, conversation, { revision: 0, write: null, recall: null, revoke: true }),
+          reopened.sourceChanges.configureSource(tx, conversation, {
+            revision: 0,
+            write: null,
+            recall: null,
+            revoke: true,
+          }),
         );
         expect(await names()).toEqual([]);
         resume.resolve();
@@ -332,7 +343,11 @@ for (const backend of ["SQLite", "MySQL"] as const)
         const setPaused = async (paused: boolean) => {
           const source = await reopened.sources.source(id);
           return second.transaction((tx) =>
-            reopened.writer.configureSource(tx, conversation, { revision: source.revision, paused, revoke: false }),
+            reopened.sourceChanges.configureSource(tx, conversation, {
+              revision: source.revision,
+              paused,
+              revoke: false,
+            }),
           );
         };
 
@@ -371,4 +386,87 @@ for (const backend of ["SQLite", "MySQL"] as const)
       }
     },
     75_000,
+  );
+
+for (const backend of ["SQLite", "MySQL"] as const)
+  test.skipIf(backend === "MySQL" && !process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+    backend + " withdrawal cleanup keeps evidence from the current native generation",
+    async () => {
+      const mysql = backend === "MySQL" ? await isolatedMySQLDatabase("memnative") : undefined;
+      const root = await mkdtemp(join(tmpdir(), "memory-native-cleanup-"));
+      const store = mysql
+        ? new MySQLHarnessMetadata(mysql.sql)
+        : new SQLiteHarnessMetadata(join(root, "memory.sqlite"));
+      const owner = "owner";
+      const projectId = "atlas";
+      const nativeId = "native-thread";
+      const native: MemoryConversation = {
+        id: randomUUID(),
+        nativeId,
+        owner,
+        projectId,
+        cwd: root,
+        revision: 1,
+        archivedAt: null,
+        historyBytes: 120,
+        lastSeq: 2,
+      };
+      const memory = new ProjectMemory(
+        store,
+        new JsonlHarnessHistory(root),
+        async () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (id) => (id === nativeId ? { projectId, checkpoint: null } : null),
+      );
+      const record = (generation: number, seq: number, key: string, value: string) => ({
+        job: {
+          owner,
+          projectId,
+          conversationId: native.id,
+          messageId: randomUUID(),
+          generation,
+          seq,
+          throughBytes: seq * 60,
+          policyRevision: 0,
+          createdAt: seq,
+          attempts: 0,
+        },
+        claims: [{ key, value, scope: "project", replaces: false }],
+      });
+      try {
+        if (mysql)
+          await new DatabaseRegistry().register(mysqlHarnessModule).upgrade(new MySQLSchemaConnection(mysql.sql));
+        await store.transaction(async (tx) => {
+          await save(tx, nativeMemoryKey(native.id), nativeMemoryKind, owner, native);
+          await memory.writer.recordClaims(tx, native, [record(0, 2, "old-rule", "old value")]);
+          await memory.sourceChanges.configureSource(tx, native, { revision: 0, revoke: true });
+        });
+        expect(await memory.catalog(owner, projectId)).toEqual([]);
+        expect(await store.list(evidenceKind)).toHaveLength(1);
+        await store.transaction(async (tx) => {
+          await save(tx, nativeMemoryKey(native.id), nativeMemoryKind, owner, {
+            ...native,
+            historyBytes: 240,
+            lastSeq: 4,
+          });
+          await memory.writer.recordClaims(tx, native, [record(1, 4, "current-rule", "current value")]);
+        });
+        const before = await memory.catalog(owner, projectId);
+        expect(before.map(({ key, value }) => [key, value])).toEqual([["current-rule", "current value"]]);
+        await memory.organization.processPending();
+        expect(await memory.catalog(owner, projectId)).toEqual(before);
+        expect(await store.list(evidenceKind)).toHaveLength(1);
+        expect(await store.list("project-memory-retract")).toEqual([]);
+      } finally {
+        await memory.close();
+        await store.close();
+        await mysql?.close();
+        await rm(root, { force: true, recursive: true });
+      }
+    },
   );

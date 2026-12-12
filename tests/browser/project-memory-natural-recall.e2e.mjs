@@ -7,7 +7,7 @@ import sharp from "sharp";
 
 const output = process.env.PANDA_RECALL_PROOF || ".artifacts/project-memory-natural-recall";
 await mkdir(output, { recursive: true });
-const question = "你目前对我有多少了解？";
+const question = "现在你对我了解多少？";
 const facts = [
   { key: "user-profile", value: "Lives in Sapporo.", scope: "user" },
   { key: "user-profession", value: "Builds radio telescopes.", scope: "user" },

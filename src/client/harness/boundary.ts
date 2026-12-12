@@ -3,6 +3,7 @@ import { harnessId } from "../../shared/engine/session-reference.js";
 import type { ClientRpc, RpcResults } from "../contracts/rpc.js";
 import type { SessionControlView } from "../contracts/session-workspace.js";
 import type { HarnessBrowserBoundary } from "../contracts/harness.js";
+import { LEGACY_CODEX_RUNTIME_ID } from "./legacy-codex-adapter.js";
 /** One explicit compatibility boundary preserves the legacy browser vocabulary while selecting domain-owned conversations. */
 export function createHarnessBrowserBoundary() {
   let delegate: HarnessBrowserBoundary | null = null;
@@ -42,10 +43,10 @@ export function createHarnessBrowserBoundary() {
       return delegate.applyRuntime(sessionId, runtimeId);
     },
     context() {
-      return delegate?.context() ?? "codex";
+      return delegate?.context() ?? LEGACY_CODEX_RUNTIME_ID;
     },
     sessionModelContext(threadId: string) {
-      return delegate ? delegate.sessionModelContext(threadId) : harnessId(threadId) ? null : "codex";
+      return delegate ? delegate.sessionModelContext(threadId) : harnessId(threadId) ? null : LEGACY_CODEX_RUNTIME_ID;
     },
     available() {
       return delegate?.available() ?? false;

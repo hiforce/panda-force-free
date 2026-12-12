@@ -8,10 +8,10 @@
   "data": {
     "name": "Codex",
     "protocol": "codex-app-server/model-list",
-    "sources": [
-      "host",
-      "process"
-    ],
-    "modelConnectorProtocol": "responses"
+    "sources": ["host", "process"],
+    "modelConnectorProtocol": "responses",
+    "presentation": {
+      "glyph": "terminal"
+    }
   }
 }

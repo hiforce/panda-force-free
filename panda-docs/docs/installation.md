@@ -17,7 +17,7 @@ In the default `isolated` arrangement, PandaForce runs Codex inside the same con
 
 ## Start the published container
 
-The current release is **`hiforceai/panda-force:0.2.21`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
+The current release is **`hiforceai/panda-force:0.2.22`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.21
+  hiforceai/panda-force:0.2.22
 
 docker logs panda-force-host
 ```

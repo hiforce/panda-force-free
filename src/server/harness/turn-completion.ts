@@ -1,3 +1,4 @@
+import type { ContextOccupancyObservation } from "../../shared/harness/context-budget.js";
 import type { HarnessRun } from "../../shared/harness/contracts.js";
 import type { TokenCount } from "../../shared/engine/types.js";
 import { addTokenCounts } from "../../shared/engine/usage.js";
@@ -19,7 +20,19 @@ export async function finishHarnessTurn(
   run: StoredRun,
   status: "complete" | "cancelled" | "error" | "uncertain",
   error?: HarnessRun["error"],
-  { expired = false, usage }: { expired?: boolean; usage?: TokenCount } = {},
+  {
+    expired = false,
+    usage,
+    context,
+    nativeSessionId,
+    model,
+  }: {
+    expired?: boolean;
+    usage?: TokenCount;
+    context?: ContextOccupancyObservation;
+    nativeSessionId?: string;
+    model?: string | null;
+  } = {},
 ) {
   await options.metadata.transaction(async (tx) => {
     const current = decode<StoredRun>(await tx.get(runKey(run.id))),
@@ -48,8 +61,20 @@ export async function finishHarnessTurn(
     const seq = ++conversation.lastSeq;
     if (status === "complete") {
       conversation.lastCompletedRuntime = { runtimeId: run.runtimeId, seq };
-      const binding = conversation.bindings.find((value) => value.runtimeId === run.runtimeId);
-      if (binding) binding.synchronizedSeq = seq;
+      const binding = conversation.bindings.find(
+        (value) => value.runtimeId === run.runtimeId && (!nativeSessionId || value.nativeSessionId === nativeSessionId),
+      );
+      if (binding) {
+        binding.synchronizedSeq = seq;
+        // Overwrite binding occupancy on every completed turn so stale counts never linger when a later turn reports unknown.
+        binding.contextObservation = {
+          ...(context ?? { source: "unknown" as const }),
+          runtimeId: run.runtimeId,
+          nativeSessionId: binding.nativeSessionId,
+          model: model !== undefined ? model : (run.model ?? null),
+          updatedAt: current.updatedAt,
+        };
+      }
     }
     // A rejected prepare leaves the previous native history intact.
     else if (status !== "uncertain" && nativeHistoryMayHaveChanged)

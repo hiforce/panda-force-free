@@ -2,11 +2,12 @@ import { harnessId } from "../../shared/engine/session-reference.js";
 import type { HarnessConversation, HarnessRuntimeView } from "../../shared/harness/contracts.js";
 import { harnessSummary, type harnessPresentation } from "../../shared/harness/presentation.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { MemoryPolicy, MemoryRemovalImpact } from "../../shared/project-memory/contracts.js";
+import type { MemoryRemovalImpact } from "../../shared/project-memory/contracts.js";
 import { isRecord } from "../../shared/records.js";
 import type { ComposerMemoryMode, HarnessBrowserBoundary } from "../contracts/harness.js";
 import type { runtimeRequest } from "../runtime-access/request.js";
 import { conversationsPath, createdHarnessThread, type HarnessSnapshot, type HarnessSnapshotReads } from "./api.js";
+import { shouldFallbackToLegacyStart } from "./legacy-codex-adapter.js";
 import type { HarnessPermissionPreferences } from "./permission-preferences.js";
 import type { HarnessTurnCommands } from "./turn-commands.js";
 
@@ -57,11 +58,7 @@ async function startConversation(ports: ConversationRpcPorts, params: Params, ne
   const privateStart = memoryMode.startSelection(projectId);
   const runtimeId = ports.startRuntime();
   const preference = permissions.forNewConversation();
-  if (!privateStart && runtimeId === "codex") {
-    if (typeof projectId !== "string" || !projectId || projectId === "personal") return next();
-    const memory = await api<MemoryPolicy>(`/api/projects/${encodeURIComponent(projectId)}/memory-policy`);
-    if (!memory.write && !memory.recall) return next();
-  }
+  if (await shouldFallbackToLegacyStart(api, { runtimeId, projectId, privateStart })) return next();
   const result = await api<HarnessSnapshot>(conversationsPath, "POST", {
     runtimeId,
     ...(privateStart ? { memoryPrivate: true } : {}),

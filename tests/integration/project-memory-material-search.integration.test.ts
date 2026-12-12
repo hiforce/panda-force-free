@@ -10,6 +10,7 @@ import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlHarnessModule } from "../../src/server/database/modules/harness.js";
 import { LocalIndexEngine } from "../../src/server/search/providers/local-engine.js";
+import { memoryMaterialText } from "../../src/server/project-memory/integration/material-text.js";
 import { ProjectMemoryMaterialSearch } from "../../src/server/project-memory/material-search.js";
 import {
   archiveImportKey,
@@ -88,7 +89,12 @@ for (const backend of ["SQLite", "MySQL"]) {
       };
       let reads = 0;
       const create = (metadata: HarnessMetadata) =>
-        new ProjectMemoryMaterialSearch(metadata, new LocalIndexEngine(directory), store, async () => {});
+        new ProjectMemoryMaterialSearch(
+          metadata,
+          new LocalIndexEngine(directory),
+          { store, text: memoryMaterialText() },
+          async () => {},
+        );
       let a = create(first);
       let b = create(second);
       try {
@@ -196,16 +202,19 @@ for (const backend of ["SQLite", "MySQL"]) {
         metadata,
         new LocalIndexEngine(directory),
         {
-          async read(selectedOwner, selectedProject, checksum, hash) {
-            expect({ selectedOwner, selectedProject, checksum }).toEqual({
-              selectedOwner: owner,
-              selectedProject: project,
-              checksum: receipt.materialDigest,
-            });
-            const plan = plans.find(({ file }) => file.digest === hash);
-            if (!plan) throw new Error("OCR migration must leave non-image originals alone");
-            reads++;
-            return plan.bytes;
+          text: memoryMaterialText(),
+          store: {
+            async read(selectedOwner, selectedProject, checksum, hash) {
+              expect({ selectedOwner, selectedProject, checksum }).toEqual({
+                selectedOwner: owner,
+                selectedProject: project,
+                checksum: receipt.materialDigest,
+              });
+              const plan = plans.find(({ file }) => file.digest === hash);
+              if (!plan) throw new Error("OCR migration must leave non-image originals alone");
+              reads++;
+              return plan.bytes;
+            },
           },
         },
         async () => {},

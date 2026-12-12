@@ -194,7 +194,7 @@ for (const storage of ["SQLite", "MySQL"] as const)
         expect(fallback?.hits.size).toBe(1);
         expect(es.indexes.size).toBe(3);
         await sql.transaction((tx) =>
-          memory.writer.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
+          memory.sourceChanges.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
         );
         expect(await sql.transaction((tx) => memory.retrieval.recall(tx, target, query, [], prepared))).toEqual([]);
         expect(await memory.find(owner, project, "cache ttl")).toEqual([]);
@@ -349,7 +349,7 @@ test.skipIf(!realEndpoint)(
       // Stop the projection workers so the remote candidate is provably unchanged when the source is withdrawn.
       await memory.close();
       await sql.transaction((tx) =>
-        memory.writer.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
+        memory.sourceChanges.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
       );
       expect(
         await remote.query(resource, "发布缓存", memorySearchAnalyzer, 10, AbortSignal.timeout(5000)),

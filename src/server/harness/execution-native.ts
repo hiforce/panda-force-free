@@ -1,6 +1,7 @@
 import { HarnessError, HarnessPromptError } from "../../shared/harness/contracts.js";
 import type { Execution, HarnessConversationOptions, StoredConversation } from "./conversation-state.js";
 import type { HarnessConversationStore } from "./conversation-store.js";
+import { isLegacyCodexRuntimeId } from "./legacy-codex-compat.js";
 import type { HarnessPrompt } from "./ports.js";
 import type { HarnessPrincipal } from "./registry.js";
 
@@ -13,7 +14,7 @@ export async function usesSharedCodex(
   if (
     !options.sharedCodex ||
     !memory ||
-    runtimeId !== "codex" ||
+    !isLegacyCodexRuntimeId(runtimeId) ||
     !conversation.projectId ||
     conversation.memoryPrivate ||
     conversation.memorySafeThroughSeq !== undefined ||

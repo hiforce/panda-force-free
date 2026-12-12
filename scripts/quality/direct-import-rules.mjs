@@ -1,3 +1,28 @@
+/**
+ * @typedef {string | RegExp | ((path: string) => boolean)} PathMatcher
+ * @typedef {PathMatcher | readonly PathMatcher[]} PathSelector
+ * @typedef {{
+ *   from: string;
+ *   to: string;
+ *   kind: string;
+ *   features: ReadonlySet<string>;
+ * }} ImportRuleMatchContext
+ * @typedef {{
+ *   from?: PathSelector;
+ *   to?: PathSelector;
+ *   pathTo?: PathSelector;
+ *   kinds?: readonly string[];
+ *   when?: (context: ImportRuleMatchContext) => boolean;
+ *   exemptions?: readonly ArchitectureRule[];
+ *   stop?: boolean;
+ *   effect?: "allow";
+ *   baselineFamily?: string;
+ *   pathGroup?: string;
+ *   reportDirect?: boolean;
+ * }} ArchitectureRuleScope
+ * @typedef {ArchitectureRuleScope & { id: string; reason: string }} ArchitectureRule
+ */
+
 const clientCompositionEntry = "client/composition/application.ts";
 const clientAppEntry = "client/composition/app.js";
 const clientAuthEntry = "client/auth/auth-bootstrap.ts";
@@ -39,15 +64,29 @@ const browserInterfaceDependencies = {
   "template-previews": [],
   sidebar: ["ui"],
 };
+/** @param {string} from */
 const nativePersistence = (from) =>
   from.startsWith("server/") && (from.includes("/storage/") || /\/(?:mysql(?:[-./])|migrate\.ts$)/.test(from));
+/**
+ * @param {string} id
+ * @param {string} reason
+ * @param {ArchitectureRuleScope} scope
+ * @returns {ArchitectureRule}
+ */
 function edgeRule(id, reason, scope) {
   return { id, reason, ...scope };
 }
+/**
+ * @param {string} id
+ * @param {string} reason
+ * @param {ArchitectureRuleScope} scope
+ * @returns {ArchitectureRule}
+ */
 function allowRule(id, reason, scope) {
   return { id, reason, ...scope, effect: "allow" };
 }
 
+/** @param {string} owner */
 function browserDirectory(owner) {
   const literal = owner.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("^client/" + literal + "/");
@@ -81,7 +120,11 @@ const browserInterfaceRules = Object.entries(browserInterfaceDependencies).map((
   );
 });
 
-// Internal rules are ordered. A terminal allowance preserves the established precedence of trusted adapters.
+/**
+ * Internal rules are ordered. A terminal allowance preserves the established precedence of trusted adapters.
+ * @param {readonly ArchitectureRule[]} sharedRules
+ * @returns {ArchitectureRule[]}
+ */
 export function localImportRules(sharedRules) {
   return [
     ...browserInterfaceRules,

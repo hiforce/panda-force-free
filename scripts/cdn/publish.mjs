@@ -4,8 +4,34 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { dirname, extname, join, posix, relative } from "node:path";
 import { parse, parseExpressionAt } from "acorn";
 
+/** @type {Record<string, string>} */
+const assetTypes = types;
+
+/**
+ * @typedef {{ url: string; key: string; sha256: string; bytes: number; type: string }} PublishedAssetRecord
+ * @typedef {{ schema: 1; assets: Record<string, PublishedAssetRecord>; uploaded: number; reused: number }} PublishedAssetManifest
+ * @typedef {{
+ *   get(key: string): Promise<Buffer | null>;
+ *   put(key: string, body: Buffer, type: string, immutable?: boolean): Promise<Buffer | null | void>;
+ * }} CdnStorage
+ * @typedef {{
+ *   start: number;
+ *   end: number;
+ *   target: string;
+ *   encode: (url: string) => string;
+ *   suffix: string;
+ *   url?: string;
+ * }} AssetReference
+ */
+
+/** @param {import("node:crypto").BinaryLike} bytes */
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+/**
+ * @param {string} directory
+ * @param {string} [prefix]
+ * @returns {[string, Buffer][]}
+ */
 export function collectAssets(directory, prefix = "") {
   return readdirSync(join(directory, prefix), { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -15,16 +41,29 @@ export function collectAssets(directory, prefix = "") {
       if (entry.name.startsWith(".") || path.endsWith(".map") || path.endsWith(".md")) return [];
       if (entry.isDirectory()) return collectAssets(directory, path);
       if (["index.html", "manifest.webmanifest"].includes(path)) return [];
-      if (!types[extname(path)]) throw new Error("Unsupported static output type: " + path);
-      return [["/" + path, readFileSync(join(directory, path))]];
+      if (!assetTypes[extname(path)]) throw new Error("Unsupported static output type: " + path);
+      return /** @type {[string, Buffer][]} */ ([["/" + path, readFileSync(join(directory, path))]]);
     });
 }
 
+/**
+ * @param {string} path
+ * @param {string} text
+ * @param {Map<string, Buffer>} assets
+ * @returns {AssetReference[]}
+ */
 function references(path, text, assets) {
+  /** @type {AssetReference[]} */
   const result = [];
+  /**
+   * @param {number} start
+   * @param {number} end
+   * @param {string} value
+   * @param {(url: string) => string} encode
+   */
   const add = (start, end, value, encode) => {
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)) return;
-    const clean = value.split(/[?#]/)[0];
+    const clean = value.split(/[?#]/)[0] ?? "";
     const target = clean.startsWith("/") ? clean : posix.resolve(posix.dirname(path), clean);
     if (assets.has(target))
       result.push({
@@ -47,17 +86,29 @@ function references(path, text, assets) {
     const tree = path.endsWith(".json")
       ? parseExpressionAt(text, 0, { ecmaVersion: "latest" })
       : parse(text, { ecmaVersion: "latest", sourceType: "module" });
+    /** @param {unknown} node */
     const walk = (node) => {
       if (!node || typeof node !== "object") return;
-      if (node.type === "Literal" && typeof node.value === "string")
-        add(node.start, node.end, node.value, JSON.stringify);
+      const item = /** @type {Record<string, unknown>} */ (node);
       if (
-        node.type === "TemplateLiteral" &&
-        node.expressions.length === 0 &&
-        typeof node.quasis[0].value.cooked === "string"
+        item.type === "Literal" &&
+        typeof item.value === "string" &&
+        typeof item.start === "number" &&
+        typeof item.end === "number"
       )
-        add(node.start, node.end, node.quasis[0].value.cooked, JSON.stringify);
-      for (const value of Object.values(node)) {
+        add(item.start, item.end, item.value, JSON.stringify);
+      if (
+        item.type === "TemplateLiteral" &&
+        Array.isArray(item.expressions) &&
+        item.expressions.length === 0 &&
+        Array.isArray(item.quasis) &&
+        typeof item.start === "number" &&
+        typeof item.end === "number"
+      ) {
+        const cooked = /** @type {{ value?: { cooked?: unknown } } | undefined} */ (item.quasis[0])?.value?.cooked;
+        if (typeof cooked === "string") add(item.start, item.end, cooked, JSON.stringify);
+      }
+      for (const value of Object.values(item)) {
         if (Array.isArray(value)) value.forEach(walk);
         else if (value && typeof value === "object") walk(value);
       }
@@ -66,19 +117,34 @@ function references(path, text, assets) {
   } else if (/\.css$/.test(path)) {
     for (const match of text.matchAll(/url\(\s*(["']?)([^\s"')]+)\1\s*\)|@import\s+(["'])([^"']+)\3/g)) {
       const value = match[2] || match[4];
+      if (!value || match.index === undefined) continue;
       const start = match.index + match[0].indexOf(value);
-      add(start, start + value.length, value, (url) => url);
+      add(start, start + value.length, value, (/** @type {string} */ url) => url);
     }
   } else if (/\.svg$/.test(path)) {
     for (const match of text.matchAll(/(?:href|src)=["']([^"']+)["']/g)) {
-      const start = match.index + match[0].indexOf(match[1]);
-      add(start, start + match[1].length, match[1], (url) => url);
+      const value = match[1];
+      if (!value || match.index === undefined) continue;
+      const start = match.index + match[0].indexOf(value);
+      add(start, start + value.length, value, (/** @type {string} */ url) => url);
     }
   }
   return result;
 }
 
-/** Dependencies are finalized first, so hashes always describe the delivered bytes. */
+/**
+ * Dependencies are finalized first, so hashes always describe the delivered bytes.
+ * @param {{
+ *   assets: Map<string, Buffer>;
+ *   storage: CdnStorage;
+ *   baseUrl: string;
+ *   prefix: string;
+ *   now?: Date;
+ *   verify?: (url: string, expected: Buffer, type: string) => Promise<void>;
+ *   onAsset?: (path: string, body: Buffer) => void | Promise<void>;
+ * }} options
+ * @returns {Promise<PublishedAssetManifest>}
+ */
 export async function publishAssets({
   assets,
   storage,
@@ -88,19 +154,26 @@ export async function publishAssets({
   verify = verifyCdn,
   onAsset = () => {},
 }) {
-  const records = {},
-    pending = new Map(),
-    content = new Map(),
-    graph = new Map();
+  /** @type {Record<string, PublishedAssetRecord>} */
+  const records = {};
+  /** @type {Map<string, Promise<PublishedAssetRecord>>} */
+  const pending = new Map();
+  /** @type {Map<string, Promise<PublishedAssetRecord>>} */
+  const content = new Map();
+  /** @type {Map<string, AssetReference[]>} */
+  const graph = new Map();
   for (const [path, bytes] of assets)
     graph.set(path, /\.(?:m?js|css|svg|json)$/.test(path) ? references(path, bytes.toString("utf8"), assets) : []);
-  const visited = new Set(),
-    active = new Set();
+  /** @type {Set<string>} */
+  const visited = new Set();
+  /** @type {Set<string>} */
+  const active = new Set();
+  /** @param {string} path */
   const visit = (path) => {
     if (active.has(path)) throw new Error("Cyclic static imports require bundling into one module: " + path);
     if (visited.has(path)) return;
     active.add(path);
-    for (const edit of graph.get(path)) visit(edit.target);
+    for (const edit of graph.get(path) ?? []) visit(edit.target);
     active.delete(path);
     visited.add(path);
   };
@@ -108,26 +181,38 @@ export async function publishAssets({
   let uploaded = 0,
     reused = 0;
   const month = now.toISOString().slice(0, 7).replace("-", "/");
+  /** @param {string} path */
   const finalize = (path) => {
-    if (!pending.has(path)) pending.set(path, build(path));
-    return pending.get(path);
+    let task = pending.get(path);
+    if (!task) {
+      task = build(path);
+      pending.set(path, task);
+    }
+    return task;
   };
+  /**
+   * @param {string} path
+   * @returns {Promise<PublishedAssetRecord>}
+   */
   const build = async (path) => {
     const original = assets.get(path);
+    if (!original) throw new Error("Missing static asset: " + path);
     let body = original;
     if (/\.(?:m?js|css|svg|json)$/.test(path)) {
       let text = original.toString("utf8");
-      const edits = graph.get(path).map((edit) => ({ ...edit }));
+      const edits = (graph.get(path) ?? []).map((edit) => ({ ...edit }));
       for (const edit of edits) edit.url = (await finalize(edit.target)).url + edit.suffix;
       for (const edit of edits.sort((a, b) => b.start - a.start))
-        text = text.slice(0, edit.start) + edit.encode(edit.url) + text.slice(edit.end);
+        text = text.slice(0, edit.start) + edit.encode(edit.url ?? "") + text.slice(edit.end);
       body = Buffer.from(text);
     }
     const digest = sha256(body),
-      type = types[extname(path)];
+      type = assetTypes[extname(path)];
+    if (!type) throw new Error("Unsupported static output type: " + path);
     const contentKey = digest + extname(path);
-    if (content.has(contentKey)) {
-      records[path] = await content.get(contentKey);
+    const existingUpload = content.get(contentKey);
+    if (existingUpload) {
+      records[path] = await existingUpload;
       await onAsset(path, body);
       return records[path];
     }
@@ -164,8 +249,9 @@ export async function publishAssets({
       }
       return { url, key, sha256: digest, bytes: body.length, type };
     };
-    content.set(contentKey, upload());
-    records[path] = await content.get(contentKey);
+    const task = upload();
+    content.set(contentKey, task);
+    records[path] = await task;
     await onAsset(path, body);
     return records[path];
   };
@@ -180,6 +266,11 @@ export async function publishAssets({
   };
 }
 
+/**
+ * @param {string} url
+ * @param {Buffer} expected
+ * @param {string} type
+ */
 export async function verifyCdn(url, expected, type) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -200,6 +291,14 @@ export async function verifyCdn(url, expected, type) {
   }
 }
 
+/**
+ * @param {{
+ *   source: string;
+ *   output: string;
+ *   manifest: PublishedAssetManifest;
+ *   bodies?: Map<string, Buffer>;
+ * }} options
+ */
 export function writeCdnOutput({ source, output, manifest, bodies = new Map() }) {
   if (![relative(source, output), relative(output, source)].every((path) => path.startsWith("..")))
     throw new Error("CDN output must not overlap source assets");

@@ -105,7 +105,11 @@ export function createApplicationApiDispatch(options: RoutesOptions) {
     ...applicationRuntimeRoutes(
       engines.runtime,
       engines.runtimeOwner,
-      creationFeature.creationCapabilities ?? ((_owner, runtime) => harnessCreationCapabilities(runtime)),
+      creationFeature.creationCapabilities ??
+        ((_owner, runtime) =>
+          engines.runtime.creationCapabilities
+            ? engines.runtime.creationCapabilities(runtime)
+            : harnessCreationCapabilities(runtime)),
     ),
     ...creationMediaExecutorRoutes(engines.media, owner),
     ...(management.accounts?.routes ?? []),

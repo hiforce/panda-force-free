@@ -1,3 +1,4 @@
+import { evaluatePromptBudget } from "../../shared/harness/context-budget.js";
 import { HarnessPromptError } from "../../shared/harness/contracts.js";
 import type { MemoryRecall } from "../conversation-history/memory.js";
 import type { HarnessConversationOptions, StoredRun } from "./conversation-state.js";
@@ -21,7 +22,7 @@ export async function stageHarnessDispatch(
   prompt: PreparedHarnessPrompt,
 ) {
   const memory = options.memory;
-  const { user, memoryCandidates, previousReferences, maxPromptBytes } = prompt;
+  const { user, memoryCandidates, previousReferences, budget, userImages } = prompt;
   let promptText = prompt.promptText;
   let visualEvidence: HarnessVisualEvidence[] = [];
   let dispatchReferences = previousReferences;
@@ -84,7 +85,7 @@ export async function stageHarnessDispatch(
         "For a question about the user's earlier experiences or preferences, avoid guessing a personal fact from public results. " +
         "If the relevant detail is missing, say so or ask for a clue. Use the web when asked or when useful for public details, " +
         "and distinguish those findings from what the user previously shared. Keep private details out of web queries.\n\n";
-      if (Buffer.byteLength(memoryGuidance + promptText) <= maxPromptBytes) {
+      if (evaluatePromptBudget(budget, memoryGuidance + promptText, [...userImages, ...visualEvidence]).ok) {
         promptText = memoryGuidance + promptText;
       }
     }

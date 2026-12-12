@@ -12,7 +12,7 @@ PandaForce separates its reusable runtime toolchain from application code. Base 
 | --- | --- | --- |
 | **Rocky creative build base** | Rocky Linux 9, five Harness CLIs, Conda, native compilers, locked dev dependencies and the creative toolchain | `hiforceai/panda-force-build-base:rocky9-20261210` (pinned by immutable digest in Dockerfiles and Compose). |
 | **Rocky creative runtime base** | Rocky Linux 9, five Harness CLIs, Conda, production dependencies and the same creative toolchain | `hiforceai/panda-force-runtime-base:rocky9-20261210` (paired by immutable digest). |
-| **Application image** | Runtime base, application code, compiled browser bundles, CLI and startup entrypoint | `hiforceai/panda-force:0.2.21` — **ordinary Docker installations pull only this image.** |
+| **Application image** | Runtime base, application code, compiled browser bundles, CLI and startup entrypoint | `hiforceai/panda-force:0.2.22` — **ordinary Docker installations pull only this image.** |
 | **Legacy Debian bases** | Earlier locked dependencies, Codex/Grok seed, FFmpeg and Noto CJK fonts | `engines-20261120-b3302dd60ade` — kept only for legacy builds and as the Debian seed. |
 
 </div>
@@ -21,7 +21,7 @@ Both default Rocky bases and the `0.2.21` application image are published for **
 
 ## Use the published base pair in your own CI
 
-Ordinary installations only need `hiforceai/panda-force:0.2.21`. Base images are reusable dependency layers for source builds and self-hosted CI—not standalone web services.
+Ordinary installations only need `hiforceai/panda-force:0.2.22`. Base images are reusable dependency layers for source builds and self-hosted CI—not standalone web services.
 
 ### 1. Select the matched base images
 

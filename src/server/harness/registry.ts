@@ -2,7 +2,18 @@ import { randomUUID } from "node:crypto";
 import type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
 import type { ApplicationRuntimeScope } from "../engines/application-tools/runtime-port.js";
 import type { RuntimeCreationResult } from "../../shared/harness/runtime-creation.js";
-import { HarnessError, type HarnessPermissionMode, type HarnessRuntime } from "../../shared/harness/contracts.js";
+import {
+  HarnessError,
+  type HarnessPermissionMode,
+  type HarnessRuntime,
+  type HarnessRuntimeView,
+} from "../../shared/harness/contracts.js";
+import { harnessCreationCapabilities } from "./creation-capabilities.js";
+import {
+  isLegacyApplicationProfile,
+  resolveDefaultApplicationRuntimeId,
+  resolveLegacyDefaultApplicationRuntimeId,
+} from "./legacy-codex-compat.js";
 import type { HarnessModelConnections } from "./model-connections.js";
 import type { HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
 import { decode, save } from "./records.js";
@@ -16,16 +27,29 @@ import {
 } from "./registry-catalog.js";
 export type { HarnessProfile, HarnessPrincipal } from "./registry-catalog.js";
 
+export interface HarnessRegistryOptions {
+  now?: () => number;
+  staleAfterMs?: number;
+  probeCooldownMs?: number;
+}
+
 /** Profiles are operator-owned execution capabilities. Browser configuration can only select an installed profile. */
 export class HarnessRegistry {
   private readonly profiles = new Map<string, HarnessProfile>();
-  private readonly observations = new RuntimeObservations();
+  private readonly observations: RuntimeObservations;
   private readonly runtimeCatalog: HarnessRuntimeCatalog;
+  private readonly now: () => number;
+  private readonly probeCooldownMs: number;
+  private readonly probing = new Map<string, Promise<void>>();
   constructor(
     readonly metadata: HarnessMetadata,
     profiles: readonly HarnessProfile[],
     private readonly modelConnections?: HarnessModelConnections,
+    options: HarnessRegistryOptions = {},
   ) {
+    this.now = options.now ?? Date.now;
+    this.probeCooldownMs = options.probeCooldownMs ?? 5000;
+    this.observations = new RuntimeObservations(this.now, options.staleAfterMs);
     this.runtimeCatalog = new HarnessRuntimeCatalog(metadata, this.profiles, this.observations, modelConnections);
     for (const profile of profiles) {
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(profile.id) || this.profiles.has(profile.id))
@@ -59,7 +83,12 @@ export class HarnessRegistry {
   }
   async require(principal: HarnessPrincipal, id: string, audience: RuntimeAudience = "conversation") {
     const runtime = decode<HarnessRuntime>(await this.metadata.read(runtimeKey(id)));
-    if (!runtime || runtime.archivedAt || !runtime.enabled || !runtimeAvailableTo(runtime, principal, audience))
+    if (
+      !runtime ||
+      runtime.archivedAt ||
+      !runtime.enabled ||
+      !runtimeAvailableTo(runtime, principal, audience, this.profiles.get(runtime.profileId))
+    )
       throw new HarnessError("notFound", 404);
     if (!this.profiles.has(runtime.profileId)) throw new HarnessError("unavailable", 503);
     return runtime;
@@ -79,8 +108,20 @@ export class HarnessRegistry {
   creationImage(profileId: string) {
     return this.profiles.get(profileId)?.creationImage;
   }
+  creationCapabilities(runtime: HarnessRuntimeView, probe?: () => Promise<boolean | string>, model?: string) {
+    return harnessCreationCapabilities(runtime, probe, model, this.profiles.get(runtime.profileId)?.descriptor);
+  }
   applicationEngine(profileId: string) {
     return this.profiles.get(profileId)?.applicationEngine;
+  }
+  defaultApplicationRuntimeId(runtimes: readonly Pick<HarnessRuntime, "id" | "profileId">[]) {
+    return resolveDefaultApplicationRuntimeId(this.profiles, runtimes);
+  }
+  legacyDefaultApplicationRuntimeId() {
+    return resolveLegacyDefaultApplicationRuntimeId(this.profiles);
+  }
+  isLegacyApplicationProfile(profileId: string) {
+    return isLegacyApplicationProfile(profileId, this.profiles.get(profileId));
   }
   isolatesApplicationWorkspace(profileId: string) {
     return this.profiles.get(profileId)?.isolatedApplicationWorkspace === true;
@@ -106,6 +147,8 @@ export class HarnessRegistry {
   }
   private async configureRuntime(principal: HarnessPrincipal, input: RuntimeSettings, operationId?: string) {
     if (!principal.administrator) throw new HarnessError("forbidden", 403);
+    const previousObservation =
+      input.id && input.revision !== undefined ? this.observations.read(input.id, input.revision) : undefined;
     const committed = await writeRuntimeSettings(
       {
         metadata: this.metadata,
@@ -119,14 +162,19 @@ export class HarnessRegistry {
       input,
       operationId === undefined ? undefined : { owner: principal.owner, operationId },
     );
-    if (committed.kind === "written")
-      this.observations.configured(committed.id, committed.revision, committed.observation);
+    if (committed.kind === "written") {
+      const carried =
+        previousObservation && previousObservation.info === committed.observation
+          ? previousObservation
+          : committed.observation;
+      this.observations.configured(committed.id, committed.revision, carried);
+    }
     return committed.receipt;
   }
   async setEnabled(principal: HarnessPrincipal, id: string, revision: number, enabled: boolean) {
     if (!principal.administrator) throw new HarnessError("forbidden", 403);
     if (!/^[a-zA-Z0-9-]{1,64}$/.test(id) || !Number.isSafeInteger(revision)) throw new HarnessError("invalidInput");
-    const observed = this.observations.read(id, revision)?.info;
+    const observed = this.observations.read(id, revision);
     const changed = await this.metadata.transaction(async (tx) => {
       const previous = decode<HarnessRuntime>(await tx.get(runtimeKey(id))),
         defaults = decode<Defaults>(await tx.get("defaults"))!;
@@ -201,14 +249,38 @@ export class HarnessRegistry {
     });
     return { runtime, agent };
   }
-  async probe(principal: HarnessPrincipal, id: string, cwd: string) {
+  invalidateObservation(id: string, revision: number) {
+    this.observations.invalidate(id, revision);
+  }
+  async probe(principal: HarnessPrincipal, id: string, cwd: string, options: { allowCached?: boolean } = {}) {
     if (!principal.administrator) throw new HarnessError("forbidden", 403);
-    const { agent } = await this.agent(principal, id, `probe-${randomUUID()}`, cwd);
-    try {
-      await agent.create(cwd, { discoverModels: true });
-      return await this.catalog(principal);
-    } finally {
-      await agent.close();
+    const runtime = await this.require(principal, id);
+    const current = this.observations.read(runtime.id, runtime.revision);
+    if (
+      options.allowCached &&
+      current?.info &&
+      !current.error &&
+      current.lastVerifiedAt !== undefined &&
+      this.now() - current.lastVerifiedAt < this.probeCooldownMs
+    ) {
+      return this.catalog(principal);
     }
+    const key = `${runtime.id}@${runtime.revision}`;
+    let pending = this.probing.get(key);
+    if (!pending) {
+      pending = (async () => {
+        const { agent } = await this.agent(principal, id, `probe-${randomUUID()}`, cwd);
+        try {
+          await agent.create(cwd, { discoverModels: true });
+        } finally {
+          await agent.close();
+        }
+      })().finally(() => {
+        if (this.probing.get(key) === pending) this.probing.delete(key);
+      });
+      this.probing.set(key, pending);
+    }
+    await pending;
+    return this.catalog(principal);
   }
 }

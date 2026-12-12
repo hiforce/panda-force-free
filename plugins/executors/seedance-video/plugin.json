@@ -8,6 +8,7 @@
   "data": {
     "id": "seedance-video",
     "provider": "volcengine",
+    "protocol": "volcengine-seedance-video",
     "version": 1,
     "name": "Seedance",
     "kind": "video",

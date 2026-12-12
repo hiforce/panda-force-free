@@ -621,6 +621,11 @@ test("Antigravity profiles isolate account homes and resume approved ACP turns w
       cacheWriteInputTokens: 0,
       totalTokens: 25,
     },
+    context: {
+      source: "provider",
+      occupiedTokens: 8000,
+      contextWindow: 1048576,
+    },
   });
   await first.agent.close();
 

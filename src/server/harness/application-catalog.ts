@@ -14,7 +14,7 @@ export interface HarnessApplicationCatalogOptions extends ApplicationWorkspaceOp
   now?: () => number;
 }
 
-type RuntimeCatalog = Pick<ApplicationRuntimePort, "catalog" | "discover" | "resolve">;
+type RuntimeCatalog = Pick<ApplicationRuntimePort, "catalog" | "discover" | "resolve" | "creationCapabilities">;
 
 function scopeName(scope: ApplicationCatalogScope) {
   return typeof scope === "string" ? scope : undefined;
@@ -33,15 +33,16 @@ async function listApplicationCatalog(
   const runtimes = catalog.runtimes.filter(
     (runtime) => registry.allowsApplication(runtime, purpose) && (!purpose || runtime.enabled),
   );
+  const enabledRuntimes = runtimes.filter((runtime) => runtime.enabled);
   return {
     ...catalog,
     profiles: principal.administrator
       ? catalog.profiles.filter((entry) => registry.supportsApplication(entry.id, purpose))
       : [],
     runtimes,
-    defaultRuntimeId: runtimes.some((runtime) => runtime.id === catalog.defaultRuntimeId)
+    defaultRuntimeId: enabledRuntimes.some((runtime) => runtime.id === catalog.defaultRuntimeId)
       ? catalog.defaultRuntimeId
-      : (runtimes.find((runtime) => runtime.id === "codex")?.id ?? runtimes[0]?.id ?? ""),
+      : registry.defaultApplicationRuntimeId(enabledRuntimes),
   };
 }
 
@@ -194,13 +195,28 @@ export function createApplicationCatalog(options: HarnessApplicationCatalogOptio
   return {
     catalog,
     discover,
+    creationCapabilities: (runtime, probe, model) => registry.creationCapabilities(runtime, probe, model),
     async resolve(owner, selection, scope) {
-      const id = selection.runtimeId || "codex";
+      let listed: Awaited<ReturnType<typeof catalog>> | undefined;
+      let id = selection.runtimeId;
+      if (!id) {
+        listed = await catalog(owner, scope);
+        const enabled = listed.runtimes.filter((runtime) => runtime.enabled);
+        const legacyId = registry.legacyDefaultApplicationRuntimeId();
+        const catalogDefaultId = listed.defaultRuntimeId;
+        id =
+          legacyId && enabled.some((runtime) => runtime.id === legacyId)
+            ? legacyId
+            : catalogDefaultId && enabled.some((runtime) => runtime.id === catalogDefaultId)
+              ? catalogDefaultId
+              : registry.defaultApplicationRuntimeId(enabled);
+        if (!id) throw new HarnessError("notFound", 404);
+      }
       const configured = await registry.require(await options.principal(owner), id, "application");
       assertDiscoveryAllowed(registry, configured, scope ?? false);
-      const cached = (await catalog(owner, scope)).runtimes.find((runtime) => runtime.id === id);
+      const cached = (listed ?? (await catalog(owner, scope))).runtimes.find((runtime) => runtime.id === id);
       let runtime: HarnessRuntimeView;
-      if (cached?.revision === configured.revision && cached.models.length && !cached.error) {
+      if (cached?.revision === configured.revision && cached.models.length && cached.status === "ready") {
         await requireDiscoveryRevision(registry, await options.principal(owner), configured, scope ?? false);
         runtime = cached;
       } else runtime = await discover(owner, id, scope);

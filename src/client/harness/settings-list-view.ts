@@ -47,7 +47,7 @@ function runtimeRow(t: Translate, runtime: HarnessRuntimeView, { testing, recove
   const model = runtimeModels(runtime).find(({ id }) => id === runtime.defaultModel)?.label ?? runtime.defaultModel;
   return `<article class="harness-runtime-row" data-runtime-state="${runtime.enabled ? "enabled" : "disabled"}">
     <button type="button" class="harness-runtime-identity" data-runtime-id="${id}" aria-label="${named("harness.edit")}">
-      ${runtimeMark(runtime.kind)}
+      ${runtimeMark(runtime)}
       <span class="harness-runtime-copy"><span class="harness-runtime-name"><strong>${e(runtime.name)}</strong>${runtimeDefault(t, runtime)}</span>
       <span class="harness-runtime-meta">${e(t(sourceLabel(connectionSource(runtime))))}${model && !runtime.name.includes(model) ? `<span class="harness-runtime-model">${e(model)}</span>` : ""}${runtime.creationSupported ? `<span class="harness-runtime-creation" data-enabled="${runtime.creationEnabled === true}">· ${e(t(runtime.creationEnabled ? "harness.creationOn" : "harness.creationOff"))}</span>` : ""}</span></span>
     </button>

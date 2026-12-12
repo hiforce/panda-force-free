@@ -1,13 +1,17 @@
 import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
+import type { ContextOccupancyObservation } from "../../../shared/harness/context-budget.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
 import { bridgeErrorCode, NO_ACTIVE_TURN, THREAD_NOT_FOUND } from "../../../shared/bridge-errors.js";
 import { isRecord } from "../../../shared/records.js";
 import type { EngineDriver, EngineEvent } from "../../../shared/engine/contracts.js";
+import type { TokenUsage } from "../../../shared/engine/types.js";
+import { tokenUsage } from "../../../shared/engine/usage.js";
 import type {
   HarnessAgent,
   HarnessAgentEvent,
   HarnessNativeSession,
   HarnessPrompt,
+  HarnessPromptResult,
   HarnessSteering,
 } from "../ports.js";
 import { CodexProgress } from "./codex-progress.js";
@@ -24,12 +28,65 @@ function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments">) {
     ),
   ];
 }
+interface CodexTurnContext {
+  usage: TokenUsage | null;
+  compacted: boolean;
+}
+
+function observeCodexContextEvent(
+  method: string | undefined,
+  params: Record<string, unknown>,
+  context: CodexTurnContext,
+): boolean {
+  if (method === "thread/tokenUsage/updated") {
+    const parsed = tokenUsage(params.tokenUsage);
+    if (parsed) context.usage = parsed;
+    return true;
+  }
+  if (
+    method === "thread/compacted" ||
+    (method === "item/completed" && record(params.item).type === "contextCompaction")
+  ) {
+    context.compacted = true;
+    // Compaction invalidates any earlier pre-compaction last-call snapshot until a post-compaction update arrives.
+    if (context.usage) context.usage = { ...context.usage, last: undefined };
+    return true;
+  }
+  return false;
+}
+
+function codexPromptResult(stopReason: "complete" | "cancelled", turn: CodexTurnContext): HarnessPromptResult {
+  const last = turn.usage?.last;
+  const occupiedTokens =
+    last?.totalTokens ??
+    (last?.inputTokens !== undefined || last?.outputTokens !== undefined
+      ? (last.inputTokens ?? 0) + (last.outputTokens ?? 0)
+      : undefined);
+  const contextWindow = turn.usage?.modelContextWindow;
+  const context: ContextOccupancyObservation | undefined =
+    occupiedTokens !== undefined
+      ? {
+          source: "provider",
+          occupiedTokens,
+          ...(contextWindow !== undefined ? { contextWindow } : {}),
+          ...(turn.compacted ? { compacted: true } : {}),
+        }
+      : contextWindow !== undefined || turn.compacted
+        ? {
+            source: "unknown",
+            ...(contextWindow !== undefined ? { contextWindow } : {}),
+            ...(turn.compacted ? { compacted: true } : {}),
+          }
+        : undefined;
+  return { stopReason, ...(context ? { context } : {}) };
+}
+
 /** Adapts the existing Codex driver without creating or stopping the application's shared daemon. */
 export class CodexHarnessAgent implements HarnessAgent {
   private unsubscribe: (() => void) | null = null;
   private emitter: ((event: HarnessAgentEvent) => Promise<void>) | null = null;
   private completion: {
-    resolve(value: { stopReason: "complete" | "cancelled" }): void;
+    resolve(value: HarnessPromptResult): void;
     reject(error: unknown): void;
   } | null = null;
   private notifications: Promise<void> = Promise.resolve();
@@ -39,6 +96,7 @@ export class CodexHarnessAgent implements HarnessAgent {
   private turnEnded = false;
   private progress = new CodexProgress();
   private terminal: "complete" | "cancelled" | null = null;
+  private turnContext: CodexTurnContext = { usage: null, compacted: false };
   private readonly permissions = new Set<string>();
   constructor(
     private readonly setup: CodexSessionSetup,
@@ -89,6 +147,8 @@ export class CodexHarnessAgent implements HarnessAgent {
             })),
         }),
       );
+    } else if (observeCodexContextEvent(envelope.method, params, this.turnContext)) {
+      return;
     } else if (envelope.method === "turn/started") {
       this.turnId = text(record(params.turn).id);
       if (this.cancelled) void this.cancel(this.setup.session).catch(() => {});
@@ -101,10 +161,10 @@ export class CodexHarnessAgent implements HarnessAgent {
       this.notifications = this.notifications.then(() => {
         if (turn.status === "completed") {
           this.terminal = "complete";
-          completion?.resolve({ stopReason: "complete" });
+          completion?.resolve(codexPromptResult("complete", this.turnContext));
         } else if (turn.status === "interrupted") {
           this.terminal = "cancelled";
-          completion?.resolve({ stopReason: "cancelled" });
+          completion?.resolve(codexPromptResult("cancelled", this.turnContext));
         } else completion?.reject(new HarnessError("deliveryUncertain", 409));
       });
     } else {
@@ -125,8 +185,9 @@ export class CodexHarnessAgent implements HarnessAgent {
     if (this.cancelled) return { stopReason: "cancelled" as const };
     this.terminal = null;
     this.turnEnded = false;
+    this.turnContext = { usage: null, compacted: false };
     this.progress = new CodexProgress();
-    const done = new Promise<{ stopReason: "complete" | "cancelled" }>((resolve, reject) => {
+    const done = new Promise<HarnessPromptResult>((resolve, reject) => {
       this.completion = { resolve, reject };
     });
     void done.catch(() => {});
@@ -173,7 +234,7 @@ export class CodexHarnessAgent implements HarnessAgent {
       return await done;
     } catch (error) {
       await this.notifications;
-      if (this.terminal) return { stopReason: this.terminal };
+      if (this.terminal) return codexPromptResult(this.terminal, this.turnContext);
       throw error;
     } finally {
       deadline.dispose();

@@ -1,3 +1,4 @@
+import type { HarnessCreationCapabilities } from "../../../shared/creation/media-executors.js";
 import type { HarnessCatalog, HarnessRuntimeView } from "../../../shared/harness/contracts.js";
 import type { ApplicationToolEngine } from "../../../shared/engine/application-tools.js";
 
@@ -35,6 +36,11 @@ export interface ApplicationRuntimePort {
   ): Promise<Required<ApplicationRuntimeSelection>>;
   hasCreationImage?(): boolean;
   creationImage?(owner: string, runtimeId: string): Promise<ApplicationImageRenderer | undefined>;
+  creationCapabilities?(
+    runtime: HarnessRuntimeView,
+    probe?: () => Promise<boolean | string>,
+    model?: string,
+  ): Promise<HarnessCreationCapabilities>;
   engine(
     owner: string,
     selection: ApplicationRuntimeSelection,

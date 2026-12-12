@@ -1,13 +1,56 @@
 import type { HarnessCreationCapabilities } from "../../shared/creation/media-executors.js";
-import type { HarnessRuntimeView } from "../../shared/harness/contracts.js";
+import type {
+  HarnessCreationDescriptor,
+  HarnessProtocol,
+  HarnessProviderDescriptor,
+  HarnessRuntimeView,
+} from "../../shared/harness/contracts.js";
+import { installedHarnessType } from "../plugins/harness-types.js";
 import directory from "./creation-capabilities.json";
+
+type CreationEntry = HarnessCreationDescriptor & { protocol: HarnessProtocol };
+
+// Prototype-free Map lookup so valid Harness kind identifiers like "constructor" never match inherited properties.
+const reviewedHarnesses: ReadonlyMap<string, CreationEntry> = new Map(
+  Object.entries(directory.harnesses) as Array<[string, CreationEntry]>,
+);
+
+function resolveCreationEntry(
+  runtime: Pick<HarnessRuntimeView, "kind">,
+  descriptor?: Pick<HarnessProviderDescriptor, "protocol" | "creation">,
+): CreationEntry | undefined {
+  if (descriptor) {
+    // Explicit creation declarations on the active descriptor are authoritative and override legacy fallback entries.
+    if (descriptor.creation) return { protocol: descriptor.protocol, ...descriptor.creation };
+    return reviewedHarnesses.get(runtime.kind);
+  }
+  try {
+    const installed = installedHarnessType(runtime.kind);
+    if (installed.creation) return { protocol: installed.protocol, ...installed.creation };
+  } catch {}
+  return reviewedHarnesses.get(runtime.kind);
+}
 
 export async function harnessCreationCapabilities(
   runtime: HarnessRuntimeView,
   probe?: () => Promise<boolean | string>,
   model?: string,
+  descriptor?: Pick<HarnessProviderDescriptor, "protocol" | "creation">,
 ): Promise<HarnessCreationCapabilities> {
-  const entry = directory.harnesses[runtime.kind];
+  const entry = resolveCreationEntry(runtime, descriptor);
+  if (!entry) {
+    return {
+      catalogVersion: directory.version,
+      reviewedOn: directory.reviewedOn,
+      text: false,
+      applicationTools: false,
+      imageUnderstanding: false,
+      imageEditing: false,
+      nativeImage: false,
+      nativeImageStatus: "unsupported",
+      nativeVideo: false,
+    };
+  }
   const verified =
     directory.schema === 1 &&
     directory.scope === "creation" &&

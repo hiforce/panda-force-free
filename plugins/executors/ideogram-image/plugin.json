@@ -8,6 +8,7 @@
   "data": {
     "id": "ideogram-image",
     "provider": "ideogram",
+    "protocol": "ideogram-image",
     "version": 1,
     "name": "Ideogram",
     "kind": "image",
@@ -26,8 +27,6 @@
       }
     ],
     "baseUrl": "https://api.ideogram.ai/v2",
-    "downloadHosts": [
-      "ideogram.ai"
-    ]
+    "downloadHosts": ["ideogram.ai"]
   }
 }

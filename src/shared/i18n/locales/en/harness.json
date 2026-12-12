@@ -46,6 +46,7 @@
   "checking": "Checking connection…",
   "saved": "Runtime saved.",
   "ready": "Connected",
+  "stale": "Needs recheck",
   "unknown": "Not checked",
   "connecting": "Connecting…",
   "unavailable": "Unavailable",

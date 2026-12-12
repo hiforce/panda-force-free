@@ -122,6 +122,23 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await photo("registered-connections");
 
+      const details = list.locator("li").filter({ hasText: name }).locator("[data-storage-details-id]");
+      await click(details);
+      await modal.waitFor({ state: "visible" });
+      await click(modal.locator("[data-storage-replace] summary"));
+      await field("accessKeyId").fill("Unsaved replacement");
+      await field("secretAccessKey").fill("Unsaved secret");
+      await photo("storage-details");
+      await page.keyboard.press("Escape");
+      await modal.waitFor({ state: "hidden" });
+      await details.evaluate((button) => {
+        if (document.activeElement !== button) throw Error("Details should return focus to the row");
+      });
+      await click(details);
+      assert.equal(await field("secretAccessKey").inputValue(), "");
+      await click(modal.locator("[data-storage-details-close]"));
+      await modal.waitFor({ state: "hidden" });
+
       await click(add);
       await provider.selectOption("google-drive");
       await field("name").fill("Google fixture");

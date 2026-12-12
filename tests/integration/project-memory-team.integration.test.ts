@@ -177,7 +177,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
         expect((await peer.teamView("bob", projectId, true)).entries).toMatchObject([{ value: "14 days" }]);
         expect(await peer.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
         await store.transaction((tx) =>
-          memory.writer.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
+          memory.sourceChanges.configureSource(tx, source, { revision: 0, write: null, recall: null, revoke: true }),
         );
         expect((await peer.teamView("bob", projectId, true)).entries).toEqual([]);
         expect((await memory.teamView("alice", projectId, true)).publications).toMatchObject([{ active: false }]);

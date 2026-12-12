@@ -8,10 +8,10 @@
   "data": {
     "name": "Qwen Code",
     "protocol": "acp/1",
-    "sources": [
-      "host",
-      "process"
-    ],
-    "modelConnectorProtocol": "chat-completions"
+    "sources": ["host", "process"],
+    "modelConnectorProtocol": "chat-completions",
+    "presentation": {
+      "glyph": "messageSquare"
+    }
   }
 }

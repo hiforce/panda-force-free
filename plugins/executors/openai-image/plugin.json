@@ -8,6 +8,7 @@
   "data": {
     "id": "openai-image",
     "provider": "openai",
+    "protocol": "openai-images",
     "version": 1,
     "name": "GPT Image",
     "kind": "image",

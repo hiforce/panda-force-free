@@ -4,6 +4,7 @@ import type {
   HarnessPermission,
   HarnessRun,
 } from "../../shared/harness/contracts.js";
+import type { StoredContextObservation } from "../../shared/harness/context-budget.js";
 import type { TokenUsage } from "../../shared/engine/types.js";
 import type {
   ConversationMemory,
@@ -26,6 +27,7 @@ import type { HarnessPrincipal, HarnessRegistry } from "./registry.js";
 export interface StoredBinding extends HarnessBinding {
   sharedCodex?: true;
   memoryReferences?: MemoryRecall[];
+  contextObservation?: StoredContextObservation;
 }
 export interface StoredRun extends HarnessRun {
   memoryOrganization?: MemoryOrganizationBoundary;

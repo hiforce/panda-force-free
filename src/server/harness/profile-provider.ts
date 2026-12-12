@@ -1,5 +1,6 @@
 import type { EngineDriver } from "../../shared/engine/contracts.js";
-import { HarnessError, type HarnessKind } from "../../shared/harness/contracts.js";
+import { HarnessError, type HarnessKind, type HarnessProviderDescriptor } from "../../shared/harness/contracts.js";
+import { installedHarnessType } from "../plugins/harness-types.js";
 import type { SystemPluginCatalog, SystemPluginDefinition } from "../plugins/system-catalog.js";
 import type { HarnessModelConnections } from "./model-connections.js";
 import type { HarnessProfile } from "./registry.js";
@@ -32,10 +33,13 @@ export interface HarnessProfileRegistration {
 /** Reviewed provider modules own native connection construction and their application capabilities. */
 export interface HarnessProfileProvider {
   readonly kind: HarnessKind;
-  register(context: HarnessProfileContext): HarnessProfileRegistration;
+  register(context: HarnessProfileContext, descriptor?: HarnessProviderDescriptor): HarnessProfileRegistration;
 }
 
-export type RegisteredHarnessProfileProvider = HarnessProfileRegistration & { kind: HarnessKind };
+export type RegisteredHarnessProfileProvider = HarnessProfileRegistration & {
+  kind: HarnessKind;
+  descriptor: HarnessProviderDescriptor;
+};
 
 export function bindHarnessProfileProviders(
   catalog: SystemPluginCatalog,
@@ -54,7 +58,8 @@ export function bindHarnessProfileProviders(
         id,
         (definition) => {
           if (definition.typeId !== provider.kind) throw new HarnessError("invalidInput");
-          return { ...provider.register(context), kind: provider.kind };
+          const descriptor = installedHarnessType(definition.typeId, undefined, catalog);
+          return { ...provider.register(context, descriptor), kind: provider.kind, descriptor };
         },
       ]),
     ),

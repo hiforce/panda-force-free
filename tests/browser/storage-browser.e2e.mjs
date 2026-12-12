@@ -94,23 +94,46 @@ try {
       const parent = await context.newPage();
       await parent.goto(app.base + "/tools/storage");
       const showSidebar = async () => {
-        const executor = parent.locator(".workspace-tool-executors");
+        const executor = parent.locator('[data-workspace-tool="executors"]');
         if (!(await executor.isVisible())) {
           await parent.locator("#workspaceNavigationToggle:visible, #toggleSidebar:visible").first().click();
         }
         await executor.waitFor();
-        const labels = await executor
-          .locator("..")
-          .evaluate((element) =>
-            [...element.querySelectorAll(".workspace-tool-executors, [data-workspace-tool]")].map(
-              (button) => button.dataset.workspaceTool || "executors",
-            ),
-          );
+        const toolMenu = parent.locator(".workspace-tool-navigation");
+        const toolIds = () =>
+          toolMenu
+            .locator("[data-workspace-tool]")
+            .evaluateAll((items) => items.map((item) => item.dataset.workspaceTool));
+        const labels = await toolIds();
         assert.deepEqual(labels.slice(0, 3), ["executors", "remote", "storage"]);
+        const geometry = () =>
+          parent.locator("#sidebar").evaluate(async (sidebar) => {
+            // The drawer can be visible while its layout transition is still settling.
+            const animations = [];
+            for (let element = sidebar; element; element = element.parentElement) {
+              animations.push(
+                ...element
+                  .getAnimations()
+                  .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime)),
+              );
+            }
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+            const { x, width } = sidebar.getBoundingClientRect();
+            return { x, width };
+          });
+        const before = await geometry();
         await executor.click();
-        await parent.locator('[data-settings-content="media-executors"]:visible').waitFor();
-        assert.equal(new URL(parent.url()).pathname, "/settings/media-executors");
-        await parent.goto(app.base + "/tools/storage");
+        await parent.locator(".executor-workspace [data-executor-list]").waitFor();
+        await parent.waitForURL("**/tools/executors");
+        assert.equal(await parent.locator('[data-settings-content="media-executors"]:visible').count(), 0);
+        if (mobile) await parent.locator("#workspaceNavigationToggle").click();
+        const after = await geometry();
+        assert.equal(after.width, before.width);
+        assert.equal(after.x, before.x);
+        assert.deepEqual(await toolIds(), labels);
+        assert.equal(await executor.getAttribute("aria-current"), "page");
+        await toolMenu.locator('[data-workspace-tool="storage"]').click();
+        await parent.waitForURL("**/tools/storage");
       };
       const prep = parent.locator("#workspacePreparationContinue");
       const browse = parent.locator('a.storage-tool-browse[target="_blank"]');

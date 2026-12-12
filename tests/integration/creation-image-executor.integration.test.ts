@@ -250,9 +250,16 @@ test.each([
         const call = (name: string, args: unknown) =>
           callbacks.call({ ...scope, callId: randomUUID(), name, arguments: args });
         await call("panda_creation_context", {});
-        const video = await call("panda_videos_generate", { slot: 1, prompt: "A short title sequence" });
+        const request = { slot: 1, prompt: "A short title sequence" };
+        const video = await call("panda_videos_generate", request);
         if (shouldCancel) return;
         expect(video.success).toBe(true);
+        const receipt = JSON.parse(video.text);
+        expect(receipt.jobId).toMatch(/^[a-f0-9]{64}$/);
+        expect(receipt.handle).toMatch(/^[a-f0-9]{64}$/);
+        const beforeReplay = { submissions, downloads };
+        expect(await call("panda_videos_generate", request)).toEqual(video);
+        expect({ submissions, downloads }).toEqual(beforeReplay);
         const saved = await call("panda_artifacts_save", {
           kind: "video",
           title: "Restored title sequence",

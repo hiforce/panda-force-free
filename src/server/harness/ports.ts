@@ -8,6 +8,7 @@ import type {
   HarnessPermissionMode,
   HarnessProtocol,
 } from "../../shared/harness/contracts.js";
+import type { ContextOccupancyObservation, HarnessContextPolicy } from "../../shared/harness/context-budget.js";
 import type { TokenCount } from "../../shared/engine/types.js";
 export type HarnessImportedMessage = Pick<HarnessMessage, "role" | "text"> &
   Partial<Pick<HarnessMessage, "id" | "runId" | "createdAt">>;
@@ -34,6 +35,8 @@ export interface HarnessAgentInfo {
   models: HarnessModel[];
   currentModel: string | null;
   commands: string[];
+  /** Effective context and output limits configured on native requests for this runtime/session. */
+  contextPolicy?: HarnessContextPolicy;
 }
 export interface HarnessNativeSession {
   id: string;
@@ -81,6 +84,13 @@ export interface HarnessSteering {
   send(session: HarnessNativeSession, input: HarnessSteeringInput): Promise<void>;
 }
 
+export interface HarnessPromptResult {
+  stopReason: "complete" | "cancelled";
+  usage?: TokenCount;
+  /** Optional resident native context observation from the latest model call (never cumulative turn billing). */
+  context?: ContextOccupancyObservation;
+}
+
 export interface HarnessAgent {
   initialize(): Promise<HarnessAgentInfo>;
   create(cwd: string, options?: HarnessOpenOptions): Promise<HarnessNativeSession>;
@@ -89,7 +99,7 @@ export interface HarnessAgent {
     session: HarnessNativeSession,
     input: HarnessPrompt,
     emit: (event: HarnessAgentEvent) => Promise<void>,
-  ): Promise<{ stopReason: "complete" | "cancelled"; usage?: TokenCount }>;
+  ): Promise<HarnessPromptResult>;
   steering?: HarnessSteering;
   cancel(session: HarnessNativeSession): Promise<void>;
   respondPermission(id: string, optionId: string | null): Promise<void>;

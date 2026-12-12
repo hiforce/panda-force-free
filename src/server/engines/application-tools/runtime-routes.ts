@@ -10,8 +10,14 @@ import { HarnessError } from "../../../shared/harness/contracts.js";
 export function applicationRuntimeRoutes(
   port: ApplicationRuntimePort,
   owner: (context: RouteContext) => string,
-  capabilities: (owner: string, runtime: HarnessRuntimeView) => Promise<HarnessCreationCapabilities>,
+  capabilities?: (owner: string, runtime: HarnessRuntimeView) => Promise<HarnessCreationCapabilities>,
 ): Route[] {
+  const resolveCapabilities =
+    capabilities ??
+    ((_owner: string, runtime: HarnessRuntimeView) => {
+      if (!port.creationCapabilities) throw new HarnessError("capabilityUnavailable", 409);
+      return port.creationCapabilities(runtime);
+    });
   return [
     {
       path: "/api/model-catalog",
@@ -28,7 +34,7 @@ export function applicationRuntimeRoutes(
           catalogScope === "creation"
             ? {
                 ...runtime,
-                creationCapabilities: await capabilities(actor, runtime),
+                creationCapabilities: await resolveCapabilities(actor, runtime),
               }
             : runtime;
         if (id) {

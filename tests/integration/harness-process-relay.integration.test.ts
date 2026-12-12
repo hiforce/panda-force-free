@@ -1,11 +1,73 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessStdioTransport } from "../../src/server/harness/adapters/stdio.js";
-import { createCodexBridge } from "../../src/server/bridge/codex-process.js";
+import { managedCodexFactory } from "../../src/server/harness/codex-profile.js";
+import { createCodexBridge } from "../../src/server/engines/codex-process.js";
 import { captureNativeProcess, nativeProcessScratch } from "../../src/server/engines/native-process.js";
+import type { EngineDriver } from "../../src/shared/engine/contracts.js";
+import type { HarnessRuntime } from "../../src/shared/harness/contracts.js";
+
+test("managed Codex publishes access-only settings in the process worker's shared scratch", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "pf-native-codex-")));
+  const source = join(dir, "account");
+  const scratch = join(dir, "shared");
+  const state = join(dir, "state");
+  const configuration = 'model = "fixture-model"\n';
+  const credentials = {
+    auth_mode: "chatgpt",
+    tokens: {
+      access_token: "fixture-access",
+      id_token: "fixture-id",
+      account_id: "fixture-account",
+      refresh_token: "fixture-refresh",
+    },
+  };
+  const driver = {
+    execute() {
+      throw Error("A valid account snapshot must not refresh the shared login");
+    },
+  } as unknown as EngineDriver;
+  try {
+    await mkdir(source);
+    await mkdir(scratch, { mode: 0o700 });
+    await writeFile(join(source, "config.toml"), configuration);
+    await writeFile(join(source, "auth.json"), JSON.stringify(credentials), { mode: 0o600 });
+    const factory = managedCodexFactory(state, driver, {
+      CODEX_HOME: source,
+      PANDA_FORCE_HARNESS_PROCESS_SOCKET: join(dir, "worker.sock"),
+      PANDA_FORCE_HARNESS_PROCESS_SCRATCH: scratch,
+    });
+    const agent = await factory.create({ id: "codex" } as HarnessRuntime, {
+      owner: "fixture",
+      scopeId: "conversation",
+      cwd: dir,
+      persistentConversation: true,
+    });
+    try {
+      const nativeRoot = join(state, "harness", "native", "codex");
+      const [home] = await readdir(nativeRoot);
+      const authFile = join(nativeRoot, home!, "auth.json");
+      const configFile = join(nativeRoot, home!, "config.toml");
+      expect(await realpath(authFile)).toStartWith(scratch + "/");
+      expect(await realpath(configFile)).toStartWith(scratch + "/");
+      expect((await stat(authFile)).mode & 0o777).toBe(0o600);
+      expect(await readFile(configFile, "utf8")).toBe(configuration);
+      expect(await Bun.file(authFile).json()).toEqual({
+        ...credentials,
+        tokens: { ...credentials.tokens, refresh_token: "" },
+      });
+    } finally {
+      await agent.close();
+    }
+    expect(await readdir(scratch)).toEqual([]);
+    expect(await Bun.file(join(source, "auth.json")).json()).toEqual(credentials);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("a gateway configured for media cannot start a local Harness without its process worker", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pf-native-isolation-"));
@@ -138,5 +200,86 @@ test("a finite native launch requires a complete exit-status receipt", async () 
   } finally {
     await new Promise<void>((resolve) => relay.close(() => resolve()));
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the Codex transport initializes through the process relay and detaches without closing the listener", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pf-codex-relay-"));
+  const path = join(directory, "worker.sock");
+  const original = process.env.PANDA_FORCE_HARNESS_PROCESS_SOCKET;
+  process.env.PANDA_FORCE_HARNESS_PROCESS_SOCKET = path;
+  const clients = new Set<Socket>(),
+    methods: string[] = [];
+  let launch: unknown;
+  const relayReady = Promise.withResolvers<void>();
+  const server = createServer((socket) => {
+    clients.add(socket);
+    socket.once("close", () => clients.delete(socket));
+    socket.setEncoding("utf8");
+    let buffer = "";
+    socket.on("data", (chunk: string) => {
+      buffer += chunk;
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        const message = JSON.parse(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        if (!launch) {
+          launch = message;
+          relayReady.resolve();
+        } else {
+          methods.push(message.method);
+          if (message.id !== undefined) {
+            const response = Buffer.from(JSON.stringify({ id: message.id, result: { label: "測試" } }) + "\n");
+            const split = response.indexOf(Buffer.from("測")) + 1;
+            socket.write(response.subarray(0, split));
+            socket.write(response.subarray(split));
+          }
+        }
+        newline = buffer.indexOf("\n");
+      }
+    });
+  });
+  let stopping = false;
+  const bridge = createCodexBridge({
+    connection: { mode: "isolated" },
+    defaultCwd: directory,
+    processArguments: ["--fixture"],
+    processEnvironment: { HOME: directory, OPENAI_API_KEY: "synthetic-fixture-key" },
+    clientInfo: { name: "fixture", title: "Fixture", version: "1" },
+    isShuttingDown: () => stopping,
+    onMessage() {},
+    onConnected() {},
+    onDisconnected() {},
+  });
+  try {
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    const request = bridge.request("thread/list");
+    await relayReady.promise;
+    expect(launch).toEqual({
+      command: "codex",
+      args: ["app-server", "--stdio", "--fixture"],
+      cwd: directory,
+      env: { HOME: directory },
+    });
+    expect(methods).toEqual([]);
+    for (const socket of clients) socket.write(Buffer.from([1]));
+    expect(await request).toEqual({ label: "測試" });
+    expect(methods).toEqual(["initialize", "initialized", "thread/list"]);
+    stopping = true;
+    bridge.terminate();
+    const deadline = Date.now() + 1000;
+    while (!bridge.fullyStopped() && Date.now() < deadline) await Bun.sleep(10);
+    expect(bridge.fullyStopped()).toBe(true);
+    expect(server.listening).toBe(true);
+  } finally {
+    stopping = true;
+    bridge.cancelRestart();
+    bridge.rejectPending(new Error("Fixture closed"));
+    bridge.terminate();
+    for (const socket of clients) socket.destroy();
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (original === undefined) delete process.env.PANDA_FORCE_HARNESS_PROCESS_SOCKET;
+    else process.env.PANDA_FORCE_HARNESS_PROCESS_SOCKET = original;
+    await rm(directory, { recursive: true, force: true });
   }
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { nearestAtlasPoint } from "../../src/client/projects/memory-atlas-input.js";
 import {
   arrangeAtlas,
   atlasNodes,
@@ -20,6 +21,20 @@ const entry = (id: string, title: string, recordedAt?: number): MemoryEntry => (
   version: id,
   sources: [],
   ...(recordedAt === undefined ? {} : { recordedAt }),
+});
+
+test("atlas keyboard movement respects direction, sideways distance and stable ties", () => {
+  const current = { x: 0, y: 0 };
+  const wide = { x: 8, y: 8 };
+  const aligned = { x: 12, y: 0 };
+  const tied = { x: 10, y: 1 };
+  const left = { x: -2, y: 0 };
+  const above = { x: 0, y: -3 };
+  const points = [current, wide, aligned, tied, left, above];
+  expect(nearestAtlasPoint(points, current, "ArrowRight")).toBe(aligned);
+  expect(nearestAtlasPoint(points, current, "ArrowLeft")).toBe(left);
+  expect(nearestAtlasPoint(points, current, "ArrowUp")).toBe(above);
+  expect(nearestAtlasPoint([current, left, above], current, "ArrowDown")).toBeUndefined();
 });
 
 test("atlas keeps a dense project together and retains source relationships with linear edge counts", () => {

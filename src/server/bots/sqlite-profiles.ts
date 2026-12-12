@@ -76,6 +76,7 @@ export class SQLiteBotProfiles {
         if ((current.sessionTasks ?? 0) >= 100) {
           current.sessionTasks = 0;
           current.sessionId = null;
+          delete current.sessionRuntimeId;
         }
         current.sessionTasks = (current.sessionTasks ?? 0) + 1;
         return this.saveBot(current);
@@ -86,9 +87,10 @@ export class SQLiteBotProfiles {
     return this.db
       .transaction(() => {
         const current = this.bot(owner, id);
-        return runtimeId && (current.runtimeId ?? "codex") !== runtimeId
+        // Only reject when the bot's explicit runtimeId was switched underneath an in-flight run.
+        return runtimeId && current.runtimeId && current.runtimeId !== runtimeId
           ? current
-          : this.saveBot({ ...current, sessionId });
+          : this.saveBot({ ...current, sessionId, ...(runtimeId ? { sessionRuntimeId: runtimeId } : {}) });
       })
       .immediate();
   }

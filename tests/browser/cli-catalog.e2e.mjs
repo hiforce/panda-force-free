@@ -10,6 +10,17 @@ import { CliProfiles } from "../../src/cli/profiles.ts";
 import { runPandaCli } from "../../src/cli/application.ts";
 import { CLI_CAPABILITIES } from "../../src/shared/cli/contracts.ts";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
+import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.ts";
+import { save } from "../../src/server/project-memory/storage/values.ts";
+import {
+  conversationKey,
+  evidenceKey,
+  evidenceKind,
+  namespace,
+  nativeMemoryKey,
+  nativeMemoryKind,
+  nativeMemorySourceId,
+} from "../../src/server/project-memory/records.ts";
 
 const profileRoot = await mkdtemp(join(tmpdir(), "panda-cli-catalog-"));
 const app = await createAppFixture({
@@ -189,6 +200,67 @@ try {
       ({ text }) => text === "CLI supplement",
     ),
   );
+
+  const memoryRecords = new SQLiteHarnessMetadata(join(app.dir, "panda-state/data/harness.sqlite"));
+  try {
+    const managedId = session.id.slice("harness:".length);
+    const managed = JSON.parse((await memoryRecords.read(conversationKey(managedId))).data);
+    async function verifyEvidenceBlocksDetach(publicId, sourceId, { legacy = false } = {}) {
+      const rowId = randomUUID();
+      const idempotencyKey = evidenceKey(rowId);
+      await memoryRecords.transaction((tx) =>
+        save(tx, idempotencyKey, evidenceKind, namespace(managed.owner, project), {
+          id: rowId,
+          key: "cli-detach-fixture",
+          scope: "project",
+          value: "Committed evidence",
+          replaces: false,
+          recordedAt: Date.now(),
+          ...(legacy
+            ? { legacy: { id: publicId, cwd: app.alpha } }
+            : { conversationId: sourceId, messageId: randomUUID(), generation: 0 }),
+        }),
+      );
+      try {
+        const { revision } = await execute("projects.list");
+        await execute("projects.sessions.detach", { project, id: publicId, revision }, 409);
+        assert.equal((await execute("projects.list")).revision, revision);
+      } finally {
+        await memoryRecords.transaction(async (tx) => {
+          const row = await tx.get(idempotencyKey);
+          if (row) await tx.remove(row.id, row.revision);
+        });
+      }
+    }
+    await verifyEvidenceBlocksDetach(session.id, managedId);
+    const nativeId = "old-alpha";
+    const nativeSourceId = nativeMemorySourceId(nativeId);
+    await execute("projects.sessions.attach", {
+      project,
+      id: nativeId,
+      revision: (await execute("projects.list")).revision,
+    });
+    await memoryRecords.transaction((tx) =>
+      save(tx, nativeMemoryKey(nativeSourceId), nativeMemoryKind, managed.owner, {
+        id: nativeSourceId,
+        nativeId,
+        owner: managed.owner,
+        projectId: project,
+        cwd: app.alpha,
+        revision: 1,
+        archivedAt: null,
+        lastSeq: 0,
+        historyBytes: 0,
+      }),
+    );
+    await verifyEvidenceBlocksDetach(nativeId, nativeSourceId);
+    await verifyEvidenceBlocksDetach(nativeId, nativeSourceId, { legacy: true });
+    const { revision } = await execute("projects.list");
+    await execute("projects.sessions.detach", { project, id: nativeId, revision });
+  } finally {
+    await memoryRecords.close();
+  }
+
   const { revision: expected } = await execute("projects.list");
   await execute("projects.sessions.detach", { project, id: session.id, revision: expected });
   await execute("sessions.read", { project, id: session.id }, 404);

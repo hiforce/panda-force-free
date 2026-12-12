@@ -8,6 +8,7 @@ import type {
 import type { ApplicationToolEngine } from "../../shared/engine/application-tools.js";
 import {
   type HarnessCatalog,
+  type HarnessProviderDescriptor,
   type HarnessRuntime,
   type HarnessRuntimeView,
   type HarnessProfileView,
@@ -15,10 +16,15 @@ import {
 import type { HarnessModelConnections } from "./model-connections.js";
 import type { HarnessAgentFactory, HarnessMetadata } from "./ports.js";
 import { decode } from "./records.js";
+import { isLegacyApplicationCompatible } from "./legacy-codex-compat.js";
 import type { RuntimeObservations } from "./registry-agents.js";
 import { runtimeCreationScope, type Defaults } from "./registry-settings.js";
 export interface HarnessProfile extends HarnessProfileView {
   factory: HarnessAgentFactory;
+  /** Server-only active reviewed descriptor bound during profile assembly; never serialized to browsers. */
+  descriptor?: HarnessProviderDescriptor;
+  /** Server-only legacy application-audience compatibility flag; never serialized to browsers. */
+  applicationCompatible?: boolean;
   conversationOnly?: boolean;
   /** Newly reviewed application adapters require the operator to opt in. */
   creationRequiresOptIn?: boolean;
@@ -36,11 +42,16 @@ export type { ConversationPrincipal as HarnessPrincipal } from "../conversation-
 
 export type RuntimeAudience = "conversation" | "application";
 
-export function runtimeAvailableTo(runtime: HarnessRuntime, principal: HarnessPrincipal, audience: RuntimeAudience) {
+export function runtimeAvailableTo(
+  runtime: HarnessRuntime,
+  principal: HarnessPrincipal,
+  audience: RuntimeAudience,
+  profile?: Pick<HarnessProfile, "applicationCompatible">,
+) {
   return (
     principal.administrator ||
     runtime.access === "members" ||
-    (audience === "application" && runtime.id === "codex" && runtime.profileId === "codex")
+    (audience === "application" && isLegacyApplicationCompatible(runtime, profile))
   );
 }
 
@@ -64,6 +75,8 @@ export class HarnessRuntimeCatalog {
         ? [...this.profiles.values()].map(
             ({
               factory: _factory,
+              descriptor: _descriptor,
+              applicationCompatible: _applicationCompatible,
               conversationOnly: _scope,
               creationRequiresOptIn: optIn,
               applicationScopes: _applicationScopes,
@@ -89,7 +102,9 @@ export class HarnessRuntimeCatalog {
         .filter(
           (runtime) =>
             !runtime.archivedAt &&
-            (principal.administrator || (runtime.enabled && runtimeAvailableTo(runtime, principal, audience))),
+            (principal.administrator ||
+              (runtime.enabled &&
+                runtimeAvailableTo(runtime, principal, audience, this.profiles.get(runtime.profileId)))),
         )
         .map((runtime) => this.view(runtime, defaults?.runtimeId)),
     };
@@ -112,7 +127,9 @@ export class HarnessRuntimeCatalog {
     );
   }
   view(runtime: HarnessRuntime, defaultId?: string): HarnessRuntimeView {
-    const { info, error } = this.observations.read(runtime.id, runtime.revision) ?? {};
+    const observation = this.observations.read(runtime.id, runtime.revision);
+    const info = observation?.info;
+    const error = observation?.error;
     const profile = this.profiles.get(runtime.profileId);
     return {
       ...runtime,
@@ -128,8 +145,11 @@ export class HarnessRuntimeCatalog {
               : (profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process")),
           } as const)
         : {}),
+      ...(profile?.presentation ? { presentation: profile.presentation } : {}),
       isDefault: runtime.id === defaultId,
-      status: error ?? (profile ? (info ? "ready" : "unknown") : "unavailable"),
+      status: this.observations.status(observation, !!profile),
+      ...(observation?.lastVerifiedAt !== undefined ? { lastVerifiedAt: observation.lastVerifiedAt } : {}),
+      ...(observation?.lastFailedAt !== undefined ? { lastFailedAt: observation.lastFailedAt } : {}),
       capabilities: info?.capabilities ?? null,
       ...(info?.protocol ? { protocol: info.protocol } : {}),
       models: info?.models ?? [],

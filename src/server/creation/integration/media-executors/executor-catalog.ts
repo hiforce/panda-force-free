@@ -2,7 +2,7 @@ import type { CreationMediaPreset } from "../../../../shared/creation/media-exec
 import { isRecord } from "../../../../shared/records.js";
 import { MediaExecutorError, type MediaProvider } from "../../media-executors/contracts.js";
 import { creationText } from "../../validation.js";
-import { mediaApiProvider } from "./api-provider.js";
+import { defaultMediaApiProtocols, mediaApiProvider, type MediaApiProtocolRegistry } from "./api-provider.js";
 import { MediaCliRegistry } from "./cli-registry.js";
 import { apiMediaPresets, type ApiMediaPreset } from "./presets.js";
 
@@ -56,6 +56,7 @@ export class MediaExecutorCatalog {
     env: NodeJS.ProcessEnv,
     send: typeof fetch,
     apiPresets: readonly ApiMediaPreset[] = apiMediaPresets,
+    protocols: MediaApiProtocolRegistry = defaultMediaApiProtocols,
   ) {
     this.cli = new MediaCliRegistry(root, env);
     const cli = this.cli.packages;
@@ -72,7 +73,9 @@ export class MediaExecutorCatalog {
     this.presetsByKey = byKey;
     this.latestPresets = latest;
     this.providers = new Map([
-      ...apiPresets.map((preset) => [presetKey(preset.id, preset.version), mediaApiProvider(preset, send)] as const),
+      ...apiPresets.map(
+        (preset) => [presetKey(preset.id, preset.version), mediaApiProvider(preset, send, protocols)] as const,
+      ),
       ...cli.map(({ preset, provider }) => [presetKey(preset.id, preset.version), provider] as const),
     ]);
     this.cliVerifiers = new Map(

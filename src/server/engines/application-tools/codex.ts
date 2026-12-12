@@ -291,6 +291,7 @@ export function createCodexApplicationEngine(
 ): ApplicationToolEngine {
   return {
     id: "codex",
+    idempotentForget: true,
     forget: (sessionId) => forgetCodexApplicationSession(options, sessionId, factory),
     run: (value, callbacks) => runCodexApplication(options, factory, value, callbacks),
   };

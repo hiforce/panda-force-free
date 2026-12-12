@@ -1,6 +1,7 @@
 import { acpTurnIdleTimeout } from "./turn-idle-timeout.js";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import type { ContextOccupancyObservation } from "../../../shared/harness/context-budget.js";
 import {
   HarnessError,
   HarnessPromptError,
@@ -49,12 +50,55 @@ function updateGrokModels(info: HarnessAgentInfo, models: Record<string, unknown
       isDefault: id === text(models.currentModelId),
       defaultEffort: text(meta.defaultReasoningEffort) || null,
       efforts,
-      ...(typeof meta.totalContextTokens === "number" ? { contextTokens: meta.totalContextTokens } : {}),
+      ...(typeof meta.totalContextTokens === "number" &&
+      Number.isSafeInteger(meta.totalContextTokens) &&
+      meta.totalContextTokens > 0
+        ? { contextTokens: meta.totalContextTokens }
+        : {}),
+      ...(typeof meta.maxOutputTokens === "number" &&
+      Number.isSafeInteger(meta.maxOutputTokens) &&
+      meta.maxOutputTokens > 0
+        ? { maxOutputTokens: meta.maxOutputTokens }
+        : {}),
     });
   }
   info.models = values;
   info.currentModel = text(models.currentModelId) || null;
   info.capabilities.models = values.length > 0;
+}
+
+function grokPromptMetrics(result: Record<string, unknown>) {
+  const meta = record(result._meta);
+  const reported = record(meta.usage);
+  // Sibling counters in _meta cover the last model call, not the whole prompt.
+  const usage =
+    reported.usageIsIncomplete === true
+      ? undefined
+      : tokenUsage({
+          total: {
+            inputTokens: reported.inputTokens,
+            outputTokens: reported.outputTokens,
+            totalTokens: reported.totalTokens,
+            cachedInputTokens: reported.cachedReadTokens,
+            cacheWriteInputTokens: reported.cacheCreationTokens,
+            reasoningOutputTokens: reported.reasoningTokens,
+          },
+        })?.total;
+  const lastCall = tokenUsage({
+    last: {
+      inputTokens: meta.inputTokens,
+      outputTokens: meta.outputTokens,
+      totalTokens: meta.totalTokens,
+    },
+  })?.last;
+  const occupiedTokens =
+    lastCall?.totalTokens ??
+    (lastCall?.inputTokens !== undefined || lastCall?.outputTokens !== undefined
+      ? (lastCall.inputTokens ?? 0) + (lastCall.outputTokens ?? 0)
+      : undefined);
+  const context: ContextOccupancyObservation | undefined =
+    occupiedTokens !== undefined ? { source: "provider", occupiedTokens } : undefined;
+  return { usage, ...(context ? { context } : {}) };
 }
 
 /** ACP terminates here. It never exposes a Codex envelope or treats thought chunks as portable context. */
@@ -290,24 +334,12 @@ export class GrokHarnessAgent implements HarnessAgent {
           this.application ? null : acpTurnIdleTimeout(session.id),
         ),
       );
-      const reported = record(record(result._meta).usage);
-      // Sibling counters in _meta cover the last model call, not the whole prompt.
-      const usage =
-        reported.usageIsIncomplete === true
-          ? undefined
-          : tokenUsage({
-              total: {
-                inputTokens: reported.inputTokens,
-                outputTokens: reported.outputTokens,
-                totalTokens: reported.totalTokens,
-                cachedInputTokens: reported.cachedReadTokens,
-                cacheWriteInputTokens: reported.cacheCreationTokens,
-                reasoningOutputTokens: reported.reasoningTokens,
-              },
-            })?.total;
       const stopReason = result.stopReason;
       if (stopReason !== "end_turn" && stopReason !== "cancelled") throw new HarnessError("deliveryUncertain", 409);
-      return { stopReason: stopReason === "cancelled" ? ("cancelled" as const) : ("complete" as const), usage };
+      return {
+        stopReason: stopReason === "cancelled" ? ("cancelled" as const) : ("complete" as const),
+        ...grokPromptMetrics(result),
+      };
     } catch (error) {
       if (error instanceof Error && "nativeCode" in error && error.nativeCode === -32800)
         return { stopReason: "cancelled" as const };

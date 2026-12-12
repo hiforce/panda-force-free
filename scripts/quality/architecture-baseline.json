@@ -239,7 +239,7 @@
       "parameters": 1
     },
     "[\"server/harness/adapters/grok.ts\",[\"class\",\"GrokHarnessAgent\",1]]": {
-      "lines": 327,
+      "lines": 315,
       "methods": 13,
       "dependencies": 1,
       "fields": 15,

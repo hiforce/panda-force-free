@@ -8,6 +8,7 @@
   "data": {
     "id": "grok-image",
     "provider": "xai",
+    "protocol": "xai-images",
     "version": 1,
     "name": "Grok Image",
     "kind": "image",

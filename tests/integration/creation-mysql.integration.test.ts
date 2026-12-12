@@ -89,7 +89,8 @@ test.skipIf(!enabled)(
       expect((await personal.get("owner", s.id)).spec).toEqual(s);
       for (const ledger of [app, personal]) {
         const snapshotGoal = await ledger.goals.read("owner", s.id);
-        expect(snapshotGoal?.goal?.objective).toBe(restoredCommand.objective);
+        if (!snapshotGoal) throw new Error("Expected restored snapshot goal");
+        expect(snapshotGoal.goal?.objective).toBe(restoredCommand.objective);
         expect(await ledger.goals.check("owner", s.id, restoredCommand)).toBe(true);
         expect(await ledger.goals.command("owner", s.id, restoredCommand, 10020)).toEqual(snapshotGoal);
         expect((await ledger.goals.read("owner", paused.id))?.goal?.status).toBe("paused");

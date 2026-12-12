@@ -164,7 +164,7 @@ title: 完整功能清单
 
 ## 安装、构建与 CDN
 
-- 使用 Docker Compose 与 `hiforceai/panda-force:0.2.21`（Rocky Linux 9、`linux/amd64`）安装，内置五种 Harness CLI、Miniforge3 / Conda 及完整创作工具链。
+- 使用 Docker Compose 与 `hiforceai/panda-force:0.2.22`（Rocky Linux 9、`linux/amd64`）安装，内置五种 Harness CLI、Miniforge3 / Conda 及完整创作工具链。
 - 使用配套发行配置，或通过公开 [`Dockerfile.ci`](https://github.com/hiforce/panda-force-free/blob/main/Dockerfile.ci) 与 Rocky 基础镜像对接入自建 CI；源码贡献与定制构建见 [开发指南](building.md)。
 - 独立配置构建、预览执行器，按需使用文档、搜索和预览服务的 Compose 覆盖文件。
 - 可覆盖镜像、仓库凭据和拉取策略，包括使用私有仓库，无需把凭据写进应用源码。

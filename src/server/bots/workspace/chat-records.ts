@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { BotChatMessage } from "../../../shared/bots/workspace.js";
 import type { BotConfig } from "../../../shared/bots/contracts.js";
 import type { BotWorkspaceRecord, BotWorkspaceWrite } from "./storage.js";
@@ -7,6 +8,7 @@ export interface BotChatState {
   generation: number;
   sequence: number;
   sessionId: string | null;
+  bindingId?: string;
   runtimeId?: string;
   toolset?: "materials-v1";
   updatedAt: number;
@@ -28,10 +30,39 @@ export interface BotChatReceipt {
   userId?: string;
 }
 export type BotChatCleanup = (
-  | { type: "engine"; sessionId: string; model: string; runtimeId?: string }
+  | {
+      type: "engine";
+      sessionId: string;
+      model: string;
+      runtimeId?: string;
+      cleanupId?: string;
+      bindingId?: string;
+      phase?: "settling";
+    }
   | { type: "records"; throughGeneration: number }
-) & { lease?: string; attempts?: number; failure?: "cleanupUnavailable" | "providerDeletionUnavailable" };
+) & {
+  lease?: string;
+  attempts?: number;
+  waitAttempts?: number;
+  failure?: "cleanupUnavailable" | "providerDeletionUnavailable";
+};
 
+export const engineCleanupId = (botId: string, sessionId: string, bindingId?: string) =>
+  bindingId ? `${botId}:engine:b:${bindingId}` : `${botId}:engine:${sessionId}`;
+
+export const engineCleanupData = (
+  sessionId: string,
+  model: string,
+  runtimeId = "codex",
+  bindingId?: string,
+): BotChatCleanup => ({
+  type: "engine",
+  sessionId,
+  model,
+  runtimeId,
+  cleanupId: randomUUID(),
+  ...(bindingId ? { bindingId } : {}),
+});
 export const chatPrefix = (botId: string, generation: number) =>
   botId + ":" + String(generation).padStart(12, "0") + ":";
 export const chatMessageId = (botId: string, generation: number, sequence: number) =>

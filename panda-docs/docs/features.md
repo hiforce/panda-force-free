@@ -164,7 +164,7 @@ Explore the [anonymous product-publishing use case](https://github.com/hiforce/p
 
 ## Installation, builds and CDN
 
-- Install with Docker Compose using `hiforceai/panda-force:0.2.21` (Rocky Linux 9, `linux/amd64`), bundling five Harness CLIs, Miniforge3 / Conda and the creative toolchain.
+- Install with Docker Compose using `hiforceai/panda-force:0.2.22` (Rocky Linux 9, `linux/amd64`), bundling five Harness CLIs, Miniforge3 / Conda and the creative toolchain.
 - Use the matching release configuration, or build in self-hosted CI with [`Dockerfile.ci`](https://github.com/hiforce/panda-force-free/blob/main/Dockerfile.ci) and the published Rocky base pair. Source contributions and custom builds are covered in the [development guide](building.md).
 - Use independently configured build/preview executors and optional Compose overlays for documents, search and previews.
 - Override images, registry credentials and pull policies, including private registries, without placing credentials in application source.

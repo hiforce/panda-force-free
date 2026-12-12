@@ -185,6 +185,79 @@ try {
       assert(current.members.some((entry) => entry.creator && entry.selected));
       assert(current.members.some((entry) => entry.id === memberOption.id && !entry.selected));
 
+      let editWrites = 0;
+      let failedRefreshes = 0;
+      const catalogRoute = "**/api/projects";
+      await page.route(catalogRoute, async (route) => {
+        if (route.request().method() === "PATCH") {
+          editWrites++;
+          return route.fulfill({
+            status: 409,
+            json: {
+              messageId: "projects.errorProjectsChangedInAnotherWindowReviewTheLatestInformationAndTryAgain",
+              error: "Stale revision",
+            },
+          });
+        }
+        if (route.request().method() === "GET" && editWrites && failedRefreshes < 2) {
+          failedRefreshes++;
+          return route.fulfill({ status: 502, contentType: "text/html", body: "<html>gateway detail</html>" });
+        }
+        return route.continue();
+      });
+      const draftName = name + " unsaved";
+      await form.locator("#projectNameInput").fill(draftName);
+      await form.locator("button[type=submit]").click();
+      const reloadProject = page.locator("#projectDialog .project-reload");
+      await reloadProject.click();
+      await waitFor(() => failedRefreshes === 2);
+      assert.equal(await form.locator("#projectNameInput").inputValue(), draftName);
+      assert.doesNotMatch(await page.locator(".project-error").innerText(), /gateway detail/);
+      await reloadProject.click();
+      await page.waitForFunction(
+        (initialName) => document.querySelector("#projectNameInput")?.value === initialName,
+        name,
+      );
+      assert.equal(editWrites, 1);
+      await page.unroute(catalogRoute);
+      await page.locator("#projectDialog [data-project-close]").click();
+
+      const membersRead = "**/api/projects/members?*";
+      const started = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const returned = Promise.withResolvers();
+      await page.route(
+        membersRead,
+        async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          started.resolve();
+          await release.promise;
+          await route.fulfill({
+            json: { editable: true, revision: 1, members: [{ id: "old", username: "stale account", selected: true }] },
+          });
+          returned.resolve();
+        },
+        { times: 1 },
+      );
+      await page.locator('[data-wb="project-edit"]').click();
+      try {
+        await started.promise;
+        await page.evaluate(() => {
+          document.querySelector("#projectDialog [data-project-close]").click();
+          document.querySelector('[data-wb="project-edit"]').click();
+        });
+        await creatorBox.waitFor();
+        release.resolve();
+        await returned.promise;
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        assert(await creatorBox.isDisabled());
+        assert.equal(await form.getByText("stale account").count(), 0);
+      } finally {
+        release.resolve();
+        await page.unroute(membersRead);
+      }
+      await page.locator("#projectDialog [data-project-close]").click();
+
       const legacy = await legacyProject("existing-telescope-" + locale.toLowerCase(), creator.cookie);
       const legacyMembers = "/api/projects/members?" + new URLSearchParams({ project: legacy });
       assert(await waitProject(outsider.cookie, legacy));

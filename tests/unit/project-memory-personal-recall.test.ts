@@ -34,8 +34,8 @@ test("natural personal questions recall legacy and project memories without inte
     { ...memory("member-profile"), team: true as const },
   ];
   for (const prompt of [
-    "你还记得我的个人信息和兴趣吗？",
-    "你目前对我有多少了解？",
+    "测试一下，你知道我的信息和爱好吗？",
+    "现在你对我了解多少？",
     "你而家對我有幾多了解？",
     "你現在對我有多少瞭解？",
     "How much do you know about me",
@@ -121,7 +121,7 @@ test("questions about one's children recall both matching project profiles in al
     expect(recall(prompt, [records[0]!])).toEqual(children.slice(1));
   }
   expect(recall("你知道我的家人有哪些嗎？")).toEqual(["user-parent-profile", ...children]);
-  expect(recall("你目前对我有多少了解？")).toEqual(["user-profile", children[0]!, "user-parent-profile", children[1]!]);
+  expect(recall("现在你对我了解多少？")).toEqual(["user-profile", children[0]!, "user-parent-profile", children[1]!]);
   expect(recall("How does my child process work?")).toEqual([]);
   expect(recall("別人的小孩情況？")).toEqual([]);
 });
@@ -206,7 +206,7 @@ test("broad recall favors good memories while an explicit painful subject remain
   const overview = "What do you remember about me?";
   const direct = "What do you remember about the injury?";
   expect(prefersPositiveRecall(overview)).toBe(true);
-  for (const question of ["你目前对我有多少了解？", "你現在對我瞭解多少？", "而家你對我有幾多了解？"])
+  for (const question of ["现在你对我了解多少？", "你現在對我瞭解多少？", "而家你對我有幾多了解？"])
     expect(prefersPositiveRecall(question)).toBe(true);
   expect(prefersPositiveRecall(direct)).toBe(false);
   expect(

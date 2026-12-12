@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
+/** @type {Record<string, string[]>} */
 const sources = JSON.parse(readFileSync(new URL("client-style-sources.json", import.meta.url), "utf8"));
 
 /** Preserve the public URLs and cascade order while features own the source fragments. */

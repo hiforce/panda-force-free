@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { assembleIdentity } from "../../src/client/application/identity.js";
-import { composerInputKey } from "../../src/client/composer-attachments.js";
+import { composerInputKey } from "../../src/shared/engine/composer-input.js";
 
 test("legacy replay reuses the live bubble by client ID in either order", () => {
   const dom = new JSDOM("<main></main>");

@@ -223,6 +223,14 @@ try {
       await checkCount(total, "clear filters");
       await page.locator("[data-atlas-group]").selectOption("topic");
       const query = page.locator("#memory-atlas-query");
+      await query.evaluate(async (input) => {
+        input.value = "unmatched pending query";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        document.querySelector('[data-atlas-filters-panel] button[data-atlas-action="reset"]').click();
+        await new Promise(requestAnimationFrame);
+      });
+      assert.equal(await query.inputValue(), "");
+      await checkCount(total, "reset a pending query");
       await query.fill("visit Willow Cove");
       await status.filter({ hasText: width === 1440 ? "2 个节点" : "2 個節點" }).waitFor();
       await query.press("Enter");
@@ -244,6 +252,21 @@ try {
         await page.locator("#memory-atlas-query").getAttribute("placeholder"),
         width === 1440 ? "Search this graph" : "搜尋圖譜",
       );
+      assert.equal(city.entry.value, city.entry.title);
+      await page.goto(app.base + "/project?id=" + id + "&tab=memory&mapLayout=focus&place=" + city.entry.id);
+      const detail = page.locator("[data-memory-place-detail]");
+      const cityTitle = detail.getByRole("heading", { name: city.entry.title, exact: true });
+      await cityTitle.waitFor();
+      const practice = page.locator('[data-place-action="practice"]');
+      await practice.click();
+      await detail.locator('[data-place-action="reveal"]').click();
+      assert(await cityTitle.evaluate((element) => element === document.activeElement));
+      const layout = page.locator("[data-memory-layout]");
+      await layout.selectOption("atlas");
+      await scene.waitFor();
+      await layout.selectOption("focus");
+      await practice.waitFor();
+      assert.equal(await practice.getAttribute("aria-pressed"), "false", "atlas ends the non-atlas practice session");
     } finally {
       await context.close();
     }

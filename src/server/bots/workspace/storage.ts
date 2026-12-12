@@ -1,4 +1,5 @@
 import { BotError } from "../../../shared/bots/contracts.js";
+import { isRecord } from "../../../shared/records.js";
 
 export type BotWorkspaceKind =
   | "chat"
@@ -29,12 +30,51 @@ export interface BotWorkspaceRecord<T = unknown> extends BotWorkspaceKey {
   data: T;
 }
 export type BotWorkspaceWrite = Omit<BotWorkspaceRecord, "owner" | "version">;
+export interface BotWorkspaceCheck extends BotWorkspaceKey {
+  version: number | null;
+  /** Match exact cleanupId (string) or assert the stored row has no cleanupId yet (null). */
+  cleanupId?: string | null;
+  /** Optional runtimeId guard for legacy engine cleanup rows lacking cleanupId. */
+  runtimeId?: string;
+  /** Optional state guard evaluated inside the same storage transaction. */
+  state?: string;
+  /** Optional dueAt <= dueBefore guard evaluated inside the same storage transaction. */
+  dueBefore?: number;
+}
 export interface BotWorkspaceBatch {
-  checks: Array<BotWorkspaceKey & { version: number | null }>;
+  checks: BotWorkspaceCheck[];
   activeBots?: string[];
   completedTasks?: Array<{ id: string; botId: string; updatedAt: number }>;
   puts?: BotWorkspaceWrite[];
   removes?: BotWorkspaceKey[];
+}
+
+export function matchesWorkspaceCheck(
+  row: { version: number; state: string; dueAt: number | null; data: string } | null,
+  check: BotWorkspaceCheck,
+): boolean {
+  if ((row?.version ?? null) !== check.version) return false;
+  if (check.state !== undefined && row?.state !== check.state) return false;
+  if (check.dueBefore !== undefined) {
+    if (!row || row.dueAt === null || row.dueAt > check.dueBefore) return false;
+  }
+  if (check.cleanupId !== undefined || check.runtimeId !== undefined) {
+    if (!row) return false;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.data);
+    } catch {
+      return false;
+    }
+    if (!isRecord(parsed)) return false;
+    if (check.cleanupId === null) {
+      if (parsed.cleanupId !== undefined) return false;
+    } else if (check.cleanupId !== undefined && parsed.cleanupId !== check.cleanupId) {
+      return false;
+    }
+    if (check.runtimeId !== undefined && (parsed.runtimeId ?? "codex") !== check.runtimeId) return false;
+  }
+  return true;
 }
 export interface BotWorkspaceQuery {
   botId?: string;
@@ -58,6 +98,22 @@ export interface BotWorkspaceStorage {
   batch(owner: string, value: BotWorkspaceBatch): Promise<boolean>;
 }
 
+function validateWorkspaceCheck(key: BotWorkspaceCheck) {
+  if (
+    !key.id ||
+    key.id.length > 191 ||
+    (key.version !== null && (!Number.isSafeInteger(key.version) || key.version < 1)) ||
+    (key.cleanupId !== undefined &&
+      key.cleanupId !== null &&
+      (typeof key.cleanupId !== "string" || !key.cleanupId || key.cleanupId.length > 128)) ||
+    (key.runtimeId !== undefined &&
+      (typeof key.runtimeId !== "string" || !key.runtimeId || key.runtimeId.length > 128)) ||
+    (key.state !== undefined && (typeof key.state !== "string" || !key.state || key.state.length > 32)) ||
+    (key.dueBefore !== undefined && (!Number.isSafeInteger(key.dueBefore) || key.dueBefore < 0))
+  )
+    throw new BotError("invalidInput");
+}
+
 export function validateWorkspaceBatch(value: BotWorkspaceBatch) {
   if (!value.checks.length || value.checks.length > 200) throw new BotError("invalidInput");
   if ((value.activeBots?.length ?? 0) > 100 || value.activeBots?.some((id) => !/^[a-f0-9-]{36}$/.test(id)))
@@ -71,12 +127,7 @@ export function validateWorkspaceBatch(value: BotWorkspaceBatch) {
     throw new BotError("invalidInput");
   const keys = new Set<string>();
   for (const key of value.checks) {
-    if (
-      !key.id ||
-      key.id.length > 191 ||
-      (key.version !== null && (!Number.isSafeInteger(key.version) || key.version < 1))
-    )
-      throw new BotError("invalidInput");
+    validateWorkspaceCheck(key);
     const id = key.kind + ":" + key.id;
     if (keys.has(id)) throw new BotError("invalidInput");
     keys.add(id);

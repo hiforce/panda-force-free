@@ -46,6 +46,7 @@
   "checking": "正在检查连接…",
   "saved": "运行实例已保存。",
   "ready": "已连接",
+  "stale": "需要重新检查",
   "unknown": "尚未检查",
   "connecting": "正在连接…",
   "unavailable": "不可用",

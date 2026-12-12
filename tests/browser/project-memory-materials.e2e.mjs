@@ -79,12 +79,89 @@ try {
     };
     return { context, request, api, project, page, goto };
   };
+  async function verifyRecordHistory(client, project) {
+    const { page } = client;
+    const endpoint = "/api/projects/" + project.id + "/memory";
+    const entry = {
+      id: randomUUID(),
+      key: "history-fixture",
+      scope: "project",
+      state: "active",
+      value: "Current value",
+      version: null,
+      sources: [],
+    };
+    const list = (url) => url.pathname === endpoint;
+    const detail = (url) => url.pathname === endpoint + "/" + entry.id;
+    const delayed = Promise.withResolvers();
+    const held = Promise.withResolvers();
+    let opens = 0;
+    await page.route(list, (route) => route.fulfill({ json: { entries: [entry], next: null } }));
+    await page.route(detail, async (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("before");
+      const older = cursor === "1";
+      if (!older) opens += 1;
+      if (opens === 1) return route.fulfill({ status: 503, json: { code: "unavailable" } });
+      const version = (value) => ({
+        revision: older ? 1 : 2,
+        changedAt: 1800000000000,
+        reason: "recorded",
+        entry: { ...entry, value },
+      });
+      if (opens === 3 && !older) {
+        held.resolve();
+        await delayed.promise;
+        return route.fulfill({ json: { versions: [version("Closed request")], next: null } }).catch(() => {});
+      }
+      return route.fulfill({
+        json: { versions: [version(older ? "Older value" : "Latest value")], next: older ? null : 1 },
+      });
+    });
+    try {
+      await client.goto(format(project.id));
+      const history = page.locator("[data-memory-history]");
+      const summary = history.locator("summary");
+      const versions = history.locator("[data-memory-versions] code");
+      const action = history.locator("button");
+      await summary.click();
+      await action.waitFor({ state: "visible" });
+      await action.click();
+      await versions.getByText("Latest value").waitFor();
+      await action.click();
+      await versions.getByText("Older value").waitFor();
+      assert.deepEqual(await versions.allTextContents(), ["Latest value", "Older value"]);
+      await summary.click();
+      await history.locator("[data-memory-versions]").waitFor({ state: "hidden" });
+      await summary.click();
+      await Promise.race([
+        held.promise,
+        Bun.sleep(5000).then(() => {
+          throw new Error("Missing history request");
+        }),
+      ]);
+      const canceled = page.waitForEvent("requestfailed", {
+        predicate: (request) => detail(new URL(request.url())),
+      });
+      await summary.click();
+      await canceled;
+      delayed.resolve();
+      await summary.click();
+      await versions.getByText("Latest value").waitFor();
+      assert.deepEqual(await versions.allTextContents(), ["Latest value"]);
+    } finally {
+      delayed.resolve();
+      await page.unroute(list);
+      await page.unroute(detail);
+    }
+  }
+
   const browser = await chromium.launch();
   let archiveFile;
   let source;
   try {
     const client = await open(browser, app, 1366, "en");
     source = await client.project("architecture-source");
+    await verifyRecordHistory(client, source);
     const tree = await client.api("/api/project-document-tree/documents", {
       id: randomUUID(),
       projectId: source.id,
@@ -236,6 +313,7 @@ try {
           profile: { ...s3.connection(bucket), label: "Private material", prefix: "test", credentials: s3.credentials },
         });
         const project = await h5.project("architecture-" + locale.toLowerCase());
+        if (locale === "zh-CN") await verifyRecordHistory(h5, project);
         await verify(h5, project, true, locale, [raster, slides, expectedDoc, embedded]);
         await h5.context.close();
       }

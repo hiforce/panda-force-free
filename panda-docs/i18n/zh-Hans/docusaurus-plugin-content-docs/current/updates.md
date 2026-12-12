@@ -2,13 +2,13 @@
 title: 升级 PandaForce
 ---
 
-使用公开的 **`hiforceai/panda-force:0.2.21`** 镜像与配套配置进行升级。升级前请先阅读 [发行说明](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/releases.md#0220)；首次部署请参阅 [安装指南](installation.md)。
+使用公开的 **`hiforceai/panda-force:0.2.22`** 镜像与配套配置进行升级。升级前请先阅读 [发行说明](https://github.com/hiforce/panda-force-free/blob/main/panda-docs/docs/releases.md#0220)；首次部署请参阅 [安装指南](installation.md)。
 
 ## 升级前准备
 
 - **做好备份：** 按 [存储指南](storage.md) 备份应用状态、SQLite/MySQL 数据库、模型账号卷、工作区和附件。Grok 账号由原持有者统一备份，切勿将轮换中的 Refresh Token 复制到多份独立目录。
 - **保留项目与卷名：** 保持原有的 Compose 项目名、`.env`、命名卷与管理员配置。
-- **检查镜像覆盖：** 检查 `.env` 与终端环境变量中是否残留旧的 `PANDA_FORCE_IMAGE`，将其更新为 `hiforceai/panda-force:0.2.21`（或自有仓库对应标签）。
+- **检查镜像覆盖：** 检查 `.env` 与终端环境变量中是否残留旧的 `PANDA_FORCE_IMAGE`，将其更新为 `hiforceai/panda-force:0.2.22`（或自有仓库对应标签）。
 - **保留回滚条件：** 保留上一版镜像摘要及配套数据库备份，以便在需要时安全回退。
 
 ## 升级标准安装

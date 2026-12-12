@@ -12,7 +12,7 @@ PandaForce 将可复用的工具链与应用源码解耦。基础镜像预先安
 | --- | --- | --- |
 | **Rocky 创作构建基础镜像** | Rocky Linux 9、五种 Harness CLI、Conda、原生编译工具、锁定开发依赖与创作工具链 | `hiforceai/panda-force-build-base:rocky9-20261210`（Dockerfile 与 Compose 默认按不可变摘要固定）。 |
 | **Rocky 创作运行基础镜像** | Rocky Linux 9、五种 Harness CLI、Conda、生产依赖与同一套创作工具链 | `hiforceai/panda-force-runtime-base:rocky9-20261210`（配套不可变摘要）。 |
-| **应用镜像** | 运行基础镜像、应用代码、编译后前端资源、CLI 与启动入口 | `hiforceai/panda-force:0.2.21` — **普通 Docker 安装只需拉取此镜像。** |
+| **应用镜像** | 运行基础镜像、应用代码、编译后前端资源、CLI 与启动入口 | `hiforceai/panda-force:0.2.22` — **普通 Docker 安装只需拉取此镜像。** |
 | **旧版 Debian 基础镜像** | 早期锁定依赖、Codex/Grok seed、FFmpeg 与 Noto CJK 字体 | `engines-20261120-b3302dd60ade` — 仅用于旧环境兼容或作为 Debian seed。 |
 
 </div>
@@ -21,7 +21,7 @@ PandaForce 将可复用的工具链与应用源码解耦。基础镜像预先安
 
 ## 在自建 CI 中使用公开基础镜像 {#use-the-published-base-pair-in-your-own-ci}
 
-普通安装只需拉取 `hiforceai/panda-force:0.2.21`。基础镜像是供源码构建和自建 CI 使用的依赖层，并非独立运行的 Web 服务。
+普通安装只需拉取 `hiforceai/panda-force:0.2.22`。基础镜像是供源码构建和自建 CI 使用的依赖层，并非独立运行的 Web 服务。
 
 ### 1. 选择配套基础镜像
 

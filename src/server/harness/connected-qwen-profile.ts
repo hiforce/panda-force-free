@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { installedHarnessType } from "../plugins/harness-types.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
+import { QWEN_CONNECTED_MAX_OUTPUT_TOKENS } from "../../shared/harness/context-budget.js";
 import { QwenCodeHarnessAgent } from "./adapters/qwen-code.js";
 import type { HarnessModelConnections } from "./model-connections.js";
 import { openModelGateway } from "./model-gateway.js";
@@ -65,6 +66,8 @@ export function connectedQwenProfile(
         if ((await realpath(directory)) !== directory) throw new HarnessError("forbidden", 403);
         await chmod(directory, 0o700);
         const gateway = await openModelGateway(connections, runtime, scope.owner, "chat-completions");
+        // Keep the generated native sampling limit and budget policy bound to the same effective value.
+        const contextPolicy = { maxOutputTokens: QWEN_CONNECTED_MAX_OUTPUT_TOKENS };
         const temporary = join(directory, "settings-" + randomUUID() + ".json");
         try {
           await writeFile(
@@ -80,7 +83,7 @@ export function connectedQwenProfile(
                     generationConfig: {
                       timeout: 900000,
                       streamIdleTimeoutMs: 600000,
-                      samplingParams: { max_tokens: 16384 },
+                      samplingParams: { max_tokens: contextPolicy.maxOutputTokens },
                     },
                   },
                 ],
@@ -119,6 +122,7 @@ export function connectedQwenProfile(
             },
             true,
             scope.application,
+            contextPolicy,
           );
         } catch (error) {
           gateway.close();

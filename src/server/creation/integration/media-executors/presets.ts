@@ -1,15 +1,10 @@
-import {
-  isExecutorKind,
-  type CreationMediaPreset,
-  type ExecutorProvider,
-} from "../../../../shared/creation/media-executors.js";
+import { isExecutorKind, type ExecutorProvider } from "../../../../shared/creation/media-executors.js";
 import { isRecord } from "../../../../shared/records.js";
 import { systemPluginCatalog, type SystemPluginDefinition } from "../../../plugins/system-catalog.js";
+import type { ApiMediaPreset } from "./api-protocols/contracts.js";
+import { defaultMediaApiProtocols } from "./api-protocols/index.js";
 
-export interface ApiMediaPreset extends CreationMediaPreset {
-  baseUrl: string;
-  downloadHosts: readonly string[];
-}
+export type { ApiMediaPreset };
 
 const providers: readonly ExecutorProvider[] = [
   "openai",
@@ -38,14 +33,28 @@ function httpsEndpoint(value: unknown): value is string {
 }
 function apiPreset(definition: SystemPluginDefinition): ApiMediaPreset {
   const p = definition.data;
-  const allowed = ["id", "provider", "version", "name", "kind", "models", "baseUrl", "downloadHosts", "fixedEndpoint"];
+  const allowed = [
+    "id",
+    "provider",
+    "protocol",
+    "version",
+    "name",
+    "kind",
+    "models",
+    "baseUrl",
+    "downloadHosts",
+    "fixedEndpoint",
+  ];
   if (
     Object.keys(p).some((key) => !allowed.includes(key)) ||
     p.id !== definition.typeId ||
     p.version !== definition.revision ||
     !text(p.name, 120) ||
     !isExecutorKind(p.kind) ||
-    !providers.some((provider) => provider === p.provider) ||
+    (p.provider !== undefined && !providers.some((provider) => provider === p.provider)) ||
+    !text(p.protocol, 64) ||
+    !/^[a-z0-9][a-z0-9-]{0,63}$/.test(p.protocol) ||
+    !defaultMediaApiProtocols.has(p.protocol) ||
     !httpsEndpoint(p.baseUrl) ||
     (p.fixedEndpoint !== undefined && p.fixedEndpoint !== true) ||
     !Array.isArray(p.models) ||
@@ -63,7 +72,8 @@ function apiPreset(definition: SystemPluginDefinition): ApiMediaPreset {
     version: definition.revision,
     name: p.name,
     kind: p.kind,
-    provider: p.provider as ExecutorProvider,
+    ...(p.provider !== undefined ? { provider: p.provider as ExecutorProvider } : {}),
+    protocol: p.protocol,
     models: p.models,
     baseUrl: p.baseUrl,
     downloadHosts: p.downloadHosts,

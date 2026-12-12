@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 
 /** Deliberately executable fixtures prove both engines use package files rather than built-in CSS profiles. */
 export function exampleThemePackage(version = "1.0.0") {
+  /**
+   * @param {string} path
+   * @param {string} value
+   */
   const file = (path, value) => ({
     path,
     data: Buffer.from(value).toString("base64"),

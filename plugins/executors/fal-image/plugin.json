@@ -8,6 +8,7 @@
   "data": {
     "id": "fal-image",
     "provider": "fal",
+    "protocol": "fal-image",
     "version": 1,
     "name": "fal.ai",
     "kind": "image",
@@ -34,9 +35,6 @@
       }
     ],
     "baseUrl": "https://fal.run",
-    "downloadHosts": [
-      "v3.fal.media",
-      "v3b.fal.media"
-    ]
+    "downloadHosts": ["v3.fal.media", "v3b.fal.media"]
   }
 }

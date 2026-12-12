@@ -60,6 +60,7 @@ export interface BotConfig {
   revision?: number;
   callbackHosts: string[];
   sessionId: string | null;
+  sessionRuntimeId?: string;
   sessionTasks?: number;
   executionRetryAt?: number;
   avatar?: BotAvatar;

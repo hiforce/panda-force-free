@@ -8,6 +8,8 @@ import {
   chatMessageId,
   chatReceiptPrefix,
   chatWrite,
+  engineCleanupData,
+  engineCleanupId,
   messageWrite,
   type BotChatState,
   type BotChatReceipt,
@@ -287,17 +289,17 @@ export class BotChatService {
       if (current.data.sessionId)
         cleanup.push({
           kind: "cleanup",
-          id: botId + ":engine:" + current.data.sessionId,
+          id: engineCleanupId(botId, current.data.sessionId, current.data.bindingId),
           botId,
           state: "pending",
           dueAt: Date.now(),
           expiresAt: null,
-          data: {
-            type: "engine",
-            sessionId: current.data.sessionId,
-            model: current.data.pending?.bot.model ?? "",
-            runtimeId: current.data.runtimeId ?? "codex",
-          },
+          data: engineCleanupData(
+            current.data.sessionId,
+            current.data.pending?.bot.model ?? "",
+            current.data.runtimeId ?? "codex",
+            current.data.bindingId,
+          ),
         });
       if (
         await this.store.workspace.batch(owner, {

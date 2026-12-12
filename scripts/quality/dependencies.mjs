@@ -9,21 +9,37 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 
+/**
+ * @param {string} directory
+ * @returns {string[]}
+ */
 const sourceFiles = (directory) =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = resolve(directory, entry.name);
     return entry.isDirectory() ? sourceFiles(path) : /\.(?:[cm]?js|jsx|tsx?|json)$/.test(path) ? [path] : [];
   });
 
+/**
+ * @param {readonly string[]} files
+ * @param {readonly { from: string; to: string }[]} edges
+ * @returns {string[][]}
+ */
 function cycles(files, edges) {
+  /** @type {Map<string, string[]>} */
   const graph = new Map(files.map((file) => [file, []]));
   for (const edge of edges) graph.get(edge.from)?.push(edge.to);
-  const indices = new Map(),
-    low = new Map(),
-    active = new Set(),
-    stack = [],
-    result = [];
+  /** @type {Map<string, number>} */
+  const indices = new Map();
+  /** @type {Map<string, number>} */
+  const low = new Map();
+  /** @type {Set<string>} */
+  const active = new Set();
+  /** @type {string[]} */
+  const stack = [];
+  /** @type {string[][]} */
+  const result = [];
   let index = 0;
+  /** @param {string} file */
   function visit(file) {
     indices.set(file, index);
     low.set(file, index++);
@@ -32,14 +48,17 @@ function cycles(files, edges) {
     for (const next of graph.get(file) || []) {
       if (!indices.has(next)) {
         visit(next);
-        low.set(file, Math.min(low.get(file), low.get(next)));
-      } else if (active.has(next)) low.set(file, Math.min(low.get(file), indices.get(next)));
+        low.set(file, Math.min(low.get(file) ?? 0, low.get(next) ?? 0));
+      } else if (active.has(next)) low.set(file, Math.min(low.get(file) ?? 0, indices.get(next) ?? 0));
     }
     if (low.get(file) !== indices.get(file)) return;
+    /** @type {string[]} */
     const component = [];
+    /** @type {string | undefined} */
     let next;
     do {
       next = stack.pop();
+      if (next === undefined) break;
       active.delete(next);
       component.push(next);
     } while (next !== file);
@@ -49,31 +68,47 @@ function cycles(files, edges) {
   return result;
 }
 
+/** @param {string} [sourceRoot] */
 export function inspectDependencies(sourceRoot = resolve("src")) {
-  const files = sourceFiles(sourceRoot),
-    known = new Set(files),
-    edges = [],
-    missing = [],
-    unsupported = [],
-    deploymentImports = [],
-    explicitTypes = [],
-    external = [],
-    features = new Set();
+  const files = sourceFiles(sourceRoot);
+  const known = new Set(files);
+  /** @type {{ from: string; to: string; kind: string }[]} */
+  const edges = [];
+  /** @type {{ from: string; specifier: string; kind: string }[]} */
+  const missing = [];
+  /** @type {string[]} */
+  const unsupported = [];
+  /** @type {{ from: string; policy: string }[]} */
+  const deploymentImports = [];
+  /** @type {{ path: string; line: number }[]} */
+  const explicitTypes = [];
+  /** @type {{ from: string; specifier: string; kind: string }[]} */
+  const external = [];
+  /** @type {Set<string>} */
+  const features = new Set();
   const names = new Map(files.map((file) => [file, sourceRelativePath(sourceRoot, file)]));
+  /** @type {Map<string, ts.SourceFile>} */
   const parsed = new Map();
   for (const file of files.filter((file) => !file.endsWith(".json"))) {
     const ast = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
     parsed.set(file, ast);
-    if (ast.statements.some((node) => ts.isFunctionDeclaration(node) && node.name?.text.startsWith("assemble")))
-      features.add(names.get(file));
+    const name = names.get(file);
+    if (name && ast.statements.some((node) => ts.isFunctionDeclaration(node) && node.name?.text.startsWith("assemble")))
+      features.add(name);
   }
+  /**
+   * @param {string} file
+   * @param {string | null} specifier
+   * @param {string} kind
+   */
   function add(file, specifier, kind) {
+    const from = names.get(file) ?? sourceRelativePath(sourceRoot, file);
     if (typeof specifier !== "string") {
-      unsupported.push(names.get(file));
+      unsupported.push(from);
       return;
     }
     if (!specifier.startsWith(".") && !specifier.startsWith("/")) {
-      external.push({ from: names.get(file), specifier, kind });
+      external.push({ from, specifier, kind });
       return;
     }
     let base;
@@ -88,27 +123,33 @@ export function inspectDependencies(sourceRoot = resolve("src")) {
     if (!target) {
       // Package metadata is a leaf outside src, not an executable dependency.
       if (base === resolve(sourceRoot, "../package.json") && existsSync(base)) return;
-      missing.push({ from: names.get(file), specifier, kind });
+      missing.push({ from, specifier, kind });
       return;
     }
-    edges.push({ from: names.get(file), to: names.get(target), kind: target.endsWith(".d.ts") ? "type" : kind });
+    const to = names.get(target) ?? sourceRelativePath(sourceRoot, target);
+    edges.push({ from, to, kind: target.endsWith(".d.ts") ? "type" : kind });
   }
   for (const [file, ast] of parsed) {
     const declaration = file.endsWith(".d.ts");
-    const path = names.get(file);
+    const path = names.get(file) ?? sourceRelativePath(sourceRoot, file);
+    /**
+     * @param {ts.Node} node
+     * @param {boolean} [inComment]
+     */
     function visit(node, inComment = false) {
       if (node.kind === ts.SyntaxKind.AnyKeyword && path !== "server/creative/assets/vendor/css-tokenizer.d.ts")
         explicitTypes.push({ path, line: ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1 });
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
         if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-          const bindings = node.importClause?.namedBindings || node.exportClause;
+          const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
           const specifiers =
             bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) ? bindings.elements : null;
           const onlyTypes =
             declaration ||
-            node.isTypeOnly ||
-            node.importClause?.isTypeOnly ||
-            (!node.importClause?.name && specifiers?.length > 0 && specifiers.every((entry) => entry.isTypeOnly));
+            (ts.isExportDeclaration(node) && node.isTypeOnly) ||
+            (ts.isImportDeclaration(node) && Boolean(node.importClause?.isTypeOnly)) ||
+            (!(ts.isImportDeclaration(node) && node.importClause?.name) &&
+              Boolean(specifiers && specifiers.length > 0 && specifiers.every((entry) => entry.isTypeOnly)));
           add(file, node.moduleSpecifier.text, onlyTypes ? "type" : "runtime");
         }
       } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
@@ -129,18 +170,20 @@ export function inspectDependencies(sourceRoot = resolve("src")) {
         // One explicit host extension boundary is deployment-owned, not a statically resolvable application edge.
         // Keep the exact call shape narrow; computed imports anywhere else still fail the source gate.
         if (
-          names.get(file) === "server/gadget/module-loader.ts" &&
+          path === "server/gadget/module-loader.ts" &&
+          value &&
           ts.isPropertyAccessExpression(value) &&
           value.name.text === "href" &&
           ts.isCallExpression(value.expression) &&
           ts.isIdentifier(value.expression.expression) &&
           value.expression.expression.text === "pathToFileURL" &&
           value.expression.arguments.length === 1 &&
+          value.expression.arguments[0] &&
           ts.isIdentifier(value.expression.arguments[0]) &&
           value.expression.arguments[0].text === "path"
         )
-          deploymentImports.push({ from: names.get(file), policy: "administrator-configured-absolute-file" });
-        else add(file, ts.isStringLiteral(value) ? value.text : null, declaration ? "type" : "dynamic");
+          deploymentImports.push({ from: path, policy: "administrator-configured-absolute-file" });
+        else add(file, value && ts.isStringLiteral(value) ? value.text : null, declaration ? "type" : "dynamic");
       } else if (
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
@@ -151,19 +194,20 @@ export function inspectDependencies(sourceRoot = resolve("src")) {
         // Bun's built-in shim lacks continuation frames. This resolves a fixed
         // entry in the locked ws package and cannot select application source.
         if (
-          names.get(file) === "server/engines/shared-websocket.ts" &&
+          path === "server/engines/shared-websocket.ts" &&
           value?.getText(ast) === 'join(dirname(require.resolve("ws/package.json")), "lib/websocket.js")'
         )
           add(file, "ws/package.json", "runtime");
         else
           add(
             file,
-            node.arguments.length === 1 && ts.isStringLiteral(value) ? value.text : null,
+            node.arguments.length === 1 && value && ts.isStringLiteral(value) ? value.text : null,
             declaration ? "type" : "runtime",
           );
       }
       ts.forEachChild(node, (child) => visit(child, inComment));
-      for (const comment of node.jsDoc || []) visit(comment, true);
+      const comments = /** @type {ts.Node & { jsDoc?: readonly ts.JSDoc[] }} */ (node).jsDoc;
+      for (const comment of comments || []) visit(comment, true);
     }
     visit(ast);
   }
@@ -192,7 +236,13 @@ export function inspectDependencies(sourceRoot = resolve("src")) {
   };
 }
 
+/**
+ * @param {string} reference
+ * @param {boolean} required
+ * @returns {import("./architecture-ratchet.mjs").ArchitectureBaseline | null}
+ */
 function priorBaseline(reference, required) {
+  /** @param {readonly string[]} args */
   const run = (args) => spawnSync("git", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const commit = run(["rev-parse", "--verify", "--end-of-options", reference + "^{commit}"]);
   if (commit.status !== 0) {
@@ -221,9 +271,10 @@ if (import.meta.main) {
     ...reviewArchitecture(result, baseline),
   ];
   const index = process.argv.indexOf("--report");
-  if (index >= 0)
+  const reportPath = index >= 0 ? process.argv[index + 1] : undefined;
+  if (reportPath)
     writeFileSync(
-      process.argv[index + 1],
+      reportPath,
       JSON.stringify({ ...result, architectureRules: describeArchitectureRules() }, null, 2) + "\n",
     );
   console.log(

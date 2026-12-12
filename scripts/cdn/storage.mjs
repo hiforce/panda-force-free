@@ -32,20 +32,31 @@ export function cdnConfiguration(env = process.env) {
   };
 }
 
-/** Only short-lived signed URLs leave this adapter; credentials never enter build output. */
+/**
+ * Only short-lived signed URLs leave this adapter; credentials never enter build output.
+ * @param {NonNullable<ReturnType<typeof cdnConfiguration>>} config
+ */
 export function s3Storage(config) {
   const client = new S3Client(config);
+  /**
+   * @param {string} key
+   * @param {"GET" | "PUT"} method
+   * @param {Buffer} [body]
+   * @param {string} [type]
+   * @param {boolean} [immutable]
+   * @returns {Promise<Buffer | null>}
+   */
   const request = async (key, method, body, type, immutable) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       let response;
       try {
         response = await fetch(client.file(key).presign({ method, expiresIn: 120 }), {
           method,
-          body,
+          body: body ? new Uint8Array(body) : undefined,
           headers:
             method === "PUT"
               ? {
-                  "Content-Type": type,
+                  "Content-Type": type ?? "application/octet-stream",
                   "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
                 }
               : {},
@@ -62,9 +73,17 @@ export function s3Storage(config) {
       if (attempt === 2) throw new Error(`S3 ${method} unavailable for ${key}`);
       await Bun.sleep(250 * 2 ** attempt);
     }
+    throw new Error(`S3 ${method} unavailable for ${key}`);
   };
   return {
+    /** @param {string} key */
     get: (key) => request(key, "GET"),
+    /**
+     * @param {string} key
+     * @param {Buffer} body
+     * @param {string} type
+     * @param {boolean} [immutable]
+     */
     put: (key, body, type, immutable = true) => request(key, "PUT", body, type, immutable),
   };
 }

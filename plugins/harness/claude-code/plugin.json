@@ -8,10 +8,20 @@
   "data": {
     "name": "Claude Code",
     "protocol": "acp/1",
-    "sources": [
-      "host",
-      "process",
-      "remote"
-    ]
+    "sources": ["host", "process", "remote"],
+    "presentation": {
+      "glyph": "sparkles",
+      "permissions": {
+        "showUnavailableModes": true,
+        "modeLabels": {
+          "always-approve": ["harness.permissionClaudeAuto", "harness.permissionClaudeAutoDescription"],
+          "accept-edits": ["harness.permissionClaudeEdit", "harness.permissionClaudeEditDescription"]
+        },
+        "unavailableReasons": {
+          "notOffered": "harness.permissionClaudeNotOffered",
+          "fullAccessRestricted": "harness.permissionClaudeFullRestricted"
+        }
+      }
+    }
   }
 }

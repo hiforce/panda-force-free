@@ -1,24 +1,47 @@
 import type { TokenUsage } from "../engine/types.js";
+import type {
+  HarnessConnectionSource,
+  HarnessKind,
+  HarnessModelConnectorProtocol,
+  HarnessPermissionMode,
+  HarnessPresentationMetadata,
+  HarnessProtocol,
+} from "./descriptor.js";
+export {
+  BUILTIN_HARNESS_KINDS,
+  HARNESS_CONNECTION_SOURCES,
+  HARNESS_GLYPHS,
+  HARNESS_KIND_PATTERN,
+  HARNESS_MODEL_CONNECTOR_PROTOCOLS,
+  HARNESS_PERMISSION_MESSAGE_IDS,
+  HARNESS_PERMISSION_MODES,
+  HARNESS_PROTOCOLS,
+  isHarnessConnectionSource,
+  isHarnessGlyph,
+  isHarnessKind,
+  isHarnessModelConnectorProtocol,
+  isHarnessPermissionMessageId,
+  isHarnessPermissionMode,
+  isHarnessProtocol,
+  parseHarnessProviderDescriptor,
+  type BuiltinHarnessKind,
+  type HarnessConnectionSource,
+  type HarnessCreationDescriptor,
+  type HarnessGlyph,
+  type HarnessKind,
+  type HarnessModelConnectorProtocol,
+  type HarnessNativeImageDescriptor,
+  type HarnessPermissionMessageId,
+  type HarnessPermissionMode,
+  type HarnessPermissionPresentation,
+  type HarnessPresentationMetadata,
+  type HarnessProtocol,
+  type HarnessProviderDescriptor,
+} from "./descriptor.js";
 
 /** Runtime instances are deployment identities; conversations and model choices have separate lifetimes. */
-export type HarnessKind =
-  "codex" | "grok-build" | "zcode" | "antigravity" | "claude-code" | "minimax-code" | "qwen-code";
 export type HarnessDeployment = "local" | "container" | "remote";
-export type HarnessConnectionSource = "host" | "process" | "remote";
-export type HarnessStatus = "unknown" | "connecting" | "ready" | "authentication" | "unavailable";
-export type HarnessProtocol = "codex-app-server/model-list" | "acp/1" | "zcode-app-server/session-workspace";
-export const HARNESS_PERMISSION_MODES = [
-  "ask",
-  "accept-edits",
-  "plan",
-  "always-approve",
-  "deny-unapproved",
-  "full-access",
-] as const;
-export type HarnessPermissionMode = (typeof HARNESS_PERMISSION_MODES)[number];
-export function isHarnessPermissionMode(value: unknown): value is HarnessPermissionMode {
-  return typeof value === "string" && (HARNESS_PERMISSION_MODES as readonly string[]).includes(value);
-}
+export type HarnessStatus = "unknown" | "connecting" | "ready" | "stale" | "authentication" | "unavailable";
 export interface HarnessRuntime {
   id: string;
   name: string;
@@ -46,6 +69,7 @@ export interface HarnessModel {
   defaultEffort?: string | null;
   efforts: Array<{ id: string; name: string }>;
   contextTokens?: number;
+  maxOutputTokens?: number;
 }
 export interface HarnessCapabilities {
   text: boolean;
@@ -64,7 +88,10 @@ export interface HarnessRuntimeView extends HarnessRuntime {
   creationCapabilities?: import("../creation/media-executors.js").HarnessCreationCapabilities;
   deployment: HarnessDeployment;
   connectionSource?: HarnessConnectionSource;
+  presentation?: HarnessPresentationMetadata;
   status: HarnessStatus;
+  lastVerifiedAt?: number;
+  lastFailedAt?: number;
   isDefault: boolean;
   models: HarnessModel[];
   capabilities: HarnessCapabilities | null;
@@ -75,7 +102,7 @@ export interface HarnessModelConnection {
   id: string;
   name: string;
   model: string;
-  protocol: "responses" | "chat-completions";
+  protocol: HarnessModelConnectorProtocol;
 }
 export interface HarnessProfileView {
   id: string;
@@ -83,6 +110,7 @@ export interface HarnessProfileView {
   kind: HarnessKind;
   deployment: HarnessDeployment;
   connectionSource?: HarnessConnectionSource;
+  presentation?: HarnessPresentationMetadata;
   modelConnectorProtocol?: HarnessModelConnection["protocol"];
   creationSupported?: boolean;
   creationDefaultEnabled?: boolean;

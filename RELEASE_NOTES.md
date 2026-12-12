@@ -2,6 +2,14 @@
 
 [简体中文](./RELEASE_NOTES-zh.md) · [Complete version history and packaging guide](./panda-docs/docs/releases.md)
 
+## v0.2.22
+
+Protects Bot conversations when a provider reuses a native session ID. Session ownership, deletion receipts and cleanup leases now retain their binding generation across retries and restarts. Legacy cleanup whose target cannot be verified is retained for attention while new conversations remain usable.
+
+Improves Harness health observations and context budgeting, including native window discovery, output reservations and handoff limits. Reviewed provider descriptors drive runtime presentation and creation capabilities, and media API adapters use a protocol registry with bounded, abort-aware response handling. Build and release tooling receives stricter type coverage.
+
+[Install](./panda-docs/docs/installation.md) · [Details](./panda-docs/docs/releases.md#0222)
+
 ## v0.2.21
 
 Fixes current authorization for native project memory, MySQL cross-domain reads with small connection pools, and recovery of version-bound media executor jobs. OAuth and Drive cancellation now cover deferred dispatch, stalled responses and downloads without interrupting other callers sharing a token refresh.

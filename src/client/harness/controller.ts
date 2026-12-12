@@ -7,14 +7,19 @@ import type { HarnessCatalog } from "../../shared/harness/contracts.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { StateReader, StateStore } from "../contracts/ownership.js";
 import type { ComposerPort, NavigationPort, ModelsPort, NoticesPort } from "../contracts/features.js";
-import {
-  conversationsPath,
-  createHarnessSnapshotReads,
-  type HarnessSnapshot,
-  type HarnessSnapshotReads,
-} from "./api.js";
+import { conversationsPath, createHarnessSnapshotReads, type HarnessSnapshot } from "./api.js";
 import { createHarnessConversationRpc } from "./conversation-rpc.js";
 import { createHarnessObservation } from "./conversation-observation.js";
+import {
+  conversationModelContext,
+  defaultConversationRuntimeId,
+  isManagedConversationControls,
+  isManagedHarnessAvailable,
+  isManagedModelSync,
+  LEGACY_CODEX_RUNTIME_ID,
+  legacySessionModelContext,
+  selectConversationRuntime,
+} from "./legacy-codex-adapter.js";
 import { runtimeRequest } from "../runtime-access/request.js";
 import { createHarnessRuntimeControls } from "./runtime-picker.js";
 import { parseWorkbenchRoute } from "../navigation/workbench-route.js";
@@ -22,27 +27,6 @@ import { HarnessInteractionView } from "./permission-card.js";
 import { HarnessPermissionPreferences } from "./permission-preferences.js";
 import { HarnessTurnCommands } from "./turn-commands.js";
 import { HarnessRuntimeCatalogs, type HarnessCatalogScope } from "./runtime-catalogs.js";
-function selectRuntime(
-  catalog: HarnessCatalog | null,
-  threadId: string | undefined,
-  selected: string,
-  snapshots: Pick<HarnessSnapshotReads, "get">,
-) {
-  const id = harnessId(threadId);
-  const runtimeId = id
-    ? snapshots.get(id)?.conversation.runtimeId
-    : threadId
-      ? "codex"
-      : selected || catalog?.defaultRuntimeId;
-  return catalog?.runtimes.find((entry) => entry.id === runtimeId);
-}
-
-function sessionModelContext(threadId: string, snapshots: Pick<HarnessSnapshotReads, "get">) {
-  const id = harnessId(threadId);
-  if (!id) return "codex";
-  const runtimeId = snapshots.get(id)?.conversation.runtimeId;
-  return runtimeId ? `harness:${runtimeId}` : null;
-}
 
 /** Composer selection owns no conversation state; navigation, model controls and drafts keep their existing ports. */
 export function createHarnessController(options: {
@@ -88,8 +72,9 @@ export function createHarnessController(options: {
     harnessPresentation(value, (code) => t(code as Extract<MessageId, `harness.error${string}`>));
   const current = () => harnessId(state.active?.id);
   const context = () => state.active?.id || `new:${state.newSessionProjectId || "personal"}`;
-  const runtime = () => selectRuntime(catalogs.read("conversation"), state.active?.id, selected, snapshots);
-  const managed = () => !!current() || (!state.active && !!selected && selected !== "codex");
+  const runtime = () => selectConversationRuntime(catalogs.read("conversation"), state.active?.id, selected, snapshots);
+  const managed = () =>
+    isManagedConversationControls({ activeThreadId: state.active?.id, selectedRuntimeId: selected });
   const permissions = new HarnessPermissionPreferences(t, {
     capture() {
       const id = current();
@@ -161,12 +146,16 @@ export function createHarnessController(options: {
   function sync() {
     const value = runtime();
     if (value) {
-      const managed = !!current() || options.memoryMode.selected() || (!state.active && selected !== "codex"),
-        next = managed ? `harness:${value.id}` : "codex",
+      const managedSync = isManagedModelSync({
+          activeThreadId: state.active?.id,
+          selectedRuntimeId: selected,
+          memoryModeSelected: options.memoryMode.selected(),
+        }),
+        next = managedSync ? `harness:${value.id}` : LEGACY_CODEX_RUNTIME_ID,
         previous = modelsContext;
       if (next !== previous) {
         modelsContext = next;
-        if (managed || previous) void options.models.loadModels({ attempts: 1 }).catch(() => {});
+        if (managedSync || previous) void options.models.loadModels({ attempts: 1 }).catch(() => {});
       }
     }
     syncRoute();
@@ -198,10 +187,12 @@ export function createHarnessController(options: {
       return result?.conversation.activeRunId === turnId && result.canSteer === true;
     },
     context: () =>
-      current() || (!state.active && !!selected && selected !== "codex")
-        ? `harness:${runtime()?.id || `pending:${current()}`}`
-        : "codex",
-    sessionModelContext: (threadId) => sessionModelContext(threadId, snapshots),
+      conversationModelContext({
+        activeThreadId: state.active?.id,
+        selectedRuntimeId: selected,
+        runtime: runtime(),
+      }),
+    sessionModelContext: (threadId) => legacySessionModelContext(threadId, snapshots),
     controls: (view) => permissions.controls(view),
     async applyRuntime(sessionId, runtimeId) {
       if (sessionId !== context()) throw Error(t("sessionview.sessionChanged"));
@@ -209,9 +200,12 @@ export function createHarnessController(options: {
     },
     applyPermission: (sessionId, mode) => permissions.apply(sessionId, mode),
     available: () =>
-      !!current() ||
-      options.memoryMode.selected() ||
-      (!!runtime() && runtime()!.id !== "codex" && runtime()!.status === "ready"),
+      isManagedHarnessAvailable({
+        activeThreadId: state.active?.id,
+        selectedRuntimeId: selected,
+        runtime: runtime(),
+        memoryModeSelected: options.memoryMode.selected(),
+      }),
     rpc: createHarnessConversationRpc({
       api,
       t,
@@ -224,7 +218,7 @@ export function createHarnessController(options: {
       runtime,
       modelCatalog: async ({ id }) => projectRuntimeCatalog(await catalogs.discover("conversation", id)),
       canStart: () => !options.creationKey(),
-      startRuntime: () => selected || catalogs.read("conversation")?.defaultRuntimeId || "codex",
+      startRuntime: () => defaultConversationRuntimeId(selected, catalogs.read("conversation")),
       sync,
       deleted(id) {
         selection.forget(id);

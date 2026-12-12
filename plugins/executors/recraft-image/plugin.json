@@ -8,6 +8,7 @@
   "data": {
     "id": "recraft-image",
     "provider": "recraft",
+    "protocol": "recraft-images",
     "version": 1,
     "name": "Recraft",
     "kind": "image",

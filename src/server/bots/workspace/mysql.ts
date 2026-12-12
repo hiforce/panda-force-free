@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { MySQLBotContext } from "../mysql-context.js";
 import {
+  matchesWorkspaceCheck,
   validateWorkspaceBatch,
   workspaceConditions,
   workspaceRow,
@@ -67,8 +68,16 @@ export class MySQLBotWorkspaceStorage implements BotWorkspaceStorage {
       }
       for (const check of value.checks) {
         const rows =
-          await sql`SELECT version FROM panda_force_bot_workspace_records WHERE owner=${owner} AND kind=${check.kind} AND id=${check.id} FOR UPDATE`;
-        if ((rows.length ? Number(rows[0].version) : null) !== check.version) return false;
+          await sql`SELECT version,state,dueAt,data FROM panda_force_bot_workspace_records WHERE owner=${owner} AND kind=${check.kind} AND id=${check.id} FOR UPDATE`;
+        const current = rows.length
+          ? {
+              version: Number(rows[0].version),
+              state: String(rows[0].state),
+              dueAt: rows[0].dueAt === null ? null : Number(rows[0].dueAt),
+              data: String(rows[0].data),
+            }
+          : null;
+        if (!matchesWorkspaceCheck(current, check)) return false;
       }
       for (const item of value.puts ?? []) {
         const version = (value.checks.find((c) => c.kind === item.kind && c.id === item.id)!.version ?? 0) + 1;

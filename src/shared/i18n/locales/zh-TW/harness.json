@@ -46,6 +46,7 @@
   "checking": "正在檢查連線…",
   "saved": "執行個體已儲存。",
   "ready": "已連線",
+  "stale": "需要重新檢查",
   "unknown": "尚未檢查",
   "connecting": "正在連線…",
   "unavailable": "無法使用",

@@ -25,22 +25,34 @@ const installScripts = [
   "postprepare",
   "dependencies",
 ];
+/** @param {import("node:crypto").BinaryLike} bytes */
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object") {
+    const record = /** @type {Record<string, unknown>} */ (value);
     return Object.fromEntries(
-      Object.keys(value)
+      Object.keys(record)
         .sort()
-        .map((key) => [key, canonical(value[key])]),
+        .map((key) => [key, canonical(record[key])]),
     );
   }
   return value;
 }
 
+/**
+ * @param {string} root
+ * @returns {string[]}
+ */
 function patchFiles(root) {
+  /** @type {string[]} */
   const paths = [];
+  /** @param {string} directory */
   function walk(directory) {
     for (const name of readdirSync(resolve(root, directory)).sort()) {
       const path = directory + "/" + name;
@@ -55,6 +67,10 @@ function patchFiles(root) {
   return paths.sort();
 }
 
+/**
+ * @param {string} root
+ * @returns {{ schema: 1; manifest: Record<string, unknown>; files: Record<string, string> }}
+ */
 export function dependencyInputs(root) {
   const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
   for (const key of descriptiveFields) delete manifest[key];
@@ -67,9 +83,12 @@ export function dependencyInputs(root) {
   const files = Object.fromEntries(
     ["bun.lock", ...patchFiles(root)].map((path) => [path, hash(readFileSync(resolve(root, path)))]),
   );
-  return canonical({ schema: 1, manifest, files });
+  return /** @type {{ schema: 1; manifest: Record<string, unknown>; files: Record<string, string> }} */ (
+    canonical({ schema: 1, manifest, files })
+  );
 }
 
+/** @param {string} root */
 export function dependencyProfile(root) {
   return hash(
     JSON.stringify({
@@ -79,6 +98,11 @@ export function dependencyProfile(root) {
   );
 }
 
+/**
+ * @param {string} root
+ * @param {string} target
+ * @param {string} legacyManifest
+ */
 export function captureBase(root, target, legacyManifest) {
   const inputs = dependencyInputs(root);
   const expected = new Map(
@@ -101,6 +125,10 @@ export function captureBase(root, target, legacyManifest) {
   writeFileSync(target, JSON.stringify(inputs) + "\n", { mode: 0o600 });
 }
 
+/**
+ * @param {string} root
+ * @param {string} target
+ */
 export function verifyInputs(root, target) {
   const expected = JSON.parse(readFileSync(target, "utf8"));
   if (JSON.stringify(dependencyInputs(root)) !== JSON.stringify(canonical(expected))) {

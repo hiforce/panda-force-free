@@ -8,9 +8,9 @@
   "data": {
     "name": "ZCode",
     "protocol": "zcode-app-server/session-workspace",
-    "sources": [
-      "host",
-      "process"
-    ]
+    "sources": ["host", "process"],
+    "presentation": {
+      "glyph": "command"
+    }
   }
 }

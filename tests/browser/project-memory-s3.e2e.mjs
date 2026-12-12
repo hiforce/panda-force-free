@@ -92,6 +92,11 @@ try {
       const open = page.locator("[data-memory-packages-import]");
       await open.click();
       const dialog = page.locator(".memory-package-dialog");
+      await dialog.waitFor({ state: "visible" });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await waitFor(() => open.evaluate((element) => document.activeElement === element));
+      await open.click();
       await dialog
         .locator("[data-memory-package-file]")
         .setInputFiles({ name: "release.pmf", mimeType: "application/octet-stream", buffer: bytes });
@@ -127,12 +132,45 @@ try {
       await modal.locator("[data-package-withdraw]").waitFor();
       await waitFor(async () => (await api(path + "memory-upload")).transfers.length === 0);
       await modal.locator("[data-memory-package-close]").click();
-      await resumed.locator("[data-memory-entries]").getByText("48 hours", { exact: true }).waitFor();
+      const memory = resumed.locator("[data-memory-entries]").getByText("48 hours", { exact: true });
+      await memory.waitFor();
+      await resumed.locator("[data-memory-packages-import]").click();
+      await modal.locator("details > summary").click();
+      const withdraw = modal.locator("[data-package-withdraw]");
+      const confirm = resumed.locator(".confirmation-dialog");
+      const packageId = await withdraw.getAttribute("data-package-withdraw");
+      assert(packageId);
+      await withdraw.click();
+      await confirm.waitFor({ state: "visible" });
+      await resumed.evaluate(() => {
+        history.pushState(null, "", "/projects");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await confirm.waitFor({ state: "detached" });
+      assert(
+        (await api(path + "memory-import")).some((receipt) => receipt.packageId === packageId && !receipt.withdrawn),
+      );
+      await resumed.goBack();
+      await resumed.locator("[data-memory-packages-import]").click();
+      await modal.locator("details > summary").click();
+      await withdraw.click();
+      await confirm.locator("button").first().click();
+      assert(await withdraw.isVisible());
+      await withdraw.click();
+      await confirm.locator("button").last().click();
+      await withdraw.waitFor({ state: "detached" });
+      assert(
+        (await api(path + "memory-import")).some((receipt) => receipt.packageId === packageId && receipt.withdrawn),
+      );
+      await modal.locator("[data-memory-package-close]").click();
+      await memory.waitFor({ state: "detached" });
     } finally {
       await browser.close();
     }
   }
-  console.log("Project memory S3 storage, background queue, reopen, unlock and import passed on desktop and H5.");
+  console.log(
+    "Project memory S3 storage, background queue, reopen, unlock, import and withdrawal passed on desktop and H5.",
+  );
 } finally {
   try {
     await app.dispose();

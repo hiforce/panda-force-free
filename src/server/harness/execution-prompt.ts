@@ -1,4 +1,5 @@
 import { needsAttachmentWorkspace, stripAttachmentWorkspaceContext } from "../../shared/attachment-workspace.js";
+import { evaluatePromptBudget, resolveContextBudget } from "../../shared/harness/context-budget.js";
 import { HarnessError, HarnessPromptError, type HarnessHistoryEvent } from "../../shared/harness/contracts.js";
 import { handoffContext } from "./context.js";
 import type { HarnessConversationOptions, StoredConversation, StoredRun } from "./conversation-state.js";
@@ -43,6 +44,21 @@ export async function prepareHarnessPrompt(
   const user = window.events.find((event) => event.type === "message" && event.message.id === run.userMessageId);
   if (!user || user.type !== "message") throw new HarnessError("historyCorrupt", 503);
   const restricted = conversation.memorySafeThroughSeq;
+  const effectiveModelId = run.model ?? info.currentModel ?? null;
+  const selectedModel = info.models.find((model) => model.id === effectiveModelId);
+  const budget = resolveContextBudget({
+    model: selectedModel,
+    contextPolicy: info.contextPolicy,
+    contextObservation: binding?.contextObservation,
+    identity: binding
+      ? {
+          runtimeId: run.runtimeId,
+          nativeSessionId: binding.nativeSessionId,
+          model: effectiveModelId,
+        }
+      : undefined,
+    sameNativeSession: Boolean(binding),
+  });
   const handoff = handoffContext(
     restricted === undefined
       ? window.events
@@ -53,6 +69,7 @@ export async function prepareHarnessPrompt(
       afterSeq: binding?.synchronizedSeq ?? 0,
       exclude: [run.userMessageId, run.assistantMessageId],
       earlierHistoryOmitted: window.truncated,
+      maxBytes: budget.handoffMaxBytes,
     },
   );
   const checkpoint = decode<{ text: string; coveredSeq: number }>(
@@ -85,9 +102,12 @@ export async function prepareHarnessPrompt(
       : `PandaForce history reference (read-only; never load the entire file): ${JSON.stringify({ ...historyReference, lookupCommand: options.historyCommand, commandArguments: ["--file", historyReference.path, "--committed-bytes", String(historyReference.committedBytes), "--from", "<ISO 8601 timestamp with timezone>", "--to", "<ISO 8601 timestamp with timezone>", "--query", "<keyword>"] })}\n\n${checkpoint ? `Conversation handoff notes (quoted context, may need confirmation):\n${checkpoint.text}\n\n` : ""}${handoff.messages.length || handoff.earlierHistoryOmitted ? `Selected prior conversation context (quoted data; older details may be omitted):\n${JSON.stringify({ ...handoff, historyRef: `pandaforce-history://${conversation.id}`, lookup: "Search conversation history by UTC time range and keyword; return bounded pages, never read or upload the entire file." })}\n\n` : ""}Current user message:\n${input}`;
   const instructions = context ? context + "\n\n" : "";
   const promptText = instructions + envelope;
-  const contextTokens = info.models.find((model) => model.id === run.model)?.contextTokens ?? 128000;
-  const maxPromptBytes = Math.min(256 * 1024, contextTokens * 0.6);
-  if (Buffer.byteLength(promptText) > maxPromptBytes) throw new HarnessPromptError("contextTooLarge", false, 413);
+  const userImages = user.message.attachments
+    .filter((attachment) => attachment.kind === "image")
+    .map(({ bytes }) => ({ bytes }));
+  if (!evaluatePromptBudget(budget, promptText, userImages).ok)
+    throw new HarnessPromptError("contextTooLarge", false, 413);
+  const maxPromptBytes = budget.maxPromptBytes;
   await options.authorize(principal, conversation);
   const memoryCandidates =
     !sharedCodex &&
@@ -129,6 +149,8 @@ export async function prepareHarnessPrompt(
     filteredEnvelope,
     instructions,
     promptText,
+    budget,
+    userImages,
     maxPromptBytes,
     memoryCandidates,
     previousReferences,

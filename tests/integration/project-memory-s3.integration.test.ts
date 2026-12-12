@@ -16,6 +16,7 @@ import { OriginalStorageConfiguration } from "../../src/server/object-storage/co
 import { PrivateStorageFiles } from "../../src/server/object-storage/private-files.js";
 import { PrivateS3Client, type S3Transport } from "../../src/server/object-storage/s3.js";
 import { s3MultipartPartBytes } from "../../src/server/object-storage/multipart.js";
+import { memoryPackageObjectStorage } from "../../src/server/project-memory/integration/remote-packages.js";
 import { RemoteMemoryPackages } from "../../src/server/project-memory/pmf-remote.js";
 import { encodeMemoryPackage, sealMemoryPackage } from "../../src/server/project-memory/pmf.js";
 import { createMemoryArchive } from "../../src/server/project-memory/portability.js";
@@ -84,7 +85,7 @@ for (const backend of ["SQLite", "MySQL"]) {
       const open = () =>
         new RemoteMemoryPackages(
           metadata,
-          config,
+          memoryPackageObjectStorage(config),
           async () => {
             if (revoked) throw new ContentAccessError("forbidden");
           },
@@ -181,7 +182,7 @@ for (const backend of ["SQLite", "MySQL"]) {
         const otherMetadata = mysql ? openMetadata() : metadata;
         const other = new RemoteMemoryPackages(
           otherMetadata,
-          config,
+          memoryPackageObjectStorage(config),
           async () => {},
           () => clock,
         );

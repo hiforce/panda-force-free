@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import {
+  matchesWorkspaceCheck,
   validateWorkspaceBatch,
   workspaceConditions,
   workspaceRow,
@@ -87,11 +88,11 @@ export class SQLiteBotWorkspaceStorage implements BotWorkspaceStorage {
         }
         for (const check of value.checks) {
           const row = this.db
-            .query<{ version: number }, [string, string, string]>(
-              "SELECT version FROM bot_workspace_records WHERE owner=? AND kind=? AND id=?",
+            .query<{ version: number; state: string; dueAt: number | null; data: string }, [string, string, string]>(
+              "SELECT version,state,dueAt,data FROM bot_workspace_records WHERE owner=? AND kind=? AND id=?",
             )
             .get(owner, check.kind, check.id);
-          if ((row?.version ?? null) !== check.version) return false;
+          if (!matchesWorkspaceCheck(row ?? null, check)) return false;
         }
         for (const item of value.puts ?? []) {
           const version = (value.checks.find((c) => c.kind === item.kind && c.id === item.id)!.version ?? 0) + 1;

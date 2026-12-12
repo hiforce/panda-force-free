@@ -24,20 +24,35 @@ export async function evaluateBotTask(
   const actions = botTaskActions(task);
   const decisions = ["complete", "review", ...actions.map((action) => action.id)];
   delete task.imageEvidence;
-  const selectedEngine = resolveEngine(bot);
-  const runtime = bot.runtimeId ?? "codex";
-  const sessionId =
-    selectedEngine.persistentSession === false
-      ? null
-      : task.reviewHistory?.length && task.sessionId && (task.sessionRuntimeId ?? "codex") === runtime
-        ? task.sessionId
-        : bot.sessionId;
+  const initialEngine = resolveEngine(bot);
+  const target = initialEngine.resolveTarget
+    ? await initialEngine.resolveTarget()
+    : { runtimeId: bot.runtimeId ?? "codex", persistentSession: initialEngine.persistentSession !== false };
+  const runtime = target.runtimeId;
+  const selectedEngine =
+    !initialEngine.resolveTarget || bot.runtimeId === runtime
+      ? initialEngine
+      : resolveEngine({ ...bot, runtimeId: runtime });
+  const botSessionRuntime = bot.sessionRuntimeId ?? bot.runtimeId ?? "codex";
+  const taskSessionRuntime = task.sessionRuntimeId ?? botSessionRuntime;
+  const sessionId = !target.persistentSession
+    ? null
+    : task.reviewHistory?.length && task.sessionId && taskSessionRuntime === runtime
+      ? task.sessionId
+      : bot.sessionId && botSessionRuntime === runtime
+        ? bot.sessionId
+        : null;
   const tools = createBotDecisionTools(task, decisions, signal, assertLease, readImage, (kind, message) =>
     store.event(task.id, kind, message),
   );
+  let activeSessionId = sessionId;
+  if (activeSessionId && !activeSessionId.startsWith("app-")) {
+    const resolution = await selectedEngine.claimLegacySession?.(activeSessionId, { allowStartFresh: true });
+    if (resolution === "startFresh") activeSessionId = null;
+  }
   const input = botDecisionInput(task, bot, actions, decisions);
   const completed = await selectedEngine.run(
-    { ...input, ...(sessionId ? { sessionId } : {}) },
+    { ...input, ...(activeSessionId ? { sessionId: activeSessionId } : {}) },
     {
       signal,
       session: async (sessionId) => {
@@ -49,6 +64,9 @@ export async function evaluateBotTask(
       },
       started: async (scope) => {
         await assertLease();
+        if (target.persistentSession && (scope.sessionId !== bot.sessionId || bot.sessionRuntimeId !== runtime)) {
+          await store.setSession(bot.owner, bot.id, scope.sessionId, runtime);
+        }
         task.sessionId = scope.sessionId;
         task.sessionRuntimeId = runtime;
         task.runId = scope.runId;

@@ -71,6 +71,7 @@ export const codexProfileProvider: HarnessProfileProvider = {
             kind: "codex",
             deployment: "local",
             connectionSource: sharedSocket ? "host" : "process",
+            applicationCompatible: true,
             applicationScopes: ["project-memory"],
             factory: {
               create(runtime, scope) {

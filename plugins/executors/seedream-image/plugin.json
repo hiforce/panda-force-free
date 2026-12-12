@@ -8,6 +8,7 @@
   "data": {
     "id": "seedream-image",
     "provider": "volcengine",
+    "protocol": "seedream-images",
     "version": 1,
     "name": "Seedream",
     "kind": "image",

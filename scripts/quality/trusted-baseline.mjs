@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process";
 
-/** Check working-tree changes and unpublished commits against the locally known integration branch. */
+/**
+ * Check working-tree changes and unpublished commits against the locally known integration branch.
+ * @param {string} label
+ */
 export function trustedQualityReferences(label) {
   const index = process.argv.indexOf("--baseline-ref");
   const configured = process.env.PANDA_QUALITY_BASELINE_REF;

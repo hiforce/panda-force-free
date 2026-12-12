@@ -17,7 +17,7 @@ PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调
 
 ## 安装公开镜像
 
-当前发行镜像为 **`hiforceai/panda-force:0.2.21`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
+当前发行镜像为 **`hiforceai/panda-force:0.2.22`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.21
+  hiforceai/panda-force:0.2.22
 
 docker logs panda-force-host
 ```

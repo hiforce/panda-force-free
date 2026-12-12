@@ -8,6 +8,7 @@
   "data": {
     "id": "stability-image",
     "provider": "stability",
+    "protocol": "stability-image",
     "version": 1,
     "name": "Stable Image",
     "kind": "image",

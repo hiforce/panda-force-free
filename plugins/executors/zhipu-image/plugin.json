@@ -8,6 +8,7 @@
   "data": {
     "id": "zhipu-image",
     "provider": "zhipu",
+    "protocol": "zhipu-images",
     "version": 1,
     "name": "智谱 CogView",
     "kind": "image",
@@ -18,9 +19,6 @@
       }
     ],
     "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
-    "downloadHosts": [
-      "aigc-files.bigmodel.cn",
-      "cdn.bigmodel.cn"
-    ]
+    "downloadHosts": ["aigc-files.bigmodel.cn", "cdn.bigmodel.cn"]
   }
 }

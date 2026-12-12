@@ -8,9 +8,9 @@
   "data": {
     "name": "MiniMax Code",
     "protocol": "acp/1",
-    "sources": [
-      "host",
-      "process"
-    ]
+    "sources": ["host", "process"],
+    "presentation": {
+      "glyph": "bot"
+    }
   }
 }

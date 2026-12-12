@@ -8,6 +8,7 @@
   "data": {
     "id": "flux-image",
     "provider": "black-forest-labs",
+    "protocol": "bfl-flux-image",
     "version": 1,
     "name": "FLUX.2",
     "kind": "image",

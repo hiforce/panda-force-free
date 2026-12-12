@@ -65,10 +65,14 @@ export function editedBotRecord(current: BotConfig, value: Record<string, unknow
     throw new BotError("invalidInput");
   const next = { ...current, revision: (current.revision ?? 0) + 1 };
   if ("runtimeId" in value) next.runtimeId = runtime(value.runtimeId);
-  if ((next.runtimeId ?? "codex") !== (current.runtimeId ?? "codex")) {
+  if (
+    (next.runtimeId ?? "codex") !== (current.runtimeId ?? "codex") ||
+    (next.runtimeId && current.sessionRuntimeId && current.sessionRuntimeId !== next.runtimeId)
+  ) {
     next.model = "";
     next.effort = "";
     next.sessionId = null;
+    delete next.sessionRuntimeId;
     next.sessionTasks = 0;
   }
   if ("name" in value) next.name = botText(value.name, 120);

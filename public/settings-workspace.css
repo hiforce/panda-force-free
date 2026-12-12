@@ -6,7 +6,8 @@
   margin: -14px 0 20px;
 }
 /* Detail headings keep their title beside the back control. */
-.settings-page:is([data-settings-content="encryption-keys"], [data-settings-content="storage"]) > .settings-page-heading {
+.settings-page:is([data-settings-content="encryption-keys"], [data-settings-content="storage"])
+  > .settings-page-heading {
   justify-content: flex-start;
 }
 /* Browser encryption keys use the settings gutter and the shared form controls. */
@@ -953,6 +954,7 @@
 }
 @media (max-width: 767px), (pointer: coarse) {
   .executor-dialog,
+  .executor-workspace,
   [data-settings-content="media-executors"],
   [data-settings-content="media-credentials"] {
     --pf-control-height: var(--pf-touch-target);
@@ -1380,6 +1382,7 @@
 .harness-runtime-status[data-status="connecting"] {
   color: var(--pf-accent);
 }
+.harness-runtime-status[data-status="stale"],
 .harness-runtime-status[data-status="authentication"] {
   color: var(--pf-warning);
 }

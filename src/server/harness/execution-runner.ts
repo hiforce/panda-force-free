@@ -1,4 +1,5 @@
 import { HarnessError, HarnessPromptError, type HarnessRun } from "../../shared/harness/contracts.js";
+import type { ContextOccupancyObservation } from "../../shared/harness/context-budget.js";
 import type { TokenCount } from "../../shared/engine/types.js";
 import { runKey, type Execution, type StoredRun, type HarnessConversationOptions } from "./conversation-state.js";
 import type { HarnessConversationStore } from "./conversation-store.js";
@@ -10,13 +11,20 @@ import { decode, save } from "./records.js";
 import type { HarnessPrincipal } from "./registry.js";
 import type { HarnessTurnStream } from "./stream-flusher.js";
 
+export interface HarnessTurnCompletionMeta {
+  usage?: TokenCount;
+  context?: ContextOccupancyObservation;
+  nativeSessionId?: string;
+  model?: string | null;
+}
+
 export interface HarnessExecutionLifecycle {
   stopped(): boolean;
   finish(
     run: StoredRun,
     status: "complete" | "cancelled" | "error" | "uncertain",
     error?: HarnessRun["error"],
-    result?: { usage?: TokenCount },
+    result?: HarnessTurnCompletionMeta,
   ): Promise<void>;
   release(execution: Execution): void;
 }
@@ -105,7 +113,12 @@ export async function runHarnessTurn(
       run,
       execution.cancelled || result.stopReason === "cancelled" ? "cancelled" : "complete",
       undefined,
-      { usage: result.usage },
+      {
+        usage: result.usage,
+        context: result.context,
+        nativeSessionId: opened.native.id,
+        model: run.model ?? opened.info.currentModel ?? null,
+      },
     );
   } catch (error) {
     execution.finishing = true;

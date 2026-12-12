@@ -206,11 +206,21 @@ for (const backend of ["SQLite", "MySQL"] as const)
         expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
 
         await writer.transaction(async (tx) => {
-          await memory.writer.configureSource(tx, conflict, { revision: 0, write: null, recall: null, revoke: true });
+          await memory.sourceChanges.configureSource(tx, conflict, {
+            revision: 0,
+            write: null,
+            recall: null,
+            revoke: true,
+          });
         });
         expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(true);
         await writer.transaction(async (tx) => {
-          await memory.writer.configureSource(tx, release, { revision: 0, write: null, recall: null, revoke: true });
+          await memory.sourceChanges.configureSource(tx, release, {
+            revision: 0,
+            write: null,
+            recall: null,
+            revoke: true,
+          });
         });
         expect(await memory.receipts.bindingIsCurrent(receiver, [reference])).toBe(false);
         expect(await memory.receipts.recalls(receiver)).toEqual([{ runId, status: "sent", references: [] }]);

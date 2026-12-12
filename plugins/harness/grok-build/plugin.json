@@ -8,10 +8,9 @@
   "data": {
     "name": "Grok Build",
     "protocol": "acp/1",
-    "sources": [
-      "host",
-      "process",
-      "remote"
-    ]
+    "sources": ["host", "process", "remote"],
+    "presentation": {
+      "glyph": "code"
+    }
   }
 }

@@ -22,7 +22,7 @@ For task runtimes, editable documents and media renderers, see [Creation on a se
 
 ## Install the matching release
 
-Clone the `main` branch for the installation configuration and start the published `hiforceai/panda-force:0.2.21` image:
+Clone the `main` branch for the installation configuration and start the published `hiforceai/panda-force:0.2.22` image:
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -195,7 +195,7 @@ Developers building custom images can follow the [container build guide](buildin
 Run the media, Harness process and terminal workers when you want to configure creation executors. Use the following overlays with the same Compose project and state volumes as your existing installation.
 
 ```bash
-export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.21
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:0.2.22
 export PANDA_FORCE_MEDIA_WORKER_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_HARNESS_PROCESS_IMAGE="$PANDA_FORCE_IMAGE"
 export PANDA_FORCE_TERMINAL_WORKER_IMAGE="$PANDA_FORCE_IMAGE"

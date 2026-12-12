@@ -1,5 +1,26 @@
 import { externalImportRules, localImportRules, moduleLocationRules } from "./direct-import-rules.mjs";
 
+/**
+ * @typedef {import("./direct-import-rules.mjs").PathSelector} PathSelector
+ * @typedef {import("./direct-import-rules.mjs").ImportRuleMatchContext} ImportRuleMatchContext
+ * @typedef {import("./direct-import-rules.mjs").ArchitectureRuleScope} ArchitectureRuleScope
+ * @typedef {import("./direct-import-rules.mjs").ArchitectureRule} ArchitectureRule
+ * @typedef {{ from: string; to?: string; kind?: string; specifier?: string }} ImportSubject
+ * @typedef {ImportSubject & { ruleId: string; reason: string }} ImportViolation
+ * @typedef {ImportSubject & { ruleId: string; exemptionId: string; reason: string }} ImportExemption
+ * @typedef {{ violations: ImportViolation[]; importExemptions: ImportExemption[] }} ImportBoundaryResult
+ * @typedef {{
+ *   id: string;
+ *   reason: string;
+ *   from: string | string[] | undefined;
+ *   to: string | string[] | undefined;
+ *   when: string | string[] | undefined;
+ *   pathTo: string | string[] | undefined;
+ *   exemptions?: DescribedRule[];
+ *   [key: string]: unknown;
+ * }} DescribedRule
+ */
+
 const projectMemoryCore = /^server\/project-memory\/(?!integration\/)/;
 const projectMemoryAdapters = /^server\/project-memory\/integration\//;
 const projectMemoryExternal =
@@ -14,10 +35,20 @@ export const gadgetBrowser =
 export const gadgetServer =
   /^gadget\/(?:sdk|system)\/(?:[^/]+\/)*server(?:\.[cm]?[jt]sx?$|\/)|^gadget\/system\/(?:integration|[^/]+\/service)\.ts$/;
 
+/** @param {string} path */
 const isServerRuntime = (path) => path.startsWith("server/") || gadgetServer.test(path);
+/** @param {string} path */
 const isBrowserRuntime = (path) =>
   path.startsWith("client/") || gadgetBrowser.test(path) || path === "gadget/sdk/frame.ts";
 
+/**
+ * @param {string} id
+ * @param {PathSelector} from
+ * @param {PathSelector} to
+ * @param {string} reason
+ * @param {ArchitectureRuleScope} checks
+ * @returns {ArchitectureRule}
+ */
 function rule(id, from, to, reason, checks) {
   return { id, from, to, reason, ...checks };
 }
@@ -268,12 +299,23 @@ const graphRules = [
   ),
 ];
 
+/**
+ * @param {PathSelector | undefined} selector
+ * @param {string} path
+ * @returns {boolean}
+ */
 export function matchesPath(selector, path) {
+  if (!selector) return false;
   if (typeof selector === "string") return path === selector;
   if (Array.isArray(selector)) return selector.some((entry) => matchesPath(entry, path));
-  return typeof selector === "function" ? selector(path) : selector.test(path);
+  return typeof selector === "function" ? selector(path) : /** @type {RegExp} */ (selector).test(path);
 }
 
+/**
+ * @param {ArchitectureRule} rule
+ * @param {string} from
+ * @param {string} to
+ */
 export function matchesEdge(rule, from, to) {
   return matchesPath(rule.from, from) && matchesPath(rule.to, to);
 }
@@ -283,6 +325,10 @@ export const architectureRules = [
   ...new Set([...graphRules, ...projectImportRules, ...externalImportRules, ...moduleLocationRules]),
 ];
 
+/**
+ * @param {ArchitectureRule} rule
+ * @param {ImportRuleMatchContext} context
+ */
 function matchesImportScope(rule, { from, to, kind, features }) {
   return (
     (!rule.from || matchesPath(rule.from, from)) &&
@@ -292,6 +338,13 @@ function matchesImportScope(rule, { from, to, kind, features }) {
   );
 }
 
+/**
+ * @param {readonly ArchitectureRule[]} rules
+ * @param {ImportSubject} subject
+ * @param {ImportRuleMatchContext} scope
+ * @param {ImportBoundaryResult} result
+ * @param {boolean} firstViolation
+ */
 function inspectSubject(rules, subject, scope, result, firstViolation) {
   for (const rule of rules) {
     if (!matchesImportScope(rule, scope)) continue;
@@ -312,21 +365,38 @@ function inspectSubject(rules, subject, scope, result, firstViolation) {
   }
 }
 
-/** Preserve first-match internal precedence and independent external diagnostics. */
+/**
+ * Preserve first-match internal precedence and independent external diagnostics.
+ * @param {readonly { from: string; to: string; kind: string }[]} edges
+ * @param {readonly { from: string; specifier: string; kind: string }[]} external
+ * @param {readonly string[]} modules
+ * @param {ReadonlySet<string>} features
+ * @returns {ImportBoundaryResult}
+ */
 export function inspectImportBoundaries(edges, external, modules, features) {
+  /** @type {ImportBoundaryResult} */
   const result = { violations: [], importExemptions: [] };
   for (const edge of edges) inspectSubject(projectImportRules, edge, { ...edge, features }, result, true);
   for (const entry of external)
-    inspectSubject(externalImportRules, entry, { ...entry, to: entry.specifier }, result, false);
-  for (const from of modules) inspectSubject(moduleLocationRules, { from }, { from }, result, false);
+    inspectSubject(externalImportRules, entry, { ...entry, to: entry.specifier, features }, result, false);
+  for (const from of modules)
+    inspectSubject(moduleLocationRules, { from }, { from, to: "", kind: "", features }, result, false);
   return result;
 }
 
+/**
+ * @param {PathSelector | ((context: ImportRuleMatchContext) => boolean) | undefined} selector
+ * @returns {string | string[] | undefined}
+ */
 function describeSelector(selector) {
-  if (Array.isArray(selector)) return selector.map(describeSelector);
+  if (Array.isArray(selector)) return selector.map((entry) => String(describeSelector(entry) ?? ""));
   return selector?.toString();
 }
 
+/**
+ * @param {ArchitectureRule} rule
+ * @returns {DescribedRule}
+ */
 function describeRule(rule) {
   return {
     ...rule,
@@ -339,6 +409,7 @@ function describeRule(rule) {
 }
 
 export function describeArchitectureRules() {
+  /** @type {[string, readonly ArchitectureRule[]][]} */
   const ruleGroups = [
     ["baseline-edge", graphRules.filter(({ baselineFamily }) => baselineFamily)],
     ["reachability", graphRules.filter(({ pathGroup }) => pathGroup)],
@@ -346,9 +417,10 @@ export function describeArchitectureRules() {
     ["external-import", externalImportRules],
     ["module-location", moduleLocationRules],
   ];
+  /** @type {Map<ArchitectureRule, { type: string; order: number }[]>} */
   const positions = new Map(architectureRules.map((rule) => [rule, []]));
   for (const [type, rules] of ruleGroups) {
-    for (const [order, rule] of rules.entries()) positions.get(rule).push({ type, order: order + 1 });
+    for (const [order, rule] of rules.entries()) positions.get(rule)?.push({ type, order: order + 1 });
   }
-  return architectureRules.map((rule) => ({ ...describeRule(rule), checks: positions.get(rule) }));
+  return architectureRules.map((rule) => ({ ...describeRule(rule), checks: positions.get(rule) ?? [] }));
 }

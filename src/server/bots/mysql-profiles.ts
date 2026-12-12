@@ -92,6 +92,7 @@ export class MySQLBotProfiles {
       if ((current.sessionTasks ?? 0) >= 100) {
         current.sessionTasks = 0;
         current.sessionId = null;
+        delete current.sessionRuntimeId;
       }
       current.sessionTasks = (current.sessionTasks ?? 0) + 1;
       return this.put(sql, current);
@@ -100,8 +101,10 @@ export class MySQLBotProfiles {
   async setSession(owner: string, id: string, sessionId: string, runtimeId?: string) {
     const result = await this.context.transaction(async (sql) => {
       const current = await this.readBot(sql, owner, id, true);
-      if (runtimeId && (current.runtimeId ?? "codex") !== runtimeId) return current;
+      // Only reject when the bot's explicit runtimeId was switched underneath an in-flight run.
+      if (runtimeId && current.runtimeId && current.runtimeId !== runtimeId) return current;
       current.sessionId = sessionId;
+      if (runtimeId) current.sessionRuntimeId = runtimeId;
       return this.put(sql, current);
     });
     this.sessions.add(sessionId);

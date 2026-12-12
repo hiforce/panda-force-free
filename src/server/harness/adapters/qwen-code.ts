@@ -1,3 +1,4 @@
+import type { HarnessContextPolicy } from "../../../shared/harness/context-budget.js";
 import { HarnessError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
 import type { HarnessApplicationPolicy, HarnessOpenOptions } from "../ports.js";
 import { acpRecord } from "./acp.js";
@@ -93,6 +94,7 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
     private readonly cleanup?: () => Promise<void>,
     restricted = false,
     private readonly application?: HarnessApplicationPolicy,
+    contextPolicy?: HarnessContextPolicy,
   ) {
     if (application && (application.scope !== "creation" || !("command" in launch)))
       throw new HarnessError("capabilityUnavailable", 409);
@@ -141,6 +143,7 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
       // Qwen Code 0.29.6 reports each model response in the transcript extension, not in session/prompt.
       reportedUsageFromUpdate: (update) =>
         update.sessionUpdate === "agent_message_chunk" ? acpRecord(update._meta).usage : undefined,
+      ...(contextPolicy ? { contextPolicy } : {}),
       ...(application
         ? {
             application,

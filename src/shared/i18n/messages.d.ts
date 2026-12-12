@@ -3103,6 +3103,7 @@ export interface MessageParameters {
   "harness.sourceHost": {  };
   "harness.sourceProcess": {  };
   "harness.sourceRemote": {  };
+  "harness.stale": {  };
   "harness.summary": {  };
   "harness.summaryHint": {  };
   "harness.switched": {  };
