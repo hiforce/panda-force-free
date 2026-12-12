@@ -56,6 +56,12 @@ const engine = createApplicationNativeEngine(
     connection: native.connection,
     isShuttingDown: shutdown.stopping,
     authorize: () => cluster?.assertOwner(),
+    admit: async () => {
+      await conversationRuntime.conversations.admission.assert({
+        owner: workspace.hostOwner() ?? "installation",
+        runtimeId: config.engineId,
+      });
+    },
     broadcast: realtime.broadcast,
   },
   images,

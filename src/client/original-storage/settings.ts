@@ -10,7 +10,10 @@ import { getBrowserI18n } from "../i18n/index.js";
 import { originalStorageRequest, OriginalStorageRequestError } from "./api.js";
 import { createOriginalStorageView, emptyOriginalStorageForm } from "./view.js";
 import { listStorageConnections } from "../storage-connections/request.js";
-import type { RegisteredStorageConnection } from "../../shared/storage/connection-catalog.js";
+import type {
+  RegisteredStorageConnection,
+  StorageProviderDescriptor,
+} from "../../shared/storage/connection-catalog.js";
 
 const recoveryKey = "pf-original-storage-save";
 function recovery() {
@@ -29,6 +32,7 @@ export function createOriginalStorageSettings(t: Translate) {
   let view: ReturnType<typeof createOriginalStorageView> | null = null,
     settings: OriginalStorageSettings | null = null,
     connections: RegisteredStorageConnection[] | null = null,
+    providerCatalog: readonly StorageProviderDescriptor[] = [],
     form = emptyOriginalStorageForm(),
     pending = recovery(),
     previous: OriginalStorageMutation | null = null,
@@ -40,6 +44,7 @@ export function createOriginalStorageSettings(t: Translate) {
   const viewState = () => ({
     form,
     connections,
+    providerCatalog,
     pending: Boolean(pending),
     canRetry: Boolean(previous),
     busy,
@@ -75,7 +80,7 @@ export function createOriginalStorageSettings(t: Translate) {
       originalStorageRequest<OriginalStorageSettings>("", undefined, page.signal),
       listStorageConnections(page.signal),
     ]);
-    return { value, connections: catalog.connections };
+    return { value, connections: catalog.connections, providerCatalog: catalog.providerCatalog };
   }
   function showError(error: unknown, afterConfirmedReceipt = false) {
     const message =
@@ -98,6 +103,7 @@ export function createOriginalStorageSettings(t: Translate) {
       if (current !== page.epoch) return;
       const { value } = latest;
       connections = latest.connections;
+      providerCatalog = latest.providerCatalog;
       if (adoptForm) adopt(value);
       else settings = value;
       if (clearPending) {
@@ -232,6 +238,7 @@ export function createOriginalStorageSettings(t: Translate) {
       view.host.replaceChildren();
     }
     connections = null;
+    providerCatalog = [];
     previous = null;
     notice = null;
     refreshNotice = null;

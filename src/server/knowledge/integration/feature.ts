@@ -36,7 +36,7 @@ export function createKnowledgeFeature(options: {
   storage?: KnowledgePersistence;
   content: KnowledgeContent;
   profile(): Promise<KnowledgeTaskInput["profile"]>;
-  engine(profile: KnowledgeTaskInput["profile"]): ApplicationToolEngine;
+  engine(profile: KnowledgeTaskInput["profile"], owner: string): ApplicationToolEngine;
   available(): boolean;
   owner(context: RouteContext): string;
   report(error: unknown): void;

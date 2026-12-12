@@ -1,3 +1,4 @@
+import { guardDirectEngine, chargeTarget } from "./guarded-agent.js";
 import { randomUUID } from "node:crypto";
 import type { ApplicationRunScope, ApplicationToolEngine } from "../../shared/engine/application-tools.js";
 import { HarnessError, type HarnessRuntime } from "../../shared/harness/contracts.js";
@@ -255,7 +256,8 @@ export function createApplicationEngine(
           forgetSession,
           inspectForgetReceipt,
           acknowledgeForget,
-          createCodexEngine: options.codex,
+          createCodexEngine: (...args) =>
+            guardDirectEngine(options.codex(...args), registry.admission, { owner, runtimeId: legacyId }),
         },
         owner,
         legacyId,
@@ -340,7 +342,7 @@ export function createApplicationEngine(
           const bindSession = persistSession
             ? createSessionBindingTracker(registry.metadata, owner, runtime, purpose, scopeName, resumed)
             : undefined;
-          const result = await engine.run(input, {
+          const result = await guardDirectEngine(engine, registry.admission, chargeTarget(owner, runtime)).run(input, {
             ...callbacks,
             async session(sessionId) {
               const bindingId = await bindSession?.(sessionId);

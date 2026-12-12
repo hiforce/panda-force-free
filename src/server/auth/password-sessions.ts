@@ -40,6 +40,7 @@ export function createBrowserPasswordSessions(
     Date.now,
     authState.legacyRevocationsPath,
   ),
+  guard?: () => import("./protection/service.js").LoginProtection | undefined,
 ) {
   let credentialRevision = -1;
   async function refresh() {
@@ -79,6 +80,7 @@ export function createBrowserPasswordSessions(
     const user = await accounts?.authenticate(token);
     if (closed) return false;
     if (user) {
+      if (token && guard?.() && !(await guard()!.check(user.id, token, req))) return false;
       recordLocalIdentity(req, user);
       if (token) authenticatedCookies.set(req, { token, member: user });
       return true;
@@ -86,6 +88,8 @@ export function createBrowserPasswordSessions(
     const secret = authState.secret;
     const authorized = isAuthorizedHttpRequest(req, secret, config.authMode === "none");
     if (authorized) {
+      if (token && authState.administrator && guard?.() && !(await guard()!.check("installation", token, req)))
+        return false;
       recordLocalIdentity(req, localAdministratorIdentity(authState));
       if (token && secret) authenticatedCookies.set(req, { token });
     }
@@ -104,9 +108,9 @@ export function createBrowserPasswordSessions(
     const verification = verifyRootPassword(authState, accounts, username, password);
     const valid = typeof verification === "boolean" ? verification : await verification;
     if (valid && typeof verification !== "boolean") await refresh();
-    if (valid && secret === authState.secret) return { token: rootToken(), root: true };
+    if (valid && secret === authState.secret) return { token: rootToken(), root: true, user: "installation" };
     const session = accounts && username ? await accounts.login(username, password) : null;
-    return session ? { token: session.token, root: false } : null;
+    return session ? { token: session.token, root: false, user: session.identity.id } : null;
   }
 
   async function watchCredential({ token, member }: SessionWatch, close: () => void) {
@@ -129,13 +133,33 @@ export function createBrowserPasswordSessions(
         onRevoke();
         return () => {};
       }
-      return attachSessionWatch(
+      const active = authenticatedCookies.get(req),
+        protection = guard?.();
+      const dispose = await attachSessionWatch(
         authenticatedCookies.get(req) ?? undefined,
         onRevoke,
         revocations,
         watchCredential,
         () => closed,
       );
+      if (!active || !protection) return dispose;
+      let running = false;
+      const timer = setInterval(async () => {
+        if (running) return;
+        running = true;
+        try {
+          if (!(await protection.check(active.member?.id ?? "installation", active.token))) onRevoke();
+        } catch {
+          onRevoke();
+        } finally {
+          running = false;
+        }
+      }, 3000);
+      timer.unref();
+      return () => {
+        clearInterval(timer);
+        dispose();
+      };
     },
     async close() {
       closed = true;

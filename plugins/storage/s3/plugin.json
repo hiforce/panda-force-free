@@ -10,6 +10,7 @@
     "icon": "database",
     "scope": "registered",
     "defaultEndpoint": "https://s3.{region}.amazonaws.com",
-    "allowPathStyle": true
+    "allowPathStyle": true,
+    "regionPlaceholder": "us-east-1"
   }
 }

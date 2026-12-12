@@ -10,6 +10,8 @@
     "icon": "cloud",
     "scope": "registered",
     "defaultEndpoint": "https://s3.oss-{region}.aliyuncs.com",
-    "allowPathStyle": false
+    "allowPathStyle": false,
+    "regionPlaceholder": "cn-hangzhou",
+    "endpointPlaceholder": "https://s3.oss-cn-hangzhou.aliyuncs.com"
   }
 }

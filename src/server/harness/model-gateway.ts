@@ -1,8 +1,10 @@
+import { ControlFailure } from "../security/control/validation.js";
+import { chargeTarget } from "./guarded-agent.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { HarnessRuntime } from "../../shared/harness/contracts.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { isRecord } from "../../shared/records.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 
 const maximumRequest = 32 * 1024 * 1024;
 const failure = (status: number) => Response.json({ error: { message: "Model connection unavailable" } }, { status });
@@ -12,7 +14,7 @@ const failure = (status: number) => Response.json({ error: { message: "Model con
  * session capability, never the upstream credential. This is not a general-purpose HTTP proxy.
  */
 export async function openModelGateway(
-  connections: HarnessModelConnections,
+  connections: ModelConnectionResolver,
   runtime: HarnessRuntime,
   owner: string,
   protocol: "responses" | "chat-completions",
@@ -52,6 +54,7 @@ export async function openModelGateway(
         const body: unknown = JSON.parse(raw);
         if (!isRecord(body) || body.model !== model) return failure(400);
         const upstream = current.configuration.settings.baseUrl + route.slice(3);
+        await connections.admission?.assert(chargeTarget(owner, runtime));
         const response = await send(upstream, {
           method: "POST",
           headers: {
@@ -80,7 +83,7 @@ export async function openModelGateway(
           },
         });
       } catch (error) {
-        return failure(error instanceof HarnessError ? 403 : 502);
+        return failure(error instanceof HarnessError || error instanceof ControlFailure ? 403 : 502);
       }
     },
   });

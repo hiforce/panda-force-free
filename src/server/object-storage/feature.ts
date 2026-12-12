@@ -5,6 +5,7 @@ import { OriginalStorageConfiguration } from "./configuration.js";
 import { PrivateStorageFiles } from "./private-files.js";
 import { OriginalObjectStorage } from "./originals.js";
 import { originalStorageRoutes } from "./routes.js";
+import type { StorageProtocolAdapter } from "./protocol-adapters.js";
 import { StorageRegistration } from "./registration.js";
 import { GoogleStorageConsent } from "./google-consent.js";
 import { storageRegistrationRoutes } from "./registration-routes.js";
@@ -15,6 +16,7 @@ export function createOriginalStorageFeature(options: {
   stateRoot: string;
   privateParent?: string;
   providers: readonly StorageProviderType[];
+  protocolAdapters?: ReadonlyMap<string, StorageProtocolAdapter>;
   administrator(context: RouteContext): boolean;
   authenticationConfigured(): boolean;
 }) {
@@ -24,11 +26,12 @@ export function createOriginalStorageFeature(options: {
     configuration = new OriginalStorageConfiguration(files, (id): ReturnType<StorageRegistration["objectTarget"]> =>
       storage.objectTarget(id),
     ),
-    storage = new StorageRegistration(files, configuration, options.providers),
+    storage = new StorageRegistration(files, configuration, options.providers, options.protocolAdapters),
     google = new GoogleStorageConsent(storage),
     objects = new OriginalObjectStorage(configuration, options.authenticationConfigured);
   return {
     configuration,
+    storage,
     objects,
     routes: [
       ...originalStorageRoutes({ ...options, configuration }),

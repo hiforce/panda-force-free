@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import type { RecordStore } from "../storage-records/contracts.js";
 import type { CredentialEncryption } from "../security/crypto/contracts.js";
-import type { SystemConnectorRegistry } from "./registry.js";
+import type { GitWorkspaceConnectorProvider } from "./ports.js";
 import { GitWorkspaceBindings } from "./git-workspace-bindings.js";
 import { parseGitEndpoint, GitEndpointPolicy } from "./git-settings.js";
 import { openGitSshTransport } from "./git-ssh-transport.js";
@@ -33,7 +33,7 @@ function installedSshHelper() {
 export async function createGitWorkspaceFeature(options: {
   metadata: RecordStore;
   cipher: CredentialEncryption;
-  registry: SystemConnectorRegistry;
+  registry: GitWorkspaceConnectorProvider;
   allows: (path: string) => boolean;
   env?: NodeJS.ProcessEnv;
   send?: typeof fetch;

@@ -2,6 +2,27 @@
 
 [English](./RELEASE_NOTES.md) · [完整版本历史与打包说明](./panda-docs/docs/releases.md)
 
+## 开发预览版
+
+测试版新增登录限流、设备管理、通行密钥、验证器、一次性备用码、登录提醒与管理员恢复。安全中心可管理访问与消费。完全访问会话复用当前浏览器的验证记录，需要重新验证时会显示原因和核对编号。连接器与存储操作按已安装提供方声明的能力执行。
+
+[登录保护与应急恢复指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/security.md)
+
+以下命令使用独立端口和新数据卷体验滚动更新的测试镜像。请勿接入生产数据或凭据。默认安装仍使用稳定版。
+
+### Develop
+
+```bash
+git clone --branch develop --depth 1 https://github.com/hiforce/panda-force-free.git panda-force-preview
+cd panda-force-preview
+export COMPOSE_PROJECT_NAME=panda-force-preview PANDA_FORCE_PORT=8900
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:develop
+docker compose pull panda-force
+docker compose up -d --no-build panda-force
+```
+
+打开 [http://localhost:8900](http://localhost:8900)。
+
 ## v0.2.22
 
 修复提供方复用原生会话 ID 时旧清理任务可能误删新聊天的问题。会话归属、删除回执与清理租约按绑定代际恢复，覆盖重试和进程重启。无法确认目标归属的历史清理任务会保留待核对，新聊天仍可继续使用。

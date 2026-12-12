@@ -8,8 +8,7 @@ import type {
 import type { CredentialEncryption, SecretEnvelope } from "../security/crypto/contracts.js";
 import type { RecordStore, StoredRecord } from "../storage-records/contracts.js";
 import { isRecord } from "../../shared/records.js";
-import type { ConnectorPrincipal } from "./ports.js";
-import type { SystemConnectorRegistry } from "./registry.js";
+import type { ConnectorPrincipal, GitWorkspaceConnectorProvider } from "./ports.js";
 import { ConnectorError } from "./errors.js";
 import {
   inspectGitWorkspace,
@@ -80,7 +79,7 @@ export class GitWorkspaceBindings {
   constructor(
     private readonly store: RecordStore,
     private readonly cipher: CredentialEncryption,
-    private readonly registry: SystemConnectorRegistry,
+    private readonly connectors: GitWorkspaceConnectorProvider,
     private readonly allows: (directory: string) => boolean,
     private readonly config: Configuration,
     private readonly projectMatches?: (projectId: string, workspace: string, relativePath: string) => Promise<boolean>,
@@ -126,7 +125,11 @@ export class GitWorkspaceBindings {
     admin(principal);
     const { record, row } = await this.read(id);
     if (record.revoked || record.cleared) throw new ConnectorError("conflict");
-    const connection = await this.registry.resolveForUse(principal, record.connectorId, "git-repository");
+    const connection = await this.connectors.resolveByCapability(
+      principal,
+      record.connectorId,
+      record.projectId ? "project-git-checkout" : "git-workspace",
+    );
     const workspace = await this.workspace(record);
     if (
       bindingScope(connection.configuration.settings) !== record.scope ||
@@ -155,7 +158,11 @@ export class GitWorkspaceBindings {
       access = input.access as GitWorkspaceAccess,
       connectorId = input.connectorId;
     return this.serial(id, async () => {
-      const connection = await this.registry.resolveForUse(principal, connectorId, "git-repository");
+      const connection = await this.connectors.resolveByCapability(
+        principal,
+        connectorId,
+        project ? "project-git-checkout" : "git-workspace",
+      );
       if (connection.configuration.settings.repository !== workspace.repository)
         throw new ConnectorError("workspaceOriginMismatch");
       const existing = await this.store.read(storageId(id));
@@ -290,10 +297,10 @@ export class GitWorkspaceBindings {
       throw new ConnectorError("forbidden");
     const workspace = await this.workspace(record);
     if (!workspace.included || !(await managedInclude(workspace, record.id))) throw new ConnectorError("forbidden");
-    const connection = await this.registry.resolveForUse(
+    const connection = await this.connectors.resolveByCapability(
       { owner, administrator: true },
       record.connectorId,
-      "git-repository",
+      record.projectId ? "project-git-checkout" : "git-workspace",
     );
     if (bindingScope(connection.configuration.settings) !== record.scope) throw new ConnectorError("forbidden");
     return connection;

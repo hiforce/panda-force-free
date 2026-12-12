@@ -120,7 +120,7 @@ export class ConnectionRepository implements ConnectionRecords {
         if (stored.ownerId !== ownerId) throw new ConnectionError("notFound", 404);
         const current = stored.connection;
         if (current.version !== version) throw new ConnectionError("conflict", 409);
-        if (current.connector !== "sftp-site") throw new ConnectionError("unsupportedConnector");
+        if (!("hostKey" in current)) throw new ConnectionError("unsupportedConnector");
         if (current.hostKey === hostKey) return current;
         const connection = { ...current, hostKey, trustPending: true, version: version + 1, updatedAt: Date.now() };
         this.db.query("UPDATE publication_connections SET record=? WHERE id=?").run(JSON.stringify(connection), id);

@@ -10,8 +10,7 @@ import type {
 import { stableJson } from "../../shared/stable-json.js";
 import { isRecord } from "../../shared/records.js";
 import type { RecordStore, StoredRecord } from "../storage-records/contracts.js";
-import type { SystemConnectorRegistry } from "./registry.js";
-import type { ConnectorPrincipal } from "./ports.js";
+import type { ConnectorPrincipal, ProjectGitConnectorProvider } from "./ports.js";
 import { GitWorkspaceBindings } from "./git-workspace-bindings.js";
 import { GitEndpointPolicy, parseGitEndpoint } from "./git-settings.js";
 import { withGitCredential } from "./git-adapter.js";
@@ -133,7 +132,7 @@ export class ProjectGitCheckouts {
   private closing = false;
   constructor(
     private readonly store: RecordStore,
-    private readonly registry: SystemConnectorRegistry,
+    private readonly connectors: ProjectGitConnectorProvider,
     private readonly bindings: GitWorkspaceBindings,
     private readonly available: () => boolean,
     private readonly project: ProjectRoot,
@@ -176,18 +175,13 @@ export class ProjectGitCheckouts {
   }
   async catalog(principal: ConnectorPrincipal, projectId: string): Promise<ProjectGitCatalog> {
     await this.checkProject(principal, projectId);
-    const catalog = await this.registry.catalog(principal);
-    const types = new Set(
-      catalog.types.filter((type) => type.actions?.includes("checkout-project-code")).map((type) => type.id),
-    );
-    const connectors = catalog.connections
-      .filter((item) => types.has(item.typeId) && item.enabled && item.verification === "verified")
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        repository: item.settings.repository!,
-        directoryName: defaultFolder(item.settings.repository!),
-      }));
+    const items = await this.connectors.listByCapability(principal, "project-git-checkout");
+    const connectors = items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      repository: item.settings.repository!,
+      directoryName: defaultFolder(item.settings.repository!),
+    }));
     return {
       projectId,
       available: this.available(),
@@ -218,7 +212,7 @@ export class ProjectGitCheckouts {
       return publicJob(job);
     }
     if (!this.available() || this.closing || this.active.size >= 4) throw new ConnectorError("unavailable");
-    const connection = await this.registry.resolveForUse(principal, connectorId, "git-repository");
+    const connection = await this.connectors.resolveByCapability(principal, connectorId, "project-git-checkout");
     const repository = connection.configuration.settings.repository!;
     const directoryName = typeof input.directoryName === "string" ? input.directoryName : defaultFolder(repository);
     const targetKey = projectId + "\0" + directoryName;
@@ -291,7 +285,7 @@ export class ProjectGitCheckouts {
       const target = join(code, job.directoryName),
         relativePath = "code/" + job.directoryName;
       if (!this.allows(code)) throw new ConnectorError("forbidden");
-      const connection = await this.registry.resolveForUse(principal, job.connectorId, "git-repository");
+      const connection = await this.connectors.resolveByCapability(principal, job.connectorId, "project-git-checkout");
       if (digest(connection.configuration.settings) !== job.connectorScope) throw new ConnectorError("conflict");
       const present = await lstat(target).catch((error) => {
         if (error?.code === "ENOENT") return undefined;
@@ -343,7 +337,7 @@ export class ProjectGitCheckouts {
       const checkout = await inspectGitWorkspace(target, this.allows);
       if (checkout.repository !== job.repository) throw new ConnectorError("workspaceOriginMismatch");
       signal.throwIfAborted();
-      const current = await this.registry.resolveForUse(principal, job.connectorId, "git-repository");
+      const current = await this.connectors.resolveByCapability(principal, job.connectorId, "project-git-checkout");
       if (digest(current.configuration.settings) !== job.connectorScope) throw new ConnectorError("conflict");
       const existing = (await this.bindings.list(principal)).find((binding) => binding.workspace === target);
       const binding = existing

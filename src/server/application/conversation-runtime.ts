@@ -131,7 +131,7 @@ export async function createApplicationConversationRuntime({
         timeoutMs: purpose === "creation" ? 600000 : 180000,
       }),
   });
-  const media = createApplicationMedia(config.stateRoot, mediaConfig);
+  const media = createApplicationMedia(config.stateRoot, mediaConfig, conversations.admission);
   const content = await createApplicationContent(
     config,
     stores,

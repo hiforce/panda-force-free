@@ -46,5 +46,6 @@ export interface ApplicationRuntimePort {
     selection: ApplicationRuntimeSelection,
     directory: string,
     purpose: ApplicationRuntimePurpose,
+    botId?: string,
   ): ApplicationToolEngine;
 }

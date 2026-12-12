@@ -49,7 +49,12 @@ export function createConnectorWorkspace(t: Translate) {
       catalog.connections
         .map((item) => {
           const type = catalog.types.find((type) => type.id === item.typeId),
-            address = item.settings.repository ?? item.settings.baseUrl ?? "";
+            summaryKey = type?.summaryField && Object.hasOwn(item.settings, type.summaryField) ? type.summaryField : "",
+            address =
+              (summaryKey ? item.settings[summaryKey] : undefined) ??
+              item.settings.repository ??
+              item.settings.baseUrl ??
+              "";
           return (
             '<li class="remote-connection-row connector-connection-row"><span class="remote-node-icon" aria-hidden="true">' +
             codexIcon("link") +

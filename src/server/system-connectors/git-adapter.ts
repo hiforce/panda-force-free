@@ -143,6 +143,8 @@ export function gitConnectorAdapter(
 ): SystemConnectorAdapter {
   const policy = new GitEndpointPolicy(env);
   return {
+    capabilities: ["git-workspace", "project-git-checkout"],
+    supportedActions: ["observe-ssh-host-key", "bind-git-workspace", "checkout-project-code"],
     normalizeSettings: (settings) => gitSettings(policy, settings),
     normalizeCredentials: gitCredentials,
     credentialScope: (settings) =>

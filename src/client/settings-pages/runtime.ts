@@ -1,3 +1,4 @@
+import { createSecuritySettings } from "../security-center/settings.js";
 import { createHarnessSettings } from "../harness/settings.js";
 import { createStorageSettings } from "../original-storage/composed.js";
 import { createDatabaseSettings } from "../database/settings.js";
@@ -13,6 +14,7 @@ import { createExecutorSettings } from "../executors/executors.js";
 
 /** Administrative page factories remain independent from the workspace entry and hold no mounted state. */
 export const settingsPageFactories = {
+  security: createSecuritySettings,
   harness: createHarnessSettings,
   mediaExecutors: createExecutorSettings,
   mediaCredentials: createExecutorCredentialSettings,

@@ -80,8 +80,15 @@ export function isolatedApplicationEngines(
             callbacks.signal.throwIfAborted();
             if (options.purpose === "creation" && callbacks.nativeFiles)
               callbacks.nativeFiles(await nativeOutputReader(scratch));
-            if (profile.runtimeId && options.runtimes && owner)
-              return await options.runtimes.engine(owner, profile, scratch, options.purpose).run(input, callbacks);
+            if (options.runtimes && owner)
+              return await options.runtimes
+                .engine(
+                  owner,
+                  { ...profile, runtimeId: profile.runtimeId || profile.engineId },
+                  scratch,
+                  options.purpose,
+                )
+                .run(input, callbacks);
             return await createCodexApplicationEngine(
               {
                 connection: options.connection,

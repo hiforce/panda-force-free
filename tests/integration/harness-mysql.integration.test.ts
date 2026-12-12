@@ -699,3 +699,25 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
   },
   30000,
 );
+
+test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+  "security policy changes serialize across workers with two MySQL connections",
+  async () => {
+    const { SecurityPolicy } = await import("../../src/server/security/control/policy.js");
+    const db = await isolatedMySQLDatabase("security", { max: 2 });
+    try {
+      await new DatabaseRegistry().register(mysqlHarnessModule).upgrade(new MySQLSchemaConnection(db.sql));
+      const create = () => new SecurityPolicy(new MySQLHarnessMetadata(db.sql));
+      const actor = { actor: "operator", session: "session", address: "127.0.0.1" };
+      const results = await Promise.allSettled(
+        [create(), create()].map((policy) =>
+          policy.change(0, { action: "pause", target: { scope: "global", id: "all" } }, actor),
+        ),
+      );
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(await create().snapshot()).toMatchObject({ revision: 1, paused: [{ scope: "global", id: "all" }] });
+    } finally {
+      await db.close();
+    }
+  },
+);

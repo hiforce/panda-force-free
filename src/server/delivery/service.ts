@@ -94,16 +94,22 @@ export class SitePublicationWorkflows {
     const access = await this.sources.authorize(plan.spaceId, plan.sourceProjectId);
     const assertCurrent = () =>
       mapMetadata(access.assertCurrent(), () =>
-        mapMetadata(this.destination(ownerId, plan.connectionId, checkOnly), ({ connection, targetPath }) => {
-          if (
-            (!checkOnly && (!connection.enabled || connection.version !== plan.connectionVersion)) ||
-            connection.projectId !== plan.projectId ||
-            (plan.sourceProjectId !== undefined && plan.sourceProjectId !== plan.projectId) ||
-            targetPath + "/current" !== plan.servedPath
-          )
-            throw new DeliveryError("connectionChanged", 409);
-          if (connection.connector === "local-site") return access.assertDestination(targetPath);
-        }),
+        mapMetadata(
+          this.destination(ownerId, plan.connectionId, checkOnly),
+          ({ connection, targetPath, capabilities }) => {
+            if (
+              (!checkOnly && (!connection.enabled || connection.version !== plan.connectionVersion)) ||
+              connection.projectId !== plan.projectId ||
+              (plan.sourceProjectId !== undefined && plan.sourceProjectId !== plan.projectId) ||
+              targetPath + "/current" !== plan.servedPath
+            )
+              throw new DeliveryError("connectionChanged", 409);
+            const isLocalDestination = capabilities
+              ? capabilities.localDestination === true
+              : connection.connector === "local-site";
+            if (isLocalDestination) return access.assertDestination(targetPath);
+          },
+        ),
       );
     await assertCurrent();
     return assertCurrent;
@@ -138,8 +144,12 @@ export class SitePublicationWorkflows {
   }
   async recover(ownerId: string, id: string, fingerprint: string) {
     const record = await this.store.owned(ownerId, id);
-    if (record.plan.fingerprint !== fingerprint || record.plan.connection.connector !== "sftp-site")
-      throw new DeliveryError("conflict", 409);
+    if (record.plan.fingerprint !== fingerprint) throw new DeliveryError("conflict", 409);
+    const destination = await this.destination(ownerId, record.plan.connectionId, true);
+    const supportsRemoteRecovery = destination.capabilities
+      ? destination.capabilities.remoteRecovery === true
+      : record.plan.connection.connector === "sftp-site";
+    if (!supportsRemoteRecovery) throw new DeliveryError("conflict", 409);
     const assertCurrent = await this.assertExecutable(ownerId, record.plan, true);
     return this.wakeAfterCommit(this.store.reconcile(ownerId, id, assertCurrent, true));
   }

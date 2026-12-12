@@ -23,7 +23,7 @@ export function creationEngines(
     select(profile, owner) {
       if (profile.runtimeId && owner && options.runtimes) return creationCliEngine(engines.select(profile, owner));
       if (profile.engineId !== "codex" || options.engineId !== "codex") throw new CreationError("unavailable");
-      return creationCliEngine(engines.select(profile));
+      return creationCliEngine(engines.select(profile, owner));
     },
   };
 }

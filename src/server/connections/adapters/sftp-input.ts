@@ -1,11 +1,11 @@
 import { isIP } from "node:net";
 import { sftpDirectory } from "./sftp-path.js";
 import { normalizedSshKey } from "./ssh-key-policy.js";
-import type { SftpConnectionInput } from "../../../shared/connections/contracts.js";
+import type { SftpConnectionInput, SftpConnectorId } from "../../../shared/connections/contracts.js";
 import { ConnectionError } from "../errors.js";
 import { connectionId, connectionText, connectionUrl } from "../validation.js";
 
-export function sftpInput(value: unknown): SftpConnectionInput {
+export function sftpInput(value: unknown, expectedConnector: SftpConnectorId = "sftp-site"): SftpConnectionInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConnectionError("invalidInput");
   const input = value as Record<string, unknown>;
   if (
@@ -24,7 +24,7 @@ export function sftpInput(value: unknown): SftpConnectionInput {
           "publicUrl",
         ].includes(key),
     ) ||
-    input.connector !== "sftp-site"
+    input.connector !== expectedConnector
   )
     throw new ConnectionError("invalidInput");
   const host = connectionText(input.host, 253).toLowerCase(),
@@ -44,7 +44,7 @@ export function sftpInput(value: unknown): SftpConnectionInput {
     id: connectionId(input.id),
     projectId: connectionId(input.projectId),
     name: connectionText(input.name, 120),
-    connector: "sftp-site",
+    connector: expectedConnector,
     host,
     port: Number(input.port),
     username,

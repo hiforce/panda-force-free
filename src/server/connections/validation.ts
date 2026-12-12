@@ -1,4 +1,4 @@
-import type { LocalConnectionInput } from "../../shared/connections/contracts.js";
+import type { LocalConnectionInput, LocalConnectorId } from "../../shared/connections/contracts.js";
 import { ConnectionError } from "./errors.js";
 
 export function connectionId(value: unknown): string {
@@ -38,14 +38,17 @@ export function connectionUrl(value: unknown) {
     throw new ConnectionError("invalidUrl");
   return url.href;
 }
-export function localConnectionInput(value: unknown): LocalConnectionInput {
+export function localConnectionInput(
+  value: unknown,
+  expectedConnector: LocalConnectorId = "local-site",
+): LocalConnectionInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConnectionError("invalidInput");
   const input = value as Record<string, unknown>;
   if (
     Object.keys(input).some(
       (key) => !["id", "projectId", "name", "connector", "root", "directory", "publicUrl"].includes(key),
     ) ||
-    input.connector !== "local-site"
+    input.connector !== expectedConnector
   )
     throw new ConnectionError("invalidInput");
   const root = connectionText(input.root, 64),
@@ -56,7 +59,7 @@ export function localConnectionInput(value: unknown): LocalConnectionInput {
     id: connectionId(input.id),
     projectId: connectionId(input.projectId),
     name: connectionText(input.name, 120),
-    connector: "local-site",
+    connector: expectedConnector,
     root,
     directory,
     publicUrl: connectionUrl(input.publicUrl),

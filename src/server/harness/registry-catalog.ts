@@ -13,7 +13,7 @@ import {
   type HarnessRuntimeView,
   type HarnessProfileView,
 } from "../../shared/harness/contracts.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 import type { HarnessAgentFactory, HarnessMetadata } from "./ports.js";
 import { decode } from "./records.js";
 import { isLegacyApplicationCompatible } from "./legacy-codex-compat.js";
@@ -61,7 +61,7 @@ export class HarnessRuntimeCatalog {
     private readonly metadata: HarnessMetadata,
     private readonly profiles: ReadonlyMap<string, HarnessProfile>,
     private readonly observations: RuntimeObservations,
-    private readonly modelConnections?: HarnessModelConnections,
+    private readonly modelConnections?: ModelConnectionResolver,
   ) {}
   async catalog(principal: HarnessPrincipal, audience: RuntimeAudience = "conversation"): Promise<HarnessCatalog> {
     const defaults = decode<Defaults>(await this.metadata.read("defaults"));

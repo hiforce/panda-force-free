@@ -2,6 +2,7 @@ import type { RequestId } from "../../shared/engine/types.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { isRecord } from "../../shared/records.js";
 import type { StateScope } from "../contracts/ownership.js";
+import { requestsFullAccess } from "../../shared/privileged-rpc.js";
 import type { RpcResults } from "../contracts/rpc.js";
 import { BRIDGE_NOT_DISPATCHED, createBridgeError } from "../../shared/bridge-errors.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
@@ -227,7 +228,7 @@ function createTransportRequests({
         code: "bridge_timeout",
         operation: method,
       });
-    if (state.transport === "sse") {
+    if (state.transport === "sse" || requestsFullAccess(params)) {
       const controller = new AbortController(),
         timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
       const request = async () => {

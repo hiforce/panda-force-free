@@ -5,13 +5,16 @@ interface ConnectionIdentity {
   name: string;
   publicUrl: string;
 }
+export type LocalConnectorId = "local-site" | `local-${string}`;
+export type SftpConnectorId = "sftp-site" | `sftp-${string}`;
+
 export interface LocalConnectionInput extends ConnectionIdentity {
-  connector: "local-site";
+  connector: LocalConnectorId;
   root: string;
   directory: string;
 }
 export interface SftpConnectionInput extends ConnectionIdentity {
-  connector: "sftp-site";
+  connector: SftpConnectorId;
   host: string;
   port: number;
   username: string;

@@ -1,3 +1,5 @@
+import { requestsFullAccess, conversationOperation } from "../../shared/privileged-rpc.js";
+import { isRecord } from "../../shared/records.js";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { RawData } from "ws";
@@ -15,9 +17,13 @@ import { browserReceiptScope, sharedWorkspaceAllowed } from "../auth/users/acces
 import { matchesRequestOrigin } from "../auth/origin.js";
 import { REMOTE_TERMINAL_SOCKET } from "../../shared/workspace-tools/remote.js";
 
+function recentCheck(auth: PasswordAuth, req: IncomingMessage) {
+  return (method: unknown) => auth.fresh?.(req, conversationOperation(method)) ?? Promise.resolve(true);
+}
 interface BrowserConnection {
   visibility: ProjectVisibility;
   receiptScope: string;
+  fresh: (method: unknown) => Promise<boolean>;
 }
 
 interface BrowserClientPorts {
@@ -45,7 +51,25 @@ function registerBrowserClient(
     client.send(browserWire.stringify(client, { type: "engine/request", payload }));
   client.on("message", (raw) => {
     try {
-      handleClient(client, JSON.parse(String(raw)), connection.receiptScope);
+      const message: unknown = JSON.parse(String(raw));
+      if (isRecord(message) && requestsFullAccess(message.params)) {
+        void connection
+          .fresh(message.method)
+          .catch(() => false)
+          .then((ok) => {
+            if (client.readyState !== WebSocket.OPEN) return;
+            if (!ok)
+              client.send(
+                JSON.stringify({
+                  type: "rpc/error",
+                  id: message.id,
+                  error: "auth.challenge",
+                  code: "bridge_not_dispatched",
+                }),
+              );
+            else void handleClient(client, message, connection.receiptScope);
+          });
+      } else void handleClient(client, message, connection.receiptScope);
     } catch (error) {
       client.send(JSON.stringify({ type: "rpc/error", error: String(error) }));
     }
@@ -53,6 +77,31 @@ function registerBrowserClient(
   client.on("close", () => clients.delete(client));
 }
 
+function rejectUpgrade(socket: import("node:stream").Duplex, status: number) {
+  const body = JSON.stringify({ error: "Authentication required" });
+  // Reconnect failures must not trigger browser-native Basic authentication prompts.
+  socket.end(
+    [
+      `HTTP/1.1 ${status} ${status === 503 ? "Service Unavailable" : status === 403 ? "Forbidden" : "Unauthorized"}`,
+      "Connection: close",
+      "Content-Type: application/json; charset=utf-8",
+      `Content-Length: ${Buffer.byteLength(body)}`,
+      "X-Content-Type-Options: nosniff",
+      "",
+      body,
+    ].join("\r\n"),
+  );
+}
+function trustedTerminal(req: IncomingMessage) {
+  return (
+    !!req.headers.origin &&
+    matchesRequestOrigin({
+      hostHeader: req.headers.host,
+      origin: req.headers.origin,
+      fetchSite: req.headers["sec-fetch-site"],
+    })
+  );
+}
 /** Owns authenticated browser sockets, terminal workers and SSE keepalives. */
 export function installBrowserConnections({
   server,
@@ -83,17 +132,17 @@ export function installBrowserConnections({
   browseRoots: string[];
   defaultCwd: string;
   server: Server;
-  passwordAuth: PasswordAuth;
+  passwordAuth: PasswordAuth & {
+    ingress?: Pick<import("../auth/security-ingress.js").SecurityIngress, "socket" | "watch">;
+  };
   handleClient: (client: WebSocket, message: unknown, receiptScope: string) => Promise<void>;
   openRemoteTerminal?: (client: WebSocket, request: IncomingMessage, url: URL) => Promise<void>;
   terminalSocket?: string;
   allowLocalTerminal?: boolean;
 }) {
+  const { ingress } = passwordAuth;
   const terminalSessions = new Map<WebSocket, () => void>();
-  const sseKeepalive = setInterval(() => {
-    for (const client of sseClients) if (!client.writableEnded) client.write(": keepalive\n\n");
-  }, 25_000);
-  sseKeepalive.unref();
+  const sseKeepalive = keepEventsAlive(sseClients);
 
   const wss = new WebSocketServer({
     noServer: true,
@@ -119,20 +168,11 @@ export function installBrowserConnections({
       await cluster?.verify(req, true);
       if (idaasAuth) idaasSession = await idaasAuth.authenticate(req);
       else passwordVerified = await passwordAuth.isAuthorized(req);
-      if (passwordVerified && !sharedWorkspaceAllowed(req)) {
+      if (passwordVerified && (!sharedWorkspaceAllowed(req) || (ingress && !(await ingress.socket(req))))) {
         status = 403;
         passwordVerified = false;
       }
-      if (
-        remote &&
-        (!passwordVerified ||
-          !req.headers.origin ||
-          !matchesRequestOrigin({
-            hostHeader: req.headers.host,
-            origin: req.headers.origin,
-            fetchSite: req.headers["sec-fetch-site"],
-          }))
-      ) {
+      if (remote && (!passwordVerified || !trustedTerminal(req))) {
         status = passwordVerified ? 403 : status;
         passwordVerified = false;
         idaasSession = null;
@@ -146,24 +186,17 @@ export function installBrowserConnections({
       (pathname !== "/ws" && pathname !== "/terminal" && !remote) ||
       (idaasAuth ? !idaasSession : !passwordVerified)
     ) {
-      const body = JSON.stringify({ error: "Authentication required" });
-      // Reconnect failures must not trigger browser-native Basic authentication prompts.
-      socket.end(
-        [
-          `HTTP/1.1 ${status} ${status === 503 ? "Service Unavailable" : status === 403 ? "Forbidden" : "Unauthorized"}`,
-          "Connection: close",
-          "Content-Type: application/json; charset=utf-8",
-          `Content-Length: ${Buffer.byteLength(body)}`,
-          "X-Content-Type-Options: nosniff",
-          "",
-          body,
-        ].join("\r\n"),
-      );
+      rejectUpgrade(socket, status);
       return;
     }
     if (socket.destroyed) return;
     const target = remote ? remoteWss : pathname === "/terminal" ? terminalWss : wss;
     target.handleUpgrade(req, socket, head, (client) => {
+      if (ingress)
+        client.once(
+          "close",
+          ingress.watch(req, () => client.terminate()),
+        );
       const buffered: { data: RawData; binary: boolean }[] = [];
       let bufferedBytes = 0;
       const pendingMessage = (data: RawData, binary: boolean) => {
@@ -190,6 +223,7 @@ export function installBrowserConnections({
         }
         if (pathname === "/ws")
           initialConnection.set(client, {
+            fresh: recentCheck(passwordAuth, req),
             visibility: await projectVisibility.snapshot(),
             receiptScope: browserReceiptScope(req, idaasSession?.id),
           });
@@ -259,4 +293,13 @@ export function installBrowserConnections({
       remoteWss.close();
     },
   };
+}
+
+function keepEventsAlive(sseClients: Set<ServerResponse>) {
+  const sseKeepalive = setInterval(() => {
+    for (const client of sseClients) if (!client.writableEnded) client.write(": keepalive\n\n");
+  }, 25_000);
+  sseKeepalive.unref();
+
+  return sseKeepalive;
 }

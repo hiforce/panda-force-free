@@ -2,7 +2,7 @@ import type { EngineDriver } from "../../shared/engine/contracts.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { installedHarnessType } from "../plugins/harness-types.js";
 import { systemPluginCatalog, type SystemPluginCatalog } from "../plugins/system-catalog.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 import { operatorSocketPath, profileEntries, profileIdentity } from "./profile-configuration.js";
 import {
   bindHarnessProfileProviders,
@@ -76,7 +76,7 @@ export function harnessProfiles(
   stateRoot: string,
   driver: EngineDriver,
   env: NodeJS.ProcessEnv = process.env,
-  modelConnections?: HarnessModelConnections,
+  modelConnections?: ModelConnectionResolver,
 ): HarnessProfile[] {
   return assembleHarnessProfiles(systemPluginCatalog(), harnessProfileProviders, {
     stateRoot,

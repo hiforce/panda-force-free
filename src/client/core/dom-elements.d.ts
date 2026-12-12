@@ -249,6 +249,7 @@ export interface InterfaceElements {
   "#libraryReport": HTMLElementTagNameMap["div"];
   "#librarySavedState": HTMLElementTagNameMap["div"];
   "#librarySearch": HTMLElementTagNameMap["input"];
+  "#login-check-reason": HTMLElementTagNameMap["p"];
   "#managedImportAccept": HTMLElementTagNameMap["input"];
   "#managedImportApproval": HTMLElementTagNameMap["form"];
   "#managedTemplateDialog": HTMLElementTagNameMap["dialog"];

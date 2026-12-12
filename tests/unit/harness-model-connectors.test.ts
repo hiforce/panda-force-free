@@ -1,3 +1,5 @@
+import { Admission } from "../../src/server/security/control/admission.js";
+import { SecurityPolicy } from "../../src/server/security/control/policy.js";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -45,7 +47,8 @@ test("runtime bindings retain the exact provider and model, observe credential r
         PANDA_FORCE_MODEL_CONNECTOR_URLS: JSON.stringify([baseUrl]),
       },
     }).registry;
-    const connections = new HarnessModelConnections(registry);
+    const policy = new SecurityPolicy(store);
+    const connections = new HarnessModelConnections(registry, new Admission(policy));
     const factory = {
       async create() {
         throw new Error("registration must not launch CLI");
@@ -124,6 +127,17 @@ test("runtime bindings retain the exact provider and model, observe credential r
     expect((await call("fixture", "files")).status).toBe(404);
     expect(inference).toBe(0);
     expect(await (await call()).text()).toContain("response.completed");
+    const actor = { actor: admin.owner, session: "test", address: "127.0.0.1" };
+    const target = { scope: "account", id: "provider" } as const;
+    await policy.change(
+      0,
+      { action: "assign", account: target.id, source: "connector:" + input.id, limit: "unknown" },
+      actor,
+    );
+    await policy.change(1, { action: "pause", target }, actor);
+    expect((await call()).status).toBe(403);
+    expect(inference).toBe(1);
+    await policy.change(2, { action: "resume", target }, actor);
     key = "rotated-fixture-provider-key";
     const rotated = await registry.save(admin, { ...input, revision: verified.revision, credentials: { apiKey: key } });
     expect((await call()).status).toBe(403);

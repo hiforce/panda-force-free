@@ -27,6 +27,7 @@ export function createBotFeature(options: {
   store?: BotRepository;
   chatContext?: BotChatContextPort;
   runtimes?: ApplicationRuntimePort;
+  admission?: import("../security/control/admission.js").Admission;
 }) {
   const store = options.store ?? new BotStore(join(options.stateRoot, "data", "bot-tasks.sqlite")),
     scratchRoot = join(options.stateRoot, "bots");
@@ -35,7 +36,7 @@ export function createBotFeature(options: {
     options.engine ??
       ((bot) =>
         options.runtimes
-          ? options.runtimes.engine(bot.owner, bot, join(scratchRoot, bot.id), "bots")
+          ? options.runtimes.engine(bot.owner, bot, join(scratchRoot, bot.id), "bots", bot.id)
           : createCodexApplicationEngine({
               connection: options.connection,
               scratchDirectory: join(scratchRoot, bot.id),
@@ -136,7 +137,7 @@ export function createBotFeature(options: {
       workspace.start();
       integrations.start();
     },
-    handle: createExternalBotTaskHandler(store, worker, () => closed),
+    handle: createExternalBotTaskHandler(store, worker, () => closed, options.admission),
     async close() {
       closed = true;
       await integrations.close();

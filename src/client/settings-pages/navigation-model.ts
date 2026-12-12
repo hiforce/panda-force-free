@@ -6,6 +6,7 @@ interface PageDefinition {
 }
 
 const pages = {
+  security: { title: "settings.securityTitle" },
   users: { title: "users.title" },
   "encryption-keys": { title: "settings.encryptionKeys" },
   "general-settings": { title: "settings.preferences" },

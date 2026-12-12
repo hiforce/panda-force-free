@@ -91,15 +91,8 @@
       "nesting": 0,
       "parameters": 4
     },
-    "[\"client/workspace-tools/storage-browser.ts\",[\"FunctionDeclaration\",\"mountStorageBrowser\",1]]": {
-      "lines": 266,
-      "complexity": 1,
-      "totalComplexity": 61,
-      "nesting": 0,
-      "parameters": 3
-    },
     "[\"server/application/content.ts\",[\"FunctionDeclaration\",\"createApplicationContent\",1]]": {
-      "lines": 264,
+      "lines": 258,
       "complexity": 3,
       "totalComplexity": 16,
       "nesting": 1,
@@ -148,9 +141,9 @@
       "complexity": 32
     },
     "[\"server/bridge/browser-connections.ts\",[\"FunctionDeclaration\",\"installBrowserConnections\",1]]": {
-      "lines": 206,
+      "lines": 191,
       "complexity": 1,
-      "totalComplexity": 46,
+      "totalComplexity": 44,
       "nesting": 0,
       "parameters": 16
     },

@@ -16,13 +16,21 @@ export interface ConnectorField {
   when?: { field: string; equals: string };
   hint?: ConnectorLocalizedText;
 }
+export const connectorActions = ["observe-ssh-host-key", "bind-git-workspace", "checkout-project-code"] as const;
+export type ConnectorAction = (typeof connectorActions)[number];
+
+export const connectorCapabilities = ["model-api", "git-workspace", "project-git-checkout"] as const;
+export type ConnectorCapability = (typeof connectorCapabilities)[number];
+
 export interface ConnectorTypeView {
   id: string;
   revision: number;
   title: ConnectorLocalizedText;
   description: ConnectorLocalizedText;
   fields: ConnectorField[];
-  actions?: Array<"observe-ssh-host-key" | "bind-git-workspace" | "checkout-project-code">;
+  actions?: ConnectorAction[];
+  capabilities?: ConnectorCapability[];
+  summaryField?: string;
 }
 export type ConnectorSettings = Record<string, string>;
 export interface ConnectorView {

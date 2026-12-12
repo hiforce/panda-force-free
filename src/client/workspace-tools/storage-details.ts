@@ -1,4 +1,8 @@
-import { registeredStorageId, type RegisteredStorageConnection } from "../../shared/workspace-tools/storage.js";
+import {
+  registeredStorageId,
+  type RegisteredObjectStorageConnection,
+  type StorageProviderDescriptor,
+} from "../../shared/workspace-tools/storage.js";
 import type { OriginalStorageCredentials, OriginalStorageSettings } from "../../shared/storage/contracts.js";
 import { originalStorageErrorMessages } from "../../shared/storage/messages.js";
 import { escapeHtml } from "../../shared/html.js";
@@ -9,15 +13,29 @@ import { ModalDialog } from "../ui/modal-dialog.js";
 import { originalStorageRequest, OriginalStorageRequestError } from "../original-storage/api.js";
 import { storageConnectionsApi } from "./storage-api.js";
 import { StorageConnectionError } from "../storage-connections/request.js";
-import { storageProviderLabel } from "../storage-connections/providers.js";
+import {
+  connectionSupportsCapability,
+  formatStorageProviderLabel,
+  resolveStorageProviderLabelValue,
+} from "../storage-connections/providers.js";
 
-type ObjectConnection = Extract<RegisteredStorageConnection, { provider: "s3" | "oss" }>;
-
-export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved: () => void) {
+export function openStorageDetails(
+  t: Translate,
+  row: RegisteredObjectStorageConnection,
+  onSaved: () => void,
+  catalog?: readonly StorageProviderDescriptor[],
+) {
   const returnFocus = document.activeElement;
   const modal = new ModalDialog("workbench-dialog remote-editor storage-connection-editor");
   const dialog = modal.element;
   const msg = (id: MessageId) => messageHtml(id, undefined, t);
+  const canRotate =
+    Boolean(row.credentialRevision) && connectionSupportsCapability(row, "credential-rotation", catalog);
+  const labelValue = resolveStorageProviderLabelValue(row.provider, catalog);
+  const providerMarkup =
+    typeof labelValue === "string"
+      ? `<dd>${msg(labelValue)}</dd>`
+      : `<dd data-i18n-ignore>${escapeHtml(formatStorageProviderLabel(row.provider, t, document.documentElement.lang, catalog))}</dd>`;
   const item = (label: MessageId, value: string) =>
     `<div><dt>${msg(label)}</dt><dd data-i18n-ignore>${escapeHtml(value)}</dd></div>`;
   const field = (label: MessageId, name: string, length: number, required = false) =>
@@ -30,13 +48,13 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
       <div class="remote-editor-body">
         <dl class="storage-details-grid">
           ${item("storageConnections.name", row.name)}
-          <div><dt>${msg("storageConnections.provider")}</dt><dd>${msg(storageProviderLabel[row.provider])}</dd></div>
+          <div><dt>${msg("storageConnections.provider")}</dt>${providerMarkup}</div>
           ${item("storage.bucket", row.bucket)}
           ${item("storage.region", row.region)}
           ${item("storage.endpoint", row.endpoint)}
           ${row.prefix ? item("storage.prefix", row.prefix) : ""}
         </dl>
-        <details class="storage-connection-advanced" data-storage-replace>
+        <details class="storage-connection-advanced" data-storage-replace${canRotate ? "" : " hidden"}>
           <summary>${msg("storageConnections.rotate")}</summary>
           <fieldset data-storage-key-fields disabled>
             ${field("storage.accessKeyId", "accessKeyId", 256, true)}
@@ -63,8 +81,8 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
   let pending = false;
   let attempt: { operationId: string; key: string; configurationRevision?: number } | null = null;
   replace.ontoggle = () => {
-    keys.disabled = pending || !replace.open;
-    submit.hidden = !replace.open;
+    keys.disabled = pending || !canRotate || !replace.open;
+    submit.hidden = !canRotate || !replace.open;
   };
   close.onclick = () => modal.close();
   dialog.addEventListener("cancel", (event) => {
@@ -83,7 +101,7 @@ export function openStorageDetails(t: Translate, row: ObjectConnection, onSaved:
 
   form.onsubmit = async (event) => {
     event.preventDefault();
-    if (pending || !replace.open || !row.credentialRevision) return;
+    if (pending || !canRotate || !replace.open || !row.credentialRevision) return;
     const data = new FormData(form),
       read = (key: string) => String(data.get("storage-" + key) ?? "").trim();
     const accessKeyId = read("accessKeyId"),

@@ -21,7 +21,7 @@ export class KnowledgeAutomaticReviewer {
     >,
     private readonly files: KnowledgeTaskFiles,
     private readonly content: KnowledgeContent,
-    private readonly engine: (profile: KnowledgeTaskInput["profile"]) => ApplicationToolEngine,
+    private readonly engine: (profile: KnowledgeTaskInput["profile"], owner: string) => ApplicationToolEngine,
     private readonly report: (error: unknown) => void,
     private readonly now: () => number = Date.now,
   ) {}
@@ -66,7 +66,7 @@ export class KnowledgeAutomaticReviewer {
         throw new KnowledgeTaskError("budget");
       await this.content.authorize(review.owner, review.project);
       if (!(await this.content.current(review.owner, input))) throw new KnowledgeTaskError("conflict");
-      const engine = this.engine(input.profile);
+      const engine = this.engine(input.profile, review.owner);
       if (engine.id !== input.profile.engineId) throw new KnowledgeTaskError("unavailable");
       const perform = async (call: ApplicationToolCall) => {
         signal.throwIfAborted();

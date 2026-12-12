@@ -5,11 +5,6 @@
   line-height: 1.7;
   margin: -14px 0 20px;
 }
-/* Detail headings keep their title beside the back control. */
-.settings-page:is([data-settings-content="encryption-keys"], [data-settings-content="storage"])
-  > .settings-page-heading {
-  justify-content: flex-start;
-}
 /* Browser encryption keys use the settings gutter and the shared form controls. */
 .encryption-key-settings {
   display: grid;
@@ -508,6 +503,11 @@
 .settings-page-heading {
   min-height: var(--pf-control-height);
   align-items: center;
+}
+.settings-page-heading > .settings-mobile-back + h1 {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  text-align: start;
 }
 .settings-page-heading h1 {
   color: var(--pf-ink);
@@ -1120,6 +1120,13 @@
   }
   .settings-dialog[data-mobile-page="true"] .settings-content {
     display: block;
+  }
+  .settings-page-heading:has(> .settings-mobile-back) {
+    column-gap: var(--pf-space-2);
+  }
+  .settings-page-heading > .settings-mobile-back {
+    flex: none;
+    margin-inline-end: 0;
   }
   .settings-dialog[data-mobile-page="true"] .settings-mobile-back {
     display: inline-grid;
@@ -1809,4 +1816,137 @@
 }
 .settings-profile-actions[hidden] {
   display: none;
+}
+
+/* Installation security controls share the settings content gutter. */
+.sc-center:not(dialog) {
+  display: grid;
+  gap: var(--pf-space-4);
+  max-inline-size: 62rem;
+  overflow-wrap: anywhere;
+}
+.sc-center :is(h2, p) {
+  margin: 0;
+}
+.sc-center :is([data-code], [data-ranges])[hidden],
+.sc-center [data-result]:empty {
+  display: none;
+}
+.sc-center h2 {
+  font-size: var(--pf-text-title);
+}
+.sc-center p {
+  color: var(--pf-muted);
+  line-height: 1.6;
+  font-size: var(--pf-text-body);
+}
+.sc-center :is(section, [data-code]) {
+  display: grid;
+  gap: var(--pf-space-3);
+  padding: var(--pf-space-5);
+  background: var(--pf-card);
+  border: 1px solid var(--pf-line);
+  border-radius: var(--pf-radius);
+  min-inline-size: 0;
+}
+.sc-center :is(.sc-line, .sc-row) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--pf-space-3);
+}
+.sc-center .sc-row {
+  padding-block-start: var(--pf-space-3);
+  border-block-start: 1px solid var(--pf-line);
+}
+.sc-center .sc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: var(--pf-space-3);
+  align-items: end;
+}
+.sc-center .wb-field {
+  display: grid;
+  gap: var(--pf-space-2);
+  min-inline-size: 0;
+}
+.sc-center :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--pf-card);
+  color: inherit;
+  border: 1px solid var(--pf-line);
+  border-radius: var(--pf-radius);
+  padding: var(--pf-space-3);
+  font: inherit;
+}
+.sc-center [data-stopped="true"],
+.sc-center [data-sec="stop"] {
+  color: var(--pf-danger);
+  border-color: var(--pf-danger);
+}
+.sc-center .sc-alert {
+  color: var(--pf-warning);
+  font-size: var(--pf-text-meta);
+}
+.sc-center :is([data-result], [data-code]) {
+  color: var(--pf-accent);
+}
+.sc-center :focus-visible {
+  outline: 2px solid var(--pf-accent);
+  outline-offset: 2px;
+}
+.sc-center code {
+  user-select: all;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .sc-center .sc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-center :is(section, [data-code]) {
+    padding: var(--pf-space-3);
+  }
+  .sc-center :is(.wb-button, select, input:not([type="checkbox"])) {
+    min-block-size: 44px;
+  }
+}
+
+.login-check {
+  margin: auto;
+  max-block-size: 90dvh;
+  inline-size: min(26rem, 92vw);
+  background: var(--pf-card);
+  color: var(--pf-ink);
+  border: 1px solid var(--pf-line);
+  border-radius: var(--pf-radius);
+  padding: var(--pf-space-5);
+}
+.login-check::backdrop {
+  background: color-mix(in srgb, var(--pf-backdrop) 65%, transparent);
+}
+.login-check form,
+.sc-center [data-devices] {
+  display: grid;
+  gap: var(--pf-space-4);
+  min-inline-size: 0;
+}
+.login-check small,
+.sc-center [data-devices] small {
+  color: var(--pf-muted);
+  font-size: var(--pf-text-meta);
+}
+.sc-center [data-devices] strong {
+  overflow-wrap: anywhere;
+}
+.sc-center .login-codes {
+  display: grid;
+  gap: var(--pf-space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.sc-center .login-methods {
+  justify-content: flex-start;
 }

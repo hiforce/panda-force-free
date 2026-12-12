@@ -74,6 +74,7 @@ export function createCliFeature(options: {
       }
     };
     return {
+      inventory: (owner: string) => credentials.list(owner),
       provisionLocal(owner: string, loopback: string) {
         if (closing) return Promise.resolve();
         return (localInstall ??= installLocalCli(
@@ -137,6 +138,7 @@ export function createCliFeature(options: {
   } catch (error) {
     options.report(error);
     return {
+      inventory: undefined,
       routes: [],
       async provisionLocal() {},
       async handle(context: RouteContext) {

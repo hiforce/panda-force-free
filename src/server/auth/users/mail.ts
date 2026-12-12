@@ -185,6 +185,53 @@ export class LocalAccountMail implements InvitationMail {
       ? `<p>${escapeHtml(t("users.codeMailHint"))}</p><p style="font:700 32px/1.6 monospace;letter-spacing:8px" data-verification-code>${escapeHtml(message.code)}</p><p>${escapeHtml(t("users.codeExpiry"))}</p>`
       : `<p>${escapeHtml(t("users.mailExpiry"))}</p><p><a href="${escapeHtml(message.link)}">${escapeHtml(t(message.purpose === "bind" ? "users.verifyEmail" : "users.setPassword"))}</a></p>`;
     const html = `<!doctype html><html><body><h1>${escapeHtml(title)}</h1>${content}<p>${escapeHtml(t("users.mailIgnore"))}</p></body></html>`;
+    return this.deliver(message, subject, html, signal, smtp, connection);
+  }
+  async securityNotice(
+    message: {
+      id: string;
+      to: string;
+      locale: string;
+      address: string;
+      reason: import("../protection/state.js").Reason;
+    },
+    signal: AbortSignal,
+  ) {
+    const t = serverTranslator(message.locale);
+    const subject = t("auth.noticeTitle");
+    const reason = t(
+      (
+        {
+          device: "auth.noticeDevice",
+          region: "auth.noticeRegion",
+          failures: "auth.noticeFailures",
+          recovery: "auth.noticeRecovery",
+          changed: "auth.noticeChanged",
+        } as const
+      )[message.reason],
+    );
+    const html =
+      "<h1>" +
+      escapeHtml(subject) +
+      "</h1><p>" +
+      escapeHtml(reason) +
+      "</p><p>" +
+      new Date().toISOString() +
+      " · " +
+      escapeHtml(message.address || "—") +
+      "</p><p>" +
+      escapeHtml(t("auth.noticeAction")) +
+      "</p>";
+    return this.deliver(message, subject, html, signal, await this.require(), await this.connection());
+  }
+  private async deliver(
+    message: { id: string; to: string },
+    subject: string,
+    html: string,
+    signal: AbortSignal,
+    smtp: { from: string },
+    connection: SmtpConnection,
+  ) {
     const encoded = Buffer.from(html)
       .toString("base64")
       .match(/.{1,76}/g)!

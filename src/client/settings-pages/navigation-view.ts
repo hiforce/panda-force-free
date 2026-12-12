@@ -26,7 +26,9 @@ export class SettingsNavigation {
     private readonly t: Translate,
   ) {}
 
-  filter(query: string, member: boolean) {
+  filter(query: string, member: boolean, installation = false) {
+    const security = this.dialog.querySelector<HTMLElement>('[data-settings-page="security"]');
+    if (security) security.dataset.settingsAvailable = String(installation);
     const normalized = query.trim().toLocaleLowerCase();
     const nav = requireElement("#settingsNavScroll", this.dialog);
     requireElement("#clearSettingsSearch", this.dialog).hidden = !normalized;

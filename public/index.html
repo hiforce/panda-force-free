@@ -1616,6 +1616,9 @@
             <div class="settings-search-results" id="settingsSearchResults" hidden></div>
             <details class="settings-nav-group" data-settings-group="services" open>
               <summary data-pf-message="creative.system"></summary>
+              <button type="button" data-settings-page="security">
+                <span class="icon-slot" data-icon="shield"></span><span data-pf-message="settings.securityTitle"></span>
+              </button>
               <button type="button" data-settings-page="agent">
                 <span class="icon-slot" data-icon="plug"></span><span data-pf-message="harness.title"></span>
               </button>
@@ -1830,6 +1833,21 @@
                 </div>
               </div>
             </section>
+          </section>
+          <section class="settings-page" data-settings-content="security" hidden>
+            <header class="settings-page-heading">
+              <button
+                class="settings-mobile-back icon-button"
+                type="button"
+                data-settings-mobile-back
+                aria-label="Back to settings"
+                data-pf-aria-label="common.backToSettings"
+              >
+                <span class="icon-slot" data-icon="chevronLeft"></span>
+              </button>
+              <h1 data-pf-message="settings.securityTitle"></h1>
+            </header>
+            <div data-settings-view="security"></div>
           </section>
           <section class="settings-page" data-settings-content="encryption-keys" hidden>
             <header class="settings-page-heading">

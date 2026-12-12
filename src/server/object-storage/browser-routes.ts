@@ -1,19 +1,24 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
+import { defaultStorageProviderDescriptor } from "../../shared/storage/connection-catalog.js";
 import {
   storageBrowserApiPath,
   storageBrowserConnectionId,
   storageBrowserDownloadPath,
-  type StorageBrowserPage,
 } from "../../shared/workspace-tools/storage-browser.js";
 import { respondJson } from "../http/respond.js";
 import { executeMatchedRoute, type Route, type RouteContext } from "../http/router.js";
 import { driveBrowser, DriveTokenManager } from "./browser-drive.js";
 import { StorageBrowseError } from "./browser-errors.js";
 import { ObjectStorageError } from "./contracts.js";
+import {
+  descriptorPresentation,
+  openObjectTargetBrowserSession,
+  type StorageBrowserRuntime,
+  type StorageBrowserSession,
+} from "./protocol-adapters.js";
 import type { StorageRegistration } from "./registration.js";
-import { objectBrowserKey } from "./s3-list.js";
 import { s3UriEncode } from "./sigv4.js";
 
 const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
@@ -33,61 +38,37 @@ function respondFailure(context: RouteContext, error: unknown) {
   respondFailure(context, new StorageBrowseError("unavailable", 503));
 }
 
-type BrowserConnection = NonNullable<Awaited<ReturnType<StorageRegistration["browseConnection"]>>>;
-
-async function listStorage(
-  connection: BrowserConnection,
-  folder: string,
-  cursor: string,
+async function resolveBrowserSession(
+  storage: StorageRegistration,
+  connectionId: string,
   signal: AbortSignal,
-  driveTokens: DriveTokenManager,
-  send: typeof fetch,
-): Promise<Omit<StorageBrowserPage, "provider" | "name">> {
-  if ("secret" in connection) {
-    const drive = await driveBrowser(connection.secret, send, { signal, tokens: driveTokens });
-    return { location: connection.account, ...(await drive.list(folder, cursor, signal)) };
+  runtime: StorageBrowserRuntime,
+): Promise<StorageBrowserSession | null> {
+  if (typeof storage.openBrowser === "function") {
+    return storage.openBrowser(connectionId, signal, runtime);
   }
-  const { profile, client } = connection.target;
-  const base = profile.prefix ? profile.prefix + "/" : "";
-  if (folder && (!objectBrowserKey(folder, true) || !folder.startsWith(base))) invalid();
-  const current = folder || base;
-  let prefix = base;
-  const path = current
-    .slice(base.length)
-    .split("/")
-    .filter(Boolean)
-    .map((part) => {
-      prefix += part + "/";
-      return { name: part, id: prefix };
-    });
-  return {
-    location: [profile.bucket, profile.prefix].filter(Boolean).join("/"),
-    path,
-    parent: path.at(-2)?.id ?? "",
-    ...(await client.listDirectory(current, cursor, signal)),
-  };
-}
-
-async function downloadStorage(
-  connection: BrowserConnection,
-  file: string,
-  signal: AbortSignal,
-  driveTokens: DriveTokenManager,
-  send: typeof fetch,
-) {
-  if ("secret" in connection) {
-    const drive = await driveBrowser(connection.secret, send, { signal, tokens: driveTokens });
-    return drive.download(file, signal);
+  const legacy = await storage.browseConnection(connectionId);
+  if (!legacy) return null;
+  if ("secret" in legacy) {
+    const drive = await driveBrowser(legacy.secret, runtime.send, { signal, tokens: runtime.driveTokens });
+    return {
+      name: legacy.name,
+      provider: legacy.provider,
+      presentation: descriptorPresentation(defaultStorageProviderDescriptor(legacy.provider)),
+      async list(folder, cursor, callSignal) {
+        return { location: legacy.account, ...(await drive.list(folder, cursor, callSignal)) };
+      },
+      async download(file, callSignal) {
+        return drive.download(file, callSignal);
+      },
+    };
   }
-  const { profile, client } = connection.target;
-  const base = profile.prefix ? profile.prefix + "/" : "";
-  if (!file.startsWith(base) || !objectBrowserKey(file)) invalid();
-  return { name: file.split("/").at(-1)!, response: await client.browserDownload(file, signal), signal };
+  return openObjectTargetBrowserSession(legacy.provider, legacy.name, legacy.target);
 }
 
 async function sendDownload(
   { res }: RouteContext,
-  { name, response, signal: downloadSignal }: Awaited<ReturnType<typeof downloadStorage>>,
+  { name, response, signal: downloadSignal }: { name: string; response: Response; signal: AbortSignal },
   signal: AbortSignal,
 ) {
   signal = AbortSignal.any([signal, downloadSignal]);
@@ -133,6 +114,7 @@ export function storageBrowserRoutes(options: {
 }): Route[] {
   const send = options.send ?? fetch;
   const driveTokens = options.driveTokens ?? new DriveTokenManager(send);
+  const runtime: StorageBrowserRuntime = { driveTokens, send };
   return [
     {
       path: [storageBrowserApiPath, storageBrowserDownloadPath],
@@ -165,19 +147,26 @@ export function storageBrowserRoutes(options: {
                   (download && !file)
                 )
                   invalid();
-                const registered = await options.storage.browseConnection(connection);
+                const session = await resolveBrowserSession(options.storage, connection, controller.signal, runtime);
                 if (controller.signal.aborted) return;
-                if (!registered) throw new StorageBrowseError("missing", 404);
-                if (file)
-                  return sendDownload(
-                    context,
-                    await downloadStorage(registered, file, controller.signal, driveTokens, send),
-                    controller.signal,
-                  );
-                const { provider, name } = registered;
-                const page = await listStorage(registered, folder, cursor, controller.signal, driveTokens, send);
+                if (!session) throw new StorageBrowseError("missing", 404);
+                if (file) {
+                  if (!session.download) throw new StorageBrowseError("denied", 403);
+                  return sendDownload(context, await session.download(file, controller.signal), controller.signal);
+                }
+                const page = await session.list(folder, cursor, controller.signal);
                 if (controller.signal.aborted || res.destroyed || res.writableEnded) return;
-                respondJson(res, 200, { name, provider, ...page }, headers);
+                respondJson(
+                  res,
+                  200,
+                  {
+                    name: session.name,
+                    provider: session.provider,
+                    ...(session.presentation ? { presentation: session.presentation } : {}),
+                    ...page,
+                  },
+                  headers,
+                );
               },
             },
             context,

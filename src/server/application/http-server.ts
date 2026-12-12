@@ -1,3 +1,4 @@
+import { allowsIdentity, ingressKind, type SecurityIngress } from "../auth/security-ingress.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
 import { extname } from "node:path";
@@ -28,6 +29,7 @@ import { serveStaticAsset } from "../http/static-assets.js";
 type IngressHandler = (context: RouteContext) => boolean | Promise<boolean>;
 
 interface HttpServerOptions {
+  ingress?: SecurityIngress;
   publicDir: string;
   ownsApplicationWorkspace(): boolean;
   applicationReady(): Promise<boolean>;
@@ -35,7 +37,7 @@ interface HttpServerOptions {
   botWebhook: IngressHandler;
   cliRequest: IngressHandler;
   publicAccount?(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean>;
-  passwordAuth: Pick<PasswordAuth, "handle" | "isAuthorized">;
+  passwordAuth: Pick<PasswordAuth, "handle" | "isAuthorized" | "handleSecurity">;
   provisionLocalCli(): unknown;
   maintenanceOperation(): Promise<string | undefined>;
   dispatchApiRoute: IngressHandler;
@@ -106,21 +108,55 @@ function isInterfacePage(method: string | undefined, pathname: string) {
   );
 }
 
+async function checkListener(
+  { ownsApplicationWorkspace, applicationReady, cluster }: HttpServerOptions,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+) {
+  if (["/health/startup", "/health/liveness", "/health/readiness"].includes(url.pathname)) {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      respondJson(res, 405, { error: "Method not allowed" }, { allow: "GET, HEAD" });
+      return false;
+    }
+    const healthy = url.pathname === "/health/readiness" ? await applicationReady() : ownsApplicationWorkspace();
+    respondJson(res, healthy ? 200 : 503, { ok: healthy });
+    return false;
+  }
+  if (cluster) {
+    try {
+      await cluster.verify(req);
+    } catch (error) {
+      respondJson(res, errorStatus(error), { error: errorMessage(error), code: "cluster_request_rejected" });
+      return false;
+    }
+  }
+  return true;
+}
+async function independentEntry(
+  { botWebhook, cliRequest, publicAccount, passwordAuth, provisionLocalCli }: HttpServerOptions,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  maintenance: boolean,
+) {
+  const kind = ingressKind(url.pathname);
+  if (maintenance && ["oauth", "bot", "cli", "activation"].includes(kind)) {
+    respondJson(res, 403, { error: "users.workspaceRestricted" });
+    return true;
+  }
+  if (kind === "oauth") return serveOAuthCallback(req, res, url);
+  if (kind === "bot") return botWebhook({ req, res, url });
+  if (kind === "cli") return cliRequest({ req, res, url });
+  if (kind === "activation") return publicAccount?.(req, res, url);
+  if (kind !== "session" || !(await passwordAuth.handle(req, res, url))) return false;
+  if (url.pathname === "/api/auth/setup" && req.method === "POST" && res.statusCode === 200) await provisionLocalCli();
+  return true;
+}
+
 /** Authenticated HTTP ingress, health probes and interface assets share one listener. */
-export function createApplicationHttpServer({
-  publicDir,
-  ownsApplicationWorkspace,
-  applicationReady,
-  cluster,
-  botWebhook,
-  cliRequest,
-  publicAccount,
-  passwordAuth,
-  provisionLocalCli,
-  maintenanceOperation,
-  dispatchApiRoute,
-  requestSettled,
-}: HttpServerOptions) {
+export function createApplicationHttpServer(options: HttpServerOptions) {
+  const { ingress, publicDir, passwordAuth, maintenanceOperation, dispatchApiRoute, requestSettled } = options;
   const interfaceAssets = createInterfaceAssets(publicDir);
   function serveInterfaceAsset(req: IncomingMessage, res: ServerResponse, pathname: string) {
     const file = resolvePublicAsset(pathname, publicDir);
@@ -143,39 +179,27 @@ export function createApplicationHttpServer({
       respondJson(res, 400, { error: "Invalid request URL" });
       return;
     }
-    if (["/health/startup", "/health/liveness", "/health/readiness"].includes(url.pathname)) {
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        respondJson(res, 405, { error: "Method not allowed" }, { allow: "GET, HEAD" });
-        return;
-      }
-      const healthy = url.pathname === "/health/readiness" ? await applicationReady() : ownsApplicationWorkspace();
-      respondJson(res, healthy ? 200 : 503, { ok: healthy });
-      return;
-    }
-    if (cluster) {
-      try {
-        await cluster.verify(req);
-      } catch (error) {
-        respondJson(res, errorStatus(error), { error: errorMessage(error), code: "cluster_request_rejected" });
-        return;
-      }
-    }
-    if (serveOAuthCallback(req, res, url)) return;
-    if (await botWebhook({ req, res, url })) return;
-    if (await cliRequest({ req, res, url })) return;
+    if (!(await checkListener(options, req, res, url))) return;
+    const rules = ingress ? await ingress.rules(req) : undefined;
+    const reject = () => respondJson(res, 403, { error: "users.workspaceRestricted" }, { "cache-control": "no-store" });
+    if (rules === null) return reject();
+    if (await independentEntry(options, req, res, url, rules?.maintenance ?? false)) return;
     const appRoute = isInterfacePage(req.method, url.pathname);
     const assetPath = appRoute ? "/" : url.pathname;
-    if (await publicAccount?.(req, res, url)) return;
-    if (await passwordAuth.handle(req, res, url)) {
-      if (url.pathname === "/api/auth/setup" && req.method === "POST" && res.statusCode === 200)
-        await provisionLocalCli();
-      return;
-    }
     if (!(await passwordAuth.isAuthorized(req))) {
       if ((appRoute || loginAssets.has(url.pathname)) && serveInterfaceAsset(req, res, assetPath)) return;
       unauthorizedResponse(res);
       return;
     }
+    if (rules && !allowsIdentity(req, rules)) {
+      if ((appRoute || loginAssets.has(url.pathname)) && serveInterfaceAsset(req, res, assetPath)) return;
+      return reject();
+    }
+    if (ingress && (url.pathname === "/api/events" || req.headers.accept?.includes("text/event-stream")))
+      res.once(
+        "close",
+        ingress.watch(req, () => res.destroy()),
+      );
     if (!sharedWorkspaceAllowed(req) && !memberApiAllowed(url.pathname, req.method ?? "")) {
       respondJson(res, 403, { error: "users.workspaceRestricted" });
       return;
@@ -185,6 +209,7 @@ export function createApplicationHttpServer({
       respondJson(res, 200, { operationId: operationId ?? "", status: "complete" }, { "cache-control": "no-store" });
       return;
     }
+    if (await passwordAuth.handleSecurity?.(req, res, url)) return;
     if (await dispatchApiRoute({ req, res, url })) return;
     if (serveInterfaceAsset(req, res, assetPath)) return;
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });

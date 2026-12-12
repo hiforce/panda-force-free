@@ -1,7 +1,12 @@
 import { originalStorageKinds, type OriginalStorageKind } from "../../shared/storage/contracts.js";
 import { creativeKindMessages } from "../../shared/creative/file-types.js";
-import { storageToolsPath, type RegisteredStorageConnection } from "../../shared/storage/connection-catalog.js";
-import { storageProviderLabel } from "../storage-connections/providers.js";
+import {
+  isObjectStorageConnection,
+  storageToolsPath,
+  type RegisteredStorageConnection,
+  type StorageProviderDescriptor,
+} from "../../shared/storage/connection-catalog.js";
+import { connectionSupportsCapability, formatStorageProviderLabel } from "../storage-connections/providers.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { setMessageHtml } from "../i18n/index.js";
@@ -30,18 +35,26 @@ export function originalStorageHtml(
   form: OriginalStorageForm,
   pending: boolean,
   retry: boolean,
+  providerCatalog?: readonly StorageProviderDescriptor[],
 ) {
-  const targets = connections?.filter((row) => row.provider !== "google-drive") ?? [];
+  const locale = typeof document !== "undefined" ? document.documentElement.lang : "en";
+  const targets =
+    connections?.filter(
+      (row) =>
+        isObjectStorageConnection(row) && connectionSupportsCapability(row, "object-read-write", providerCatalog),
+    ) ?? [];
+  const hasBrowseOnly =
+    connections?.some((row) => !connectionSupportsCapability(row, "object-read-write", providerCatalog)) ?? false;
   const knownChoice = targets.some((row) => row.id === form.profileId);
   return `<section class="original-storage-settings"><header class="original-storage-heading"><div><h2 tabindex="-1" data-storage-title>${e(t("storage.placementTitle"))}</h2><p>${e(t("storage.originalsIntro"))}</p></div><button type="button" class="wb-button" data-storage-action="reload">${e(t("storage.reload"))}</button></header>
     <p class="original-storage-notice" data-storage-notice role="status" aria-live="polite"></p>
-    <div class="original-storage-recovery" ${pending ? "" : "hidden"}><p>${e(t("storage.unknownSave"))}</p><div class="original-storage-actions"><button type="button" class="wb-button" data-storage-action="check">${e(t("storage.checkSave"))}</button>${retry ? `<button type="button" class="wb-button" data-storage-action="retry">${e(t("storage.retrySave"))}</button>` : ""}<button type="button" class="wb-button" data-storage-action="current">${e(t("storage.useCurrent"))}</button></div></div>
+    <div class="original-storage-recovery" ${pending ? "" : "hidden"}><p>${e(t("storage.unknownSave"))}</p><div class="original-storage-actions"><button type="button" data-storage-action="check" class="wb-button">${e(t("storage.checkSave"))}</button>${retry ? `<button type="button" class="wb-button" data-storage-action="retry">${e(t("storage.retrySave"))}</button>` : ""}<button type="button" class="wb-button" data-storage-action="current">${e(t("storage.useCurrent"))}</button></div></div>
     <div data-storage-configuration ${connections ? "" : "hidden"}><form class="wb-form original-storage-placement" data-storage-form="placement"><fieldset data-storage-fields>
       <div class="original-storage-target">
         <label class="wb-field"><span>${e(t("storage.destination"))}</span><select data-storage-field="profileId" name="pf-original-profileId">
           <option value="" ${!form.profileId ? "selected" : ""}>${e(t("storage.local"))}</option>
           ${form.profileId && !knownChoice ? `<option value="${e(form.profileId)}" selected>${e(t("storage.missingDestination"))}</option>` : ""}
-          ${targets.map((row) => `<option value="${e(row.id)}" ${row.id === form.profileId ? "selected" : ""} data-i18n-ignore>${e(row.name)} · ${e(t(storageProviderLabel[row.provider]))}</option>`).join("")}
+          ${targets.map((row) => `<option value="${e(row.id)}" ${row.id === form.profileId ? "selected" : ""} data-i18n-ignore>${e(row.name)} · ${e(formatStorageProviderLabel(row.provider, t, locale, providerCatalog))}</option>`).join("")}
         </select></label>
         <a class="wb-button" href="${storageToolsPath}">${e(t("storage.manageConnections"))}</a>
       </div>
@@ -56,13 +69,14 @@ export function originalStorageHtml(
         <p class="original-storage-inline-notice" data-storage-inline-notice aria-hidden="true"></p>
       </div>
     </fieldset></form></div>
-    ${connections?.some((row) => row.provider === "google-drive") ? `<p class="original-storage-hint">${e(t("storage.drivePlacementHint"))}</p>` : ""}
+    ${hasBrowseOnly ? `<p class="original-storage-hint">${e(t("storage.drivePlacementHint"))}</p>` : ""}
   </section>`;
 }
 
 interface StorageSettingsViewState {
   form: OriginalStorageForm;
   connections: RegisteredStorageConnection[] | null;
+  providerCatalog?: readonly StorageProviderDescriptor[];
   pending: boolean;
   canRetry: boolean;
   busy: boolean;
@@ -118,8 +132,8 @@ export function createOriginalStorageView(host: HTMLElement, t: Translate) {
         active instanceof HTMLElement && host.contains(active)
           ? (active.dataset.storageField ?? active.dataset.storageAction ?? active.dataset.storageKind)
           : undefined;
-      const { connections, form, pending, canRetry } = state;
-      setMessageHtml(host, originalStorageHtml(t, connections, form, pending, canRetry));
+      const { connections, form, pending, canRetry, providerCatalog } = state;
+      setMessageHtml(host, originalStorageHtml(t, connections, form, pending, canRetry, providerCatalog));
       paintNotice(state);
       controls(state);
       if (key)

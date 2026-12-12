@@ -42,7 +42,11 @@ export function storageRegistrationRoutes(options: {
         return respondJson(
           context.res,
           200,
-          { connections: await options.storage.list(), providers: options.storage.providerIds() },
+          {
+            connections: await options.storage.list(),
+            providers: options.storage.providerIds(),
+            providerCatalog: options.storage.providers,
+          },
           headers,
         );
       const input = await readJsonBody(context.req, 32768);
@@ -50,14 +54,15 @@ export function storageRegistrationRoutes(options: {
         await options.storage.rotateObject(input);
         return respondJson(context.res, 200, { saved: true }, headers);
       }
-      if (options.storage.providerType(input?.provider).adapter === "google-drive") {
+      const type = options.storage.providerType(input?.provider);
+      if (type.registration.mode === "oauth-consent") {
         const session = passwordSessionToken(context.req),
           origin = context.req.headers.origin;
         if (!session || !origin) return failure(context, 403, "storageConnections.administrator");
-        const authorizationUrl = await options.google.begin(input, origin, session);
+        const authorizationUrl = await options.storage.beginOAuth(type, input, origin, session, options.google);
         return respondJson(context.res, 200, { authorizationUrl }, headers);
       }
-      const connection = await options.storage.addObjectStorage(input);
+      const connection = await options.storage.registerConnection(input);
       respondJson(context.res, 200, { connection }, headers);
     },
   };

@@ -17,7 +17,7 @@ export class KnowledgeWorker {
     >,
     private readonly files: KnowledgeTaskFiles,
     private readonly content: KnowledgeContent,
-    private readonly engine: (profile: KnowledgeTaskInput["profile"]) => ApplicationToolEngine,
+    private readonly engine: (profile: KnowledgeTaskInput["profile"], owner: string) => ApplicationToolEngine,
     private readonly report: (error: unknown) => void,
     private readonly now: () => number = Date.now,
   ) {}
@@ -59,7 +59,7 @@ export class KnowledgeWorker {
         await this.ledger.fail(claim.lease, "sourceChanged", this.now());
         return;
       }
-      const engine = this.engine(tools.input.profile);
+      const engine = this.engine(tools.input.profile, claim.lease.owner);
       if (engine.id !== tools.input.profile.engineId) throw new KnowledgeTaskError("unavailable");
       await engine.run(
         {

@@ -20,10 +20,18 @@ export interface PublicationSources<R extends void | Promise<void> = void> {
     artifact: BuildArtifact;
   }>;
 }
+export interface PublicationTargetCapabilities {
+  readonly localDestination?: boolean;
+  readonly remoteRecovery?: boolean;
+}
 export interface PublicationConnections {
-  owned(ownerId: string, id: string): { connection: PublicationConnection; targetPath: string };
+  owned(
+    ownerId: string,
+    id: string,
+  ): { connection: PublicationConnection; targetPath: string; capabilities?: PublicationTargetCapabilities };
   assertReady(ownerId: string, id: string): void;
 }
+export type PublicationTargetProvider = PublicationConnections;
 /** The gate fences local side effects synchronously in the same transaction as job ownership. */
 export interface PublicationGate {
   fence: number;

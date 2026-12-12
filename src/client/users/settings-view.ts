@@ -1,3 +1,4 @@
+import { mountDevices } from "../login-security/devices.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { messageHtml as h, setMessageHtml } from "../i18n/index.js";
@@ -105,9 +106,11 @@ export function createUsersSettingsView(
           <p class="users-hint" data-users-smtp-required>${copy("users.smtpRequired")}</p>
           <button type="button" class="wb-button" data-users-reset data-requires-smtp>${copy("users.requestReset")}</button>
         </section>
+        <div class="sc-center"><section data-devices></section></div>
         ${admin ? adminMarkup(copy, field, smtp) : ""}
       </div>`,
     );
+    mountDevices(host, t, signal);
     paintMembers(self, members);
     paintProfile(self);
   }

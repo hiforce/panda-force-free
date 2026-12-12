@@ -1,4 +1,5 @@
 import type {
+  ConnectorCapability,
   ConnectorCatalog,
   ConnectorSettings,
   ConnectorView,
@@ -251,6 +252,44 @@ export class SystemConnectorRegistry {
       if (previous.row.revision !== rev) throw new ConnectorError("conflict");
       await tx.remove(previous.row.id, rev);
     });
+  }
+  private typeSupportsCapability(type: InstalledConnectorType, capability: ConnectorCapability): boolean {
+    if (type.view.capabilities !== undefined) return type.view.capabilities.includes(capability);
+    if (!type.adapter.capabilities?.includes(capability)) return false;
+    if (capability === "project-git-checkout") return Boolean(type.view.actions?.includes("checkout-project-code"));
+    return true;
+  }
+  async listByCapability(principal: ConnectorPrincipal, capability: ConnectorCapability): Promise<ConnectorView[]> {
+    admin(principal);
+    return (await this.store.list(connectorRecordKind, owner))
+      .map((row) => decode(row)!)
+      .filter(({ record }) => {
+        const type = this.types.get(record.typeId);
+        return Boolean(
+          type && this.typeSupportsCapability(type, capability) && record.enabled && record.verification === "verified",
+        );
+      })
+      .map(({ row, record }) => view(row, record));
+  }
+  /** Internal execution port by capability; allows multiple reviewed connector types per protocol. */
+  async resolveByCapability(
+    principal: ConnectorPrincipal,
+    value: unknown,
+    capability: ConnectorCapability,
+    expectedRevision?: number,
+  ) {
+    admin(principal);
+    const { row, record } = await this.read(value);
+    const type = this.types.get(record.typeId);
+    if (!type || !this.typeSupportsCapability(type, capability)) throw new ConnectorError("invalidInput");
+    if (expectedRevision !== undefined && row.revision !== expectedRevision) throw new ConnectorError("conflict");
+    if (!record.enabled) throw new ConnectorError("disabled");
+    if (record.verification !== "verified") throw new ConnectorError("unverified");
+    type.adapter.normalizeSettings(record.settings);
+    return {
+      configuration: view(row, record),
+      credentials: (await this.cipher.open(binding(record), record.credential)) as ConnectorSettings,
+    };
   }
   /** Internal execution port only. Callers must additionally authorize their workspace and operation. */
   async resolveForUse(principal: ConnectorPrincipal, value: unknown, typeId: string, expectedRevision?: number) {

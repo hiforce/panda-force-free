@@ -1,3 +1,8 @@
+import { LoginProtection } from "../auth/protection/service.js";
+import { regionLookup } from "../auth/protection/alerts.js";
+import { SecurityIngress } from "../auth/security-ingress.js";
+import { securityEndpoint } from "./security-http.js";
+import { securityInventory } from "./security-inventory.js";
 import { installBrowserConnections } from "../bridge/browser-connections.js";
 import { publicationOwner } from "../connections/integration/identity.js";
 import { creationNotificationSource } from "../creation/integration/notification-source.js";
@@ -146,6 +151,23 @@ export function createApplicationBrowserRuntime({
   const remoteRegistry = new RemoteRegistry(config.stateRoot);
   const remoteSessions = new RemoteTerminalSessions(remoteRegistry);
   const remoteHostKeys = new RemoteHostKeyProbe();
+  const { security, admission } = conversationRuntime.conversations;
+  const ingress = protectBrowser(platform.auth, conversationRuntime);
+  const controls = securityEndpoint(security, admission, ingress, (owner) =>
+    securityInventory(
+      {
+        publication,
+        projects,
+        conversationRuntime,
+        botFeature,
+        cli: cliFeature,
+        accounts: localAccountFeature,
+        storage: originalStorage,
+        remote: remoteRegistry,
+      },
+      owner,
+    ),
+  );
   const dispatchApiRoute = createApplicationApiDispatch({
     owner: resolveOwner,
     documentOwner: (context) => publicationOwner(authState, context),
@@ -234,13 +256,14 @@ export function createApplicationBrowserRuntime({
     provisionLocalCli,
     maintenanceOperation: async () =>
       (await databaseManagement.state.read<{ operationId: string }>("", "activation"))?.operationId,
-    dispatchApiRoute,
+    ingress,
+    dispatchApiRoute: async (context) => (await controls(context)) || dispatchApiRoute(context),
   });
   const connections = installBrowserConnections({
     browserWire,
     server: http.server,
     idaasAuth: null,
-    passwordAuth,
+    passwordAuth: { ...passwordAuth, ingress },
     clients,
     sseClients,
     pendingEngineRequests,
@@ -267,3 +290,29 @@ export function createApplicationBrowserRuntime({
 }
 
 export type ApplicationBrowserRuntime = ReturnType<typeof createApplicationBrowserRuntime>;
+
+function protectBrowser(
+  { localAccountFeature, passwordAuth }: ApplicationPlatform["auth"],
+  conversationRuntime: ApplicationConversationRuntime,
+) {
+  const { security } = conversationRuntime.conversations;
+  const ingress = new SecurityIngress(
+    security,
+    (process.env.PANDA_FORCE_TRUSTED_PROXIES ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean),
+  );
+  if (localAccountFeature)
+    passwordAuth.protect?.(
+      new LoginProtection({
+        store: conversationRuntime.conversations.metadata,
+        address: ingress.address,
+        region: regionLookup(process.env.PANDA_FORCE_LOGIN_REGIONS),
+        initialize: () => localAccountFeature.mail.initialize(),
+        cipher: localAccountFeature.mail.cipher,
+        alert: localAccountFeature.alert,
+      }),
+    );
+  return ingress;
+}

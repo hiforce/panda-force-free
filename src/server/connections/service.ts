@@ -55,9 +55,16 @@ export class ConnectionService<M extends StorageMode = "sync"> {
       this.reads.step(this.store.get(connectionId(id)), (stored) => {
         if (stored.ownerId !== ownerId) throw new ConnectionError("notFound", 404);
         return this.reads.step(this.requireProject(stored.connection.projectId), () => {
-          if (this.connectors.get(stored.connection.connector).target(stored.connection) !== stored.targetPath)
+          const connector = this.connectors.get(stored.connection.connector);
+          if (connector.target(stored.connection) !== stored.targetPath)
             throw new ConnectionError("targetChanged", 409);
-          return stored;
+          return {
+            ...stored,
+            capabilities: {
+              localDestination: connector.localDestination === true,
+              remoteRecovery: connector.remoteRecovery === true,
+            },
+          };
         });
       }),
     );
@@ -75,7 +82,7 @@ export class ConnectionService<M extends StorageMode = "sync"> {
         const save = () => this.store.create(ownerId, input, path);
         return this.write(() =>
           this.reads.step(this.requireProject(input.projectId), () =>
-            this.transaction && input.connector === "local-site"
+            this.transaction && connector.transactionalInspection === true
               ? connector.inspect(ownerId, input).then(save)
               : save(),
           ),
@@ -111,7 +118,7 @@ export class ConnectionService<M extends StorageMode = "sync"> {
     const result = await this.reads.step(this.owned(ownerId, id), ({ connection }) => {
       requireVersion(connection.version, connectionVersion(version));
       const connector = this.connectors.get(connection.connector);
-      if (!this.transaction || connection.connector !== "local-site") return connector.test(ownerId, connection);
+      if (!this.transaction || connector.transactionalInspection !== true) return connector.test(ownerId, connection);
       return this.transaction(async () => {
         const current = (await this.owned(ownerId, id)).connection;
         requireVersion(current.version, version);

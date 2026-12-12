@@ -57,6 +57,7 @@ export async function createApplicationOperations({
     owner: resolveOwner,
     chatContext,
     runtimes: runtime,
+    admission: conversationRuntime.conversations.admission,
   };
   const botFeature = stores
     ? {

@@ -9,6 +9,7 @@ export function createExternalBotTaskHandler(
   store: BotRepository,
   worker: Pick<BotWorker, "interrupt" | "tick">,
   closed: () => boolean,
+  admission?: import("../security/control/admission.js").Admission,
 ) {
   const requireOpen = requireBotOpen(closed);
   return async (context: RouteContext) => {
@@ -34,6 +35,12 @@ export function createExternalBotTaskHandler(
             return;
           }
           if (context.req.method === "POST" && !match[2]) {
+            if (admission)
+              try {
+                await admission.assert({ owner: grant.owner, botId: bot.id, runtimeId: bot.runtimeId });
+              } catch {
+                throw new BotError("forbidden", 403);
+              }
             const idem = context.req.headers["idempotency-key"];
             if (typeof idem !== "string") throw new BotError("idempotencyKeyRequired");
             const result = await store.submit(bot, botTaskInput(await readBotTaskBody(context)), idem);

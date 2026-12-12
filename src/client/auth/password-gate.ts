@@ -1,3 +1,4 @@
+import { proof } from "../login-security/verification.js";
 import { MIN_ADMINISTRATOR_PASSWORD_LENGTH, validAdministratorPassword } from "../../shared/password-policy.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { errorMessage } from "../../shared/errors.js";
@@ -212,6 +213,19 @@ export class PasswordGate {
     } catch {
       if (await this.recoverDelivery(mode, submittedName)) return;
       throw new Error(this.t("errors.authenticationIsTemporarilyUnavailablePleaseRetry"));
+    }
+    if (mode === "login" && response.status === 428) {
+      try {
+        const extra = await proof(this.t, await response.json());
+        response = await postPasswordCredentials(mode, {
+          username: submittedName,
+          password: password.value,
+          installationCode: "",
+          ...extra,
+        });
+      } catch {
+        throw Error(this.t("auth.verificationFailed"));
+      }
     }
     if (response.status === 409) {
       this.clearSecrets();

@@ -68,6 +68,10 @@ export class LocalAccounts {
   async passwordResetAvailable() {
     return Boolean((await this.repository.settings()).smtp);
   }
+  async loginId(username: string) {
+    if (await this.administratorLogin(username)) return "installation";
+    return (await this.repository.find(username))?.id;
+  }
   async administratorLogin(username: string) {
     return (
       username === this.auth.administrator?.username ||

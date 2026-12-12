@@ -1,3 +1,5 @@
+import { Admission } from "../security/control/admission.js";
+import { SecurityPolicy } from "../security/control/policy.js";
 import { join, relative, isAbsolute, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import type { EngineDriver } from "../../shared/engine/contracts.js";
@@ -45,9 +47,11 @@ type Options = Omit<
 /** Both features share the committed record and history stores so visibility, provenance and receipts stay atomic. */
 export async function createApplicationConversationFeatures(options: Options) {
   const metadata = options.metadata ?? new SQLiteHarnessMetadata(join(options.stateRoot, "data", "harness.sqlite"));
+  const security = new SecurityPolicy(metadata);
+  const admission = new Admission(security);
   const { principal } = options;
   const connectors = createSystemConnectorFeature({ stateRoot: options.stateRoot, metadata, principal });
-  const modelConnections = new HarnessModelConnections(connectors.registry);
+  const modelConnections = new HarnessModelConnections(connectors.registry, admission);
   const materials = new HarnessMaterials({
     roots: options.browseRoots,
     allows: (path) => options.directoryPolicy.allowsPath(path),
@@ -83,6 +87,7 @@ export async function createApplicationConversationFeatures(options: Options) {
     memory: projectMemory.service,
     memoryVisuals: projectMemory.visuals,
     modelConnections,
+    admission,
     profiles: harnessProfiles(options.stateRoot, options.driver, process.env, modelConnections),
     historyCommand: harnessHistoryLookupCommand,
     workspaces: {
@@ -126,6 +131,9 @@ export async function createApplicationConversationFeatures(options: Options) {
   );
   if (gitWorkspaces.available) await projectGit.recover();
   return {
+    metadata,
+    security,
+    admission,
     connectors: {
       ...connectors,
       routes: [

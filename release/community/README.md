@@ -102,6 +102,8 @@ The supplied Compose configuration defaults to **8 GiB** of shared memory at `/d
 
 Open **http://localhost:8899** to create the administrator account (at least 6 characters with uppercase, lowercase and a number; check startup logs if an installation code is requested), then choose **SQLite** or **Configure MySQL**. [Installation & database guide →](./panda-docs/docs/installation.md)
 
+**Testing `develop`?** Follow the [sign-in security and recovery guide](./panda-docs/docs/security.md) before connecting a model. The [preview instructions](./RELEASE_NOTES.md#develop) use a separate Compose project and `hiforceai/panda-force:develop`.
+
 ### Connect a Harness Runtime
 
 In conversations, assistants and supported creation settings, pick **Harness Runtime → model → reasoning level**. Provider logins stay separate from your PandaForce administrator account.

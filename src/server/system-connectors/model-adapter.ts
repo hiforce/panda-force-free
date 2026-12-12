@@ -44,6 +44,7 @@ export function modelConnectorAdapter(
     return { baseUrl: url, protocol: values.protocol, model: values.model };
   }
   return {
+    capabilities: ["model-api"],
     normalizeSettings,
     normalizeCredentials(_settings, values) {
       if (!values.apiKey || !/^[\x21-\x7e]+$/.test(values.apiKey)) throw new ConnectorError("invalidInput");

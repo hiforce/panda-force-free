@@ -14,7 +14,7 @@ import { requireElement } from "../core/dom.js";
 import { requestJson } from "../core/http-json.js";
 import { isRecord } from "../../shared/records.js";
 import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
-import { storageProviderIcon, storageProviderLabel } from "../storage-connections/providers.js";
+import { formatStorageProviderLabel, resolveStorageBrowserPresentation } from "../storage-connections/providers.js";
 
 const errors = new Set<MessageId>([
   "storageConnections.administrator",
@@ -27,6 +27,33 @@ const text = (value: string) => escapeHtml(value);
 function storageBrowserRequestError(_status: number, payload: unknown) {
   const detail = isRecord(payload) && isRecord(payload.error) ? payload.error : {};
   return new Error(typeof detail.messageId === "string" ? detail.messageId : "storageBrowser.unavailable");
+}
+
+function pagePresentation(page: StorageBrowserPage | null) {
+  if (!page) {
+    return {
+      icon: "database" as const,
+      rootMessage: "storageBrowser.root" as MessageId,
+      hideScope: true,
+      opaqueFolderIds: false,
+      label: "" as string | undefined,
+    };
+  }
+  const resolved = resolveStorageBrowserPresentation(page.provider, page.presentation);
+  return {
+    icon: resolved.icon,
+    rootMessage: (resolved.rootLabel === "myDrive" ? "storageBrowser.myDrive" : "storageBrowser.root") as MessageId,
+    hideScope: resolved.scopeNotice !== "driveScope",
+    opaqueFolderIds: resolved.opaqueFolderIds,
+    label: resolved.label ?? page.provider,
+  };
+}
+
+function entryIcon(item: StorageBrowserEntry): Parameters<typeof codexIcon>[0] {
+  if (item.kind === "folder") return "folder";
+  if (/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(item.name)) return "image";
+  if (/\.(mp4|webm|mov|mkv)$/i.test(item.name)) return "play";
+  return "file";
 }
 
 export function mountStorageBrowser(root: HTMLElement, connection: string, t: Translate) {
@@ -124,7 +151,7 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
 
   function renderPath() {
     const path = view?.path ?? knownPaths.get(directory()) ?? [];
-    const label = target?.provider === "google-drive" ? msg("storageBrowser.myDrive") : msg("storageBrowser.root");
+    const label = msg(pagePresentation(target).rootMessage);
     const link = (id: string, name: string, latest: boolean) =>
       latest
         ? `<span aria-current="location" tabindex="-1">${name}</span>`
@@ -148,15 +175,7 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
   }
   function row(item: StorageBrowserEntry) {
     const downloadUrl = storageBrowserDownloadPath + "?" + new URLSearchParams({ connection, file: item.id });
-    const leading =
-      item.kind === "folder"
-        ? "folder"
-        : /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(item.name)
-          ? "image"
-          : /\.(mp4|webm|mov|mkv)$/i.test(item.name)
-            ? "play"
-            : "file";
-    const name = `<span class="storage-browser-item-icon" aria-hidden="true">${codexIcon(leading)}</span><span class="storage-browser-item-name" title="${text(item.name)}" dir="auto">${text(item.name)}</span>`;
+    const name = `<span class="storage-browser-item-icon" aria-hidden="true">${codexIcon(entryIcon(item))}</span><span class="storage-browser-item-name" title="${text(item.name)}" dir="auto">${text(item.name)}</span>`;
     const modified = item.modified ? date.format(new Date(item.modified)) : "—";
     const action =
       item.kind === "folder"
@@ -228,7 +247,8 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
         error: storageBrowserRequestError,
       });
       if (requestController.signal.aborted) return;
-      if (page.provider === "google-drive" && id) page.path = knownPaths.get(id) ?? page.path;
+      const presentation = pagePresentation(page);
+      if (presentation.opaqueFolderIds && id) page.path = knownPaths.get(id) ?? page.path;
       knownPaths.set(id, page.path);
       if (append && view) {
         const existing = new Set(view.entries.map((item) => item.kind + ":" + item.id));
@@ -239,9 +259,9 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
       title.textContent = page.name;
       document.title = page.name + " · " + t("storageBrowser.title");
       identity.hidden = false;
-      identity.textContent = t(storageProviderLabel[page.provider]) + " · " + page.location;
-      find("[data-browser-scope]").hidden = page.provider !== "google-drive";
-      setMessageHtml(find("[data-browser-provider]"), codexIcon(storageProviderIcon[page.provider]));
+      identity.textContent = formatStorageProviderLabel(presentation.label!, t, locale) + " · " + page.location;
+      find("[data-browser-scope]").hidden = presentation.hideScope;
+      setMessageHtml(find("[data-browser-provider]"), codexIcon(presentation.icon));
     } catch (failure) {
       if (!requestController.signal.aborted) {
         const message = failure instanceof Error ? (failure.message as MessageId) : "storageBrowser.unavailable";
@@ -265,8 +285,8 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
   function change(id: string) {
     if (id === directory()) return;
     const child = view?.entries.find((item) => item.kind === "folder" && item.id === id);
-    if (child && view?.provider === "google-drive" && !knownPaths.has(id))
-      knownPaths.set(id, [...view.path, { id, name: child.name }]);
+    if (child && pagePresentation(view).opaqueFolderIds && !knownPaths.has(id))
+      knownPaths.set(id, [...view!.path, { id, name: child.name }]);
     history.pushState(null, "", pagePath(id));
     reset(true);
   }
@@ -286,7 +306,7 @@ export function mountStorageBrowser(root: HTMLElement, connection: string, t: Tr
   up.onclick = () =>
     change(
       view?.path.at(-2)?.id ??
-        (view?.path.length === 1 && knownPaths.has(directory()) && view.provider !== "google-drive"
+        (view?.path.length === 1 && knownPaths.has(directory()) && !pagePresentation(view).opaqueFolderIds
           ? ""
           : (view?.parent ?? "")),
     );

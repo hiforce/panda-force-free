@@ -46,7 +46,10 @@ type EngineImagesPresentation = ReturnType<typeof createApplicationEngineImages>
 
 export function createApplicationNativeEngine(
   config: ApplicationConfig,
-  ports: Pick<Parameters<typeof createInstalledEngine>[0], "connection" | "isShuttingDown" | "authorize" | "broadcast">,
+  ports: Pick<
+    Parameters<typeof createInstalledEngine>[0],
+    "connection" | "isShuttingDown" | "admit" | "authorize" | "broadcast"
+  >,
   images: EngineImagesPresentation,
 ) {
   const reviewDiffs = new ReviewDiffStore();

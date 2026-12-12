@@ -1,3 +1,4 @@
+import type { Admission } from "../security/control/admission.js";
 import { join } from "node:path";
 import { PERSONAL_CONTENT_SCOPE } from "../../shared/creative/scope.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
@@ -17,10 +18,21 @@ export function readMediaWorkerConfig(env = process.env) {
 export function createApplicationMedia(
   stateRoot: string,
   { socket, tokenFile }: ReturnType<typeof readMediaWorkerConfig>,
+  admission?: Admission,
 ) {
   const configuredTerminalSocket = process.env.PANDA_FORCE_TERMINAL_SOCKET;
   const terminalSocket = configuredTerminalSocket ? terminalSocketPath(configuredTerminalSocket) : undefined;
-  const executors = socket && tokenFile ? mediaBrokerClient(socket, () => readMediaBrokerToken(tokenFile)) : undefined;
+  const broker = socket && tokenFile ? mediaBrokerClient(socket, () => readMediaBrokerToken(tokenFile)) : undefined;
+  const executors: typeof broker =
+    broker && admission
+      ? {
+          ...broker,
+          submit: (owner, binding, id, prompt, signal) =>
+            admission.run({ owner, source: "media:" + binding.executorId }, signal, (s) =>
+              broker.submit(owner, binding, id, prompt, s),
+            ),
+        }
+      : broker;
   const jobs = executors ? new CreationMediaJobs(join(stateRoot, "creation-media", "rendering"), executors) : undefined;
 
   function recover({ creationFeature, personalContent }: Awaited<ReturnType<typeof createApplicationContent>>) {

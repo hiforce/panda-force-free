@@ -2,6 +2,27 @@
 
 [简体中文](./RELEASE_NOTES-zh.md) · [Complete version history and packaging guide](./panda-docs/docs/releases.md)
 
+## Development preview
+
+This preview adds sign-in limits, device management, passkeys, authenticator apps, one-time backup codes, sign-in notifications and administrator recovery. The security center also controls access and spending. Full-access conversations reuse the verified browser session. When verification is required, the dialog explains why and shows a support reference. Connector and storage actions now respect the capabilities of installed providers.
+
+[Sign-in security and recovery](./panda-docs/docs/security.md)
+
+Try the moving development image on a separate local port with fresh volumes. Keep production credentials and data out of this project. The default installation still uses the stable release.
+
+### Develop
+
+```bash
+git clone --branch develop --depth 1 https://github.com/hiforce/panda-force-free.git panda-force-preview
+cd panda-force-preview
+export COMPOSE_PROJECT_NAME=panda-force-preview PANDA_FORCE_PORT=8900
+export PANDA_FORCE_IMAGE=hiforceai/panda-force:develop
+docker compose pull panda-force
+docker compose up -d --no-build panda-force
+```
+
+Open [http://localhost:8900](http://localhost:8900).
+
 ## v0.2.22
 
 Protects Bot conversations when a provider reuses a native session ID. Session ownership, deletion receipts and cleanup leases now retain their binding generation across retries and restarts. Legacy cleanup whose target cannot be verified is retained for attention while new conversations remain usable.

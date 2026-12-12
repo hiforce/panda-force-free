@@ -1,13 +1,27 @@
-import { storageConnectionsPath } from "../storage/connection-catalog.js";
-
 export {
+  defaultStorageProviderDescriptor,
+  googleStorageCallbackPath,
+  googleStorageCompletePath,
+  isObjectStorageConnection,
+  isRegistrableStorageProvider,
+  isValidStorageProviderId,
   registeredStorageId,
+  storageCapabilities,
   storageConnectionsPath,
   storageProviders,
   storageToolsPath,
+  type BuiltinStorageProvider,
+  type RegisteredAccountStorageConnection,
+  type RegisteredObjectStorageConnection,
   type RegisteredStorageConnection,
+  type StorageBrowserPresentation,
+  type StorageCapability,
+  type StorageDirectField,
+  type StorageLocalizedText,
   type StorageProvider,
+  type StorageProviderDescriptor,
+  type StorageProviderIcon,
+  type StorageProviderLabel,
+  type StorageProviderType,
+  type StorageRegistrationPolicy,
 } from "../storage/connection-catalog.js";
-
-export const googleStorageCallbackPath = storageConnectionsPath + "/google/callback";
-export const googleStorageCompletePath = storageConnectionsPath + "/google/complete";

@@ -19,6 +19,7 @@ import { knowledgeGenerationRoutes } from "./generation-routes.js";
 export function createNativeKnowledgeFeature(
   options: {
     stateRoot: string;
+    runtimes?: import("../../engines/application-tools/runtime-port.js").ApplicationRuntimePort;
     storage?: KnowledgePersistence;
     projectsRoot: string;
     engineId: string;
@@ -53,6 +54,7 @@ export function createNativeKnowledgeFeature(
         engineId: options.engineId,
         version: options.version,
         purpose: "knowledge",
+        runtimes: options.runtimes,
         scratchRoot: resolve(
           env.PANDA_FORCE_KNOWLEDGE_SCRATCH_DIR ||
             (options.connection.mode === "shared"
@@ -74,9 +76,9 @@ export function createNativeKnowledgeFeature(
           activeTimeoutMs: settings.activeTimeoutMs,
         };
       },
-      engine: (profile) => {
+      engine: (profile, owner) => {
         if (!available()) throw new KnowledgeTaskError("unavailable");
-        return engines.select(profile);
+        return engines.select(profile, owner);
       },
     });
   } catch (error) {

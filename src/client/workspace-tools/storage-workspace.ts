@@ -1,8 +1,9 @@
 import { storageBrowserPath } from "../../shared/workspace-tools/storage-browser.js";
 import {
+  isObjectStorageConnection,
   storageToolsPath,
   type RegisteredStorageConnection,
-  type StorageProvider,
+  type StorageProviderDescriptor,
 } from "../../shared/workspace-tools/storage.js";
 import { escapeHtml } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
@@ -11,7 +12,13 @@ import { codexIcon } from "../core/codex-icons.js";
 import { requireElement } from "../core/dom.js";
 import { localizeText, messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 import { openStorageConnectionEditor } from "./storage-editor.js";
-import { storageProviderIcon, storageProviderLabel } from "../storage-connections/providers.js";
+import {
+  connectionSupportsCapability,
+  formatStorageProviderLabel,
+  isRegistrableStorageProvider,
+  resolveStorageProviderIcon,
+  resolveStorageProviderLabelValue,
+} from "../storage-connections/providers.js";
 import { storageConnectionsApi } from "./storage-api.js";
 import { StorageConnectionError } from "../storage-connections/request.js";
 import { openStorageDetails } from "./storage-details.js";
@@ -27,7 +34,7 @@ export function createStorageWorkspace(t: Translate) {
   let section: HTMLElement | null = null,
     request: AbortController | null = null,
     closeEditor: (() => void) | null = null;
-  let providers: readonly StorageProvider[] = [];
+  let providerCatalog: readonly StorageProviderDescriptor[] = [];
   const msg = (id: MessageId) => messageHtml(id, undefined, t);
   const actionAttributes = (id: MessageId) =>
     `${messageAttributes("aria-label", id, undefined, t)} ${messageAttributes("title", id, undefined, t)}`;
@@ -43,23 +50,30 @@ export function createStorageWorkspace(t: Translate) {
     closeEditor?.();
     closeEditor = null;
     section = null;
-    providers = [];
+    providerCatalog = [];
   }
   function row(connection: RegisteredStorageConnection) {
     const provider = connection.provider,
-      location =
-        provider === "google-drive"
-          ? connection.account
-          : [connection.bucket, connection.region, connection.prefix].filter(Boolean).join(" · "),
-      original = provider !== "google-drive" ? connection.originalStorage : undefined,
-      placementLabel = original === "active" ? "storageConnections.inUse" : "storageConnections.retained";
+      isObject = isObjectStorageConnection(connection),
+      location = isObject
+        ? [connection.bucket, connection.region, connection.prefix].filter(Boolean).join(" · ")
+        : connection.account,
+      original = isObject ? connection.originalStorage : undefined,
+      placementLabel = original === "active" ? "storageConnections.inUse" : "storageConnections.retained",
+      canRotate = isObject && connectionSupportsCapability(connection, "credential-rotation", providerCatalog),
+      canBrowse = connectionSupportsCapability(connection, "browse", providerCatalog),
+      labelValue = resolveStorageProviderLabelValue(provider, providerCatalog),
+      methodMarkup =
+        typeof labelValue === "string"
+          ? `<span class="remote-node-method">${msg(labelValue)}</span>`
+          : `<span class="remote-node-method" data-i18n-ignore>${escapeHtml(formatStorageProviderLabel(provider, t, document.documentElement.lang, providerCatalog))}</span>`;
     return `<li class="remote-connection-row storage-tool-row">
-      <span class="remote-node-icon" aria-hidden="true">${codexIcon(storageProviderIcon[provider])}</span>
+      <span class="remote-node-icon" aria-hidden="true">${codexIcon(resolveStorageProviderIcon(provider, providerCatalog))}</span>
       <div class="remote-node-info">
         <strong data-i18n-ignore>${escapeHtml(connection.name)}</strong>
         <span data-i18n-ignore title="${escapeHtml(location)}">${escapeHtml(location)}</span>
       </div>
-      <span class="remote-node-method">${msg(storageProviderLabel[provider])}</span>
+      ${methodMarkup}
       <div class="storage-tool-actions">
         ${
           original
@@ -68,14 +82,18 @@ export function createStorageWorkspace(t: Translate) {
             : ""
         }
         ${
-          provider !== "google-drive"
+          canRotate
             ? `<button type="button" class="wb-button" data-storage-details-id="${escapeHtml(connection.id)}" ${actionAttributes("storageConnections.details")}>
           ${codexIcon("info", "storage-tool-mobile-glyph")}${actionLabel("storageConnections.details")}</button>`
             : ""
         }
-        <a class="wb-button storage-tool-browse" href="${storageBrowserPath(connection.id)}" target="_blank" rel="noopener noreferrer" ${actionAttributes("storageBrowser.browse")}>
+        ${
+          canBrowse
+            ? `<a class="wb-button storage-tool-browse" href="${storageBrowserPath(connection.id)}" target="_blank" rel="noopener noreferrer" ${actionAttributes("storageBrowser.browse")}>
           ${codexIcon("folderOpen")}${actionLabel("storageBrowser.browse")}${codexIcon("arrowUpRight", "storage-tool-external-glyph")}
-        </a>
+        </a>`
+            : ""
+        }
       </div>
     </li>`;
   }
@@ -95,21 +113,31 @@ export function createStorageWorkspace(t: Translate) {
       const catalog = await storageConnectionsApi.list(current.signal);
       const { connections } = catalog;
       if (current.signal.aborted) return;
-      providers = catalog.providers;
+      providerCatalog = catalog.providerCatalog;
       setMessageHtml(list, connections.map(row).join(""));
       for (const button of list.querySelectorAll<HTMLButtonElement>("[data-storage-details-id]")) {
         const connection = connections.find((value) => value.id === button.dataset.storageDetailsId);
-        if (!connection || connection.provider === "google-drive") continue;
+        if (!connection || !isObjectStorageConnection(connection)) continue;
         button.onclick = () => {
-          closeEditor = openStorageDetails(t, connection, () => {
-            if (section !== active) return;
-            closeEditor = null;
-            announce(active, "storageConnections.keysSaved");
-            void refresh();
-          });
+          closeEditor = openStorageDetails(
+            t,
+            connection,
+            () => {
+              if (section !== active) return;
+              closeEditor = null;
+              announce(active, "storageConnections.keysSaved");
+              void refresh();
+            },
+            providerCatalog,
+          );
         };
       }
-      add.disabled = !providers.length;
+      const registrable = providerCatalog.filter(isRegistrableStorageProvider);
+      if (!registrable.length && closeEditor) {
+        closeEditor();
+        closeEditor = null;
+      }
+      add.disabled = !registrable.length;
       status.hidden = connections.length > 0;
       if (!status.hidden) localizeText(status, "storageConnections.empty", undefined, t);
     } catch (error) {
@@ -148,7 +176,8 @@ export function createStorageWorkspace(t: Translate) {
     }
     const add = requireElement("[data-storage-tools-add]", active) as HTMLButtonElement;
     add.onclick = () => {
-      if (!providers.length) return;
+      const registrable = providerCatalog.filter(isRegistrableStorageProvider);
+      if (!registrable.length) return;
       requireElement("[data-storage-tools-result]", active).hidden = true;
       closeEditor = openStorageConnectionEditor(
         t,
@@ -158,7 +187,7 @@ export function createStorageWorkspace(t: Translate) {
           announce(active, "storageConnections.saved");
           void refresh();
         },
-        providers,
+        registrable,
       );
     };
     (requireElement("[data-storage-tools-retry]", active) as HTMLButtonElement).onclick = () => void refresh();

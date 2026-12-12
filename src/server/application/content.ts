@@ -92,16 +92,19 @@ export async function createApplicationContent(
       throw new CreationError("runtimeSelectionUnavailable");
     },
   };
-  const creationFeature = createNativeCreationFeature({
-    materials: creationMaterials,
-    storage: runtimeStores?.creation,
-    stateRoot: config.stateRoot,
+  const generation = {
     projectsRoot: config.projectWorkspaceRoot,
     engineId: config.engineId,
     connection: appServerConnection,
     version: config.version,
     models,
     runtimes,
+  };
+  const creationFeature = createNativeCreationFeature({
+    materials: creationMaterials,
+    storage: runtimeStores?.creation,
+    stateRoot: config.stateRoot,
+    ...generation,
     media: mediaSelection,
     mediaJobs,
     owner: resolveOwner,
@@ -133,12 +136,7 @@ export async function createApplicationContent(
         storage: runtimeStores?.personalCreation(owner),
         stateRoot: root,
         profileStateRoot: config.stateRoot,
-        projectsRoot: config.projectWorkspaceRoot,
-        engineId: config.engineId,
-        connection: appServerConnection,
-        version: config.version,
-        models,
-        runtimes,
+        ...generation,
         media: mediaSelection,
         mediaJobs,
         owner: () => owner,
@@ -165,11 +163,7 @@ export async function createApplicationContent(
   const knowledgeFeature = createNativeKnowledgeFeature({
     storage: runtimeStores?.knowledge,
     stateRoot: config.stateRoot,
-    projectsRoot: config.projectWorkspaceRoot,
-    engineId: config.engineId,
-    connection: appServerConnection,
-    version: config.version,
-    models,
+    ...generation,
     content: routeKnowledgeContent(
       async (owner) => {
         const documents = scopedDocuments(owner, "contribute");

@@ -12,7 +12,7 @@ export class SftpHostTrust {
   ) {}
   replace(owner: string, id: string, value: unknown) {
     const { connection } = this.connections.owned(owner, id);
-    if (connection.connector !== "sftp-site") throw new ConnectionError("unsupportedConnector");
+    if (!("hostKey" in connection)) throw new ConnectionError("unsupportedConnector");
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConnectionError("invalidInput");
     const input = value as Record<string, unknown>;
     if (Object.keys(input).some((key) => !["version", "hostKey"].includes(key)))

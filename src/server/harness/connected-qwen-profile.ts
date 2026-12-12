@@ -6,14 +6,14 @@ import { installedHarnessType } from "../plugins/harness-types.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { QWEN_CONNECTED_MAX_OUTPUT_TOKENS } from "../../shared/harness/context-budget.js";
 import { QwenCodeHarnessAgent } from "./adapters/qwen-code.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 import { openModelGateway } from "./model-gateway.js";
 import { prepareProfileHome, profileEntries, profileEnvironment } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
 
 export function connectedQwenProfile(
   stateRoot: string,
-  connections: HarnessModelConnections,
+  connections: ModelConnectionResolver,
   env: NodeJS.ProcessEnv,
 ): HarnessProfile | undefined {
   if (

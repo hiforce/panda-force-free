@@ -1,3 +1,5 @@
+import type { Admission } from "../security/control/admission.js";
+import { guardedAgent } from "./guarded-agent.js";
 import { randomUUID } from "node:crypto";
 import type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
 import type { ApplicationRuntimeScope } from "../engines/application-tools/runtime-port.js";
@@ -14,7 +16,7 @@ import {
   resolveDefaultApplicationRuntimeId,
   resolveLegacyDefaultApplicationRuntimeId,
 } from "./legacy-codex-compat.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 import type { HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
 import { decode, save } from "./records.js";
 import { openRegistryAgent, RuntimeObservations } from "./registry-agents.js";
@@ -30,11 +32,13 @@ export type { HarnessProfile, HarnessPrincipal } from "./registry-catalog.js";
 export interface HarnessRegistryOptions {
   now?: () => number;
   staleAfterMs?: number;
+  admission?: Admission;
   probeCooldownMs?: number;
 }
 
 /** Profiles are operator-owned execution capabilities. Browser configuration can only select an installed profile. */
 export class HarnessRegistry {
+  readonly admission?: Admission;
   private readonly profiles = new Map<string, HarnessProfile>();
   private readonly observations: RuntimeObservations;
   private readonly runtimeCatalog: HarnessRuntimeCatalog;
@@ -44,9 +48,10 @@ export class HarnessRegistry {
   constructor(
     readonly metadata: HarnessMetadata,
     profiles: readonly HarnessProfile[],
-    private readonly modelConnections?: HarnessModelConnections,
+    private readonly modelConnections?: ModelConnectionResolver,
     options: HarnessRegistryOptions = {},
   ) {
+    this.admission = options.admission;
     this.now = options.now ?? Date.now;
     this.probeCooldownMs = options.probeCooldownMs ?? 5000;
     this.observations = new RuntimeObservations(this.now, options.staleAfterMs);
@@ -247,7 +252,7 @@ export class HarnessRegistry {
       persistentConversation,
       sharedCodex,
     });
-    return { runtime, agent };
+    return { runtime, agent: guardedAgent(agent, this.admission, principal.owner, runtime) };
   }
   invalidateObservation(id: string, revision: number) {
     this.observations.invalidate(id, revision);

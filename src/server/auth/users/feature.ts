@@ -1,3 +1,4 @@
+import { alertSender } from "../protection/alerts.js";
 import { resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AuthState } from "../state.js";
@@ -156,6 +157,7 @@ export function createLocalAccountFeature(options: {
   const routes = localAccountRoutes({ repository, accounts, mail, binding, invite, invitations, deliver });
   return {
     accounts,
+    alert: alertSender(repository, mail),
     invite,
     mail,
     binding,

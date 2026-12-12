@@ -13,6 +13,7 @@ interface Attempt {
   browser: string;
   id: string;
   name: string;
+  provider?: string;
   redirectUri: string;
   state: string;
   secret: SecretEnvelope;
@@ -27,7 +28,7 @@ export class GoogleStorageConsent {
     private readonly storage: StorageRegistration,
     private readonly http = new OAuthHttp(),
   ) {}
-  async begin(input: unknown, origin: string, browserToken: string) {
+  async begin(input: unknown, origin: string, browserToken: string, provider = "google-drive") {
     const { id, name, field } = registrationFields(input);
     const clientId = field("clientId", 256),
       clientSecret = field("clientSecret", 512),
@@ -46,6 +47,7 @@ export class GoogleStorageConsent {
     const attempt: Attempt = {
       id,
       name,
+      provider,
       redirectUri,
       state: digest(state),
       browser: digest(browserToken),
@@ -91,6 +93,9 @@ export class GoogleStorageConsent {
       return "expired";
     if (!(await this.storage.files.writeOnce(["google-consents-used", name], { used: true }))) return "expired";
     if (query.get("error")) return query.get("error") === "access_denied" ? "cancelled" : "failed";
+    const providerId = attempt.provider ?? "google-drive";
+    const providerType = this.storage.providers.find((item) => item.id === providerId);
+    if (!providerType || !providerType.capabilities.includes("oauth-consent")) return "failed";
     try {
       const code = googleValue(query.get("code"));
       const { clientId, clientSecret, verifier } = await this.storage.cipher.open(
@@ -119,7 +124,7 @@ export class GoogleStorageConsent {
           ? googleValue(info.user.emailAddress, 320)
           : invalidRegistration();
       await this.storage.save(
-        { id: attempt.id, provider: "google-drive", name: attempt.name, account },
+        { id: attempt.id, provider: attempt.provider ?? "google-drive", name: attempt.name, account },
         { clientId, clientSecret, refreshToken, scope: driveScope },
       );
       return "saved";

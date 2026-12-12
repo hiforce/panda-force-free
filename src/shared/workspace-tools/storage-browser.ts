@@ -1,4 +1,10 @@
-import { registeredStorageId, storageConnectionsPath, storageToolsPath, type StorageProvider } from "./storage.js";
+import {
+  registeredStorageId,
+  storageConnectionsPath,
+  storageToolsPath,
+  type StorageBrowserPresentation,
+  type StorageProvider,
+} from "./storage.js";
 
 export const storageBrowserApiPath = storageConnectionsPath + "/browse";
 export const storageBrowserDownloadPath = storageBrowserApiPath + "/download";
@@ -29,4 +35,5 @@ export interface StorageBrowserPage {
   parent: string;
   entries: StorageBrowserEntry[];
   next: string;
+  presentation?: StorageBrowserPresentation;
 }

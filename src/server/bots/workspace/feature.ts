@@ -42,7 +42,7 @@ export function createBotWorkspaceFeature(options: {
       options.engine ??
         ((bot) =>
           options.runtimes
-            ? options.runtimes.engine(bot.owner, bot, directory(bot.id), "bot-chat")
+            ? options.runtimes.engine(bot.owner, bot, directory(bot.id), "bot-chat", bot.id)
             : createCodexApplicationEngine({
                 connection: options.connection,
                 scratchDirectory: directory(bot.id),

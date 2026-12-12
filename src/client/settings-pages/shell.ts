@@ -21,7 +21,7 @@ interface SettingsView {
 }
 interface Options {
   t: Translate;
-  identity(): { role?: string; username?: string; account?: string } | undefined;
+  identity(): { id?: string; role?: string; username?: string; account?: string } | undefined;
   projectLabel(): string;
   openUsageSummary(): void;
   syncPermissionSettings(): void;
@@ -127,7 +127,8 @@ class SettingsShell {
   }
 
   filterNavigation(query = "") {
-    this.navigation.filter(query, this.options.identity()?.role === "member");
+    const identity = this.options.identity();
+    this.navigation.filter(query, identity?.role === "member", identity?.id === "installation");
   }
 
   private showPreferences(visible: SettingsPage) {
@@ -144,7 +145,7 @@ class SettingsShell {
     const { t, pageViews } = this.options;
     const identity = this.options.identity();
     const { selected, preference, visible, content } = settingsProjection(
-      page,
+      page === "security" && identity?.id !== "installation" ? "general-settings" : page,
       identity?.role === "member",
       (key) => !!pageViews[key],
     );

@@ -77,6 +77,8 @@ export function passwordMode(status: BrowserAuthStatus): PasswordMode {
 }
 
 interface Credentials {
+  proof?: unknown;
+  challenge?: string;
   username: string;
   password: string;
   installationCode: string;
@@ -89,6 +91,8 @@ export function postPasswordCredentials(mode: PasswordMode, input: Credentials):
     signal: AbortSignal.timeout(authTimeout),
     body: JSON.stringify({
       username: input.username,
+      proof: input.proof,
+      challenge: input.challenge,
       password: mode === "migrate" ? undefined : input.password,
       installationCode: mode === "setup" ? input.installationCode : undefined,
     }),

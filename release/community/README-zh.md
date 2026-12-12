@@ -102,6 +102,8 @@ docker compose logs panda-force
 
 打开 **http://localhost:8899** 创建管理员账号（密码至少 6 位，需包含大小写字母和数字；如提示输入安装验证码，可从容器启动日志查看），随后选择 **SQLite** 或 **配置 MySQL**。[安装与数据库选择指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/installation.md)
 
+**体验 `develop` 分支**时，请先阅读[登录保护与应急恢复指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/security.md)，再连接模型。[测试版安装说明](./RELEASE_NOTES-zh.md#develop)使用独立的 Compose 项目和 `hiforceai/panda-force:develop` 镜像。
+
 ### 连接 Harness Runtime
 
 在会话、助理或支持的创作设置中，统一按 **Harness Runtime → 模型 → 推理强度** 选择引擎。模型服务商登录与 PandaForce 管理员账号彼此独立。

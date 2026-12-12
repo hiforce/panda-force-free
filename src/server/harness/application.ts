@@ -1,3 +1,4 @@
+import { chargeTarget } from "./guarded-agent.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import type { ApplicationRuntimePort } from "../engines/application-tools/runtime-port.js";
 import { createApplicationCatalog, type HarnessApplicationCatalogOptions } from "./application-catalog.js";
@@ -9,6 +10,8 @@ export function applicationRuntimes(
 ): ApplicationRuntimePort {
   const { registry } = options;
   const catalog = createApplicationCatalog(options);
+  const create = createApplicationEngine(options, catalog.resolve);
+  const gate = registry.admission;
   return {
     ...catalog,
     hasCreationImage: () => registry.hasCreationImage(),
@@ -26,10 +29,19 @@ export function applicationRuntimes(
           const active = await registry.require(await options.principal(owner), runtimeId, "application");
           if (active.profileId !== runtime.profileId || !registry.allowsApplication(active, "creation"))
             throw new HarnessError("capabilityUnavailable", 409);
-          return plugin.render(prompt, references, signal);
+          const render = (s: AbortSignal) => plugin.render(prompt, references, s);
+          return gate ? gate.run(chargeTarget(owner, active), signal, render) : render(signal);
         },
       };
     },
-    engine: createApplicationEngine(options, catalog.resolve),
+    engine(owner, selection, directory, purpose, botId) {
+      const engine = create(owner, selection, directory, purpose);
+      if (!gate || !botId) return engine;
+      return {
+        ...engine,
+        run: (input, callbacks) =>
+          gate.run({ owner, botId }, callbacks.signal, (signal) => engine.run(input, { ...callbacks, signal })),
+      };
+    },
   };
 }

@@ -2,7 +2,7 @@ import { installedHarnessType } from "../plugins/harness-types.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import { createCodexDriver } from "../engines/codex.js";
 import { createCodexHarnessAgent } from "./adapters/codex.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 import { openModelGateway } from "./model-gateway.js";
 import { prepareProfileHome, profileEnvironment } from "./profile-configuration.js";
 import type { HarnessProfile } from "./registry.js";
@@ -10,7 +10,7 @@ import type { HarnessProfile } from "./registry.js";
 /** A separately configured native provider never uses the shared Codex account or its credential files. */
 export function connectedCodexProfile(
   stateRoot: string,
-  connections: HarnessModelConnections,
+  connections: ModelConnectionResolver,
   env: NodeJS.ProcessEnv,
 ): HarnessProfile | undefined {
   // The gateway is intentionally loopback-only; do not advertise this profile for an isolated

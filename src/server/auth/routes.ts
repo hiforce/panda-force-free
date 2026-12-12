@@ -1,3 +1,7 @@
+import { fresh, handleSecurity } from "./protection/http.js";
+import { nonce } from "./protection/factors.js";
+import { deviceCookie, type LoginProtection } from "./protection/service.js";
+import type { Attempt } from "./protection/attempts.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { TLSSocket } from "node:tls";
 import { respondJson } from "../http/respond.js";
@@ -7,7 +11,7 @@ import { createAdministratorSetup } from "./administrator-setup.js";
 import { normalizeAdministratorUsername } from "./administrator-store.js";
 import type { PasswordAuth } from "./contracts.js";
 import { createBrowserPasswordSessions, trustedPasswordRequest } from "./password-sessions.js";
-import { isAuthorizedHttpRequest, passwordSessionCookie } from "./security.js";
+import { passwordSessionToken, isAuthorizedHttpRequest, passwordSessionCookie } from "./security.js";
 import type { SessionRevocations } from "./session-ports.js";
 import type { AuthState } from "./state.js";
 import { localRequestIdentity } from "./users/identity.js";
@@ -48,7 +52,7 @@ function loginThrottle() {
   };
 }
 
-const readCredentials = parseJson(4096);
+const readCredentials = parseJson(16384);
 
 function usernameAndPassword(json: Record<string, unknown> | undefined) {
   return {
@@ -67,8 +71,10 @@ export function createPasswordAuth({
   revocations?: SessionRevocations;
   accounts?: LocalAccounts | null;
 }): PasswordAuth {
+  let protection: LoginProtection | undefined;
+  const attempts = new WeakMap<IncomingMessage, Attempt>();
   const throttle = loginThrottle();
-  const sessions = createBrowserPasswordSessions(authState, accounts, revocations);
+  const sessions = createBrowserPasswordSessions(authState, accounts, revocations, () => protection);
   const setup = createAdministratorSetup(authState, sessions.refresh);
 
   function respondSession(ctx: RouteContext, token: string, migrationRequired: boolean) {
@@ -86,12 +92,22 @@ export function createPasswordAuth({
   function credentials(handler: Route["handler"]): Route["handler"] {
     return async (ctx) => {
       if (!trustedPasswordRequest(ctx.req)) return sendAuthError(ctx.res, 403, "auth.requestRejected");
-      if (throttle.limited(ctx.req))
+      if (!protection && throttle.limited(ctx.req))
         return sendAuthError(ctx.res, 429, "auth.tooManyAttempts", { "retry-after": "300" });
       try {
         await readCredentials(ctx);
       } catch {
         return sendAuthError(ctx.res, 400, "auth.invalidRequest");
+      }
+      if (protection) {
+        const { username } = usernameAndPassword(ctx.json);
+        const attempt = await protection.attempt(
+          ctx.req,
+          username,
+          ctx.url.pathname === "/api/auth/setup" ? "setup" : "login",
+        );
+        if (!attempt) return sendAuthError(ctx.res, 429, "auth.tooManyAttempts", { "retry-after": "300" });
+        attempts.set(ctx.req, attempt);
       }
       return handler(ctx);
     };
@@ -102,6 +118,14 @@ export function createPasswordAuth({
       path: "/api/auth/status",
       method: "GET",
       async handler({ req, res }) {
+        if (protection && !deviceCookie(req))
+          res.setHeader(
+            "Set-Cookie",
+            "pf_device=" +
+              nonce() +
+              "; HttpOnly; SameSite=Strict; Path=/; Max-Age=15552000" +
+              (secureCookie(req) ? "; Secure" : ""),
+          );
         const authenticated = await sessions.isAuthorized(req);
         const identity = authenticated ? localRequestIdentity(req) : null;
         respondJson(res, 200, {
@@ -127,6 +151,10 @@ export function createPasswordAuth({
           () => sessions.isAuthorized(ctx.req),
         );
         if ("status" in result) return sendAuthError(ctx.res, result.status, result.messageId);
+        if (protection) {
+          const resultAuth = await protection.login(ctx.req, "installation", result.token, {}, attempts.get(ctx.req)!);
+          if (resultAuth.status !== 200) return respondJson(ctx.res, resultAuth.status, resultAuth.data);
+        }
         respondSession(ctx, result.token, setup.migrationRequired());
       }),
     },
@@ -136,12 +164,21 @@ export function createPasswordAuth({
       handler: credentials(async (ctx) => {
         const { username, password } = usernameAndPassword(ctx.json);
         const session = await sessions.login(username, password);
+        const attempt = attempts.get(ctx.req);
+        if (!session && protection && attempt?.count === 5) {
+          const id = await accounts?.loginId(username);
+          if (id) await protection.failed(ctx.req, id);
+        }
         if (!session)
           return sendAuthError(
             ctx.res,
             401,
             authState.administrator ? "auth.incorrectCredentials" : "auth.incorrectPassword",
           );
+        if (protection && attempt && authState.administrator) {
+          const result = await protection.login(ctx.req, session.user, session.token, ctx.json!, attempt);
+          if (result.status !== 200) return respondJson(ctx.res, result.status, result.data);
+        }
         respondSession(ctx, session.token, session.root && setup.migrationRequired());
       }),
     },
@@ -153,6 +190,9 @@ export function createPasswordAuth({
         if (!(await sessions.isAuthorized(ctx.req))) return sendAuthError(ctx.res, 401, "auth.authenticationRequired");
         await readCredentials(ctx);
         await sessions.signOut(ctx.req);
+        const user = localRequestIdentity(ctx.req),
+          token = passwordSessionToken(ctx.req);
+        if (user && token) await protection?.logout(ctx.req, user.id, token);
         respondJson(
           ctx.res,
           200,
@@ -168,6 +208,11 @@ export function createPasswordAuth({
   const dispatch = createRouter(routes);
 
   return {
+    protect(value) {
+      protection = value;
+    },
+    fresh: (req, conversation) => fresh(protection, req, conversation),
+    handleSecurity: (req, res, url) => handleSecurity(protection, req, res, url, sessions.login),
     async handle(req, res, url) {
       if (!knownPaths.has(url.pathname)) return false;
       await sessions.refresh();

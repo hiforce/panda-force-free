@@ -2,14 +2,14 @@ import type { EngineDriver } from "../../shared/engine/contracts.js";
 import { HarnessError, type HarnessKind, type HarnessProviderDescriptor } from "../../shared/harness/contracts.js";
 import { installedHarnessType } from "../plugins/harness-types.js";
 import type { SystemPluginCatalog, SystemPluginDefinition } from "../plugins/system-catalog.js";
-import type { HarnessModelConnections } from "./model-connections.js";
+import type { ModelConnectionResolver } from "./model-connections.js";
 import type { HarnessProfile } from "./registry.js";
 
 export interface HarnessProfileContext {
   stateRoot: string;
   driver: EngineDriver;
   env: NodeJS.ProcessEnv;
-  modelConnections?: HarnessModelConnections;
+  modelConnections?: ModelConnectionResolver;
 }
 
 export interface HostHarnessProfileInput {

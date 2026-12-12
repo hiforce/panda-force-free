@@ -1,0 +1,1036 @@
+{
+  "application/account-routes.ts": [
+    "path /api/account",
+    "path /api/account",
+    "path /api/account/avatar",
+    "path /api/account/avatar",
+    "path /api/review/patch",
+    "router * path: [\"/api/account\", \"/api/account/avatar\"]",
+    "router method: \"POST\" path: \"/api/review/patch\""
+  ],
+  "application/bridge-routes.ts": [
+    "path /api/approvals",
+    "path /api/config",
+    "path /api/engine",
+    "path /api/events",
+    "path /api/health",
+    "path /api/projects/visibility",
+    "router * path: \"/api/config\"",
+    "router * path: \"/api/health\"",
+    "router method: \"GET\" path: \"/api/approvals\"",
+    "router method: \"GET\" path: \"/api/engine\"",
+    "router method: \"GET\" path: \"/api/events\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/projects/visibility\""
+  ],
+  "application/content.ts": [
+    "path /api/chat-materials"
+  ],
+  "application/database/maintenance.ts": [
+    "listener createServer",
+    "path /api/",
+    "path /api/system/database/maintenance",
+    "path /health/",
+    "path /health/liveness",
+    "path /health/startup"
+  ],
+  "application/database/management/host-recovery.ts": [
+    "path /api/system/database/host-recovery"
+  ],
+  "application/database/management/routes.ts": [
+    "match /^\\/api\\/system\\/database\\/operations\\/([^/]+)(?:\\/(retry|cancel))?$/",
+    "path /api/system/database",
+    "router method: [\"GET\", \"POST\"] path: (path) => path === root || path.startsWith(root + \"/\")"
+  ],
+  "application/database/migration/coordinator.ts": [
+    "listener registry.upgrade"
+  ],
+  "application/database/provider.ts": [
+    "listener registry.upgrade"
+  ],
+  "application/engine-image-routes.ts": [
+    "path /api/images/engine",
+    "router method: \"GET\" path: \"/api/images/engine\""
+  ],
+  "application/engine-rpc-route.ts": [
+    "path /api/codex/respond",
+    "path /api/engine/respond",
+    "path /api/rpc",
+    "path /api/rpc",
+    "router method: \"POST\" path: [\"/api/rpc\", \"/api/engine/respond\", \"/api/codex/respond\"]"
+  ],
+  "application/http-server.ts": [
+    "listener createServer",
+    "path /api/auth/setup",
+    "path /api/events",
+    "path /api/system/database/maintenance",
+    "path /health/liveness",
+    "path /health/readiness",
+    "path /health/readiness",
+    "path /health/startup"
+  ],
+  "application/personal-content.ts": [
+    "path /api/",
+    "path /api/personal/",
+    "path /api/personal/",
+    "path /api/project-documents/capabilities",
+    "router * path: (path) => path.startsWith(\"/api/personal/\")",
+    "router method: \"GET\" path: \"/api/project-documents/capabilities\""
+  ],
+  "application/project-http-routes.ts": [
+    "path /api/projects",
+    "path /api/projects/members",
+    "path /api/projects/workspace",
+    "router method: \"POST\" path: \"/api/projects/workspace\"",
+    "router method: [\"GET\", \"POST\", \"PATCH\"] path: \"/api/projects\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/projects/members\""
+  ],
+  "application/project-session-http-routes.ts": [
+    "path /api/projects/assign",
+    "path /api/projects/directories",
+    "path /api/projects/history",
+    "router method: \"GET\" path: \"/api/projects/directories\"",
+    "router method: \"GET\" path: \"/api/projects/history\"",
+    "router method: \"POST\" path: \"/api/projects/assign\""
+  ],
+  "application/security-http.ts": [
+    "path /api/security-center"
+  ],
+  "application/workspace-attachment-routes.ts": [
+    "path /api/attachments",
+    "path /api/attachments/read",
+    "router method: \"POST\" path: \"/api/attachments\"",
+    "router method: [\"GET\", \"HEAD\"] path: \"/api/attachments/read\""
+  ],
+  "application/workspace-routes.ts": [
+    "path /api/composer/history",
+    "path /api/files/download",
+    "path /api/files/search",
+    "path /api/files/slide-preview",
+    "path /api/folders",
+    "path /api/git/diff",
+    "path /api/git/diff",
+    "path /api/git/history",
+    "path /api/git/status",
+    "path /api/git/status",
+    "path /api/images/local",
+    "path /api/workspace/context",
+    "path /api/workspace/tree",
+    "router * path: \"/api/files/search\"",
+    "router * path: \"/api/folders\"",
+    "router * path: \"/api/workspace/context\"",
+    "router method: \"GET\" path: \"/api/composer/history\"",
+    "router method: \"GET\" path: \"/api/files/download\"",
+    "router method: \"GET\" path: \"/api/files/slide-preview\"",
+    "router method: \"GET\" path: \"/api/images/local\"",
+    "router method: \"GET\" path: \"/api/workspace/tree\"",
+    "router method: \"GET\" path: [\"/api/git/status\", \"/api/git/diff\", \"/api/git/history\"]"
+  ],
+  "auth/protection/http.ts": [
+    "match /^\\/api\\/(?:local-users|security-center|system\\/(?:connectors|storage-connections)|cli\\/clients|bots\\/(?:keys|connections)|publication-(?:connections|accounts)|personal\\/creation-media-(?:credentials|executors)|harness-runtimes|search\\/connections)(?:\\/|$)/",
+    "match /^\\/api\\/personal\\/harness\\/conversations(?:\\/|$)/",
+    "path /api/personal/login-security",
+    "path /api/rpc"
+  ],
+  "auth/routes.ts": [
+    "path /api/auth/login",
+    "path /api/auth/logout",
+    "path /api/auth/setup",
+    "path /api/auth/setup",
+    "path /api/auth/status",
+    "router method: \"GET\" path: \"/api/auth/status\"",
+    "router method: \"POST\" path: \"/api/auth/login\"",
+    "router method: \"POST\" path: \"/api/auth/logout\"",
+    "router method: \"POST\" path: \"/api/auth/setup\""
+  ],
+  "auth/security-ingress.ts": [
+    "path /api/auth/login",
+    "path /api/auth/logout",
+    "path /api/auth/setup",
+    "path /api/auth/status",
+    "path /api/cli/v1",
+    "path /api/cli/v1/",
+    "path /api/local-users/",
+    "path /api/publication-accounts/x/callback",
+    "path /api/security-center",
+    "path /api/system/storage-connections/google/callback",
+    "path /api/v1/bots",
+    "path /api/v1/bots/"
+  ],
+  "auth/users/access.ts": [
+    "match /^\\/api\\/(?:project-documents|document-tree|document-creations|creative-assets|content-sources)(?:\\/|$)/",
+    "match /^\\/api\\/projects\\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\\/memory-team$/u",
+    "match /^\\/api\\/projects\\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\\/memory-team\\/[a-f0-9]{64}$/u",
+    "path /api/",
+    "path /api/config",
+    "path /api/content-access",
+    "path /api/creation-materials",
+    "path /api/creation-materials/original",
+    "path /api/creative-assets/capabilities",
+    "path /api/engine",
+    "path /api/harness-runtimes",
+    "path /api/health",
+    "path /api/local-users/password",
+    "path /api/local-users/self",
+    "path /api/model-catalog",
+    "path /api/personal/",
+    "path /api/project-document-tree",
+    "path /api/project-documents/capabilities",
+    "path /api/projects",
+    "path /api/projects/members",
+    "path /api/skill-packs",
+    "path /api/skill-packs/cover",
+    "path /api/skill-packs/detail",
+    "path /api/skill-workspace",
+    "path /api/skills",
+    "path /api/template-catalog"
+  ],
+  "auth/users/feature.ts": [
+    "path /api/local-users/email/confirm",
+    "path /api/local-users/email/confirm",
+    "path /api/local-users/email/inspect",
+    "path /api/local-users/invitation/accept",
+    "path /api/local-users/invitation/inspect",
+    "path /api/local-users/reset/accept",
+    "path /api/local-users/reset/accept",
+    "path /api/local-users/reset/inspect",
+    "path /api/local-users/reset/inspect",
+    "path /api/local-users/reset/request",
+    "path /api/local-users/reset/request",
+    "path /api/local-users/reset/verify",
+    "path /api/local-users/reset/verify"
+  ],
+  "auth/users/routes.ts": [
+    "path /api/local-users",
+    "path /api/local-users/email",
+    "path /api/local-users/mail",
+    "path /api/local-users/password",
+    "path /api/local-users/resend",
+    "path /api/local-users/self",
+    "path /api/local-users/update",
+    "router method: \"GET\" path: \"/api/local-users/self\"",
+    "router method: \"POST\" path: \"/api/local-users/email\"",
+    "router method: \"POST\" path: \"/api/local-users/password\"",
+    "router method: \"POST\" path: \"/api/local-users/resend\"",
+    "router method: \"POST\" path: \"/api/local-users/update\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/local-users\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/local-users/mail\""
+  ],
+  "bots/browser-routes.ts": [
+    "match /^\\/api\\/bots\\/([^/]+)$/",
+    "match /^\\/api\\/bots\\/avatars\\/([a-f0-9]{64})$/",
+    "match /^\\/api\\/bots\\/keys\\/([^/]+)$/",
+    "path /api/bots",
+    "path /api/bots/",
+    "path /api/bots/retention",
+    "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === \"/api/bots\" || path.startsWith(\"/api/bots/\")"
+  ],
+  "bots/database.ts": [
+    "listener createBotDatabaseRegistry().upgrade"
+  ],
+  "bots/external-tasks.ts": [
+    "match /^\\/api\\/v1\\/bots\\/([a-z][a-z0-9_-]{1,63})\\/tasks(?:\\/(delete|[a-f0-9-]+)(?:\\/(cancel))?)?$/",
+    "path /api/v1/bots/"
+  ],
+  "bots/integrations/browser-routes.ts": [
+    "match /^\\/api\\/bots\\/([a-f0-9-]{36})\\/integrations(?:\\/([a-f0-9-]{36})(?:\\/(runs|channel|deliveries)(?:\\/([^/]+)(?:\\/(cancel|send|retry|reconcile))?)?)?)?$/",
+    "match /^\\/api\\/bots\\/connections\\/([a-f0-9-]{36})(\\/test)?$/",
+    "path /api/bots/connections",
+    "path /api/bots/connections",
+    "path /api/bots/connections",
+    "path /api/bots/connections/",
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: (path) => path === \"/api/bots/connections\" || connectionPath.test(path) || integrationPath.test(path)"
+  ],
+  "bots/task-routes.ts": [
+    "match /^\\/api\\/bots\\/tasks\\/([^/]+)(?:\\/(review|retry|cancel|suspend|resume))?$/",
+    "path /api/bots/tasks/delete",
+    "path /api/bots/tasks/retry-failed"
+  ],
+  "bots/workspace/browser-routes.ts": [
+    "match /^\\/api\\/bots\\/([a-f0-9-]{36})\\/chat(?:\\/(clear|cleanup\\/retry))?$/",
+    "path /api/bots/navigation",
+    "path /api/bots/navigation",
+    "path /api/bots/workspace",
+    "path /api/bots/workspace",
+    "router method: [\"GET\", \"POST\"] path: (path) => path === \"/api/bots/workspace\" || path === \"/api/bots/navigation\" || chatPath.test(path)"
+  ],
+  "bridge/browser-connections.ts": [
+    "listener server.on"
+  ],
+  "builds/adapters/http-executor.ts": [
+    "path /health"
+  ],
+  "builds/integration/references.ts": [
+    "match /^\\/api\\/document-assets\\/content\\?id=([a-f0-9-]{36})$/",
+    "path /api/document-assets/"
+  ],
+  "builds/integration/rich-project-images.ts": [
+    "path /api/document-assets/"
+  ],
+  "builds/integration/routes.ts": [
+    "match /^\\/api\\/site-builds\\/preview\\/([^/]+)\\/(.*)$/",
+    "path /api/site-builds",
+    "path /api/site-builds/availability",
+    "path /api/site-builds/cancel",
+    "path /api/site-builds/detail",
+    "path /api/site-builds/download",
+    "path /api/site-builds/pages",
+    "path /api/site-builds/preview/",
+    "router method: \"GET\" path: \"/api/site-builds/availability\"",
+    "router method: \"GET\" path: \"/api/site-builds/download\"",
+    "router method: \"GET\" path: \"/api/site-builds/pages\"",
+    "router method: \"GET\" path: (path) => path.startsWith(\"/api/site-builds/preview/\")",
+    "router method: \"POST\" path: \"/api/site-builds/cancel\"",
+    "router method: [\"GET\", \"DELETE\"] path: \"/api/site-builds/detail\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/site-builds\""
+  ],
+  "builds/integration/sample-routes.ts": [
+    "router method: \"GET\" path: (path) => path.startsWith(prefix + \"/preview/\")",
+    "router method: \"GET\" path: prefix + \"/download\"",
+    "router method: \"GET\" path: prefix + \"/pages\"",
+    "router method: \"POST\" path: prefix + \"/cancel\"",
+    "router method: \"POST\" path: prefix + \"/lookup\"",
+    "router method: [\"GET\", \"DELETE\"] path: prefix + \"/detail\"",
+    "router method: [\"GET\", \"POST\"] path: prefix"
+  ],
+  "cli/integration/feature.ts": [
+    "path /api/cli/manual",
+    "path /api/cli/v1",
+    "path /api/cli/v1",
+    "path /api/cli/v1/",
+    "path /api/cli/v1/",
+    "router method: \"GET\" path: \"/api/cli/manual\"",
+    "router method: route.method path: route.path"
+  ],
+  "cli/integration/http.ts": [
+    "path /api/cli/clients",
+    "path /api/cli/v1",
+    "path /api/cli/v1/",
+    "path /api/cli/v1/artifact",
+    "path /api/cli/v1/execute",
+    "path /api/cli/v1/session",
+    "path /api/cli/v1/setup",
+    "path /api/cli/v1/upload",
+    "router * path: (path) => path === \"/api/cli/v1\" || path.startsWith(\"/api/cli/v1/\")",
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: \"/api/cli/clients\""
+  ],
+  "cluster/gateway.ts": [
+    "listener createServer",
+    "listener server.on",
+    "listener upstream.once",
+    "path /api/",
+    "path /api/auth/",
+    "path /api/auth/",
+    "path /api/events",
+    "path /api/health",
+    "path /health/liveness",
+    "path /health/readiness",
+    "path /health/readiness",
+    "path /health/startup"
+  ],
+  "connections/integration/account-routes.ts": [
+    "path /api/publication-accounts",
+    "path /api/publication-accounts/authorization",
+    "path /api/publication-accounts/authorization-result",
+    "path /api/publication-accounts/authorization-result",
+    "path /api/publication-accounts/authorization-result",
+    "path /api/publication-accounts/authorize",
+    "path /api/publication-accounts/detail",
+    "path /api/publication-accounts/disconnect",
+    "path /api/publication-accounts/verify",
+    "path /api/publication-accounts/verify-return",
+    "path /api/publication-accounts/x/callback",
+    "path /api/publication-accounts/x/complete",
+    "router method: \"GET\" path: \"/api/publication-accounts/authorization\"",
+    "router method: \"GET\" path: \"/api/publication-accounts/authorization-result\"",
+    "router method: \"POST\" path: \"/api/publication-accounts/authorize\"",
+    "router method: \"POST\" path: \"/api/publication-accounts/disconnect\"",
+    "router method: \"POST\" path: \"/api/publication-accounts/verify\"",
+    "router method: \"POST\" path: \"/api/publication-accounts/verify-return\"",
+    "router method: \"POST\" path: \"/api/publication-accounts/x/complete\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/publication-accounts\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/publication-accounts/detail\""
+  ],
+  "connections/integration/callback-page.ts": [
+    "match /^\\/api\\/publication-accounts\\/authorization-result(?:\\?id=[a-f0-9-]{36})?$/",
+    "path /api/publication-accounts/x/callback",
+    "path /api/publication-accounts/x/complete"
+  ],
+  "content-access/integration/routes.ts": [
+    "path /api/content-access",
+    "path /api/content-access/grants",
+    "router method: \"GET\" path: \"/api/content-access\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/content-access/grants\""
+  ],
+  "content-sources/routes.ts": [
+    "path /api/content-sources",
+    "router method: \"GET\" path: \"/api/content-sources\""
+  ],
+  "creation/integration/material-files.ts": [
+    "path /api/creation-materials",
+    "router method: \"POST\" path: prefix",
+    "router method: [\"GET\", \"HEAD\"] path: prefix + \"/original\""
+  ],
+  "creation/integration/media-executors/broker.ts": [
+    "listener createServer"
+  ],
+  "creation/integration/media-executors/routes.ts": [
+    "path /api/personal/creation-media-cli",
+    "path /api/personal/creation-media-credentials",
+    "path /api/personal/creation-media-executors",
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: \"/api/personal/creation-media-executors\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/personal/creation-media-cli\"",
+    "router method: [\"POST\", \"DELETE\"] path: \"/api/personal/creation-media-credentials\""
+  ],
+  "creation/integration/routes.ts": [
+    "path /api/document-creations",
+    "path /api/document-creations/",
+    "path /api/document-creations/detail",
+    "path /api/document-creations/follow-up",
+    "path /api/document-creations/goal",
+    "path /api/document-creations/history/clear",
+    "path /api/document-creations/message",
+    "path /api/document-creations/notifications",
+    "path /api/document-creations/notifications/read",
+    "path /api/document-creations/options",
+    "path /api/document-creations/rounds",
+    "router method: \"GET\" path: \"/api/document-creations/detail\"",
+    "router method: \"GET\" path: \"/api/document-creations/notifications\"",
+    "router method: \"GET\" path: \"/api/document-creations/options\"",
+    "router method: \"GET\" path: \"/api/document-creations/rounds\"",
+    "router method: \"POST\" path: \"/api/document-creations/\" + action",
+    "router method: \"POST\" path: \"/api/document-creations/follow-up\"",
+    "router method: \"POST\" path: \"/api/document-creations/goal\"",
+    "router method: \"POST\" path: \"/api/document-creations/history/clear\"",
+    "router method: \"POST\" path: \"/api/document-creations/message\"",
+    "router method: \"POST\" path: \"/api/document-creations/notifications/read\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/document-creations\""
+  ],
+  "creation/messages/service.ts": [
+    "path /api/creation-materials/original?id="
+  ],
+  "creation/task-details.ts": [
+    "path /api/creation-materials/original?id="
+  ],
+  "creative/assets/routes.ts": [
+    "path /api/creative-assets",
+    "path /api/creative-assets/availability",
+    "path /api/creative-assets/capabilities",
+    "path /api/creative-assets/content",
+    "path /api/creative-assets/copy",
+    "path /api/creative-assets/import",
+    "path /api/creative-assets/item",
+    "path /api/creative-assets/link",
+    "path /api/creative-assets/permanent-delete",
+    "path /api/creative-assets/purge",
+    "path /api/creative-assets/slide-preview",
+    "path /api/creative-assets/view",
+    "router method: \"GET\" path: \"/api/creative-assets\"",
+    "router method: \"GET\" path: \"/api/creative-assets/capabilities\"",
+    "router method: \"GET\" path: \"/api/creative-assets/item\"",
+    "router method: \"GET\" path: \"/api/creative-assets/link\"",
+    "router method: \"GET\" path: \"/api/creative-assets/slide-preview\"",
+    "router method: \"POST\" path: \"/api/creative-assets/availability\"",
+    "router method: \"POST\" path: \"/api/creative-assets/copy\"",
+    "router method: \"POST\" path: \"/api/creative-assets/import\"",
+    "router method: \"POST\" path: \"/api/creative-assets/permanent-delete\"",
+    "router method: [\"GET\", \"HEAD\"] path: \"/api/creative-assets/content\"",
+    "router method: [\"GET\", \"HEAD\"] path: \"/api/creative-assets/view\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/creative-assets/purge\""
+  ],
+  "creative/assets/web-bundle-routes.ts": [
+    "path /api/creative-assets/bundle-inspection",
+    "path /api/creative-assets/export-bundle",
+    "path /api/creative-assets/import-bundle",
+    "router method: \"GET\" path: \"/api/creative-assets/export-bundle\"",
+    "router method: \"POST\" path: \"/api/creative-assets/bundle-inspection\"",
+    "router method: \"POST\" path: \"/api/creative-assets/import-bundle\""
+  ],
+  "creative/copy.ts": [
+    "path /api/personal/copy",
+    "router method: \"POST\" path: \"/api/personal/copy\""
+  ],
+  "database/recover.ts": [
+    "path /api/system/database/host-recovery",
+    "path /api/system/database/maintenance",
+    "path /api/system/database/operations/",
+    "path /api/system/database/operations/"
+  ],
+  "delivery/integration/routes.ts": [
+    "path /api/publication-connections",
+    "path /api/publication-connections/credentials",
+    "path /api/publication-connections/detail",
+    "path /api/publication-connections/roots",
+    "path /api/publication-connections/test",
+    "path /api/publication-connections/trust",
+    "path /api/site-publications",
+    "path /api/site-publications/cancel",
+    "path /api/site-publications/detail",
+    "path /api/site-publications/publish",
+    "path /api/site-publications/reconcile",
+    "path /api/site-publications/recover",
+    "router method: \"GET\" path: \"/api/publication-connections/roots\"",
+    "router method: \"GET\" path: \"/api/site-publications/detail\"",
+    "router method: \"POST\" path: \"/api/publication-connections/test\"",
+    "router method: \"POST\" path: \"/api/site-publications/cancel\"",
+    "router method: \"POST\" path: \"/api/site-publications/publish\"",
+    "router method: \"POST\" path: \"/api/site-publications/reconcile\"",
+    "router method: \"POST\" path: \"/api/site-publications/recover\"",
+    "router method: \"PUT\" path: \"/api/publication-connections/credentials\"",
+    "router method: \"PUT\" path: \"/api/publication-connections/trust\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/publication-connections\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/site-publications\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/publication-connections/detail\""
+  ],
+  "delivery/integration/social-routes.ts": [
+    "path /api/social-publications",
+    "path /api/social-publications/article-publish",
+    "path /api/social-publications/cancel",
+    "path /api/social-publications/context",
+    "path /api/social-publications/detail",
+    "path /api/social-publications/recovery/",
+    "path /api/social-publications/submit",
+    "path /api/social-publications/successor",
+    "router method: \"GET\" path: \"/api/social-publications/context\"",
+    "router method: \"GET\" path: \"/api/social-publications/detail\"",
+    "router method: \"POST\" path: \"/api/social-publications/article-publish\"",
+    "router method: \"POST\" path: \"/api/social-publications/cancel\"",
+    "router method: \"POST\" path: \"/api/social-publications/submit\"",
+    "router method: \"POST\" path: \"/api/social-publications/successor\"",
+    "router method: \"POST\" path: `/api/social-publications/recovery/${action}`",
+    "router method: [\"GET\", \"POST\"] path: \"/api/social-publications\""
+  ],
+  "delivery/social/payload.ts": [
+    "path /api/document-assets/content?id="
+  ],
+  "documents/asset-routes.ts": [
+    "path /api/project-documents/assets",
+    "path /api/project-documents/assets/content",
+    "router method: \"GET\" path: \"/api/project-documents/assets/content\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/project-documents/assets\""
+  ],
+  "documents/editor-routes.ts": [
+    "path /api/project-documents/catalog",
+    "path /api/project-documents/checkpoints",
+    "path /api/project-documents/editor",
+    "path /api/project-documents/revisions",
+    "path /api/project-documents/source",
+    "router method: \"GET\" path: \"/api/project-documents/catalog\"",
+    "router method: \"GET\" path: \"/api/project-documents/revisions\"",
+    "router method: \"GET\" path: \"/api/project-documents/source\"",
+    "router method: \"POST\" path: \"/api/project-documents/checkpoints\" + (action === \"restore\" ? \"/restore\" : \"\")",
+    "router method: [\"GET\", \"PUT\", \"DELETE\"] path: \"/api/project-documents/editor\""
+  ],
+  "documents/files/creation-content.ts": [
+    "path /api/document-assets/content?id="
+  ],
+  "documents/ingestion/images.ts": [
+    "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/i"
+  ],
+  "documents/integration/authorized-legacy-routes.ts": [
+    "path /api/document-assets",
+    "path /api/document-assets/content",
+    "path /api/document-languages",
+    "path /api/document-placements",
+    "path /api/document-placements/",
+    "path /api/document-placements/detail",
+    "path /api/document-spaces",
+    "path /api/document-spaces/",
+    "path /api/document-spaces/inspect",
+    "path /api/documents",
+    "path /api/documents/detail",
+    "path /api/documents/import-assets",
+    "path /api/documents/revisions",
+    "path /api/project-document-tree",
+    "path /api/project-documents",
+    "router method: route.method path: route.path"
+  ],
+  "documents/library-routes.ts": [
+    "path /api/project-documents",
+    "path /api/project-documents/folders",
+    "path /api/project-documents/location",
+    "path /api/project-documents/trash",
+    "router method: \"PUT\" path: \"/api/project-documents/location\"",
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: \"/api/project-documents/trash\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/project-documents\"",
+    "router method: [\"POST\", \"PUT\", \"DELETE\"] path: \"/api/project-documents/folders\""
+  ],
+  "documents/navigation/routes.ts": [
+    "path /api/project-document-tree",
+    "path /api/project-document-tree/actions",
+    "path /api/project-document-tree/documents",
+    "path /api/project-document-tree/trash",
+    "router method: \"GET\" path: \"/api/project-document-tree\"",
+    "router method: \"GET\" path: \"/api/project-document-tree/trash\"",
+    "router method: \"POST\" path: \"/api/project-document-tree/actions\"",
+    "router method: \"POST\" path: \"/api/project-document-tree/documents\""
+  ],
+  "documents/placement-routes.ts": [
+    "path /api/project-document-placements",
+    "path /api/project-document-placements/detail",
+    "path /api/project-document-placements/history",
+    "router method: \"GET\" path: \"/api/project-document-placements/history\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/project-document-placements\"",
+    "router method: [\"GET\", \"PUT\", \"DELETE\"] path: \"/api/project-document-placements/detail\""
+  ],
+  "documents/placements/routes.ts": [
+    "path /api/document-placements",
+    "path /api/document-placements/detail",
+    "path /api/document-placements/history",
+    "router method: \"GET\" path: \"/api/document-placements/history\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/document-placements\"",
+    "router method: [\"GET\", \"PUT\", \"DELETE\"] path: \"/api/document-placements/detail\""
+  ],
+  "documents/preview/routes.ts": [
+    "path /api/project-document-tree",
+    "path /api/project-document-tree/actions",
+    "path /api/project-document-tree/documents",
+    "path /api/project-document-tree/trash",
+    "path /api/project-documents/capabilities",
+    "router method: \"GET\" path: \"/api/project-documents/capabilities\"",
+    "router method: route.method path: route.path",
+    "router method: route.method path: route.path"
+  ],
+  "documents/protection.ts": [
+    "path /api/document-spaces/import",
+    "path /api/document-spaces/source-profile/inspect",
+    "path /api/document-spaces/theme"
+  ],
+  "documents/routes.ts": [
+    "path /api/document-assets",
+    "path /api/document-assets/content",
+    "path /api/document-languages",
+    "path /api/document-spaces",
+    "path /api/document-spaces/detail",
+    "path /api/document-spaces/inspect",
+    "path /api/document-spaces/source-profile",
+    "path /api/document-spaces/source-profile/options",
+    "path /api/document-themes",
+    "path /api/documents",
+    "path /api/documents/detail",
+    "path /api/documents/import-assets",
+    "path /api/documents/revisions",
+    "router method: \"GET\" path: \"/api/document-assets/content\"",
+    "router method: \"GET\" path: \"/api/document-spaces/detail\"",
+    "router method: \"GET\" path: \"/api/document-spaces/source-profile/options\"",
+    "router method: \"GET\" path: \"/api/document-themes\"",
+    "router method: \"GET\" path: \"/api/documents/revisions\"",
+    "router method: \"POST\" path: \"/api/document-spaces/inspect\"",
+    "router method: \"POST\" path: \"/api/documents/import-assets\"",
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: \"/api/document-languages\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/document-assets\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/document-spaces\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/documents\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/document-spaces/source-profile\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/documents/detail\"",
+    "router method: documentSpaceBodies.importSource.method path: documentSpaceBodies.importSource.path",
+    "router method: documentSpaceBodies.inspectProfile.method path: documentSpaceBodies.inspectProfile.path",
+    "router method: documentSpaceBodies.updateTheme.method path: documentSpaceBodies.updateTheme.path"
+  ],
+  "documents/source-profile/routes.ts": [
+    "path /api/project-document-spaces/source-profile/inspect",
+    "path /api/project-document-spaces/source-profile/options",
+    "router method: \"GET\" path: \"/api/project-document-spaces/source-profile/options\"",
+    "router method: \"POST\" path: \"/api/project-document-spaces/source-profile/inspect\""
+  ],
+  "documents/space-routes.ts": [
+    "path /api/project-document-spaces",
+    "path /api/project-document-spaces/detail",
+    "path /api/project-document-spaces/inspect",
+    "router method: \"POST\" path: \"/api/project-document-spaces/inspect\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/project-document-spaces\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/project-document-spaces/detail\""
+  ],
+  "editorial/integration/job-routes.ts": [
+    "path /api/document-editorial/jobs",
+    "path /api/document-editorial/jobs/action",
+    "path /api/document-editorial/jobs/detail",
+    "path /api/document-editorial/processors",
+    "router method: \"GET\" path: \"/api/document-editorial/jobs/detail\"",
+    "router method: \"GET\" path: \"/api/document-editorial/processors\"",
+    "router method: \"POST\" path: \"/api/document-editorial/jobs/action\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/document-editorial/jobs\""
+  ],
+  "editorial/integration/routes.ts": [
+    "path /api/document-editorial",
+    "path /api/document-editorial/accept",
+    "path /api/document-editorial/detail",
+    "path /api/document-editorial/history",
+    "router method: \"GET\" path: \"/api/document-editorial/detail\"",
+    "router method: \"GET\" path: \"/api/document-editorial/history\"",
+    "router method: \"POST\" path: \"/api/document-editorial/accept\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/document-editorial\""
+  ],
+  "engines/application-tools/runtime-routes.ts": [
+    "path /api/model-catalog",
+    "router method: [\"GET\"] path: \"/api/model-catalog\""
+  ],
+  "gadget/routes.ts": [
+    "match /^\\/api\\/gadgets\\/frontend\\/([a-z0-9.-]+)$/",
+    "path /api/gadgets",
+    "path /api/gadgets/",
+    "path /api/gadgets/actions",
+    "path /api/gadgets/catalog",
+    "path /api/gadgets/data",
+    "path /api/gadgets/layout",
+    "path /api/gadgets/layout",
+    "router method: [\"GET\", \"POST\", \"PUT\"] path: (p) => p === \"/api/gadgets\" || p.startsWith(\"/api/gadgets/\")"
+  ],
+  "gadget/service.ts": [
+    "listener this.upgrade"
+  ],
+  "harness/application-cli.ts": [
+    "listener createServer"
+  ],
+  "harness/application-mcp.ts": [
+    "listener createServer"
+  ],
+  "harness/auth/broker.ts": [
+    "listener createServer",
+    "path /health"
+  ],
+  "harness/host.ts": [
+    "listener createServer"
+  ],
+  "harness/materials.ts": [
+    "path /api/chat-materials/original?id="
+  ],
+  "harness/model-gateway.ts": [
+    "listener Bun.serve"
+  ],
+  "harness/process-worker.ts": [
+    "listener createServer"
+  ],
+  "harness/routes.ts": [
+    "match /^\\/api\\/harness-runtimes(?:\\/[^/]+(?:\\/(?:probe|ping|enabled))?)?$/",
+    "path /api/personal/harness/conversations",
+    "path /api/personal/harness/import",
+    "router method: \"POST\" path: runtimeCreationPath",
+    "router method: methods path"
+  ],
+  "http/assets-routes.ts": [
+    "router method: [\"GET\", \"HEAD\"] path: fixed ? prefix : (pathname: string) => pathname.startsWith(prefix)"
+  ],
+  "knowledge/integration/generation-routes.ts": [
+    "path /api/knowledge/generation-policy",
+    "path /api/knowledge/generation-preview",
+    "path /api/knowledge/generation-sources",
+    "path /api/knowledge/generation-status",
+    "router method: \"GET\" path: \"/api/knowledge/generation-status\"",
+    "router method: \"POST\" path: \"/api/knowledge/generation-preview\"",
+    "router method: \"POST\" path: \"/api/knowledge/generation-sources\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/knowledge/generation-policy\""
+  ],
+  "knowledge/integration/record-routes.ts": [
+    "path /api/knowledge/records/detail",
+    "router method: \"GET\" path: \"/api/knowledge/records/detail\""
+  ],
+  "knowledge/integration/routes.ts": [
+    "path /api/knowledge/options",
+    "path /api/knowledge/review-policy",
+    "path /api/knowledge/tasks",
+    "path /api/knowledge/tasks/",
+    "path /api/knowledge/tasks/detail",
+    "path /api/knowledge/tasks/previous",
+    "path /api/knowledge/tasks/review",
+    "path /api/knowledge/tasks/status",
+    "router method: \"GET\" path: \"/api/knowledge/options\"",
+    "router method: \"GET\" path: \"/api/knowledge/tasks/detail\"",
+    "router method: \"GET\" path: \"/api/knowledge/tasks/previous\"",
+    "router method: \"GET\" path: \"/api/knowledge/tasks/review\"",
+    "router method: \"GET\" path: \"/api/knowledge/tasks/status\"",
+    "router method: \"POST\" path: \"/api/knowledge/tasks/\" + action",
+    "router method: [\"GET\", \"POST\"] path: \"/api/knowledge/tasks\"",
+    "router method: [\"GET\", \"PUT\"] path: \"/api/knowledge/review-policy\""
+  ],
+  "misc/profile.ts": [
+    "path /api/account/avatar"
+  ],
+  "notifications/routes.ts": [
+    "path /api/notifications",
+    "path /api/notifications/read",
+    "router method: \"GET\" path: \"/api/notifications\"",
+    "router method: \"POST\" path: \"/api/notifications/read\""
+  ],
+  "object-storage/browser-routes.ts": [
+    "router method: \"GET\" path: [storageBrowserApiPath, storageBrowserDownloadPath]"
+  ],
+  "object-storage/registration-routes.ts": [
+    "router method: [\"GET\", \"POST\"] path: storageConnectionsPath",
+    "router method: [\"POST\"] path: googleStorageCompletePath"
+  ],
+  "object-storage/routes.ts": [
+    "match /^\\/api\\/system\\/storage\\/operations\\/([a-f0-9-]{36})$/",
+    "path /api/system/storage",
+    "router method: [\"GET\", \"POST\"] path: (path) => path === root || path.startsWith(root + \"/\")"
+  ],
+  "package-sources/routes.ts": [
+    "path /api/package-sources",
+    "path /api/package-sources/",
+    "path /api/package-sources/",
+    "path /api/package-sources/policy",
+    "path /api/package-sources/upload",
+    "router method: \"GET\" path: \"/api/package-sources/policy\"",
+    "router method: \"GET\" path: `/api/package-sources/${action}`",
+    "router method: \"POST\" path: \"/api/package-sources/upload\"",
+    "router method: \"POST\" path: `/api/package-sources/${action}`",
+    "router method: [\"GET\", \"POST\"] path: \"/api/package-sources\""
+  ],
+  "plugins/integration/library-routes.ts": [
+    "path /api/template-library",
+    "path /api/template-library/baseline",
+    "path /api/template-library/draft",
+    "path /api/template-library/fork",
+    "path /api/template-library/preview",
+    "path /api/template-library/publish",
+    "path /api/template-library/release",
+    "path /api/template-library/validate",
+    "router method: \"GET\" path: \"/api/template-library/release\"",
+    "router method: \"POST\" path: \"/api/template-library/baseline\"",
+    "router method: \"POST\" path: \"/api/template-library/fork\"",
+    "router method: \"POST\" path: \"/api/template-library/preview\"",
+    "router method: \"POST\" path: \"/api/template-library/publish\"",
+    "router method: \"POST\" path: \"/api/template-library/validate\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/template-library\"",
+    "router method: [\"GET\", \"PUT\", \"DELETE\"] path: \"/api/template-library/draft\""
+  ],
+  "plugins/integration/routes.ts": [
+    "path /api/document-packages",
+    "path /api/document-packages/activate",
+    "path /api/document-packages/audit",
+    "path /api/document-packages/export",
+    "path /api/document-packages/exports/activate",
+    "path /api/document-packages/exports/state",
+    "path /api/document-packages/install",
+    "path /api/document-packages/review",
+    "path /api/document-packages/review-selection",
+    "path /api/document-packages/state",
+    "router method: \"GET\" path: \"/api/document-packages\"",
+    "router method: \"GET\" path: \"/api/document-packages/audit\"",
+    "router method: \"GET\" path: \"/api/document-packages/export\"",
+    "router method: \"POST\" path: \"/api/document-packages/activate\"",
+    "router method: \"POST\" path: \"/api/document-packages/exports/activate\"",
+    "router method: \"POST\" path: \"/api/document-packages/install\"",
+    "router method: \"POST\" path: \"/api/document-packages/review\"",
+    "router method: \"POST\" path: \"/api/document-packages/review-selection\"",
+    "router method: \"PUT\" path: \"/api/document-packages/exports/state\"",
+    "router method: \"PUT\" path: \"/api/document-packages/state\""
+  ],
+  "plugins/integration/site-sample-routes.ts": [
+    "path /api/site-samples"
+  ],
+  "plugins/integration/source-theme-routes.ts": [
+    "path /api/document-packages/from-source",
+    "router method: \"POST\" path: \"/api/document-packages/from-source\""
+  ],
+  "plugins/integration/style-routes.ts": [
+    "path /api/publishing-styles/sample",
+    "router method: \"POST\" path: \"/api/publishing-styles/sample\""
+  ],
+  "project-memory/integration/legacy.ts": [
+    "router method: [\"GET\", \"POST\", \"PATCH\"] path: (path) => path.startsWith(legacyMemoryPath)"
+  ],
+  "project-memory/integration/routes.ts": [
+    "path /api/projects/:project/:action/:id?",
+    "router method: [\"GET\", \"PATCH\", \"POST\", \"DELETE\"] path: routePath(\"/api/projects/:project/:action/:id?\", { project: (value) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(value), action: (value) => handlers.has(value), id: (value) => /^[a-f0-9]{64}$/u.test(value), })",
+    "router method: [\"GET\", \"PATCH\"] path: memoryPreferencesPath"
+  ],
+  "publishing/content/parse.ts": [
+    "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/",
+    "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/"
+  ],
+  "publishing/content/render.ts": [
+    "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/"
+  ],
+  "publishing/content/walk.ts": [
+    "match /^\\/api\\/document-assets\\/content\\?id=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i"
+  ],
+  "publishing/integration/routes.ts": [
+    "path /api/publication-proofread",
+    "path /api/publication-templates",
+    "path /api/publication-variants",
+    "path /api/publication-variants/detail",
+    "path /api/publication-variants/export",
+    "path /api/publication-variants/review",
+    "router method: \"GET\" path: \"/api/publication-templates\"",
+    "router method: \"GET\" path: \"/api/publication-variants/detail\"",
+    "router method: \"GET\" path: \"/api/publication-variants/export\"",
+    "router method: \"POST\" path: \"/api/publication-variants/review\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/publication-proofread\"",
+    "router method: [\"GET\", \"POST\"] path: \"/api/publication-variants\""
+  ],
+  "remote-terminal/routes.ts": [
+    "router method: \"POST\" path: REMOTE_HOST_KEY_PATH",
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: REMOTE_CONNECTIONS_PATH"
+  ],
+  "search/integration/routes.ts": [
+    "path /api/search/activate",
+    "path /api/search/analyzers/export",
+    "path /api/search/analyzers/install",
+    "path /api/search/analyzers/review",
+    "path /api/search/audit",
+    "path /api/search/catalog",
+    "path /api/search/connections",
+    "path /api/search/health",
+    "path /api/search/knowledge",
+    "path /api/search/knowledge-profiles",
+    "path /api/search/preview",
+    "path /api/search/previous-settings",
+    "path /api/search/query",
+    "path /api/search/rebuild",
+    "path /api/search/settings",
+    "path /api/search/sources",
+    "path /api/search/status",
+    "path /api/search/test",
+    "path /api/search/vector-storage",
+    "path /api/search/vector-storage/check",
+    "router method path"
+  ],
+  "search/providers/embeddings.ts": [
+    "path /api/embed",
+    "path /api/tags"
+  ],
+  "skill-workspace/routes.ts": [
+    "path /api/skill-workspace",
+    "path /api/skill-workspace/commands",
+    "path /api/skill-workspace/skill",
+    "router method: \"GET\" path: \"/api/skill-workspace\"",
+    "router method: \"GET\" path: \"/api/skill-workspace/skill\"",
+    "router method: \"POST\" path: \"/api/skill-workspace/commands\""
+  ],
+  "skills/integration/artwork.ts": [
+    "path /api/skill-packs/cover",
+    "router method: \"GET\" path: \"/api/skill-packs/cover\""
+  ],
+  "skills/integration/conversation-routes.ts": [
+    "path /api/conversation-skills/capture",
+    "router method: \"POST\" path: \"/api/conversation-skills/capture\""
+  ],
+  "skills/integration/management-routes.ts": [
+    "path /api/skill-packs/activate",
+    "path /api/skill-packs/detail",
+    "path /api/skill-packs/export",
+    "path /api/skill-packs/exports",
+    "path /api/skill-packs/install",
+    "path /api/skill-packs/remove",
+    "path /api/skill-packs/review",
+    "path /api/skill-packs/template",
+    "router method: \"GET\" path: \"/api/skill-packs/detail\"",
+    "router method: \"GET\" path: \"/api/skill-packs/export\"",
+    "router method: \"GET\" path: \"/api/skill-packs/template\"",
+    "router method: \"POST\" path: \"/api/skill-packs/activate\"",
+    "router method: \"POST\" path: \"/api/skill-packs/install\"",
+    "router method: \"POST\" path: \"/api/skill-packs/remove\"",
+    "router method: \"POST\" path: \"/api/skill-packs/review\"",
+    "router method: \"PUT\" path: \"/api/skill-packs/exports\""
+  ],
+  "skills/integration/routes.ts": [
+    "path /api/skill-packs",
+    "path /api/skills",
+    "router method: \"GET\" path: \"/api/skill-packs\"",
+    "router method: \"GET\" path: \"/api/skills\""
+  ],
+  "system-connectors/git-http-transport.ts": [
+    "listener Bun.serve"
+  ],
+  "system-connectors/git-ssh-transport.ts": [
+    "listener createServer"
+  ],
+  "system-connectors/git-workspace-routes.ts": [
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: (path) => path === root || path === root + \"/inspect\" || new RegExp(\"^\" + root + \"/[a-f0-9]{64}$\").test(path)"
+  ],
+  "system-connectors/project-git-routes.ts": [
+    "router method: [\"GET\", \"POST\", \"DELETE\"] path: (path) => pattern.test(path)"
+  ],
+  "system-connectors/routes.ts": [
+    "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === root || path === root + \"/ssh-host-key\" || new RegExp(\"^\" + root + \"/[a-f0-9-]+(?:/(?:test|enabled))?$\").test(path)"
+  ],
+  "template-previews/routes.ts": [
+    "path /api/template-previews",
+    "path /api/template-previews",
+    "path /api/template-previews/",
+    "router method: [\"GET\", \"POST\"] path: (path) => path === \"/api/template-previews\" || path.startsWith(\"/api/template-previews/\")"
+  ],
+  "templates/integration/document-creation-routes.ts": [
+    "path /api/project-documents/from-template",
+    "router method: \"POST\" path: \"/api/project-documents/from-template\""
+  ],
+  "templates/integration/draft-routes.ts": [
+    "path /api/template-drafts",
+    "path /api/template-drafts/detail",
+    "path /api/template-drafts/fork",
+    "path /api/template-drafts/publish",
+    "path /api/template-drafts/review",
+    "router method: \"GET\" path: \"/api/template-drafts/detail\"",
+    "router method: \"POST\" path: \"/api/template-drafts/fork\"",
+    "router method: \"POST\" path: \"/api/template-drafts/publish\"",
+    "router method: \"POST\" path: \"/api/template-drafts/review\"",
+    "router method: [\"GET\", \"POST\", \"PUT\", \"DELETE\"] path: \"/api/template-drafts\""
+  ],
+  "templates/integration/image-routes.ts": [
+    "path /api/template-drafts/images",
+    "path /api/template-drafts/images/content",
+    "path /api/templates/images/content",
+    "router method: \"GET\" path: \"/api/template-drafts/images/content\"",
+    "router method: \"GET\" path: \"/api/templates/images/content\"",
+    "router method: \"POST\" path: \"/api/template-drafts/images\""
+  ],
+  "templates/integration/native-build-feature.ts": [
+    "path /api/templates/native/samples"
+  ],
+  "templates/integration/native-routes.ts": [
+    "path /api/templates/native",
+    "path /api/templates/native/",
+    "path /api/templates/native/",
+    "path /api/templates/native/state",
+    "router method: \"GET\" path: \"/api/templates/native\"",
+    "router method: \"GET\" path: `/api/templates/native/${action}`",
+    "router method: \"POST\" path: `/api/templates/native/${action}`",
+    "router method: \"PUT\" path: \"/api/templates/native/state\""
+  ],
+  "templates/integration/native-slides-routes.ts": [
+    "path /api/templates/native-slides",
+    "path /api/templates/native-slides/",
+    "path /api/templates/native-slides/",
+    "path /api/templates/native-slides/state",
+    "router method: \"GET\" path: \"/api/templates/native-slides\"",
+    "router method: \"GET\" path: `/api/templates/native-slides/${action}`",
+    "router method: \"POST\" path: `/api/templates/native-slides/${action}`",
+    "router method: \"PUT\" path: \"/api/templates/native-slides/state\""
+  ],
+  "templates/integration/portable-routes.ts": [
+    "path /api/templates/cover",
+    "path /api/templates/detail",
+    "path /api/templates/export",
+    "path /api/templates/install",
+    "path /api/templates/preview",
+    "path /api/templates/review",
+    "path /api/templates/state",
+    "router method: \"GET\" path: \"/api/templates/cover\"",
+    "router method: \"GET\" path: \"/api/templates/detail\"",
+    "router method: \"GET\" path: \"/api/templates/export\"",
+    "router method: \"GET\" path: \"/api/templates/preview\"",
+    "router method: \"POST\" path: \"/api/templates/install\"",
+    "router method: \"POST\" path: \"/api/templates/review\"",
+    "router method: \"PUT\" path: \"/api/templates/state\""
+  ],
+  "templates/integration/routes.ts": [
+    "path /api/template-catalog",
+    "router method: \"GET\" path: \"/api/template-catalog\""
+  ],
+  "templates/integration/source-discovery-routes.ts": [
+    "path /api/templates/source-discovery",
+    "router method: \"GET\" path: \"/api/templates/source-discovery\""
+  ],
+  "templates/integration/source-import-routes.ts": [
+    "path /api/templates/from-source/",
+    "router method: \"POST\" path: `/api/templates/from-source/${action}`"
+  ],
+  "terminal/worker-main.ts": [
+    "listener createServer",
+    "listener server.on",
+    "path /health/readiness"
+  ],
+  "workspace/engine-images.ts": [
+    "path /api/images/engine?token="
+  ]
+}

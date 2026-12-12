@@ -2,7 +2,8 @@ import type { Translate } from "../../shared/i18n/messages.js";
 import { isRecord } from "../../shared/records.js";
 import { readJsonResponse } from "../core/http-json.js";
 import { findElement } from "../core/dom.js";
-import { observeAuthentication } from "../core/http-client.js";
+import { stepUp } from "../login-security/verification.js";
+import { observeAuthentication, observeVerification } from "../core/http-client.js";
 import { getBrowserI18n, localizeText } from "../i18n/index.js";
 import { createLifecycle } from "../core/lifecycle.js";
 type SessionCondition = "authenticated" | "expired" | "unavailable";
@@ -172,6 +173,7 @@ export function installPandaForceSession(
     return checking;
   }
 
+  const unverify = observeVerification((reason, reference) => stepUp(t, reason, reference));
   const unobserve = observeAuthentication(check);
   lifecycle.on(globalThis, "panda-force:reauthenticate", () => void reconnect());
   const resume = () => {
@@ -253,6 +255,7 @@ export function installPandaForceSession(
       pause();
       lifecycle.dispose();
       unobserve();
+      unverify();
       unsubscribeLocale?.();
       notice?.remove();
       button.remove();

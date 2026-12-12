@@ -1,3 +1,4 @@
+import { auditIngress } from "./ingress-contract.js";
 import ts from "typescript";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -40,6 +41,7 @@ export function inspectContracts(directory?: string) {
 }
 if (import.meta.main) {
   const result = inspectContracts();
+  result.failures.push(...auditIngress());
   const interfaceStyles = auditInterfaceStyles();
   const i18n = spawnSync(process.execPath, ["scripts/i18n/validate.mjs"], { encoding: "utf8" });
   if (i18n.status !== 0) result.failures.push("Internationalization: " + (i18n.stderr || i18n.stdout || i18n.error));

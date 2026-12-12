@@ -87,11 +87,21 @@ test("installed definitions preserve executor and storage identities and valid n
   expect(apiMediaPresets).toHaveLength(14);
   expect(catalog.require("executor", "installed-cli").adapterId).toBe("media-cli");
   expect(installedStorageTypes().map(({ id }) => id)).toEqual(["s3", "oss", "google-drive"]);
-  expect(installedStorageTypes().find(({ id }) => id === "oss")).toEqual({
+  expect(installedStorageTypes().find(({ id }) => id === "oss")).toMatchObject({
     id: "oss",
     adapter: "object-s3",
+    label: "storageConnections.aliyunOss",
+    icon: "cloud",
     defaultEndpoint: "https://s3.oss-{region}.aliyuncs.com",
     allowPathStyle: false,
+    capabilities: ["direct-registration", "browse", "download", "object-read-write", "credential-rotation"],
+    registration: {
+      mode: "object-s3",
+      defaultEndpoint: "https://s3.oss-{region}.aliyuncs.com",
+      allowPathStyle: false,
+      regionPlaceholder: "cn-hangzhou",
+      endpointPlaceholder: "https://s3.oss-cn-hangzhou.aliyuncs.com",
+    },
   });
   expect(installedHarnessTypes().map(({ kind }) => kind)).toEqual([
     "codex",

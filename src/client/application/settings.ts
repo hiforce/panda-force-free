@@ -22,6 +22,7 @@ export function assembleSettings({ t, shortPath, modelsPort, openUsageSummary, s
     syncPermissionSettings: () => modelsPort.syncPermissionSettings(),
     mountPreferences: (signal) => mountMemoryLanguage(requireElement("[data-memory-system-language]"), t, signal),
     pageViews: {
+      security: createLazySettingsPage(t, "security"),
       agent: createLazySettingsPage(t, "harness"),
       "media-executors": createLazySettingsPage(t, "mediaExecutors"),
       "media-credentials": createLazySettingsPage(t, "mediaCredentials"),
