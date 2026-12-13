@@ -155,26 +155,26 @@
     },
     {
       "path": "README-zh.md",
-      "bytes": 17660,
-      "sha256": "0128ca667947e11509671b9766da95f7327577300d74ef212cb39909ec03535b",
+      "bytes": 17791,
+      "sha256": "9939b040b144d4a0ba0310ba7d4be6258691ac922e1dcf4a7b015c7b4409c2b2",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 16445,
-      "sha256": "1a95267096b8282d2ae431b17de62ebb7979a2d0e276ed61c399c3dae5bd241b",
+      "bytes": 16573,
+      "sha256": "ef7c303baf3d1ec79d2018c70e2746d0a5c513ba76cd7eb52e9818acb036da86",
       "mode": "100644"
     },
     {
       "path": "RELEASE_NOTES-zh.md",
-      "bytes": 7672,
-      "sha256": "5fc7d7307b9ae8c37f87f9364f47a0f7cb78ae6713f7c8ea9c6ccd7ac0ff9d57",
+      "bytes": 7908,
+      "sha256": "9a36eff692cd2f85d02f35c8b25e8be22ff32b3981f6ac86eb15ed3168c53065",
       "mode": "100644"
     },
     {
       "path": "RELEASE_NOTES.md",
-      "bytes": 7164,
-      "sha256": "660188a392e30b2f003d7bd2314bed174dfb9d0fb31fb1c6f3cdfc4bcf16a5e2",
+      "bytes": 7427,
+      "sha256": "fd86bfe091da9ea381aae9be6ff11d6a05c4d5ed2e80715717aff6ae36f20f48",
       "mode": "100644"
     },
     {
@@ -222,13 +222,13 @@
     {
       "path": "deploy/harness/Dockerfile.grok",
       "bytes": 411,
-      "sha256": "9c10275112cd8abf5caa5ce3b681f4077f4e9d1fb15a424db6781db2509c138e",
+      "sha256": "554e54bc306ebefd41b7eb226c26cab563bc77c003479ebae809f7cf23866ba4",
       "mode": "100644"
     },
     {
       "path": "deploy/harness/README.md",
       "bytes": 21484,
-      "sha256": "e9579f232c94c21a95a8ec8905e0f22794eeb2bf7f2aeb7fbfd4b05415daec01",
+      "sha256": "152be08039cde2a6ee490b5426902fcbd2871cb29522614e29ba85b7106575dd",
       "mode": "100644"
     },
     {
@@ -246,7 +246,7 @@
     {
       "path": "deploy/harness/docker-compose.grok.yml",
       "bytes": 2833,
-      "sha256": "e935d2b297ba68028a0d76bfbd40dd352b1e39972e1375af9d4260709da7e880",
+      "sha256": "df9912b0f392be95ebc8ef761716d42c91a80302b40094244078f81ba43c7728",
       "mode": "100644"
     },
     {
@@ -378,7 +378,7 @@
     {
       "path": "docker-compose.yml",
       "bytes": 2876,
-      "sha256": "e351af106399a6f3c3075b869c250fd56ebd5dbb4dfea726514c9ce7e7d8ad93",
+      "sha256": "afb955f17e7654025dac8aa2b037bd8cc33f0b1d864d398095eb2e1c67360484",
       "mode": "100644"
     },
     {
@@ -456,7 +456,7 @@
     {
       "path": "package.json",
       "bytes": 5817,
-      "sha256": "e79aadb0e4642fea855f62d461689aca46ae3f5422a4fd39f25aecc27e522a10",
+      "sha256": "57d97953dea4568d7c1df2c06299315c84ec99c65fa4e261c9fdb0ad07cfe3f0",
       "mode": "100644"
     },
     {
@@ -474,7 +474,7 @@
     {
       "path": "panda-docs/docs/base-images.md",
       "bytes": 11639,
-      "sha256": "e29dac6a16d84b9ae5d992fcbc691ff0b5c0610e8ddd92f1547d3c0195b3c018",
+      "sha256": "4a4b01f93698111544526c60a79e46f1be33d44025f2fdc5d2a976d9293c7990",
       "mode": "100644"
     },
     {
@@ -516,7 +516,7 @@
     {
       "path": "panda-docs/docs/cluster.md",
       "bytes": 8035,
-      "sha256": "499cd7cef48217763cf9331a0dcd1b97aee051858e7ef8269b50c6931a47d141",
+      "sha256": "1852164da974b1f361951ba5df019293ed1632ec1ddefa9ad8b460efdc299d14",
       "mode": "100644"
     },
     {
@@ -528,37 +528,37 @@
     {
       "path": "panda-docs/docs/features.md",
       "bytes": 16787,
-      "sha256": "24508402bdb7a6592cd4ea82ca92f783cb38904ede95f277e85708587736177f",
+      "sha256": "92684468d8f3aba794987091b25bcd0963a09fce2e46c2cabde69a7c9fa551a9",
       "mode": "100644"
     },
     {
       "path": "panda-docs/docs/harness-runtimes.md",
       "bytes": 17143,
-      "sha256": "c7616a9bb9a085058997b6d343c085159302935595e6f051b6715e529ee09b30",
+      "sha256": "06ecde72f7ff3a634b5a0d29057dc6e25d4b743d797e94e88f64635112ecb088",
       "mode": "100644"
     },
     {
       "path": "panda-docs/docs/installation.md",
       "bytes": 14317,
-      "sha256": "7e4c4b3b8c072ba49b745a3b478d8d5fa6bccce274beed1da89ea1dac0ddf3d5",
+      "sha256": "a65af1f768f0175afdcef75a25cdcc5c3a8cf925a09aa2120f68ae88e1e7d72e",
       "mode": "100644"
     },
     {
       "path": "panda-docs/docs/kubernetes.md",
       "bytes": 12370,
-      "sha256": "8d70fc4c2c8af3869c4a74d3fbb74e996ecb37d5d64572525b886758499da561",
+      "sha256": "9b54ec1679024e8c5eacba86e84d97693d5d54036f62c2e998868a39a7188014",
       "mode": "100644"
     },
     {
       "path": "panda-docs/docs/model-providers.md",
       "bytes": 14088,
-      "sha256": "cc7678e33c15f479172cbe00f51722821a98634c776ac0c2ed3a13bc521f4219",
+      "sha256": "b2065b5f8067d300d24b08b7cd3dbef2c66a99a59ecc40c8b014da97200191b0",
       "mode": "100644"
     },
     {
       "path": "panda-docs/docs/overview.md",
       "bytes": 1519,
-      "sha256": "74f8aaea2303071b66b3c4616616df1df6ab59e17b573874c894c851296c9c23",
+      "sha256": "db4bb8dc8daa37474ba12658806edbb5c2b5c3bbda60518c96b204d09c482265",
       "mode": "100644"
     },
     {
@@ -575,8 +575,8 @@
     },
     {
       "path": "panda-docs/docs/releases.md",
-      "bytes": 44440,
-      "sha256": "9f653196a37c6b90b0c0d6108073ad0342863344212c95bc6acf0e2c206ad887",
+      "bytes": 44835,
+      "sha256": "a36bf3ae965a5f8ee2b3844148659efab01eb55dfc9419f4ce70cd7cc5de314e",
       "mode": "100644"
     },
     {
@@ -594,7 +594,7 @@
     {
       "path": "panda-docs/docs/storage.md",
       "bytes": 5911,
-      "sha256": "e832ed61e2732608b2947829d8a37a473c4d0759c483993a63602c5a07c04541",
+      "sha256": "0fded2fb1ebeea0a52b0bd0471a2b7cca64da576ef4616a86fe9342e1b58336a",
       "mode": "100644"
     },
     {
@@ -606,7 +606,7 @@
     {
       "path": "panda-docs/docs/updates.md",
       "bytes": 2382,
-      "sha256": "87780060a3bf65de3d6a16b0bcb903c7ef2357f852fbd8e1afe41ce15275e287",
+      "sha256": "ce13350eec8d92e7bb32a6f6a48c319fd3470c7445ca9d2e62d1b976593719b8",
       "mode": "100644"
     },
     {
@@ -630,7 +630,7 @@
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md",
       "bytes": 11394,
-      "sha256": "57c5fcfd75e4c49a5797f3a4276eebcaef575670b093160540a4a7ef9a333580",
+      "sha256": "9d957f22c6508dee05915bcce23ce7cb4988e6ceaa568e4682d49fb86e430f29",
       "mode": "100644"
     },
     {
@@ -672,31 +672,31 @@
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/features.md",
       "bytes": 14451,
-      "sha256": "96c3d5fa6628ca4c47f0320012429d091f8c5644e2564f2d69ce83212b859263",
+      "sha256": "3ae866d9cb7b9b9864487d37ea99bdbbf8854abd85c284e6aee53e4013150978",
       "mode": "100644"
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md",
       "bytes": 16275,
-      "sha256": "d9487c99a36b8b2e8983ec17e45f5a6f3e6b26c32853918551bfbe124039a9cc",
+      "sha256": "d2ba0b2cda883659947624362f0a0157d226380bf8969d6c332b6bf2d33e7339",
       "mode": "100644"
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/installation.md",
       "bytes": 12949,
-      "sha256": "1b8398efabab7ac7c134579a00c349998a6625f2a404fd17d81e7c5ff2c7a414",
+      "sha256": "363cb9433ab8c8db29e9099cab3f393d143f35fb37bad06fe887a8a2487271e7",
       "mode": "100644"
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/model-providers.md",
       "bytes": 13381,
-      "sha256": "5cd6461535b86372e8ab3ab8d60b8f490a3857ffd39662c661579a93cf5790c1",
+      "sha256": "76413fa16e80e13e19b61f9a0ff6c5121be4e2dcc81b52a7fa5f9a841fe36b34",
       "mode": "100644"
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/overview.md",
       "bytes": 1397,
-      "sha256": "646282349b8982508c8f70bd5395dd5660acc5b213f415e06b5108dedf06e73b",
+      "sha256": "13bb41b8c44be66e60b8dd09a2d954e09aed9a2e1ef904b511b47505151a65c6",
       "mode": "100644"
     },
     {
@@ -726,13 +726,13 @@
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/storage.md",
       "bytes": 5600,
-      "sha256": "4e94a8b359e5a747bd71019e391dba3fe564678ae7017b3ddb84d8f86031e561",
+      "sha256": "c430cf1ef721acca3a5c1be5a42f003f3b0a63e21f47c1279d9c85856010af78",
       "mode": "100644"
     },
     {
       "path": "panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/updates.md",
       "bytes": 2395,
-      "sha256": "cb79aabf5045844e881aaa91c3094a7ce8e586a8b142413e61c40bb58ed1b94f",
+      "sha256": "5c2a1a540358d883c182dbdccd6fa4050ab59b372f83ec1ea0d3dde1638bb562",
       "mode": "100644"
     },
     {
@@ -822,19 +822,19 @@
     {
       "path": "panda-docs/static/downloads/kubernetes/panda-force-cluster.yaml",
       "bytes": 7365,
-      "sha256": "e039140a3ce7e6a1af02f4cbe12d8a521a14a0307ed73eb45c237275ddc6a645",
+      "sha256": "988c2745071ab098e1b72bd65acf42ba1fb9929ff2eda1d7cfb8d118816365a2",
       "mode": "100644"
     },
     {
       "path": "panda-docs/static/downloads/kubernetes/panda-force-isolated.yaml",
       "bytes": 4108,
-      "sha256": "03e240f80e44f49aa9dc9fdee180a81f827116e4dd69c1f624475ef843426eee",
+      "sha256": "9cd9aaca76751481872ee407c5646bb26d6f7f02ca7fe33b4dec19c91cd1378c",
       "mode": "100644"
     },
     {
       "path": "panda-docs/static/downloads/kubernetes/panda-force-shared.yaml",
       "bytes": 4855,
-      "sha256": "4f4d5870619a1ad1a743586ad128396083f4f4ca20430c66f756a25d01c559bc",
+      "sha256": "3c4bce94d373ec3599ca95dac898b5aca7c051f885f8caa9209c11687e25ee6c",
       "mode": "100644"
     },
     {
@@ -2003,26 +2003,26 @@
     },
     {
       "path": "release/community/README-zh.md",
-      "bytes": 17660,
-      "sha256": "0128ca667947e11509671b9766da95f7327577300d74ef212cb39909ec03535b",
+      "bytes": 17791,
+      "sha256": "9939b040b144d4a0ba0310ba7d4be6258691ac922e1dcf4a7b015c7b4409c2b2",
       "mode": "100644"
     },
     {
       "path": "release/community/README.md",
-      "bytes": 16445,
-      "sha256": "1a95267096b8282d2ae431b17de62ebb7979a2d0e276ed61c399c3dae5bd241b",
+      "bytes": 16573,
+      "sha256": "ef7c303baf3d1ec79d2018c70e2746d0a5c513ba76cd7eb52e9818acb036da86",
       "mode": "100644"
     },
     {
       "path": "release/community/RELEASE_NOTES-zh.md",
-      "bytes": 7672,
-      "sha256": "5fc7d7307b9ae8c37f87f9364f47a0f7cb78ae6713f7c8ea9c6ccd7ac0ff9d57",
+      "bytes": 7908,
+      "sha256": "9a36eff692cd2f85d02f35c8b25e8be22ff32b3981f6ac86eb15ed3168c53065",
       "mode": "100644"
     },
     {
       "path": "release/community/RELEASE_NOTES.md",
-      "bytes": 7164,
-      "sha256": "660188a392e30b2f003d7bd2314bed174dfb9d0fb31fb1c6f3cdfc4bcf16a5e2",
+      "bytes": 7427,
+      "sha256": "fd86bfe091da9ea381aae9be6ff11d6a05c4d5ed2e80715717aff6ae36f20f48",
       "mode": "100644"
     },
     {
@@ -2046,13 +2046,13 @@
     {
       "path": "release/community/docker-compose.yml",
       "bytes": 2876,
-      "sha256": "e351af106399a6f3c3075b869c250fd56ebd5dbb4dfea726514c9ce7e7d8ad93",
+      "sha256": "afb955f17e7654025dac8aa2b037bd8cc33f0b1d864d398095eb2e1c67360484",
       "mode": "100644"
     },
     {
       "path": "release/community/edition.json",
       "bytes": 108,
-      "sha256": "659213a6f4e6019e2b42fde97260332d27220655f684dddaa1079ad59433af6e",
+      "sha256": "d9dc10b0cc19da7220769fd2f6c1fac58b4a9fc32b2633c470159b7b136999f8",
       "mode": "100644"
     },
     {
@@ -29698,5 +29698,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "9c67d818ee9bee75e5f51ee7f3b50434af2a22aedf7c43d83bbbc09f3292c148"
+  "contentSha256": "2a992620afe2dc6ec536f71cc040598b329497d5d4f102f93416a49f434a433f"
 }

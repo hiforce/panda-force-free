@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.25
+
+The configured model decides which events, photos and confirmations belong in project memory. If organization fails, PandaForce retries without saving the original request as a memory. Existing memories stay in place until you review or remove them.
+
 ## v0.2.24
 
 Review a proposed SSH command and its target in a project conversation before running it. Administrators can grant and revoke access to their own saved hosts. Each command needs confirmation.
