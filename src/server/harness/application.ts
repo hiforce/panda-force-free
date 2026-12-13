@@ -30,17 +30,19 @@ export function applicationRuntimes(
           if (active.profileId !== runtime.profileId || !registry.allowsApplication(active, "creation"))
             throw new HarnessError("capabilityUnavailable", 409);
           const render = (s: AbortSignal) => plugin.render(prompt, references, s);
-          return gate ? gate.run(chargeTarget(owner, active), signal, render) : render(signal);
+          return gate ? gate.run(chargeTarget(owner, active), signal, render, { channel: "media" }) : render(signal);
         },
       };
     },
     engine(owner, selection, directory, purpose, botId) {
       const engine = create(owner, selection, directory, purpose);
-      if (!gate || !botId) return engine;
+      if (!gate) return engine;
       return {
         ...engine,
         run: (input, callbacks) =>
-          gate.run({ owner, botId }, callbacks.signal, (signal) => engine.run(input, { ...callbacks, signal })),
+          gate.within({ owner, botId, projectId: input.projectId, workload: purpose }, () =>
+            engine.run(input, callbacks),
+          ),
       };
     },
   };

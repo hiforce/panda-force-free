@@ -1,3 +1,5 @@
+import { repositoryList, register, dropRegistration } from "./project-repositories.js";
+import { pullCheckout } from "./project-pull.js";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -12,7 +14,7 @@ import { isRecord } from "../../shared/records.js";
 import type { RecordStore, StoredRecord } from "../storage-records/contracts.js";
 import type { ConnectorPrincipal, ProjectGitConnectorProvider } from "./ports.js";
 import { GitWorkspaceBindings } from "./git-workspace-bindings.js";
-import { GitEndpointPolicy, parseGitEndpoint } from "./git-settings.js";
+import { GitEndpointPolicy, projectGitLogin, gitGroup, gitTarget, parseGitEndpoint } from "./git-settings.js";
 import { withGitCredential } from "./git-adapter.js";
 import { inspectGitWorkspace } from "./git-workspace-config.js";
 import { ConnectorError, type ConnectorErrorCode } from "./errors.js";
@@ -102,6 +104,52 @@ async function runGit(args: string[], cwd: string, env: NodeJS.ProcessEnv, signa
   });
   if (code !== 0 || signal.aborted) throw new ConnectorError("verificationFailed");
 }
+async function cloneIntoStage(
+  policy: GitEndpointPolicy,
+  connection: Awaited<ReturnType<ProjectGitConnectorProvider["resolveByCapability"]>>,
+  job: StoredJob,
+  destination: string,
+  signal: AbortSignal,
+) {
+  const transferSignal = AbortSignal.any([signal, AbortSignal.timeout(20 * 60 * 1000)]);
+  await withGitCredential(
+    policy,
+    gitTarget(connection.configuration.settings, job.repository),
+    connection.credentials,
+    (invocation) =>
+      runGit(
+        [
+          "-c",
+          "credential.helper=",
+          "-c",
+          "http.followRedirects=false",
+          "-c",
+          "core.hooksPath=/dev/null",
+          "-c",
+          "protocol.file.allow=never",
+          "-c",
+          "protocol.ext.allow=never",
+          "clone",
+          "--no-recurse-submodules",
+          "--origin",
+          "origin",
+          "--",
+          invocation.repository,
+          destination,
+        ],
+        invocation.directory,
+        invocation.env,
+        transferSignal,
+      ),
+  );
+  // The relay can change the transport URL; the checkout records the original approved origin.
+  await runGit(
+    ["config", "--file", join(destination, ".git/config"), "--no-includes", "remote.origin.url", job.repository],
+    destination,
+    { PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    signal,
+  );
+}
 async function publishCheckout(stage: string, target: string) {
   // Reserve a previously nonexistent child directory. Rename only over this empty reservation.
   await mkdir(target, { mode: 0o700 }).catch(() => {
@@ -125,6 +173,58 @@ async function publishCheckout(stage: string, target: string) {
   }
 }
 
+function checkoutInput(projectId: string, input: unknown) {
+  if (
+    !isRecord(input) ||
+    Object.keys(input).some(
+      (key) => !["id", "connectorId", "directoryName", "access", "repository", "operation"].includes(key),
+    ) ||
+    (input.operation !== undefined &&
+      (typeof input.operation !== "string" || !["download", "register", "pull"].includes(input.operation))) ||
+    typeof input.id !== "string" ||
+    !idPattern.test(input.id) ||
+    typeof input.connectorId !== "string" ||
+    (input.access !== "read" && input.access !== "read-write") ||
+    (input.directoryName !== undefined &&
+      (typeof input.directoryName !== "string" || !folderPattern.test(input.directoryName)))
+  )
+    throw new ConnectorError("invalidInput");
+  const { id, connectorId, access } = input as { id: string; connectorId: string; access: GitWorkspaceAccess };
+  const requestDigest = digest([
+    projectId,
+    connectorId,
+    input.directoryName ?? null,
+    access,
+    ...(input.repository !== undefined ? [input.repository] : []),
+    ...(input.operation ? [input.operation] : []),
+  ]);
+  return { input, id, connectorId, access, requestDigest };
+}
+async function persistJob(store: RecordStore, owner: string, job: StoredJob) {
+  const { id, repository, directoryName, connectorId, access, operation, projectId } = job;
+  const row: StoredRecord = {
+    id: storageId(id),
+    kind,
+    owner: owner,
+    revision: 1,
+    data: JSON.stringify(job),
+    updatedAt: Date.now(),
+  };
+
+  await store.transaction(async (tx) => {
+    if (await tx.get(row.id)) throw new ConnectorError("conflict");
+
+    await register(
+      tx,
+      owner,
+      projectId,
+      { id, repository, directoryName, connectorId, access, operation, jobId: id },
+      storageId,
+    );
+    await tx.put(row, null);
+  });
+  return row;
+}
 /** Explicit project-scoped checkout jobs never expose credentials to conversations or rewrite existing source. */
 export class ProjectGitCheckouts {
   private readonly active = new Map<string, { controller: AbortController; task: Promise<void> }>();
@@ -134,7 +234,7 @@ export class ProjectGitCheckouts {
     private readonly store: RecordStore,
     private readonly connectors: ProjectGitConnectorProvider,
     private readonly bindings: GitWorkspaceBindings,
-    private readonly available: () => boolean,
+    private readonly available: () => boolean | "checkout-only",
     private readonly project: ProjectRoot,
     private readonly allows: (path: string) => boolean,
     private readonly policy: GitEndpointPolicy,
@@ -179,31 +279,60 @@ export class ProjectGitCheckouts {
     const connectors = items.map((item) => ({
       id: item.id,
       name: item.name,
-      repository: item.settings.repository!,
-      directoryName: defaultFolder(item.settings.repository!),
+      repository: item.settings.repository ?? "",
+      directoryName: projectGitLogin(item.settings) ? "" : defaultFolder(item.settings.repository!),
+      ...(projectGitLogin(item.settings) ? { needsRepository: true } : {}),
+      ...(gitGroup(item.settings) ? { group: gitGroup(item.settings) } : {}),
     }));
     return {
       projectId,
-      available: this.available(),
+      available: !!this.available(),
+      ...(this.available() === "checkout-only" ? { checkoutOnly: true as const } : {}),
       connectors,
       checkouts: (await this.bindings.list(principal)).filter((item) => item.projectId === projectId),
     };
   }
+  async repositories(principal: ConnectorPrincipal, projectId: string) {
+    const catalog = await this.catalog(principal, projectId);
+    const root = await this.checkProject(principal, projectId);
+    return {
+      ...catalog,
+      repositories: await repositoryList(
+        this.store,
+        principal.owner,
+        projectId,
+        catalog.checkouts,
+        root,
+        this.allows,
+        storageId,
+      ),
+    };
+  }
+  async forgetRepository(principal: ConnectorPrincipal, projectId: string, id: string) {
+    const { repositories, checkouts } = await this.repositories(principal, projectId);
+    const entry = repositories.find((item) => item.id === id);
+    if (!entry) throw new ConnectorError("notFound");
+    const key = projectId + "\0" + entry.directoryName;
+    if (this.destinations.has(key) || running(entry.status ?? "")) throw new ConnectorError("conflict");
+    this.destinations.add(key);
+    try {
+      const bound = checkouts.find((item) => item.relativePath === "code/" + entry.directoryName);
+      if (bound) {
+        if (bound.repository !== entry.repository || bound.connectorId !== entry.connectorId)
+          throw new ConnectorError("conflict");
+        const result = await this.bindings.remove(principal, bound.id, bound.revision);
+        if (!result.removed) throw new ConnectorError("workspaceUnavailable");
+      }
+      await dropRegistration(this.store, principal.owner, projectId, entry);
+      return { removed: true };
+    } finally {
+      this.destinations.delete(key);
+    }
+  }
   async start(principal: ConnectorPrincipal, projectId: string, input: unknown) {
     await this.checkProject(principal, projectId);
-    if (
-      !isRecord(input) ||
-      Object.keys(input).some((key) => !["id", "connectorId", "directoryName", "access"].includes(key)) ||
-      typeof input.id !== "string" ||
-      !idPattern.test(input.id) ||
-      typeof input.connectorId !== "string" ||
-      (input.access !== "read" && input.access !== "read-write") ||
-      (input.directoryName !== undefined &&
-        (typeof input.directoryName !== "string" || !folderPattern.test(input.directoryName)))
-    )
-      throw new ConnectorError("invalidInput");
-    const { id, connectorId, access } = input as { id: string; connectorId: string; access: GitWorkspaceAccess };
-    const requestDigest = digest([projectId, connectorId, input.directoryName ?? null, access]);
+    const { input: values, id, connectorId, access, requestDigest } = checkoutInput(projectId, input);
+    if (this.available() === "checkout-only" && access !== "read") throw new ConnectorError("forbidden");
     const existing = await this.store.read(storageId(id));
     if (existing) {
       const { job } = decode(existing);
@@ -213,8 +342,26 @@ export class ProjectGitCheckouts {
     }
     if (!this.available() || this.closing || this.active.size >= 4) throw new ConnectorError("unavailable");
     const connection = await this.connectors.resolveByCapability(principal, connectorId, "project-git-checkout");
-    const repository = connection.configuration.settings.repository!;
-    const directoryName = typeof input.directoryName === "string" ? input.directoryName : defaultFolder(repository);
+    const settings = connection.configuration.settings;
+    const repository = gitTarget(
+      settings,
+      values.repository === undefined ? settings.repository : values.repository,
+    ).repository!;
+    this.policy.allows(parseGitEndpoint(repository));
+    const directoryName = typeof values.directoryName === "string" ? values.directoryName : defaultFolder(repository);
+    const operation = values.operation as StoredJob["operation"];
+    const bound = (await this.bindings.list(principal)).find(
+      (item) => item.projectId === projectId && item.relativePath === "code/" + directoryName,
+    );
+    if (
+      operation &&
+      bound &&
+      (bound.connectorId !== connectorId ||
+        bound.repository !== repository ||
+        bound.access !== access ||
+        operation === "register")
+    )
+      throw new ConnectorError("conflict");
     const targetKey = projectId + "\0" + directoryName;
     if (this.destinations.has(targetKey)) throw new ConnectorError("conflict");
     if (this.destinations.size >= 4) throw new ConnectorError("unavailable");
@@ -225,27 +372,22 @@ export class ProjectGitCheckouts {
       connectorId,
       directoryName,
       access,
-      status: "queued",
+      status: operation === "register" ? "complete" : "queued",
+      operation,
       requestDigest,
       connectorScope: digest(connection.configuration.settings),
       repository,
     };
-    const row: StoredRecord = {
-      id: storageId(id),
-      kind,
-      owner: principal.owner,
-      revision: 1,
-      data: JSON.stringify(job),
-      updatedAt: Date.now(),
-    };
+    let row: StoredRecord;
     try {
-      await this.store.transaction(async (tx) => {
-        if (await tx.get(row.id)) throw new ConnectorError("conflict");
-        await tx.put(row, null);
-      });
+      row = await persistJob(this.store, principal.owner, job);
     } catch (error) {
       this.destinations.delete(targetKey);
       throw error;
+    }
+    if (operation === "register") {
+      this.destinations.delete(targetKey);
+      return publicJob(job);
     }
     const controller = new AbortController();
     const task = this.execute(principal, row, job, controller.signal).finally(() => {
@@ -291,43 +433,11 @@ export class ProjectGitCheckouts {
         if (error?.code === "ENOENT") return undefined;
         throw error;
       });
+      if (!present && job.operation === "pull") throw new ConnectorError("workspaceUnavailable");
       if (!present) {
         stage = await mkdtemp(join(code, ".panda-git-checkout-"));
         const destination = stage;
-        const transferSignal = AbortSignal.any([signal, AbortSignal.timeout(20 * 60 * 1000)]);
-        await withGitCredential(this.policy, connection.configuration.settings, connection.credentials, (invocation) =>
-          runGit(
-            [
-              "-c",
-              "credential.helper=",
-              "-c",
-              "http.followRedirects=false",
-              "-c",
-              "core.hooksPath=/dev/null",
-              "-c",
-              "protocol.file.allow=never",
-              "-c",
-              "protocol.ext.allow=never",
-              "clone",
-              "--no-recurse-submodules",
-              "--origin",
-              "origin",
-              "--",
-              invocation.repository,
-              destination,
-            ],
-            invocation.directory,
-            invocation.env,
-            transferSignal,
-          ),
-        );
-        // The relay can change the transport URL; the checkout records the original approved origin.
-        await runGit(
-          ["config", "--file", join(stage, ".git/config"), "--no-includes", "remote.origin.url", job.repository],
-          stage,
-          { PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-          signal,
-        );
+        await cloneIntoStage(this.policy, connection, job, destination, signal);
         await inspectGitWorkspace(stage, this.allows);
         await realDirectory(code);
         if ((await this.checkProject(principal, job.projectId, true)) !== root) throw new ConnectorError("conflict");
@@ -344,15 +454,28 @@ export class ProjectGitCheckouts {
         ? existing.projectId === job.projectId &&
           existing.connectorId === job.connectorId &&
           existing.access === job.access &&
+          !!existing.checkoutOnly === (this.available() === "checkout-only") &&
           !existing.revoked
           ? await this.bindings.reusable(principal, existing.id)
           : null
         : await this.bindings.bind(
             principal,
             { connectorId: job.connectorId, workspace: target, access: job.access },
-            { id: job.projectId, relativePath },
+            { id: job.projectId, relativePath, checkoutOnly: this.available() === "checkout-only" },
           );
       if (!binding) throw new ConnectorError("conflict");
+      if (job.operation === "pull") {
+        await pullCheckout(target, job.repository, current, this.policy, signal, async () => {
+          if ((await this.checkProject(principal, job.projectId)) !== root) throw new ConnectorError("conflict");
+          await this.connectors.resolveByCapability(
+            principal,
+            job.connectorId,
+            "project-git-checkout",
+            current.configuration.revision,
+          );
+          await this.bindings.reusable(principal, binding.id);
+        });
+      }
       await this.change(row, job, "complete", undefined, binding);
     } catch (error) {
       const code: ConnectorErrorCode = error instanceof ConnectorError ? error.code : "unavailable";

@@ -6,7 +6,7 @@ import { projectCreationPath } from "../../shared/project-creation-route.js";
 
 type ProjectHeading = { name: string; canManageMembers?: boolean };
 
-type Section = "content" | "documents" | "sessions" | "memory" | "publish";
+type Section = "content" | "documents" | "sessions" | "code" | "memory" | "publish";
 
 function memberAccount() {
   return (
@@ -28,6 +28,7 @@ export function projectOverviewHeading(
     ["content", "creative.create", base],
     ["sessions", "common.sessions", base + "&tab=sessions"],
     ["memory", "projects.memory", base + "&tab=memory"],
+    ["code", "connectors.projectCodeTab", base + "&tab=code"],
     ["publish", "creative.publish", "/publish?project=" + encodeURIComponent(scope)],
   ] as const;
   return `<header class="project-overview-heading">
@@ -39,7 +40,10 @@ export function projectOverviewHeading(
       </details>
     </div>
     <nav class="resource-project-tabs" ${messageAttributes("aria-label", "projects.projectSections", {}, t)}>${tabs
-      .filter(([key]) => key !== "sessions" || !memberAccount())
+      .filter(
+        ([key]) =>
+          (key !== "sessions" || !memberAccount()) && (key !== "code" || (!memberAccount() && scope !== "personal")),
+      )
       .map(([key, label, path]) =>
         key === "content" && active === "documents"
           ? `<a class="active" href="${path}" aria-current="page">${messageHtml(label, {}, t)}</a>`

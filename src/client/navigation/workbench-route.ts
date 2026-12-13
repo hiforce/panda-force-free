@@ -104,6 +104,7 @@ export function workbenchView(route: WorkbenchRoute, routeUrl: URL, currentUrl: 
   const params = currentUrl.searchParams;
   if (route.page === "project") {
     const tab = params.get("tab");
+    if (tab === "code") return "project-code";
     if (tab === "sessions") return "project-sessions";
     if (routeUrl.searchParams.get("tab") === "documents") return "documents";
     return tab === "memory" ? "project-memory" : "project-content";

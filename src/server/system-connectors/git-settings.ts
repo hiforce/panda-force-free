@@ -70,7 +70,7 @@ export class GitEndpointPolicy {
     this.relays = new Map(entries);
   }
   allows(target: GitEndpoint) {
-    if (!this.permitted.has(target.host + ":" + target.port)) throw new ConnectorError("forbidden");
+    if (!this.permitted.has(target.host + ":" + target.port)) throw new ConnectorError("gitEndpoint", 403);
   }
   relay(target: GitEndpoint) {
     this.allows(target);
@@ -145,16 +145,68 @@ export function trustedHostKey(publicKey: unknown, expected: unknown) {
   return { hostKey: components[1] + " " + bytes.toString("base64"), fingerprint };
 }
 
+/** A reusable HTTPS login carries no target until a project supplies its repository. */
+export function projectGitLogin(settings: ConnectorSettings) {
+  return settings.method === "https" && !settings.repository;
+}
+
+/** A group must be explicitly granted. Never admit sibling namespaces, nested paths or a different transport. */
+export function gitGroup(settings: ConnectorSettings) {
+  if (settings.repositoryScope !== "group") return undefined;
+  const source = parseGitEndpoint(settings.repository);
+  if (!source.path.includes("/")) throw new ConnectorError("gitScope");
+  return source.repository.slice(0, source.repository.lastIndexOf("/") + 1);
+}
+export function gitTarget(settings: ConnectorSettings, repository: unknown): ConnectorSettings {
+  if (projectGitLogin(settings)) {
+    const target = parseGitEndpoint(repository);
+    if (target.method !== "https") throw new ConnectorError("gitScope");
+    return { ...settings, repository: target.repository };
+  }
+  if (repository === settings.repository) return settings;
+  const group = gitGroup(settings);
+  if (
+    !group ||
+    typeof repository !== "string" ||
+    !repository.startsWith(group) ||
+    repository.slice(group.length).includes("/")
+  )
+    throw new ConnectorError("gitScope");
+  const source = parseGitEndpoint(settings.repository);
+  const target = parseGitEndpoint(repository);
+  if (
+    source.host !== target.host ||
+    source.port !== target.port ||
+    source.username !== target.username ||
+    source.method !== target.method ||
+    target.path.slice(0, target.path.lastIndexOf("/")) !== source.path.slice(0, source.path.lastIndexOf("/"))
+  )
+    throw new ConnectorError("gitScope");
+  return { ...settings, repository };
+}
 export function gitSettings(policy: GitEndpointPolicy, values: ConnectorSettings): ConnectorSettings {
-  const endpoint = parseGitEndpoint(values.repository);
+  if (values.method === "https") {
+    if (
+      typeof values.username !== "string" ||
+      !/^[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,127}(?:@[a-zA-Z0-9][a-zA-Z0-9.-]{0,252})?$/.test(values.username)
+    )
+      throw new ConnectorError("gitUsername");
+    if (projectGitLogin(values)) return { method: "https", username: values.username };
+  }
+  let endpoint: GitEndpoint;
+  try {
+    endpoint = parseGitEndpoint(values.repository);
+  } catch {
+    throw new ConnectorError("gitAddress");
+  }
+  const scope: ConnectorSettings = gitGroup(values) ? { repositoryScope: "group" } : {};
   policy.allows(endpoint);
-  if (values.method !== endpoint.method) throw new ConnectorError("invalidInput");
+  if (values.method !== endpoint.method) throw new ConnectorError("gitAddress");
   if (endpoint.method === "ssh") {
     const trust = trustedHostKey(values.hostKey, values.fingerprint);
-    return { repository: endpoint.repository, method: "ssh", ...trust };
+    return { repository: endpoint.repository, method: "ssh", ...scope, ...trust };
   }
-  if (typeof values.username !== "string" || !userName.test(values.username)) throw new ConnectorError("invalidInput");
-  return { repository: endpoint.repository, method: "https", username: values.username };
+  return { repository: endpoint.repository, method: "https", ...scope, username: values.username };
 }
 export function gitCredentials(settings: ConnectorSettings, values: ConnectorSettings): ConnectorSettings {
   if (settings.method === "ssh") {
@@ -165,6 +217,6 @@ export function gitCredentials(settings: ConnectorSettings, values: ConnectorSet
       throw new ConnectorError("invalidInput");
     }
   }
-  if (!values.token || !/^[\x21-\x7e]+$/.test(values.token)) throw new ConnectorError("invalidInput");
+  if (!values.token || /\p{Cc}/u.test(values.token)) throw new ConnectorError("gitToken");
   return { token: values.token };
 }

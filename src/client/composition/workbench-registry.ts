@@ -29,6 +29,10 @@ export function registerWorkbenchSurfaces(
     },
     activity: { surface: creative, show: () => creative.show(content) },
     "project-content": { surface: projectContent, show: (route) => projectContent.show(content, route.id) },
+    "project-code": {
+      surface: navigation.projectCode,
+      show: (route) => navigation.projectCode.show(content, route.id),
+    },
     "project-memory": { surface: projectMemory, show: (route) => projectMemory.show(content, route.id) },
     skills: {
       surface: skills,

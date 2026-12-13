@@ -16,6 +16,7 @@ export function connectorFailure(context: RouteContext, error: unknown) {
       : error instanceof RequestBodyError
         ? new ConnectorError("invalidInput", error.status)
         : new ConnectorError("unavailable");
+  if (known.status === 403) console.warn("[connector-denied]", known.code);
   const messageId = "connectors.error" + known.code[0]!.toUpperCase() + known.code.slice(1);
   respondJson(context.res, known.status, { error: { code: known.code, messageId } }, headers);
 }
@@ -29,16 +30,24 @@ export function systemConnectorRoutes(
       path: (path) =>
         path === root ||
         path === root + "/ssh-host-key" ||
+        path === root + "/container-ssh-key" ||
         new RegExp("^" + root + "/[a-f0-9-]+(?:/(?:test|enabled))?$").test(path),
       method: ["GET", "POST", "PATCH", "DELETE"],
       onError: connectorFailure,
       async handler(context) {
         const actor = principal(context);
-        if (!actor.administrator || (context.req.method !== "GET" && !matchesCookieMutationOrigin(context.req)))
-          throw new ConnectorError("forbidden");
+        if (!actor.administrator) throw new ConnectorError("forbidden");
+        if (!matchesCookieMutationOrigin(context.req)) throw new ConnectorError("originMismatch", 403);
         if (context.url.search) throw new ConnectorError("invalidInput");
         const method = context.req.method,
           suffix = context.url.pathname.slice(root.length).split("/").filter(Boolean);
+        if (suffix[0] === "container-ssh-key") {
+          if (method === "POST") {
+            const input = await readJsonBody(context.req, 1024);
+            if (Object.keys(input).length) throw new ConnectorError("invalidInput");
+          } else if (method !== "GET") throw new ConnectorError("invalidInput");
+          return respondJson(context.res, 200, { key: await registry.gitPublicKey(actor, method === "POST") }, headers);
+        }
         if (method === "GET" && suffix.length === 0) {
           return respondJson(context.res, 200, await registry.catalog(actor), headers);
         }

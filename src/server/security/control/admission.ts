@@ -2,16 +2,36 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { SecuritySnapshot, StopTarget } from "../../../shared/security-center.js";
 import { ControlFailure } from "./validation.js";
 
-export interface ChargeTarget {
-  owner: string;
-  runtimeId?: string;
-  source?: string;
-  botId?: string;
+import type { SpendTarget, SpendEntry } from "../../../shared/spending.js";
+import type { SpendingLedger } from "../spending/ledger.js";
+import type { Bounds } from "../spending/buckets.js";
+export type ChargeTarget = SpendTarget;
+interface Meter {
+  detached?: boolean;
+  channel?: SpendEntry["channel"];
+  actual?: Bounds;
+  bounds?: Bounds;
+  failed?: boolean;
+  uncertain?: boolean;
 }
 interface Flight {
   target: ChargeTarget;
   controller: AbortController;
   revision: number;
+}
+function deliveryOutcome(error: unknown, dispatched: boolean, aborted: boolean) {
+  if (!dispatched || (error instanceof Error && "dispatched" in error && error.dispatched === false)) return "unsent";
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  if (
+    aborted ||
+    (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) ||
+    code === "deliveryUncertain" ||
+    code === "timeout" ||
+    code === "ETIMEDOUT" ||
+    code === "ECONNRESET"
+  )
+    return "uncertain";
+  return "failed";
 }
 export function applies(target: ChargeTarget, stop: StopTarget, state: SecuritySnapshot) {
   switch (stop.scope) {
@@ -38,10 +58,22 @@ export class Admission {
   private readonly context = new AsyncLocalStorage<ChargeTarget>();
   private timer?: ReturnType<typeof setInterval>;
   private checking?: Promise<void>;
-  constructor(private readonly policy: { snapshot(): Promise<Current> }) {}
-  private scope(target: ChargeTarget) {
-    const parent = this.context.getStore();
-    return { ...parent, ...target, botId: target.botId ?? parent?.botId };
+  constructor(
+    private readonly policy: { snapshot(): Promise<Current> },
+    readonly ledger?: SpendingLedger,
+  ) {}
+  scope(target: ChargeTarget): ChargeTarget {
+    const current = this.context.getStore();
+    const parent = current?.owner === target.owner ? current : undefined;
+    return {
+      ...parent,
+      ...target,
+      projectId: target.projectId ?? parent?.projectId,
+      botId: target.botId ?? parent?.botId,
+    };
+  }
+  within<T>(input: ChargeTarget, work: () => Promise<T>) {
+    return this.context.run(this.scope(input), work);
   }
   async assert(target: ChargeTarget) {
     const current = await this.policy.snapshot();
@@ -77,10 +109,22 @@ export class Admission {
     input: ChargeTarget,
     signal: AbortSignal | undefined,
     work: (signal: AbortSignal) => Promise<T>,
+    meter: Meter = {},
   ): Promise<T> {
-    const target = this.scope(input);
+    // Gateway HTTP requests carry a snapshot taken at prompt entry, never ambient server state.
+    const target = meter.detached ? input : this.scope(input);
     signal?.throwIfAborted();
-    const revision = await this.assert(target);
+    const state = await this.policy.snapshot();
+    if (state.paused.some((t) => applies(target, t, state))) throw new ControlFailure("paused", 403);
+    const revision = state.revision;
+    const accounts = [
+      ...new Set(
+        state.assignments
+          .filter((a) => a.source === target.source || a.source === "runtime:" + target.runtimeId)
+          .map((a) => a.account),
+      ),
+    ];
+    const ticket = await this.ledger?.begin(target, accounts, meter.channel ?? "task", meter.bounds);
     const controller = new AbortController();
     const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const flight = { target, controller, revision };
@@ -89,9 +133,27 @@ export class Admission {
       this.timer = setInterval(() => void this.refresh(), 1000);
       this.timer.unref();
     }
+    let dispatched = false;
     try {
       combined.throwIfAborted();
-      return await this.context.run(target, () => work(combined));
+      dispatched = true;
+      const result = await this.context.run(target, () => work(combined));
+      if (ticket)
+        await this.ledger!.finish(
+          ticket,
+          meter.uncertain ? "uncertain" : meter.failed ? "failed" : "done",
+          meter.actual,
+        ).catch(() => console.warn("[spending] Settlement requires review", ticket));
+      return result;
+    } catch (error) {
+      const outcome = deliveryOutcome(error, dispatched, combined.aborted);
+      if (ticket)
+        await this.ledger!.finish(
+          ticket,
+          outcome === "unsent" ? "unsent" : meter.uncertain ? "uncertain" : outcome,
+          meter.actual,
+        ).catch(() => console.warn("[spending] Failure requires review", ticket));
+      throw error;
     } finally {
       this.active.delete(flight);
       if (!this.active.size) {

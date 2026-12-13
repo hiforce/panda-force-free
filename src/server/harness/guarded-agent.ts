@@ -4,6 +4,15 @@ import type { HarnessRuntime } from "../../shared/harness/contracts.js";
 import type { Admission } from "../security/control/admission.js";
 import type { HarnessAgent } from "./ports.js";
 
+function tokens(usage?: import("../../shared/engine/types.js").TokenCount) {
+  if (!usage) return;
+  return (
+    usage.totalTokens ??
+    (usage.inputTokens !== undefined && usage.outputTokens !== undefined
+      ? usage.inputTokens + usage.outputTokens
+      : undefined)
+  );
+}
 export function guardDirectEngine(
   engine: ApplicationToolEngine,
   gate: Admission | undefined,
@@ -12,8 +21,27 @@ export function guardDirectEngine(
   if (!gate) return engine;
   return {
     ...engine,
-    run: (input, callbacks) =>
-      gate.run(target, callbacks.signal, (signal) => engine.run(input, { ...callbacks, signal })),
+    run: (input, callbacks) => {
+      const meter = { actual: { tokens: undefined as number | undefined }, failed: false, uncertain: false };
+      return gate.run(
+        target,
+        callbacks.signal,
+        async (signal) => {
+          const result = await engine.run(input, {
+            ...callbacks,
+            signal,
+            event: (event) => {
+              if (event.kind === "usage") meter.actual.tokens = tokens(input.sessionId ? undefined : event.usage.total);
+              return callbacks.event?.(event);
+            },
+          });
+          meter.failed = result.status !== "completed";
+          meter.uncertain = result.status === "interrupted" && meter.actual.tokens === undefined;
+          return result;
+        },
+        meter,
+      );
+    },
   };
 }
 export function chargeTarget(owner: string, runtime: HarnessRuntime) {
@@ -43,35 +71,44 @@ export function guardedAgent(
       ? {
           ready: () => steering.ready(),
           async send(session, input) {
-            await admission.assert(target);
-            return steering.send(session, input);
+            return admission.run({ ...target, workload: "steer" }, undefined, () => steering.send(session, input));
           },
         }
       : undefined,
     prompt(session, input, emit) {
-      return admission.run(target, undefined, async (signal) => {
-        const cancel = () => {
-          void agent.cancel(session).catch(() => undefined);
-        };
-        signal.addEventListener("abort", cancel, { once: true });
-        try {
-          return await agent.prompt(
-            session,
-            {
-              ...input,
-              async beforeDispatch() {
-                signal.throwIfAborted();
-                await admission.assert(target);
-                await input.beforeDispatch?.();
-                signal.throwIfAborted();
+      const meter = { actual: { tokens: undefined as number | undefined }, failed: false, uncertain: false };
+      return admission.run(
+        { ...target, model: input.model ?? runtime.defaultModel ?? undefined, projectId: input.projectId },
+        undefined,
+        async (signal) => {
+          const cancel = () => {
+            void agent.cancel(session).catch(() => undefined);
+          };
+          signal.addEventListener("abort", cancel, { once: true });
+          try {
+            const result = await agent.prompt(
+              session,
+              {
+                ...input,
+                async beforeDispatch() {
+                  signal.throwIfAborted();
+                  await admission.assert(target);
+                  await input.beforeDispatch?.();
+                  signal.throwIfAborted();
+                },
               },
-            },
-            emit,
-          );
-        } finally {
-          signal.removeEventListener("abort", cancel);
-        }
-      });
+              emit,
+            );
+            meter.actual.tokens = tokens(result.usage);
+            meter.failed = result.stopReason === "cancelled";
+            meter.uncertain = meter.failed && meter.actual.tokens === undefined;
+            return result;
+          } finally {
+            signal.removeEventListener("abort", cancel);
+          }
+        },
+        meter,
+      );
     },
   };
 }

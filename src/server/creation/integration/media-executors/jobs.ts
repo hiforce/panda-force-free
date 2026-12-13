@@ -35,7 +35,7 @@ async function dispatchExternalSubmit(
 ) {
   submitting.add(identity.slot);
   try {
-    return await executors.submit(scope.owner, scope.binding, identity.slot, prompt, signal);
+    return await executors.submit(scope.owner, scope.binding, identity.slot, prompt, signal, scope.projectId);
   } catch (error) {
     if (!signal.aborted && error instanceof MediaExecutorError && error.code === "versionUnavailable") {
       // versionUnavailable is guaranteed pre-dispatch (local catalog check before provider HTTP).

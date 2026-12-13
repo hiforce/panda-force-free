@@ -1,3 +1,4 @@
+import { createRepositoryView } from "../projects/repository-view.js";
 import { createProjectMemoryView } from "../projects/memory-view.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { createCreativeWorkspace } from "../creative/workspace.js";
@@ -10,7 +11,7 @@ import type { ComposerMount } from "../contracts/workbench.js";
 
 /** Optional content routes share code, while each mounted workspace owns its requests and dialogs. */
 export function createContentWorkspace(
-  kind: "create" | "project" | "memory" | "skills" | "publish",
+  kind: "create" | "project" | "code" | "memory" | "skills" | "publish",
   t: Translate,
   identity: string,
   projects: () => ContentProject[],
@@ -19,6 +20,7 @@ export function createContentWorkspace(
   readAhead?: ProjectReadAhead,
   composer?: ComposerMount,
 ) {
+  if (kind === "code") return createRepositoryView(t, projects);
   if (kind === "memory") return createProjectMemoryView(t, projects);
   if (kind === "skills") return createSkillsWorkspace(t, navigate, manager!);
   if (kind === "publish") return createPublishWorkspace(t, projects, navigate, manager!);

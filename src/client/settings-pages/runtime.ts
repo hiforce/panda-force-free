@@ -9,7 +9,8 @@ import { createSearchSettings } from "../search/settings.js";
 import { createEncryptionKeySettings } from "../encryption-keys/settings.js";
 import { createProjectMemorySettings } from "../project-memory/memory-settings.js";
 import { createUsersSettings } from "../users/settings.js";
-import { createExecutorCredentialSettings } from "../executors/executor-credentials.js";
+import { createContainerKeySettings } from "../workspace-tools/container-key.js";
+import { createCredentialSettings } from "./credentials.js";
 import { createExecutorSettings } from "../executors/executors.js";
 
 /** Administrative page factories remain independent from the workspace entry and hold no mounted state. */
@@ -17,7 +18,8 @@ export const settingsPageFactories = {
   security: createSecuritySettings,
   harness: createHarnessSettings,
   mediaExecutors: createExecutorSettings,
-  mediaCredentials: createExecutorCredentialSettings,
+  containerKey: createContainerKeySettings,
+  credentials: createCredentialSettings,
   bots: createBotSettings,
   botWorkspace: createBotWorkspace,
   clients: createCliSettings,

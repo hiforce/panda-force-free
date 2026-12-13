@@ -26,4 +26,4 @@ export interface WorkbenchRoute {
 }
 
 export type WorkbenchView =
-  WorkbenchRoute["page"] | "project-sessions" | "project-content" | "project-memory" | "activity";
+  WorkbenchRoute["page"] | "project-sessions" | "project-content" | "project-code" | "project-memory" | "activity";

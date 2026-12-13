@@ -142,6 +142,7 @@ try {
       await add.click();
       const dialog = page.locator(".connector-editor");
       await dialog.locator('[name="connectorType"]').selectOption("git-repository");
+      await dialog.locator("[data-connector-input=method]").selectOption("ssh");
       await dialog.locator('[name="repository"]').fill(repository);
       await dialog.locator("[data-connector-observe-host]").click();
       const review = page.locator(".confirmation-dialog");

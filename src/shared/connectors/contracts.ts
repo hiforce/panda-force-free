@@ -34,6 +34,7 @@ export interface ConnectorTypeView {
 }
 export type ConnectorSettings = Record<string, string>;
 export interface ConnectorView {
+  containerKeyFingerprint?: string;
   id: string;
   typeId: string;
   revision: number;
@@ -48,7 +49,13 @@ export interface ConnectorCatalog {
   types: ConnectorTypeView[];
   connections: ConnectorView[];
 }
+export interface ContainerPublicKey {
+  hostAgent?: boolean;
+  publicKey: string;
+  fingerprint: string;
+}
 export interface ConnectorMutation {
+  containerKeyFingerprint?: string;
   id: string;
   typeId: string;
   revision: number;
@@ -67,6 +74,7 @@ export interface GitWorkspaceBindingView {
   workspace: string;
   projectId?: string;
   relativePath?: string;
+  checkoutOnly?: true;
   repository: string;
   access: GitWorkspaceAccess;
   revoked: boolean;
@@ -78,6 +86,8 @@ export interface GitWorkspaceCatalog {
 
 /** Project code checkouts are independent from stored connector credentials. */
 export interface ProjectGitConnectorOption {
+  group?: string;
+  needsRepository?: boolean;
   id: string;
   name: string;
   repository: string;
@@ -86,10 +96,13 @@ export interface ProjectGitConnectorOption {
 export interface ProjectGitCatalog {
   projectId: string;
   available: boolean;
+  checkoutOnly?: true;
   connectors: ProjectGitConnectorOption[];
   checkouts: GitWorkspaceBindingView[];
+  repositories?: ProjectRepository[];
 }
 export interface ProjectGitCheckoutJob {
+  operation?: RepositoryAction;
   id: string;
   projectId: string;
   connectorId: string;
@@ -97,5 +110,20 @@ export interface ProjectGitCheckoutJob {
   access: GitWorkspaceAccess;
   status: "queued" | "running" | "complete" | "failed";
   binding?: GitWorkspaceBindingView;
+  error?: string;
+}
+
+export type RepositoryAction = "register" | "download" | "pull";
+export interface ProjectRepository {
+  id: string;
+  repository: string;
+  connectorId: string;
+  directoryName: string;
+  access: GitWorkspaceAccess;
+  local: "missing" | "ready" | "conflict";
+  branch?: string;
+  jobId?: string;
+  status?: ProjectGitCheckoutJob["status"];
+  operation?: RepositoryAction;
   error?: string;
 }

@@ -52,6 +52,7 @@ export type ComposerMount = (
 
 interface NavigationSurfaces {
   memorySource: Mount<[url: URL, id: string]>;
+  projectCode: Mount<[id: string]>;
   projectMemory: Mount<[id: string]>;
   projectContent: Mount<[id: string]>;
   skills: Mount<[section: string, engine: string]>;

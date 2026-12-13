@@ -193,7 +193,7 @@ test("installed Git and model connector types validate approved endpoints and ne
     expect(() => parseGitEndpoint(url)).toThrow("invalidInput");
   }
   const policy = new GitEndpointPolicy({});
-  expect(() => policy.allows(parseGitEndpoint("https://unapproved.invalid/repo.git"))).toThrow("forbidden");
+  expect(() => policy.allows(parseGitEndpoint("https://unapproved.invalid/repo.git"))).toThrow("gitEndpoint");
   expect(() =>
     gitConnectorAdapter({}).normalizeSettings({
       repository: "git@github.com:owner/repo.git",
@@ -307,9 +307,121 @@ test("SSH identity discovery observes an approved listener but never authenticat
     });
     expect(pressed.auth).toBe(0);
     expect(() => observeGitHostKey(policy, "git@unapproved.invalid:fixture.git", AbortSignal.timeout(2000))).toThrow(
-      "forbidden",
+      "gitEndpoint",
     );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("Git credentials accept email logins and authorize only explicitly selected sibling repositories", async () => {
+  const { gitSettings, gitTarget, GitEndpointPolicy } =
+    await import("../../src/server/system-connectors/git-settings.js");
+  const policy = new GitEndpointPolicy({});
+  const base = "https://e.coding.net/team/project/";
+  const input = { method: "https", username: "git.user+test@example.com", repository: base + "one.git" };
+  const one = gitSettings(policy, input);
+  expect(one.username).toBe(input.username);
+  expect(() => gitTarget(one, base + "two.git")).toThrow("gitScope");
+  const group = gitSettings(policy, { ...input, repositoryScope: "group" });
+  expect(gitTarget(group, base + "two.git")).toEqual({ ...group, repository: base + "two.git" });
+  for (const target of [
+    "https://e.coding.net/team/project-other/repo.git",
+    "https://github.com/team/project/two.git",
+    "https://e.coding.net:8443/team/project/two.git",
+    "git@e.coding.net:team/project/two.git",
+    base + "nested/two.git",
+    base + "../two.git",
+    base + "%2e%2e",
+    base + "two.git?query",
+    base + "two.git#fragment",
+    base + "two\\repo.git",
+  ]) {
+    expect(() => gitTarget(group, target)).toThrow();
+  }
+  for (const username of ["user:foo", "a@@b", "user\nname", "  ", "a@"])
+    expect(() => gitSettings(policy, { ...input, username })).toThrow("gitUsername");
+  expect(() =>
+    gitSettings(policy, { ...input, repository: "https://github.com/one.git", repositoryScope: "group" }),
+  ).toThrow("gitScope");
+});
+
+test("Git logins defer approved HTTPS repository selection to projects and accept passwords", async () => {
+  const { gitTarget, gitSettings, gitCredentials, GitEndpointPolicy } =
+    await import("../../src/server/system-connectors/git-settings.js");
+  const policy = new GitEndpointPolicy({});
+  const input = { method: "https", username: "git.user@example.test" };
+  const settings = gitSettings(policy, input);
+  expect(gitCredentials(settings, { token: "fixture pass!" })).toEqual({ token: "fixture pass!" });
+  expect(() => gitCredentials(settings, { token: "fixture\npass" })).toThrow("gitToken");
+  for (const url of ["https://e.coding.net/team/project/one.git", "https://github.com/team/two.git"])
+    expect(gitTarget(settings, url).repository).toBe(url);
+  for (const bad of [
+    "https://e.coding.net",
+
+    "https://e.coding.net@github.com/one.git",
+    "git@e.coding.net:a.git",
+    "https://e.coding.net/../one.git",
+  ])
+    expect(() => gitTarget(settings, bad)).toThrow();
+});
+
+test("Only administrators can create and reuse the stable Git container identity", async () => {
+  const { store } = await fixture();
+  const { gitConnectorAdapter } = await import("../../src/server/system-connectors/git-adapter.js");
+  const { containerKeyId } = await import("../../src/server/system-connectors/container-key.js");
+  const cipher = new CredentialCipher({ load: async () => ({ id: "test-key", bytes: Buffer.alloc(32, 3) }) });
+  const { modelConnectorAdapter } = await import("../../src/server/system-connectors/model-adapter.js");
+  const types = installedConnectorTypes(
+    new Map([
+      ["git-repository", () => gitConnectorAdapter({})],
+      ["model-provider", () => modelConnectorAdapter({})],
+    ]),
+  );
+  const registry = new SystemConnectorRegistry(store, cipher, types);
+  await expect(registry.gitPublicKey(member, true)).rejects.toThrow("forbidden");
+  expect(await registry.gitPublicKey(admin)).toBeNull();
+  const offline = await mkdtemp(join(tmpdir(), "git-agent-offline-"));
+  try {
+    const configured = new SystemConnectorRegistry(store, cipher, types, offline);
+    await expect(configured.gitPublicKey(admin)).rejects.toThrow("unavailable");
+    await expect(configured.gitPublicKey(admin, true)).rejects.toThrow("unavailable");
+    expect(await registry.gitPublicKey(admin)).toBeNull();
+  } finally {
+    await rm(offline, { recursive: true, force: true });
+  }
+  const results = await Promise.all(Array.from({ length: 5 }, () => registry.gitPublicKey(admin, true)));
+  const key = results[0]!;
+  expect(results.every((k) => k?.publicKey === key.publicKey)).toBe(true);
+  expect(key.publicKey).toMatch(/^ssh-ed25519 /);
+  expect(Object.keys(key).sort()).toEqual(["fingerprint", "publicKey"]);
+  expect((await store.read(containerKeyId))!.data).not.toContain("PRIVATE KEY");
+  const reopened = new SystemConnectorRegistry(store, cipher, types);
+  expect(await reopened.gitPublicKey(admin)).toEqual(key);
+  const input = {
+    id: randomUUID(),
+    typeId: "git-repository",
+    revision: 0,
+    enabled: true,
+    name: "fixture",
+    containerKeyFingerprint: key.fingerprint,
+    settings: {
+      repository: "git@github.com:owner/fixture.git",
+      method: "ssh",
+      hostKey: key.publicKey,
+      fingerprint: key.fingerprint,
+    },
+  };
+  await expect(registry.save(member, input)).rejects.toThrow("forbidden");
+  await expect(registry.save(admin, { ...input, credentials: { privateKey: "x" } })).rejects.toThrow("invalidInput");
+  await expect(registry.save(admin, { ...input, containerKeyFingerprint: "wrong" })).rejects.toThrow(
+    "credentialRequired",
+  );
+  await expect(registry.save(admin, { ...input, settings: { method: "https", username: "git" } })).rejects.toThrow(
+    "invalidInput",
+  );
+  const saved = await registry.save(admin, input);
+  expect(saved.containerKeyFingerprint).toBe(key.fingerprint);
+  expect(saved.verification).toBe("unverified");
+  expect(JSON.stringify((await registry.catalog(admin)).connections)).not.toContain("privateKey");
 });

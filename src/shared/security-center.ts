@@ -63,6 +63,7 @@ export interface InventoryAsset {
   controls?: ConsumptionCapabilities;
 }
 export interface SecurityOverview extends SecuritySnapshot {
+  spending?: import("./spending.js").SpendOverview;
   assets: InventoryAsset[];
   unavailable: InventoryKind[];
   users: { id: string; name: string }[];

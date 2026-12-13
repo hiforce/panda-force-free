@@ -85,19 +85,21 @@ export function connectedCodexProfile(
             version: "1",
             isShuttingDown: () => closed,
           });
-          return createCodexHarnessAgent(
-            driver,
-            async () => {
-              if (closed) return;
-              closed = true;
-              gateway.close();
-              driver.cancelRestart();
-              driver.stop();
-              for (let attempt = 0; attempt < 10 && !driver.fullyStopped(); attempt++) await Bun.sleep(25);
-              if (!driver.fullyStopped()) driver.stop("SIGKILL");
-            },
-            !!scope.persistentConversation,
-            gateway.model,
+          return gateway.bind(
+            createCodexHarnessAgent(
+              driver,
+              async () => {
+                if (closed) return;
+                closed = true;
+                gateway.close();
+                driver.cancelRestart();
+                driver.stop();
+                for (let attempt = 0; attempt < 10 && !driver.fullyStopped(); attempt++) await Bun.sleep(25);
+                if (!driver.fullyStopped()) driver.stop("SIGKILL");
+              },
+              !!scope.persistentConversation,
+              gateway.model,
+            ),
           );
         } catch (error) {
           gateway.close();

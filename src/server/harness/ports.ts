@@ -60,6 +60,7 @@ export type HarnessAgentEvent =
   | { type: "tool"; id: string; name: string; status: "running" | "complete" | "error"; text?: string }
   | { type: "permission"; id: string; title: string; options: Array<{ id: string; name: string; kind: string }> };
 export interface HarnessPrompt {
+  projectId?: string;
   text: string;
   attachments: Array<HarnessAttachment & { path: string }>;
   visualEvidence?: readonly ImageEvidence[];

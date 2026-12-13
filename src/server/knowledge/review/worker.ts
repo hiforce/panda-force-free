@@ -115,6 +115,7 @@ export class KnowledgeAutomaticReviewer {
       };
       await engine.run(
         {
+          projectId: review.project,
           prompt: JSON.stringify({
             purpose: input.purpose,
             draftCharacters: draftSource.text.length,

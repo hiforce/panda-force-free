@@ -27,6 +27,19 @@ export function runtimeRequest(t: Translate) {
           }),
       });
     } catch (error) {
+      // DOMException.code is numeric even for transport timeouts. It is not a service error code.
+      if (error instanceof Error && error.name === "TimeoutError") {
+        if (mutationMayHaveCommitted || method !== "GET")
+          throw Object.assign(new Error(t("harness.errorDeliveryUncertain")), { deliveryUncertain: true });
+        throw Object.assign(
+          new Error(
+            t("errors.engineRequestTimedOut", {
+              operation: path.split("?")[0] === "/api/personal/harness/conversations" ? "thread/list" : "GET",
+            }),
+          ),
+          { code: "timeout" },
+        );
+      }
       if (error instanceof Error && ("harnessResponse" in error || (!mutationMayHaveCommitted && "code" in error)))
         throw error;
       if (mutationMayHaveCommitted)

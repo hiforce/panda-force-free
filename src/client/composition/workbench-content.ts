@@ -68,6 +68,7 @@ export function createWorkbenchContent({
 
   const navigation: WorkbenchSurfaces["navigation"] = ({ navigate, mountComposer, updateCreation }) => {
     const memorySource = createMemorySourceReader(t);
+    const projectCode = createLazyContentWorkspace("code", t, identityKey, projects, navigate);
     const projectMemory = createLazyContentWorkspace("memory", t, identityKey, projects, navigate);
     const projectContent = createLazyContentWorkspace(
       "project",
@@ -96,6 +97,7 @@ export function createWorkbenchContent({
     }));
     return {
       memorySource,
+      projectCode,
       projectMemory,
       projectContent,
       skills,

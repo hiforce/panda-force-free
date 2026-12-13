@@ -1622,9 +1622,12 @@
               <button type="button" data-settings-page="agent">
                 <span class="icon-slot" data-icon="plug"></span><span data-pf-message="harness.title"></span>
               </button>
-              <button type="button" data-settings-page="media-credentials">
+              <button type="button" data-settings-page="credentials">
                 <span class="icon-slot" data-icon="shield"></span>
                 <span data-pf-message="creation.credentialSettings"></span></button
+              ><button type="button" data-settings-page="ssh-public-key">
+                <span class="icon-slot" data-icon="terminal"></span
+                ><span data-pf-message="connectors.containerKey"></span></button
               ><button type="button" data-settings-page="plugins-settings">
                 <span class="icon-slot" data-icon="settings"></span
                 ><span data-pf-message="creative.extensions"></span></button
@@ -1941,7 +1944,16 @@
             </button>
             <div data-settings-view="agent"></div>
           </section>
-          <section class="settings-page" data-settings-content="media-credentials" hidden>
+          <section class="settings-page" data-settings-content="ssh-public-key" hidden>
+            <header class="settings-page-heading">
+              <button type="button" class="settings-mobile-back icon-button" data-pf-aria-label="common.backToSettings">
+                <span class="icon-slot" data-icon="chevronLeft"></span>
+              </button>
+              <h1 data-pf-message="connectors.containerKey"></h1>
+            </header>
+            <div data-settings-view="ssh-public-key"></div>
+          </section>
+          <section class="settings-page" data-settings-content="credentials" hidden>
             <header class="settings-page-heading executor-page-heading">
               <button type="button" class="settings-mobile-back icon-button" data-pf-aria-label="common.backToSettings">
                 <span class="icon-slot" data-icon="chevronLeft"></span>
@@ -1952,7 +1964,7 @@
                 <span data-pf-message="creation.credentialAdd"></span>
               </button>
             </header>
-            <div data-settings-view="media-credentials"></div>
+            <div data-settings-view="credentials"></div>
           </section>
           <section class="settings-page" data-settings-content="media-executors" hidden>
             <header class="settings-page-heading executor-page-heading">

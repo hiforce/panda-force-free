@@ -71,12 +71,13 @@ export async function createGitWorkspaceFeature(options: {
   );
   // Only runtimes sharing the Panda container network and working directory can use this
   // loopback feature. Never pretend a separate native worker can use its localhost.
+  const checkoutOnly = !!env.PANDA_FORCE_HARNESS_PROCESS_SOCKET || env.PANDA_FORCE_GIT_CHECKOUT_ONLY === "true";
   let ssh: Awaited<ReturnType<typeof openGitSshTransport>> | undefined,
     http: ReturnType<typeof openGitHttpTransport> | undefined;
-  if (!env.PANDA_FORCE_HARNESS_PROCESS_SOCKET && !env.PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS) {
+  if (!checkoutOnly && !env.PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS) {
     try {
       ssh = await openGitSshTransport(bindings, policy, localPort(env.PANDA_FORCE_GIT_SSH_PORT, 17684));
-      http = openGitHttpTransport(bindings, localPort(env.PANDA_FORCE_GIT_HTTP_PORT, 17683), options.send);
+      http = openGitHttpTransport(bindings, localPort(env.PANDA_FORCE_GIT_HTTP_PORT, 17683), policy, options.send);
       sshPort = ssh.port;
       httpPort = http.port;
       available = true;
@@ -93,6 +94,10 @@ export async function createGitWorkspaceFeature(options: {
   }
   return {
     bindings,
+    // A project clone runs in the application, not in the native agent's network namespace.
+    get projectCheckoutOnly() {
+      return checkoutOnly && !env.PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS;
+    },
     get available() {
       return available;
     },

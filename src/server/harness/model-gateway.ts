@@ -1,3 +1,5 @@
+import type { ChargeTarget } from "../security/control/admission.js";
+import type { HarnessAgent } from "./ports.js";
 import { ControlFailure } from "../security/control/validation.js";
 import { chargeTarget } from "./guarded-agent.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -24,6 +26,8 @@ export async function openModelGateway(
   const model = initial.configuration.settings.model!;
   const token = randomBytes(32).toString("hex");
   const authorization = Buffer.from("Bearer " + token);
+  const base = { ...chargeTarget(owner, runtime), model };
+  let turn: ChargeTarget | undefined;
   let stopped = false;
   const lifetime = new AbortController();
   const server = Bun.serve({
@@ -34,6 +38,7 @@ export async function openModelGateway(
     maxRequestBodySize: maximumRequest,
     async fetch(request) {
       if (stopped) return failure(503);
+      const target = turn ?? base;
       const supplied = Buffer.from(request.headers.get("authorization") ?? "");
       if (supplied.length !== authorization.length || !timingSafeEqual(supplied, authorization)) return failure(401);
       const url = new URL(request.url);
@@ -54,27 +59,33 @@ export async function openModelGateway(
         const body: unknown = JSON.parse(raw);
         if (!isRecord(body) || body.model !== model) return failure(400);
         const upstream = current.configuration.settings.baseUrl + route.slice(3);
-        await connections.admission?.assert(chargeTarget(owner, runtime));
-        const response = await send(upstream, {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + current.credentials.apiKey,
-            "Content-Type": "application/json",
-            Accept: "text/event-stream, application/json",
-          },
-          body: raw,
-          redirect: "error",
-          signal: AbortSignal.any([request.signal, lifetime.signal]),
-        });
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => {});
-          return failure(response.status >= 400 && response.status < 600 ? response.status : 502);
-        }
-        const contentType = response.headers.get("content-type") ?? "";
-        if (!/^(application\/json|text\/event-stream)(?:;|$)/i.test(contentType)) {
-          await response.body?.cancel().catch(() => {});
-          return failure(502);
-        }
+        const meter = { channel: "gateway" as const, detached: true, failed: false };
+        const forward = async (signal: AbortSignal) => {
+          const result = await send(upstream, {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + current.credentials.apiKey,
+              "Content-Type": "application/json",
+              Accept: "text/event-stream, application/json",
+            },
+            body: raw,
+            redirect: "error",
+            signal,
+          });
+          const type = result.headers.get("content-type") ?? "";
+          if (!result.ok || !/^(application\/json|text\/event-stream)(?:;|$)/i.test(type)) {
+            meter.failed = true;
+            await result.body?.cancel().catch(() => {});
+            return failure(result.status >= 400 && result.status < 600 ? result.status : 502);
+          }
+          return result;
+        };
+        const signal = AbortSignal.any([request.signal, lifetime.signal]);
+        const response = connections.admission
+          ? await connections.admission.run(target, signal, forward, meter)
+          : await forward(signal);
+        if (meter.failed) return response;
+        const contentType = response.headers.get("content-type")!;
         return new Response(response.body, {
           status: response.status,
           headers: {
@@ -91,6 +102,29 @@ export async function openModelGateway(
     baseUrl: "http://127.0.0.1:" + server.port + "/v1",
     token,
     model,
+    // Each private CLI has one gateway. Bind only the active turn, including its steering calls.
+    bind(agent: HarnessAgent): HarnessAgent {
+      const gate = connections.admission;
+      if (!gate) return agent;
+      return {
+        initialize: () => agent.initialize(),
+        create: (...args) => agent.create(...args),
+        load: (...args) => agent.load(...args),
+        steering: agent.steering,
+        cancel: (session) => agent.cancel(session),
+        respondPermission: (...args) => agent.respondPermission(...args),
+        close: () => agent.close(),
+        async prompt(session, input, emit) {
+          if (turn) throw new HarnessError("busy", 409);
+          turn = gate.scope({ ...base, projectId: input.projectId });
+          try {
+            return await agent.prompt(session, input, emit);
+          } finally {
+            turn = undefined;
+          }
+        },
+      };
+    },
     close() {
       if (stopped) return;
       stopped = true;

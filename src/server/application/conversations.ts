@@ -1,3 +1,4 @@
+import { SpendingLedger } from "../security/spending/ledger.js";
 import { Admission } from "../security/control/admission.js";
 import { SecurityPolicy } from "../security/control/policy.js";
 import { join, relative, isAbsolute, sep } from "node:path";
@@ -48,7 +49,7 @@ type Options = Omit<
 export async function createApplicationConversationFeatures(options: Options) {
   const metadata = options.metadata ?? new SQLiteHarnessMetadata(join(options.stateRoot, "data", "harness.sqlite"));
   const security = new SecurityPolicy(metadata);
-  const admission = new Admission(security);
+  const admission = new Admission(security, new SpendingLedger(metadata));
   const { principal } = options;
   const connectors = createSystemConnectorFeature({ stateRoot: options.stateRoot, metadata, principal });
   const modelConnections = new HarnessModelConnections(connectors.registry, admission);
@@ -124,12 +125,12 @@ export async function createApplicationConversationFeatures(options: Options) {
     metadata,
     connectors.registry,
     gitWorkspaces.bindings,
-    () => gitWorkspaces.available,
+    () => (gitWorkspaces.projectCheckoutOnly ? "checkout-only" : gitWorkspaces.available),
     options.gitProjectRoot,
     allowsGitPath,
     new GitEndpointPolicy(),
   );
-  if (gitWorkspaces.available) await projectGit.recover();
+  if (gitWorkspaces.available || gitWorkspaces.projectCheckoutOnly) await projectGit.recover();
   return {
     metadata,
     security,

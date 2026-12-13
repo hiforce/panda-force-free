@@ -257,7 +257,12 @@ export function createApplicationEngine(
           inspectForgetReceipt,
           acknowledgeForget,
           createCodexEngine: (...args) =>
-            guardDirectEngine(options.codex(...args), registry.admission, { owner, runtimeId: legacyId }),
+            guardDirectEngine(options.codex(...args), registry.admission, {
+              owner,
+              runtimeId: legacyId,
+              source: "runtime:" + legacyId,
+              model: args[0].model,
+            }),
         },
         owner,
         legacyId,
@@ -337,12 +342,15 @@ export function createApplicationEngine(
         const nextSelection = preResolved
           ? async () => preResolved
           : () => resolve(owner, { ...selection, runtimeId: runtime.id }, scopeName);
-        const runDirectEngine = async (engine: ApplicationToolEngine) => {
+        const runDirectEngine = async (engine: ApplicationToolEngine, model: string) => {
           const persistSession = Boolean((input.persistent || input.sessionId) && engine.persistentSession !== false);
           const bindSession = persistSession
             ? createSessionBindingTracker(registry.metadata, owner, runtime, purpose, scopeName, resumed)
             : undefined;
-          const result = await guardDirectEngine(engine, registry.admission, chargeTarget(owner, runtime)).run(input, {
+          const result = await guardDirectEngine(engine, registry.admission, {
+            ...chargeTarget(owner, runtime),
+            model,
+          }).run(input, {
             ...callbacks,
             async session(sessionId) {
               const bindingId = await bindSession?.(sessionId);
@@ -359,7 +367,7 @@ export function createApplicationEngine(
         if (legacyId && targetId === legacyId) {
           const selected = await nextSelection();
           callbacks.signal.throwIfAborted();
-          return runDirectEngine(options.codex(selected, directory, purpose));
+          return runDirectEngine(options.codex(selected, directory, purpose), selected.model);
         }
         if (
           scopeName === "project-memory" &&
@@ -371,7 +379,7 @@ export function createApplicationEngine(
         if (registry.isLegacyApplicationProfile(runtime.profileId) || registry.applicationEngine(runtime.profileId)) {
           const selected = await nextSelection();
           callbacks.signal.throwIfAborted();
-          return runDirectEngine(directEngine(runtime, selected)!);
+          return runDirectEngine(directEngine(runtime, selected)!, selected.model);
         }
         if (input.sessionId) throw new HarnessError("capabilityUnavailable", 409);
         return runNativeApplication(

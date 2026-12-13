@@ -53,7 +53,12 @@ export class CreationTaskQueries {
         const page = items.slice(0, CREATION_NOTIFICATION_PAGE_SIZE);
         return { items: page, nextCursor: items.length === limit ? creationNotificationCursor(page.at(-1)!) : null };
       }
-      for (const record of (await this.ports.tasks.notifications?.(owner)) ?? []) await append(record);
+      for (const record of (await this.ports.tasks.notifications?.(owner)) ?? []) {
+        // Preview needs the authorized unread total, but no additional read items once the list is full.
+        if (query === "preview" && record.readAt !== null && items.length >= CREATION_NOTIFICATION_PREVIEW_SIZE)
+          continue;
+        await append(record);
+      }
       return {
         items: query === "preview" ? items.slice(0, CREATION_NOTIFICATION_PREVIEW_SIZE) : items,
         unreadCount: items.filter((item) => item.readAt === null).length,

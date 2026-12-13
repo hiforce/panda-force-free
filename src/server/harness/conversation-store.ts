@@ -99,10 +99,12 @@ export class HarnessConversationStore {
       decode<StoredConversation>(row)!,
     );
     const result: Array<Omit<HarnessConversation, "owner" | "historyBytes">> = [];
+    const projects = new Map<string, Promise<void>>();
     for (const value of values) {
+      if (value.archivedAt != null || value.owner !== principal.owner) continue;
       try {
-        await this.options.authorize(principal, value);
-        if (!value.archivedAt) result.push(conversationView(value));
+        await this.options.authorize(principal, value, projects);
+        result.push(conversationView(value));
       } catch {}
     }
     return result;

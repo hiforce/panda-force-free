@@ -1,22 +1,33 @@
 // @ts-check
 
-import { execFileSync } from "node:child_process";
-import { basename } from "node:path";
-import { isDirectory, resolveBrowsePath } from "./folders.js";
+import { execFile } from "node:child_process";
+import { realpath, stat } from "node:fs/promises";
+import { basename, resolve } from "node:path";
+import { homedir } from "node:os";
+import { promisify } from "node:util";
+import { inside } from "../security/path-utils.js";
 
+const git = promisify(execFile);
 /** @param {string} input @param {string[]} [allowedRoots] */
-export function readWorkspaceContext(input, allowedRoots) {
-  const cwd = resolveBrowsePath(input, allowedRoots);
-  if (!isDirectory(cwd)) throw new Error("Directory not found");
+export async function readWorkspaceContext(input, allowedRoots = [homedir()]) {
+  const home = homedir();
+  const cwd = input === "~" ? home : input.startsWith("~/") ? resolve(home, input.slice(2)) : resolve(input);
+  const roots = allowedRoots.map((root) => resolve(root));
+  if (!roots.some((root) => inside(cwd, root))) throw new Error("outside allowed roots");
+  const actual = await realpath(cwd).catch(() => null);
+  if (!actual) throw new Error("Directory not found");
+  const canonical = await Promise.all(roots.map((root) => realpath(root).catch(() => null)));
+  if (!canonical.some((root) => root && inside(actual, root))) throw new Error("outside allowed roots");
+  if (!(await stat(actual)).isDirectory()) throw new Error("Directory not found");
   let branch = "No branch";
   try {
-    const value = execFileSync("git", ["branch", "--show-current"], {
-      cwd,
+    const { stdout } = await git("git", ["branch", "--show-current"], {
+      cwd: actual,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
       timeout: 2000,
-    }).trim();
-    if (value) branch = value;
+      maxBuffer: 16384,
+    });
+    if (stdout.trim()) branch = stdout.trim();
   } catch {
     /* Non-git workspaces use the native empty-state label. */
   }

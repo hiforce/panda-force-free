@@ -48,16 +48,41 @@ function entry(source: string, value: SourceEntry): NotificationItem {
 export class NotificationCenter {
   private readonly sources: ReadonlyMap<string, NotificationSource>;
 
-  constructor(sources: readonly NotificationSource[]) {
+  private readonly reading = new Map<string, Promise<Awaited<ReturnType<NotificationSource["preview"]>>>>();
+  constructor(
+    sources: readonly NotificationSource[],
+    private readonly previewDeadline = 6000,
+  ) {
     this.sources = new Map(sources.map((provider) => [provider.id, provider]));
     if (sources.length > 16 || this.sources.size !== sources.length || !sources.every(({ id }) => sourceId.test(id)))
       throw new Error("Invalid notification sources");
   }
 
+  private sample(provider: NotificationSource, owner: string) {
+    const key = provider.id + ":" + owner;
+    const existing = this.reading.get(key);
+    if (existing) return existing;
+    if (this.reading.size >= 256) return Promise.reject(Error("Preview capacity reached"));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const work = Promise.resolve()
+      .then(() => provider.preview(owner))
+      .finally(() => {
+        clearTimeout(timer);
+        this.reading.delete(key);
+      });
+    const bounded = Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Preview deadline")), this.previewDeadline);
+      }),
+    ]);
+    this.reading.set(key, bounded);
+    return bounded;
+  }
   async preview(owner: string): Promise<NotificationPreview> {
     const results = await Promise.allSettled(
       Array.from(this.sources, async ([id, provider]) => {
-        const batch = await provider.preview(owner);
+        const batch = await this.sample(provider, owner);
         return { items: batch.items.map((value) => entry(id, value)), unreadCount: batch.unreadCount };
       }),
     );

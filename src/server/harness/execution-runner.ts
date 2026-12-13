@@ -6,6 +6,7 @@ import type { HarnessConversationStore } from "./conversation-store.js";
 import { harnessDispatchGuard, stageHarnessDispatch } from "./execution-dispatch.js";
 import { openHarnessTurn } from "./execution-native.js";
 import { prepareHarnessPrompt } from "./execution-prompt.js";
+import { ControlFailure } from "../security/control/validation.js";
 import type { HarnessPrompt } from "./ports.js";
 import { decode, save } from "./records.js";
 import type { HarnessPrincipal } from "./registry.js";
@@ -97,6 +98,7 @@ export async function runHarnessTurn(
       opened.native,
       {
         text: promptText,
+        projectId: opened.conversation.projectId ?? undefined,
         attachments,
         ...(visualEvidence.length ? { visualEvidence } : {}),
         ...(beforeDispatch ? { beforeDispatch } : {}),
@@ -126,10 +128,12 @@ export async function runHarnessTurn(
     try {
       await stream.flush(execution);
     } catch {}
-    const code = error instanceof HarnessError ? error.code : "unavailable";
+    const budget = error instanceof ControlFailure && error.code === "budget";
+    const code = budget ? "budget" : error instanceof HarnessError ? error.code : "unavailable";
     const current = decode<HarnessRun>(await options.metadata.read(runKey(run.id)));
-    const uncertain =
-      error instanceof HarnessPromptError
+    const uncertain = budget
+      ? false
+      : error instanceof HarnessPromptError
         ? error.dispatched
         : current?.status === "dispatching" || current?.status === "running";
     await lifecycle

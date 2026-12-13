@@ -79,6 +79,7 @@ test("workbench view selection preserves personal, project, and creation deep li
   expect(view("/create?view=activity&asset=image-id")).toBe("activity");
   expect(view("/project?id=project-id")).toBe("project-content");
   expect(view("/project?id=project-id&tab=sessions")).toBe("project-sessions");
+  expect(view("/project?id=project-id&tab=code")).toBe("project-code");
   expect(view("/project?id=project-id&tab=memory")).toBe("project-memory");
   expect(view("/project?id=project-id&tab=documents", "/project?id=project-id&tab=documents&document=doc-id")).toBe(
     "documents",

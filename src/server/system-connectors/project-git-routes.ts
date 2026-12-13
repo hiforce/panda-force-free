@@ -9,7 +9,7 @@ import { connectorFailure } from "./routes.js";
 import type { ProjectGitCheckouts } from "./project-git-checkouts.js";
 
 const root = systemConnectorsPath + "/projects";
-const pattern = new RegExp("^" + root + "/([^/]+)/git(?:/(jobs|bindings)/([a-f0-9-]+))?$");
+const pattern = new RegExp("^" + root + "/([^/]+)/git(?:/(jobs|bindings|repositories)(?:/([a-f0-9-]+))?)?$");
 export function projectGitRoutes(
   service: ProjectGitCheckouts,
   principal: (context: RouteContext) => ConnectorPrincipal,
@@ -36,6 +36,10 @@ export function projectGitRoutes(
         const category = match[2],
           id = match[3],
           headers = { "Cache-Control": "no-store" };
+        if (category === "repositories" && !id && method === "GET")
+          return respondJson(context.res, 200, await service.repositories(actor, project), headers);
+        if (category === "repositories" && id && method === "DELETE")
+          return respondJson(context.res, 200, await service.forgetRepository(actor, project, id), headers);
         if (method === "GET" && !category)
           return respondJson(context.res, 200, await service.catalog(actor, project), headers);
         if (method === "GET" && category === "jobs" && id)

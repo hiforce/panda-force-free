@@ -721,3 +721,39 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
     }
   },
 );
+
+test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
+  "Shared spending budget reserves atomically and accepts a late receipt once",
+  async () => {
+    const { SpendingLedger } = await import("../../src/server/security/spending/ledger.js");
+    const db = await isolatedMySQLDatabase("spending", { max: 2 });
+    try {
+      await new DatabaseRegistry().register(mysqlHarnessModule).upgrade(new MySQLSchemaConnection(db.sql));
+      const create = () => new SpendingLedger(new MySQLHarnessMetadata(db.sql));
+      const rule = {
+        scope: "account",
+        id: "shared",
+        period: "day",
+        metric: "cost",
+        currency: "CNY",
+        limit: 100000000,
+        enforce: true,
+        email: false,
+      };
+      await create().change({ action: "budget", rule }, 0, "operator", "en");
+      const reserve = (n: number) =>
+        create().begin({ owner: "member" }, ["shared"], "task", { cost: n * 1000000, currency: "CNY" });
+      await create().finish(await reserve(82), "done", { cost: 82000000, currency: "CNY" });
+      await reserve(12);
+      const results = await Promise.allSettled([reserve(4), reserve(4)]);
+      const ids = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      expect(ids).toHaveLength(1);
+      await create().finish(ids[0]!, "uncertain");
+      const settle = () => create().finish(ids[0]!, "done", { cost: 2500000, currency: "CNY" });
+      expect((await Promise.all([settle(), settle()])).sort()).toEqual([false, true]);
+      expect((await create().overview()).rules[0]).toMatchObject({ used: 84500000, held: 12000000 });
+    } finally {
+      await db.close();
+    }
+  },
+);

@@ -10,6 +10,8 @@ import type { SystemPluginDefinition } from "../plugins/system-catalog.js";
 export interface SystemConnectorAdapter {
   readonly capabilities?: readonly ConnectorCapability[];
   readonly supportedActions?: readonly ConnectorAction[];
+  /** Only operations which authenticate against their exact target may defer credential verification. */
+  verifiesAtUse?(settings: ConnectorSettings, capability: ConnectorCapability): boolean;
   normalizeSettings(value: ConnectorSettings): ConnectorSettings;
   normalizeCredentials(settings: ConnectorSettings, value: ConnectorSettings): ConnectorSettings;
   /** An existing credential must not silently follow a changed account or trust boundary. */

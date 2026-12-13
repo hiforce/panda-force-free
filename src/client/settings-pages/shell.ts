@@ -170,7 +170,13 @@ class SettingsShell {
     const currentPage = settingsRoutePage();
     if (updateRoute && currentPage) {
       const search = selected === "memory-settings" && selected === currentPage ? location.search : "";
-      history.replaceState({ ...history.state, pandaForceSettings: true }, "", settingsDestination(selected) + search);
+      history.replaceState(
+        { ...history.state, pandaForceSettings: true },
+        "",
+        settingsDestination(selected) +
+          search +
+          (selected === "credentials" && currentPage === selected ? location.hash : ""),
+      );
     }
     if (preference) this.afterPaint(() => this.navigation.jump(preference));
   }

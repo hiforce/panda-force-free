@@ -8,7 +8,7 @@ import { executorIcon } from "./executor-brands.js";
 import { credentialEndpoint, executorEndpoint, providerName, type ExecutorCatalog } from "./executor-catalog.js";
 import { createExecutorCredentialDialog } from "./executor-credential-dialog.js";
 
-export function createExecutorCredentialSettings(t: Translate) {
+export function createProviderCredentialSettings(t: Translate) {
   const api = runtimeRequest(t);
   const editor = createExecutorCredentialDialog(t);
   const m = (id: MessageId) => messageHtml(id, {}, t);
@@ -23,11 +23,11 @@ export function createExecutorCredentialSettings(t: Translate) {
     add = undefined;
   }
 
-  function show(host: HTMLElement) {
+  function show(host: HTMLElement, addButton: HTMLButtonElement) {
     hide();
     lifetime = new AbortController();
     const { signal } = lifetime;
-    const addButton = host.parentElement!.querySelector<HTMLButtonElement>("[data-credential-add]")!;
+
     add = addButton;
     addButton.disabled = true;
     setMessageHtml(

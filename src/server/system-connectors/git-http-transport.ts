@@ -1,4 +1,5 @@
 import type { GitWorkspaceBindings } from "./git-workspace-bindings.js";
+import { parseGitEndpoint, type GitEndpointPolicy } from "./git-settings.js";
 import { ConnectorError } from "./errors.js";
 
 const operations = ["git-upload-pack", "git-receive-pack"] as const;
@@ -7,7 +8,12 @@ const failure = (status: number) =>
   new Response("Git connector unavailable\n", { status, headers: { "Cache-Control": "no-store" } });
 
 /** Git smart HTTP only: the local capability is scoped to one binding, exact repository and operation. */
-export function openGitHttpTransport(bindings: GitWorkspaceBindings, port: number, send: typeof fetch = fetch) {
+export function openGitHttpTransport(
+  bindings: GitWorkspaceBindings,
+  port: number,
+  policy: GitEndpointPolicy,
+  send: typeof fetch = fetch,
+) {
   const lifetime = new AbortController();
   let active = 0;
   const server = Bun.serve({
@@ -42,6 +48,7 @@ export function openGitHttpTransport(bindings: GitWorkspaceBindings, port: numbe
       try {
         const connection = await bindings.resolve(id, capability, "https", operation);
         const { settings } = connection.configuration;
+        policy.allows(parseGitEndpoint(settings.repository));
         const headers = new Headers({
           Authorization:
             "Basic " + Buffer.from(settings.username + ":" + connection.credentials.token).toString("base64"),

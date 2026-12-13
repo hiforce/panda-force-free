@@ -59,7 +59,7 @@ try {
     await git(seed, "add", "README.md");
     await git(seed, "commit", "-m", "Initial");
     await git(seed, "push", bare, "master");
-    repositories.set("/" + name + ".git", bare);
+    repositories.set("/team/" + name + ".git", bare);
   }
   server = new Server({ hostKeys: [host] }, (client) => {
     client.on("error", () => {});
@@ -120,14 +120,20 @@ try {
   const ids = [];
   for (const name of ["one", "two"]) {
     const id = randomUUID(),
-      repository = "ssh://git@127.0.0.1:" + port + "/" + name + ".git";
+      repository = "ssh://git@127.0.0.1:" + port + "/team/" + name + ".git";
     const saved = await connectors.registry.save(admin, {
       id,
       typeId: "git-repository",
       revision: 0,
       name,
       enabled: true,
-      settings: { method: "ssh", repository, hostKey: "ssh-rsa " + bytes.toString("base64"), fingerprint },
+      settings: {
+        method: "ssh",
+        repository,
+        ...(name === "one" ? { repositoryScope: "group" } : {}),
+        hostKey: "ssh-rsa " + bytes.toString("base64"),
+        fingerprint,
+      },
       credentials: { privateKey: credential },
     });
     assert.equal((await connectors.registry.test(admin, id, saved.revision)).verification, "verified");
@@ -140,21 +146,23 @@ try {
     });
   const projectMatches = async (project, workspace, path) =>
     projectRoots.has(project) && join(projectRoots.get(project), path) === workspace;
+  const shared = process.env.TEST_SHARED_GIT === "1";
   const start = async () => {
     feature = await createGitWorkspaceFeature({
       metadata: store,
       cipher: connectors.cipher,
       registry: connectors.registry,
-      env: environment,
+      env: shared ? { ...environment, PANDA_FORCE_HARNESS_PROCESS_SOCKET: "/fixture.sock" } : environment,
       allows,
       projectMatches,
     });
-    assert(feature.available);
+    assert.equal(feature.available, !shared);
+    assert.equal(feature.projectCheckoutOnly, shared);
     service = new ProjectGitCheckouts(
       store,
       connectors.registry,
       feature.bindings,
-      () => feature.available,
+      () => (feature.projectCheckoutOnly ? "checkout-only" : feature.available),
       async (owner, project) => {
         if (owner !== admin.owner || !projectRoots.has(project)) throw Error("Denied");
         return projectRoots.get(project);
@@ -168,6 +176,28 @@ try {
   assert.equal((await service.catalog(admin, "project-a")).connectors.length, 2);
   await assert.rejects(service.catalog(member, "project-a"), { code: "forbidden" });
   await assert.rejects(service.catalog(admin, "unknown"), { code: "forbidden" });
+  const login = await connectors.registry.save(admin, {
+    id: randomUUID(),
+    typeId: "git-repository",
+    revision: 0,
+    enabled: true,
+    name: "Project login",
+    settings: { method: "https", username: "fixture@example.test" },
+    credentials: { token: "fixture pass" },
+  });
+  const option = (await service.catalog(admin, "project-a")).connectors.find((item) => item.id === login.id);
+  assert.equal(option.needsRepository, true);
+  assert.equal(option.repository, "");
+  await assert.rejects(
+    service.start(admin, "project-a", {
+      id: randomUUID(),
+      connectorId: login.id,
+      access: "read",
+      repository: "https://unapproved.invalid/team/example.git",
+    }),
+    { code: "gitEndpoint" },
+  );
+  await connectors.registry.remove(admin, login.id, login.revision);
   async function wait(project, id) {
     for (let i = 0; i < 100; i++) {
       const job = await service.status(admin, project, id);
@@ -183,28 +213,76 @@ try {
   assert.equal(job1.binding.relativePath, "code/one");
   assert.equal(job1.binding.projectId, "project-a");
   assert.equal(await readFile(join(job1.binding.workspace, "README.md"), "utf8"), "one\n");
-  const second = { id: randomUUID(), connectorId: ids[1], access: "read-write" };
+  const second = {
+    id: randomUUID(),
+    connectorId: ids[0],
+    repository: "ssh://git@127.0.0.1:" + port + "/team/two.git",
+    access: "read-write",
+  };
+  const ops = remoteOperations;
+  await assert.rejects(
+    service.start(admin, "project-a", {
+      ...first,
+      id: randomUUID(),
+      repository: second.repository.replace("/team/", "/other/"),
+    }),
+    { code: "gitScope" },
+  );
+  await assert.rejects(
+    service.start(admin, "project-a", {
+      ...first,
+      id: randomUUID(),
+      connectorId: ids[1],
+      repository: second.repository.replace("two.git", "one.git"),
+    }),
+    { code: "gitScope" },
+  );
+  assert.equal(ops, remoteOperations);
+  if (shared) {
+    await assert.rejects(service.start(admin, "project-a", second), { code: "forbidden" });
+    second.access = "read";
+    assert.equal(job1.binding.checkoutOnly, true);
+    assert.equal((await service.catalog(admin, "project-a")).checkoutOnly, true);
+    await assert.rejects(stat(join(job1.binding.workspace, ".git/panda-connector.conf")), { code: "ENOENT" });
+    assert.doesNotMatch(
+      await readFile(join(job1.binding.workspace, ".git/config"), "utf8"),
+      /sshCommand|insteadOf|panda-connector|PRIVATE KEY/i,
+    );
+  }
   await service.start(admin, "project-a", second);
   const job2 = await wait("project-a", second.id);
   assert.equal(job2.status, "complete", JSON.stringify(job2));
   assert.equal(job2.binding.relativePath, "code/two");
+  assert.equal(job2.binding.connectorId, job1.binding.connectorId);
+  assert.equal(await readFile(join(job2.binding.workspace, "README.md"), "utf8"), "two\n");
   assert.equal((await service.catalog(admin, "project-a")).checkouts.length, 2);
   assert.equal(await readFile(join(projectRoots.get("project-a"), "existing.txt"), "utf8"), "preserve");
   assert.equal((await service.start(admin, "project-a", first)).binding.id, job1.binding.id);
-  await assert.rejects(service.start(admin, "project-a", { ...first, access: "read-write" }), { code: "conflict" });
+  await assert.rejects(service.start(admin, "project-a", { ...first, access: "read-write" }), {
+    code: shared ? "forbidden" : "conflict",
+  });
   await writeFile(join(job1.binding.workspace, "README.md"), "uncommitted changes\n");
   const reuse = { ...first, id: randomUUID() };
   await service.start(admin, "project-a", reuse);
   assert.equal((await wait("project-a", reuse.id)).binding.id, job1.binding.id);
   assert.equal(await readFile(join(job1.binding.workspace, "README.md"), "utf8"), "uncommitted changes\n");
-  const another = { ...first, id: randomUUID() };
+  const dirty = { ...first, id: randomUUID(), operation: "pull" };
+  await service.start(admin, "project-a", dirty);
+  assert.equal((await wait("project-a", dirty.id)).error, "dirtyTree");
+  const registration = { ...first, id: randomUUID(), operation: "register" };
+  const initial = remoteOperations;
+  await service.start(admin, "project-b", registration);
+  assert.equal(remoteOperations, initial);
+  assert.equal((await service.repositories(admin, "project-b")).repositories[0].local, "missing");
+  await assert.rejects(service.start(admin, "project-b", { ...registration, id: randomUUID() }), { code: "conflict" });
+  const another = { ...first, id: randomUUID(), operation: "download" };
   await service.start(admin, "project-b", another);
   const jobB = await wait("project-b", another.id);
   assert.equal(jobB.status, "complete", JSON.stringify(jobB));
   assert.notEqual(jobB.binding.workspace, job1.binding.workspace);
   const collision = { ...second, id: randomUUID(), directoryName: "one" };
-  await service.start(admin, "project-a", collision);
-  assert.equal((await wait("project-a", collision.id)).error, "workspaceOriginMismatch");
+  await assert.rejects(service.start(admin, "project-a", collision), { code: "conflict" });
+  assert.equal(await readFile(join(job1.binding.workspace, "README.md"), "utf8"), "uncommitted changes\n");
   await assert.rejects(service.start(admin, "project-a", { ...first, id: randomUUID(), directoryName: "../escape" }), {
     code: "invalidInput",
   });
@@ -215,14 +293,45 @@ try {
   await service.close();
   await feature.close();
   await start();
-  await git(job1.binding.workspace, "ls-remote", "origin");
-  await git(job2.binding.workspace, "ls-remote", "origin");
-  const original = projectRoots.get("project-a");
-  projectRoots.set("project-a", join(root, "moved"));
-  const before = remoteOperations;
-  await assert.rejects(git(job1.binding.workspace, "ls-remote", "origin"));
-  assert.equal(remoteOperations, before);
-  projectRoots.set("project-a", original);
+  const saved = (await service.repositories(admin, "project-b")).repositories[0];
+  assert.equal(saved.local, "ready");
+  assert.equal(saved.branch, "master");
+  const seed = join(root, "seed-one");
+  await writeFile(join(seed, "README.md"), "updated");
+  await git(seed, "commit", "-am", "Update");
+  await git(seed, "push", repositories.get("/team/one.git"), "master");
+  const pull = { ...first, id: randomUUID(), operation: "pull" };
+  await service.start(admin, "project-b", pull);
+  const updated = await wait("project-b", pull.id);
+  assert.equal(updated.status, "complete", JSON.stringify(updated));
+  assert.equal(await readFile(join(jobB.binding.workspace, "README.md"), "utf8"), "updated");
+  assert.equal((await service.repositories(admin, "project-b")).repositories.length, 1);
+  assert.equal(await git(jobB.binding.workspace, "rev-parse", "origin/master"), await git(seed, "rev-parse", "HEAD"));
+  await git(jobB.binding.workspace, "commit", "--allow-empty", "-m", "local");
+  const localHead = await git(jobB.binding.workspace, "rev-parse", "HEAD");
+  await git(seed, "commit", "--allow-empty", "-m", "remote");
+  await git(seed, "push", repositories.get("/team/one.git"), "master");
+  const diverged = { ...pull, id: randomUUID() };
+  await service.start(admin, "project-b", diverged);
+  assert.equal((await wait("project-b", diverged.id)).error, "branchConflict");
+  assert.equal(await git(jobB.binding.workspace, "rev-parse", "HEAD"), localHead);
+  await service.forgetRepository(admin, "project-b", saved.id);
+  assert.equal((await service.repositories(admin, "project-b")).repositories.length, 0);
+  assert.equal(await readFile(join(jobB.binding.workspace, "README.md"), "utf8"), "updated");
+  if (shared) {
+    const again = { ...first, id: randomUUID() };
+    await service.start(admin, "project-a", again);
+    assert.equal((await wait("project-a", again.id)).binding.id, job1.binding.id);
+  } else {
+    await git(job1.binding.workspace, "ls-remote", "origin");
+    await git(job2.binding.workspace, "ls-remote", "origin");
+    const original = projectRoots.get("project-a");
+    projectRoots.set("project-a", join(root, "moved"));
+    const before = remoteOperations;
+    await assert.rejects(git(job1.binding.workspace, "ls-remote", "origin"));
+    assert.equal(remoteOperations, before);
+    projectRoots.set("project-a", original);
+  }
   assert.deepEqual(await service.remove(admin, "project-a", job1.binding.id, job1.binding.revision), { removed: true });
   assert.equal(await readFile(join(job1.binding.workspace, "README.md"), "utf8"), "uncommitted changes\n");
   await assert.rejects(stat(join(job1.binding.workspace, ".git/panda-connector.conf")), { code: "ENOENT" });

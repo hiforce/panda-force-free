@@ -176,3 +176,31 @@ test("a foreground usage update can change active state without dropping the res
     observation.dispose();
   }
 });
+
+test("Browser TimeoutError maps to a localized read failure and never replays an uncertain mutation", async () => {
+  const { runtimeRequest } = await import("../../src/client/runtime-access/request.js");
+  const t: import("../../src/shared/i18n/messages.js").Translate = (key) => key;
+  const request = runtimeRequest(t);
+  const saved = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = Object.assign(
+      async () => {
+        calls++;
+        throw new DOMException("signal timed out", "TimeoutError");
+      },
+      { preconnect: saved.preconnect },
+    );
+    await expect(request(conversationsPath)).rejects.toMatchObject({
+      message: "errors.engineRequestTimedOut",
+      code: "timeout",
+    });
+    await expect(request(conversationsPath, "POST", {})).rejects.toMatchObject({
+      message: "harness.errorDeliveryUncertain",
+      deliveryUncertain: true,
+    });
+    expect(calls).toBe(2);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});

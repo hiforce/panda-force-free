@@ -359,6 +359,7 @@ export interface InterfaceElements {
   "#remote-field-method": HTMLElementTagNameMap["select"];
   "#remote-field-privateKey": HTMLElementTagNameMap["textarea"];
   "#remote-review-title": HTMLElementTagNameMap["h3"];
+  "#repo-title": HTMLElementTagNameMap["h2"];
   "#resumeGoalDialog": HTMLElementTagNameMap["button"];
   "#retryModels": HTMLElementTagNameMap["button"];
   "#reviewExpand": HTMLElementTagNameMap["button"];

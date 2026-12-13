@@ -10,7 +10,7 @@ import { validNetworks } from "./network.js";
 
 export class ControlFailure extends Error {
   constructor(
-    readonly code: "invalid" | "conflict" | "denied" | "recovery" | "paused" | "unavailable",
+    readonly code: "invalid" | "conflict" | "denied" | "recovery" | "paused" | "budget" | "unavailable",
     readonly status: number,
   ) {
     super(code);

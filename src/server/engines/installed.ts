@@ -36,7 +36,7 @@ export function createInstalledEngine({
   reviewDiffs: ReviewRecorder;
   isShuttingDown(): boolean;
   authorize(): void;
-  admit?(): Promise<void>;
+  admit?<T>(params: Record<string, unknown>, send: () => Promise<T>): Promise<T>;
   broadcast(data: object): void;
   autoContinueAfterOverload?: boolean;
 }): InstalledEngine {
@@ -50,7 +50,7 @@ export function createInstalledEngine({
       admit &&
       /^(?:turn\/(?:start|steer)|review\/start|thread\/compact\/start|thread\/queue\/(?:add|start))$/.test(method)
     )
-      return admit().then(() => rpc(method, params));
+      return admit(params, () => rpc(method, params));
     return rpc(method, params);
   };
   const history = createThreadHub({

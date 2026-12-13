@@ -22,7 +22,8 @@ const pages = {
   templates: { title: "templates.title" },
   agent: { title: "harness.title" },
   "media-executors": { title: "creation.mediaSettings" },
-  "media-credentials": { title: "creation.credentialSettings" },
+  "ssh-public-key": { title: "connectors.containerKey" },
+  credentials: { title: "creation.credentialSettings" },
   profile: { title: "common.profile" },
   usage: { title: "common.usage" },
   storage: { title: "creative.storage" },
@@ -82,7 +83,7 @@ const memberNavigation = new Set<string>([
   "users",
   "encryption-keys",
   "media-executors",
-  "media-credentials",
+  "credentials",
 ]);
 const preferenceSections: Partial<Record<SettingsPage, string>> = {
   appearance: "appearance",

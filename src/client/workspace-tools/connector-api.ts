@@ -1,5 +1,6 @@
 import {
   systemConnectorsPath,
+  type ContainerPublicKey,
   type ConnectorCatalog,
   type ConnectorMutation,
   type ConnectorView,
@@ -35,11 +36,22 @@ function request<T>(path: string, method: string, body?: unknown, signal?: Abort
 }
 const projectGitPath = (project: string) => "/projects/" + encodeURIComponent(project) + "/git";
 export const connectorApi = {
+  repositories: (project: string, signal?: AbortSignal) =>
+    request<ProjectGitCatalog>(projectGitPath(project) + "/repositories", "GET", undefined, signal),
+  forgetRepository: (project: string, id: string, signal?: AbortSignal) =>
+    request(projectGitPath(project) + "/repositories/" + encodeURIComponent(id), "DELETE", {}, signal),
   projectGit: (project: string, signal?: AbortSignal) =>
     request<ProjectGitCatalog>(projectGitPath(project), "GET", undefined, signal),
   startProjectGit: (
     project: string,
-    input: { id: string; connectorId: string; directoryName?: string; access: GitWorkspaceAccess },
+    input: {
+      id: string;
+      connectorId: string;
+      operation?: ProjectGitCheckoutJob["operation"];
+      repository?: string;
+      directoryName?: string;
+      access: GitWorkspaceAccess;
+    },
     signal?: AbortSignal,
   ) => request<ProjectGitCheckoutJob>(projectGitPath(project), "POST", input, signal),
   projectGitStatus: (project: string, id: string, signal?: AbortSignal) =>
@@ -57,6 +69,13 @@ export const connectorApi = {
       signal,
     ),
 
+  containerKey: (create: boolean, signal: AbortSignal) =>
+    request<{ key: ContainerPublicKey | null }>(
+      "/container-ssh-key",
+      create ? "POST" : "GET",
+      create ? {} : undefined,
+      signal,
+    ),
   observeHost: (repository: string, signal?: AbortSignal) =>
     request<{ hostKey: string; fingerprint: string }>("/ssh-host-key", "POST", { repository }, signal),
   catalog: (signal?: AbortSignal) => request<ConnectorCatalog>("", "GET", undefined, signal),

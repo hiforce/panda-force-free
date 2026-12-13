@@ -90,10 +90,20 @@ export function renderConnectorEditorForm(
   setMessageHtml(
     dialog,
     '<header><h2 id="connector-editor-title">' +
-      msg(existing ? "connectors.edit" : "connectors.add") +
+      msg(
+        types.length === 1
+          ? existing
+            ? "creation.credentialEdit"
+            : "creation.credentialAdd"
+          : existing
+            ? "connectors.edit"
+            : "connectors.add",
+      ) +
       "</h2></header>" +
       '<form class="wb-form"><div class="remote-editor-body">' +
-      '<label class="wb-field"><span>' +
+      '<label class="wb-field"' +
+      (types.length === 1 ? " hidden" : "") +
+      "><span>" +
       msg("connectors.type") +
       '</span><select name="connectorType" ' +
       (existing ? "disabled" : "") +
@@ -131,7 +141,9 @@ export function renderConnectorEditorForm(
         : "") +
       "<fieldset data-connector-credentials><legend>" +
       msg("connectors.credentials") +
-      "</legend><div data-connector-credential-fields></div></fieldset>" +
+      '</legend><div data-key-source hidden><label class="wb-choice"><input type="checkbox" data-use-container-key><span>' +
+      msg("connectors.useContainerKey") +
+      "</span></label><div data-container-key></div></div><div data-connector-credential-fields></div></fieldset>" +
       '<label class="wb-choice"><input type="checkbox" name="connectorEnabled" ' +
       (!existing || existing.enabled ? "checked" : "") +
       "><span>" +

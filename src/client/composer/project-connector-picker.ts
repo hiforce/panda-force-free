@@ -19,7 +19,7 @@ type Selection = { connector: ProjectGitConnectorOption; directoryName: string; 
 
 async function checkoutAttachment(project: string, selection: Selection, id: string, name: string) {
   const { connector, directoryName, access } = selection;
-  const input = { id, connectorId: connector.id, directoryName, access };
+  const input = { id, connectorId: connector.id, directoryName, access, repository: connector.repository };
   // Re-use the same durable operation ID if the first receipt was lost.
   let job;
   try {
@@ -55,17 +55,63 @@ async function checkoutAttachment(project: string, selection: Selection, id: str
     "Upstream access: " + binding.access,
     "",
     "The repository is available in the project code directory. Work with it using ordinary Git commands inside this checkout.",
-    "The configured connector supplies its own scoped authentication. No upstream credentials are included in this reference.",
+    binding.checkoutOnly
+      ? "This is a local working copy. Authentication was scoped to the server checkout. Do not fetch or push with host credentials."
+      : "The configured connector supplies its own scoped authentication. No upstream credentials are included in this reference.",
     "Respect the granted access and existing local changes.",
   ].join("\n");
   return new File([context], name, { type: "text/plain" });
+}
+
+function renderProjectRepositories(
+  catalog: ProjectGitCatalog,
+  list: HTMLElement,
+  msg: (id: MessageId) => string,
+  feedback: (id: MessageId) => void,
+  attach: boolean,
+) {
+  const choices = catalog.available ? catalog.connectors : [];
+  const checkouts = catalog.checkouts
+    .map((binding) => {
+      const connector = choices.find((item) => item.id === binding.connectorId);
+      const available = !!connector && !binding.revoked && !!binding.checkoutOnly === !!catalog.checkoutOnly;
+      return `<div class="project-connector-bound"><button type="button" class="composer-add-document-row" data-project-checkout="${escapeHtml(binding.id)}" ${available ? "" : "disabled"}>
+        ${codexIcon("folderOpen")}<span><strong data-i18n-ignore>${escapeHtml(binding.relativePath ?? binding.workspace)}</strong><small data-i18n-ignore>${escapeHtml(binding.repository)}</small></span>${attach ? codexIcon("plus") : codexIcon("download")}</button>
+        <div class="project-connector-binding-actions"><small>${msg(binding.revoked ? "connectors.workspaceCleanupPending" : available ? "connectors.workspaceBound" : "connectors.workspaceBlocked")} · ${msg(binding.access === "read-write" ? "connectors.workspaceReadWrite" : "connectors.workspaceRead")}</small>
+        <button type="button" class="wb-button" data-project-git-unbind="${escapeHtml(binding.id)}">${msg("connectors.unbindWorkspace")}</button></div></div>`;
+    })
+    .join("");
+  setMessageHtml(
+    list,
+    `${checkouts ? `<h3>${msg("connectors.projectCodeRepositories")}</h3>${checkouts}` : ""}
+      ${
+        choices.length
+          ? `<h3>${msg("connectors.projectAvailableConnectors")}</h3>${choices
+              .map(
+                (connector) =>
+                  `<button type="button" class="composer-add-document-row" data-project-connector-select="${escapeHtml(connector.id)}">${codexIcon("link")}
+          <span><strong data-i18n-ignore>${escapeHtml(connector.name)}</strong><small data-i18n-ignore>${escapeHtml(connector.group ?? (connector.needsRepository ? "HTTPS" : connector.repository))}</small></span>${codexIcon("chevronRight")}</button>`,
+              )
+              .join("")}`
+          : ""
+      }${!attach && catalog.available ? `<div class="project-connector-binding-actions"><a class="wb-button" href="/settings/credentials#git" target="_blank" rel="noopener" data-project-git-create>${msg("connectors.manageGit")}</a><button type="button" class="wb-button" data-refresh-git>${msg("common.refresh")}</button></div>` : ""}`,
+  );
+  feedback(
+    !catalog.available
+      ? "connectors.workspacesUnavailable"
+      : choices.length
+        ? attach
+          ? "connectors.projectChooseConnector"
+          : "connectors.projectManageHint"
+        : "connectors.projectNoConnectors",
+  );
 }
 
 /** Selection belongs to the original project draft. A long checkout uses the existing attachment lifecycle. */
 export function openProjectConnectorPicker(options: {
   t: Translate;
   project: () => string;
-  attach(name: string, load: () => Promise<File>): void;
+  attach?(name: string, load: () => Promise<File>): void;
   trigger: HTMLElement;
 }) {
   const { t, project, attach, trigger } = options,
@@ -80,7 +126,7 @@ export function openProjectConnectorPicker(options: {
     dialog,
     `<header class="composer-panel-heading">
     <button type="button" class="composer-panel-action" data-project-connector-back hidden aria-label="${escapeHtml(t("common.back"))}">${codexIcon("arrowLeft")}</button>
-    <h2 id="${titleId}" tabindex="-1">${msg("composer.addConnector")}</h2>
+    <h2 id="${titleId}" tabindex="-1">${msg(attach ? "composer.addConnector" : "connectors.projectCodeRepositories")}</h2>
     <button type="button" class="composer-panel-action" data-project-connector-close aria-label="${escapeHtml(t("common.close"))}">${codexIcon("x")}</button>
   </header><section class="composer-add-documents project-connector-content"><div class="composer-add-document-scroll" tabindex="0">
     <p class="wb-help">${msg("connectors.projectCodeHint")}</p><div data-project-connector-list></div>
@@ -94,7 +140,6 @@ export function openProjectConnectorPicker(options: {
   const back = requireElement("[data-project-connector-back]", dialog) as HTMLButtonElement;
   const heading = requireElement("h2", dialog);
   let catalog: ProjectGitCatalog | undefined,
-    selection: Selection | undefined,
     closed = false,
     busy = false;
   const current = () => !closed && project() === projectId;
@@ -116,40 +161,7 @@ export function openProjectConnectorPicker(options: {
   function render() {
     if (!catalog) return;
     back.hidden = true;
-    selection = undefined;
-    const choices = catalog.available ? catalog.connectors : [];
-    const checkouts = catalog.checkouts
-      .map((binding) => {
-        const connector = choices.find((item) => item.id === binding.connectorId);
-        const available = !!connector && !binding.revoked;
-        return `<div class="project-connector-bound"><button type="button" class="composer-add-document-row" data-project-checkout="${escapeHtml(binding.id)}" ${available ? "" : "disabled"}>
-        ${codexIcon("folderOpen")}<span><strong data-i18n-ignore>${escapeHtml(binding.relativePath ?? binding.workspace)}</strong><small data-i18n-ignore>${escapeHtml(binding.repository)}</small></span>${codexIcon("plus")}</button>
-        <div class="project-connector-binding-actions"><small>${msg(binding.revoked ? "connectors.workspaceCleanupPending" : available ? "connectors.workspaceBound" : "connectors.workspaceBlocked")} · ${msg(binding.access === "read-write" ? "connectors.workspaceReadWrite" : "connectors.workspaceRead")}</small>
-        <button type="button" class="wb-button" data-project-git-unbind="${escapeHtml(binding.id)}">${msg("connectors.unbindWorkspace")}</button></div></div>`;
-      })
-      .join("");
-    setMessageHtml(
-      list,
-      `${checkouts ? `<h3>${msg("connectors.projectCodeRepositories")}</h3>${checkouts}` : ""}
-      ${
-        choices.length
-          ? `<h3>${msg("connectors.projectAvailableConnectors")}</h3>${choices
-              .map(
-                (connector) =>
-                  `<button type="button" class="composer-add-document-row" data-project-connector-select="${escapeHtml(connector.id)}">${codexIcon("link")}
-          <span><strong data-i18n-ignore>${escapeHtml(connector.name)}</strong><small data-i18n-ignore>${escapeHtml(connector.repository)}</small></span>${codexIcon("chevronRight")}</button>`,
-              )
-              .join("")}`
-          : ""
-      }`,
-    );
-    feedback(
-      !catalog.available
-        ? "connectors.workspacesUnavailable"
-        : choices.length
-          ? "connectors.projectChooseConnector"
-          : "connectors.projectNoConnectors",
-    );
+    renderProjectRepositories(catalog, list, msg, feedback, !!attach);
     retry.hidden = true;
   }
   async function load() {
@@ -170,39 +182,47 @@ export function openProjectConnectorPicker(options: {
     }
   }
   function configure(connector: ProjectGitConnectorOption) {
-    selection = { connector, directoryName: connector.directoryName, access: "read" };
     back.hidden = false;
-    setMessageHtml(
-      list,
-      `<form class="wb-form project-connector-selection"><p data-i18n-ignore><strong>${escapeHtml(connector.name)}</strong><br>${escapeHtml(connector.repository)}</p>
-      <label class="wb-field"><span>${msg("connectors.projectCodeSubdirectory")}</span><input name="directoryName" required maxlength="96" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}" spellcheck="false" value="${escapeHtml(connector.directoryName)}"></label>
-      <p class="wb-help" data-project-code-destination data-i18n-ignore></p>
-      <label class="wb-field"><span>${msg("connectors.workspaceAccess")}</span><select name="access"><option value="read">${msg("connectors.workspaceRead")}</option><option value="read-write">${msg("connectors.workspaceReadWrite")}</option></select></label>
-      <p class="wb-help">${msg("connectors.workspaceAccessHint")}</p><button class="wb-button primary" type="submit">${msg("connectors.projectCheckoutAndAdd")}</button></form>`,
-    );
-    const form = requireElement("form", list) as HTMLFormElement,
-      field = requireElement('[name="directoryName"]', form) as HTMLInputElement;
-    const destination = requireElement("[data-project-code-destination]", form);
-    const preview = () => (destination.textContent = "code/" + field.value);
-    preview();
-    field.oninput = preview;
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      if (!form.reportValidity() || !selection) return;
-      select({
-        ...selection,
-        directoryName: field.value,
-        access: (requireElement('[name="access"]', form) as HTMLSelectElement).value as GitWorkspaceAccess,
-      });
-    };
-    feedback("connectors.projectCheckoutHint");
+    renderCheckoutForm(list, connector, !!catalog?.checkoutOnly, !!attach, msg, feedback, select);
   }
   function select(value: Selection) {
-    if (!current() || busy) return close();
+    if (!current() || busy) return;
     const name = "git-" + value.directoryName + ".txt",
       id = crypto.randomUUID();
-    attach(name, () => checkoutAttachment(projectId, value, id, name));
-    close(false);
+    if (attach) {
+      attach(name, () => checkoutAttachment(projectId, value, id, name));
+      close(false);
+    } else {
+      void manage(async () => {
+        feedback("connectors.projectDownloading");
+        await checkoutAttachment(projectId, value, id, name);
+        if (!current()) return;
+        await load();
+        if (retry.hidden) feedback("connectors.projectDownloaded");
+      });
+    }
+  }
+  async function manage(work: () => Promise<void>) {
+    if (busy || !current()) return;
+    busy = true;
+    list.inert = true;
+    back.disabled = true;
+    try {
+      await work();
+    } catch (error) {
+      if (current())
+        feedback(
+          error instanceof SystemConnectorApiError
+            ? error.messageId
+            : error instanceof Error && isMessageId(error.message)
+              ? error.message
+              : "connectors.errorUnavailable",
+        );
+    } finally {
+      busy = false;
+      list.inert = false;
+      back.disabled = false;
+    }
   }
   async function unbind(binding: GitWorkspaceBindingView) {
     if (busy || !current()) return;
@@ -231,6 +251,8 @@ export function openProjectConnectorPicker(options: {
   }
   list.addEventListener("click", (event) => {
     if (!(event.target instanceof Element) || !catalog) return;
+    if (busy) return;
+    if (event.target.closest("[data-refresh-git]")) return void manage(load);
     const chosen = event.target.closest<HTMLButtonElement>("[data-project-connector-select]");
     const connector = catalog.connectors.find((item) => item.id === chosen?.dataset.projectConnectorSelect);
     if (connector) return configure(connector);
@@ -239,7 +261,7 @@ export function openProjectConnectorPicker(options: {
     const available = binding && catalog.connectors.find((item) => item.id === binding.connectorId);
     if (binding && available && !binding.revoked)
       return select({
-        connector: available,
+        connector: { ...available, repository: binding.repository },
         directoryName: binding.relativePath!.slice("code/".length),
         access: binding.access,
       });
@@ -258,4 +280,63 @@ export function openProjectConnectorPicker(options: {
   window.visualViewport?.addEventListener("scroll", viewport);
   window.addEventListener("resize", viewport);
   void load();
+}
+
+function renderCheckoutForm(
+  list: HTMLElement,
+  connector: ProjectGitConnectorOption,
+  checkoutOnly: boolean,
+  attach: boolean,
+  msg: (id: MessageId) => string,
+  feedback: (id: MessageId) => void,
+  select: (value: Selection) => void,
+) {
+  setMessageHtml(
+    list,
+    `<form class="wb-form project-connector-selection"><p data-i18n-ignore><strong>${escapeHtml(connector.name)}</strong><br>${escapeHtml(connector.group ?? (connector.needsRepository ? "HTTPS" : connector.repository))}</p>
+      ${connector.group || connector.needsRepository ? `<label class="wb-field"><span>${msg("connectors.targetRepository")}</span><input name="repository" required maxlength="2048" spellcheck="false" autocomplete="off" value="${escapeHtml(connector.needsRepository ? "" : connector.repository)}"></label>` : ""}
+      <details><summary>${msg("connectors.projectCodeSubdirectory")}</summary><label class="wb-field"><span>${msg("connectors.projectCodeSubdirectory")}</span><input name="directoryName" required maxlength="96" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}" spellcheck="false" value="${escapeHtml(connector.directoryName)}"></label></details>
+      <p class="wb-help" data-project-code-destination data-i18n-ignore></p>
+      ${
+        checkoutOnly
+          ? `<p class="wb-help">${msg("connectors.projectLocalOnly")}</p>`
+          : `<label class="wb-field"><span>${msg("connectors.workspaceAccess")}</span><select name="access"><option value="read">${msg("connectors.workspaceRead")}</option><option value="read-write">${msg("connectors.workspaceReadWrite")}</option></select></label>
+      <p class="wb-help">${msg("connectors.workspaceAccessHint")}</p>`
+      }<button class="wb-button primary" type="submit">${msg(attach ? "connectors.projectCheckoutAndAdd" : "connectors.projectDownload")}</button></form>`,
+  );
+  const form = requireElement("form", list) as HTMLFormElement,
+    field = requireElement('[name="directoryName"]', form) as HTMLInputElement;
+  const destination = requireElement("[data-project-code-destination]", form);
+  form.noValidate = true;
+  const preview = () => (destination.textContent = "code/" + field.value);
+  preview();
+  const repository = form.querySelector<HTMLInputElement>('[name="repository"]');
+  if (repository)
+    repository.oninput = () => {
+      const address = repository.value.trim();
+      field.value =
+        address
+          .split("/")
+          .pop()
+          ?.replace(/\.git$/i, "") ?? "";
+      preview();
+    };
+  field.oninput = preview;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!field.validity.valid) field.closest("details")?.setAttribute("open", "");
+    if (!form.reportValidity()) return;
+    const raw = repository?.value.trim() ?? connector.repository;
+    const target = connector.group && !raw.includes("/") ? connector.group + raw : raw;
+    if (connector.group && (!target.startsWith(connector.group) || target.slice(connector.group.length).includes("/")))
+      return feedback("connectors.errorGitScope");
+    select({
+      connector: { ...connector, repository: target },
+      directoryName: field.value,
+      access: checkoutOnly
+        ? "read"
+        : ((requireElement('[name="access"]', form) as HTMLSelectElement).value as GitWorkspaceAccess),
+    });
+  };
+  feedback(attach ? "connectors.projectCheckoutHint" : "connectors.projectManageHint");
 }

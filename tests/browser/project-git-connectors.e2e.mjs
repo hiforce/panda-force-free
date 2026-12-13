@@ -37,6 +37,9 @@ const host = key(),
   identity = utils.parseKey(credential),
   bytes = utils.parseKey(host).getPublicSSH();
 const fingerprint = "SHA256:" + createHash("sha256").update(bytes).digest("base64").replace(/=+$/, "");
+let containerIdentity, agentPid;
+const agentDir = join(root, "agent");
+const useAgent = process.env.TEST_GIT_AGENT === "1";
 let app,
   bundle,
   server,
@@ -54,15 +57,20 @@ try {
     await git(seed, "commit", "-m", "Initial");
     await git(seed, "push", bare, "master");
     repositories.set("/" + name + ".git", bare);
+    repositories.set("/team/" + name + ".git", bare);
   }
   server = new Server({ hostKeys: [host] }, (client) => {
     client.on("error", () => {});
     client.on("authentication", (ctx) => {
+      const signer =
+        ctx.method === "publickey" && containerIdentity && ctx.key.data.equals(containerIdentity.getPublicSSH())
+          ? containerIdentity
+          : identity;
       if (
         ctx.username === "git" &&
         ctx.method === "publickey" &&
-        ctx.key.data.equals(identity.getPublicSSH()) &&
-        (!ctx.signature || identity.verify(ctx.blob, ctx.signature, ctx.hashAlgo) === true)
+        ctx.key.data.equals(signer.getPublicSSH()) &&
+        (!ctx.signature || signer.verify(ctx.blob, ctx.signature, ctx.hashAlgo) === true)
       )
         ctx.accept();
       else ctx.reject();
@@ -109,12 +117,28 @@ try {
     outdir: bundle,
   });
   assert(built.success, JSON.stringify(built.logs));
+  const shared = process.env.TEST_SHARED_GIT === "1";
+  if (useAgent) {
+    assert(shared);
+    await mkdir(agentDir, { mode: 0o700 });
+    const socket = join(agentDir, "agent.sock");
+    const agent = await run("ssh-agent", ["-s", "-a", socket]);
+    agentPid = Number(/SSH_AGENT_PID=(\d+)/.exec(agent.stdout)[1]);
+    const fixtureKey = join(root, "identity");
+    await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", fixtureKey]);
+    await run("ssh-add", [fixtureKey], { env: { ...env, SSH_AUTH_SOCK: socket } });
+    const publicKey = await readFile(fixtureKey + ".pub", "utf8");
+    await writeFile(join(agentDir, "identity.pub"), publicKey);
+    containerIdentity = utils.parseKey(publicKey);
+  }
   app = await createAppFixture({
     serverEntry: join(bundle, "main.js"),
     startupTimeoutMs: 60000,
     extraEnvironment: ({ dir }) => ({
-      PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS: JSON.stringify(["127.0.0.1:" + port]),
+      PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS: JSON.stringify(["127.0.0.1:" + port, "e.coding.net:443"]),
       PANDA_FORCE_BROWSE_ROOTS: dir,
+      ...(useAgent ? { PANDA_FORCE_GIT_AGENT_DIR: agentDir } : {}),
+      ...(shared ? { PANDA_FORCE_GIT_CHECKOUT_ONLY: "true" } : {}),
     }),
   });
   const output = ".artifacts/project-git-connectors";
@@ -178,6 +202,175 @@ try {
       page.setDefaultTimeout(30000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
+      if (shared) {
+        if (!containerIdentity) {
+          await page.route(
+            "**/api/system/connectors/container-ssh-key",
+            (route) => route.fulfill({ status: 503, json: {} }),
+            { times: 1 },
+          );
+        }
+        await page.goto(app.base + "/settings/ssh-public-key");
+        const card = page.locator('[data-settings-view="ssh-public-key"]');
+        if (!containerIdentity) {
+          await card.locator("[data-key-action]:enabled").click();
+          await card.locator("[data-key-action]:enabled").filter({ hasText: "Generate" }).click();
+        }
+        await card.locator("textarea").waitFor();
+        if (useAgent) {
+          assert((await card.locator("[data-key-help]").innerText()).length > 0);
+          assert.equal((await api(path + "/container-ssh-key")).key.hostAgent, true);
+        }
+        const publicKey = await card.locator("textarea").inputValue();
+        assert.match(publicKey, /^ssh-ed25519 [a-zA-Z0-9+/=]+$/);
+        if (containerIdentity)
+          assert.equal(publicKey, "ssh-ed25519 " + containerIdentity.getPublicSSH().toString("base64"));
+        containerIdentity = utils.parseKey(publicKey);
+        await page.evaluate(() =>
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+              writeText: async (value) => {
+                window.testCopiedKey = value;
+              },
+            },
+          }),
+        );
+        await card.locator("[data-key-action]").click();
+        assert.equal(await page.evaluate(() => window.testCopiedKey), publicKey);
+        assert(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        await page.screenshot({ path: output + "/public-key-" + locale + ".png" });
+        await page.goto(app.base + "/settings/credentials#git");
+        const hub = page.locator('[data-settings-content="credentials"]');
+        await hub.locator("[data-connector-add]:enabled").waitFor();
+        await hub.locator("[data-connector-add]").click();
+        const login = page.locator(".connector-editor[open]");
+        await login.locator("[name=connectorName]").fill("Git " + locale);
+        assert.equal(await login.locator("[name=repository]").isVisible(), false);
+        await login.locator("[name=username]").fill("fixture@example.test");
+        await login.locator("[name=token]").fill("fixture password");
+        await page.screenshot({ path: output + "/login-" + locale + ".png" });
+        assert.equal(await login.locator("[data-connector-input=repositoryScope]").count(), 0);
+        await login.locator("button[type=submit]").click();
+        await login.waitFor({ state: "hidden" });
+        const stored = (await api(path)).connections.find((c) => c.name === "Git " + locale);
+        assert.equal(stored.verification, "unverified");
+        assert.equal(stored.settings.repository, undefined);
+        assert(!JSON.stringify(stored).includes("fixture password"));
+        await hub.locator("[data-connector-add]:enabled").waitFor();
+        if (locale === "en") {
+          const exact = await api(path, {
+            id: randomUUID(),
+            typeId: "git-repository",
+            revision: 0,
+            name: "HTTPS test",
+            enabled: false,
+            settings: {
+              repository: "https://e.coding.net/team/project/repository.git",
+              username: "tester@example.test",
+              method: "https",
+              repositoryScope: "group",
+            },
+            credentials: { token: "fixture pass" },
+          });
+          assert.equal(exact.settings.repositoryScope, "group");
+          await hub.locator("[data-connector-add]").click();
+          const editor = page.locator(".connector-editor[open]");
+          await editor.locator("[name=connectorName]").fill("Shared team credential");
+          assert.equal(await editor.locator("[name=repository]").isVisible(), false);
+          assert.equal(await editor.locator("[data-connector-input=method]").inputValue(), "https");
+          await editor.locator("[data-connector-input=method]").selectOption("ssh");
+          await editor.locator("[name=repository]").fill("ssh://git@127.0.0.1:" + port + "/team/one.git");
+          assert.equal(await editor.locator("[name=repositoryScope]").count(), 0);
+          await editor.locator("[data-use-container-key]").check();
+          await editor.locator("[data-container-key] summary").waitFor();
+          assert(await editor.locator("[name=privateKey]").isHidden());
+          await editor.locator("[data-use-container-key]").uncheck();
+          await editor.locator("[name=privateKey]").fill(credential);
+          await editor.locator("button[type=submit]").click();
+          await page.locator(".confirmation-dialog").filter({ hasText: fingerprint }).locator("button.primary").click();
+          await editor.waitFor({ state: "hidden" });
+          await hub.locator("[data-connector-action=test]:enabled").first().waitFor();
+          const found = (await api(path)).connections.find((c) => c.name === "Shared team credential");
+          assert.equal(found.verification, "verified");
+          ids[0] = found.id;
+        }
+        await page.screenshot({ path: output + "/credentials-" + locale + ".png" });
+        assert(await hub.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        for (const kind of ["model", "storage", "ssh", "personal"])
+          await hub.locator("[data-credential-kind=" + kind + "]").click();
+        await hub.locator("[data-credential-add]").waitFor();
+        await page.goto(app.base + "/project?id=" + project.id);
+        await page.locator('a[href*="tab=code"]').first().click();
+        const panel = page.locator("[data-repo-project]");
+        const add = panel.locator("[data-repo-add]:enabled");
+        const dialog = page.locator(".repo-editor[open]");
+        const keyProject = (
+          await api("/api/projects", {
+            name: "Key " + locale,
+            code: "key-" + code,
+            revision: (await api("/api/projects")).revision,
+          })
+        ).projects.find((p) => p.code === "key-" + code);
+        await page.goto(app.base + "/project?id=" + keyProject.id);
+        await page.locator('a[href*="tab=code"]').first().click();
+        await add.click();
+        await dialog.locator("[data-credential]").selectOption("container-ssh");
+        await dialog.locator("[data-url]").fill("ssh://git@127.0.0.1:" + port + "/one.git");
+        const disclosure = dialog.locator("[data-container-key] summary");
+        await disclosure.click();
+        await dialog.locator("[data-container-key] textarea").waitFor();
+        assert.equal(await dialog.locator("textarea").inputValue(), publicKey);
+        await disclosure.click();
+        assert(
+          await dialog.evaluate((el) => {
+            const url = el.querySelector("[data-url]").getBoundingClientRect();
+            const field = el.querySelector("[data-credential]").getBoundingClientRect();
+            const panel = el.querySelector("[data-container-key]").getBoundingClientRect();
+            return url.bottom <= field.top && field.bottom <= panel.top && el.scrollWidth <= el.clientWidth + 1;
+          }),
+        );
+        await page.screenshot({ path: output + "/reuse-" + locale + ".png" });
+        assert(await dialog.locator("[data-auto]").isChecked());
+        await dialog.locator("[type=submit]").click();
+        if (locale === "en")
+          await page.locator(".confirmation-dialog").filter({ hasText: fingerprint }).locator("button.primary").click();
+        await panel.locator("[data-repo-action=pull]:enabled").waitFor();
+        await panel.locator("[data-repo-action=pull]").click();
+        await panel.locator("[data-state=busy]").waitFor();
+        await panel.locator("[data-state=ready]").waitFor();
+        await page.goto(app.base + "/project?id=" + project.id);
+        await page.locator('a[href*="tab=code"]').first().click();
+        await add.waitFor();
+        assert.equal(await dialog.count(), 0);
+        await add.click();
+        await dialog.locator("[data-credential]").selectOption(stored.id);
+        await dialog.locator("[data-url]").fill("https://e.coding.net/team/project/example.git");
+        const auto = dialog.locator("[data-auto]");
+        assert(await auto.isChecked());
+        await auto.uncheck();
+        await page.screenshot({ path: output + "/editor-" + locale + ".png" });
+        await dialog.locator("[type=submit]").click();
+        await panel.locator("[data-repo-action=download]").waitFor();
+        await page.reload();
+        await panel.locator("[data-repo-action=download]").waitFor();
+        await add.click();
+        await dialog.locator("[data-credential]").selectOption(ids[0]);
+        assert(await auto.isChecked());
+        await dialog.locator("[type=submit]").click();
+        await panel.locator("[data-repo-action=pull]:enabled").waitFor();
+        await panel.locator("[data-repo-check]").click();
+        await page.waitForFunction(() => document.querySelector("[data-repo-status]")?.textContent);
+        assert.equal(await panel.locator("[data-repo-id]").count(), 2);
+        await page.screenshot({ path: output + "/management-" + locale + ".png" });
+        assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        await panel.locator("[data-repo-action=pull]").click();
+        await panel.locator("[data-state=busy]").waitFor();
+        await panel.locator("[data-state=ready]").waitFor();
+        await panel.locator("[data-repo-action=remove]").first().click();
+        await page.locator(".confirmation-dialog button.danger").click();
+        await page.waitForFunction(() => document.querySelectorAll("[data-repo-id]").length === 1);
+      }
       await page.goto(app.base + "/new?project=" + project.id);
       await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
       await page.locator("#prompt").fill("Keep me as a draft");
@@ -191,8 +384,9 @@ try {
       };
       const checkout = async (index) => {
         await open();
-        await picker.locator('[data-project-connector-select="' + ids[index] + '"]').click();
+        await picker.locator('[data-project-connector-select="' + ids[shared ? 0 : index] + '"]').click();
         await picker.locator("[data-project-code-destination]").waitFor();
+        if (shared && index === 1) await picker.locator("[name=repository]").fill("two.git");
         assert.equal(
           await picker.locator("[data-project-code-destination]").innerText(),
           "code/" + ["one", "two"][index],
@@ -224,8 +418,10 @@ try {
       assert.deepEqual(data.checkouts.map((b) => b.relativePath).sort(), ["code/one", "code/two"]);
       for (const b of data.checkouts)
         assert.equal(await readFile(join(b.workspace, "README.md"), "utf8"), b.relativePath.slice(5) + "\n");
-      for (const b of data.checkouts)
-        assert((await git(b.workspace, "ls-remote", "origin")).includes("refs/heads/master"));
+      if (shared) assert(data.checkouts.every((b) => b.checkoutOnly));
+      else
+        for (const b of data.checkouts)
+          assert((await git(b.workspace, "ls-remote", "origin")).includes("refs/heads/master"));
       assert.equal(await page.locator("#prompt").inputValue(), "Keep me as a draft");
       await open();
       await picker.locator("[data-project-checkout]").first().waitFor();
@@ -252,6 +448,7 @@ try {
   }
   assert(remoteOperations >= 8, "Each project cloned both repositories over real SSH");
 } finally {
+  if (agentPid) process.kill(agentPid);
   await app?.dispose();
   if (bundle) await rm(bundle, { recursive: true, force: true });
   if (server) await new Promise((resolve) => server.close(resolve));

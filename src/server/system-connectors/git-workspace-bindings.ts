@@ -17,7 +17,7 @@ import {
   uninstallGitWorkspaceConfig,
   managedInclude,
 } from "./git-workspace-config.js";
-import { parseGitEndpoint } from "./git-settings.js";
+import { gitTarget, parseGitEndpoint } from "./git-settings.js";
 
 export const gitWorkspaceRecordKind = "system-git-workspace";
 const owner = "installation";
@@ -58,6 +58,8 @@ function decode(row: StoredRecord | null) {
           typeof record.relativePath !== "string" ||
           !/^code\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(record.relativePath))) ||
       (record.projectId === undefined && record.relativePath !== undefined) ||
+      (record.checkoutOnly !== undefined &&
+        (record.checkoutOnly !== true || !record.projectId || record.access !== "read")) ||
       typeof record.repository !== "string" ||
       typeof record.connectorId !== "string" ||
       !["read", "read-write"].includes(record.access) ||
@@ -133,8 +135,7 @@ export class GitWorkspaceBindings {
     const workspace = await this.workspace(record);
     if (
       bindingScope(connection.configuration.settings) !== record.scope ||
-      !workspace.included ||
-      !(await managedInclude(workspace, id))
+      (record.checkoutOnly ? workspace.included : !workspace.included || !(await managedInclude(workspace, id)))
     )
       throw new ConnectorError("conflict");
     return view(record, row.revision);
@@ -144,10 +145,15 @@ export class GitWorkspaceBindings {
     const workspace = await inspectGitWorkspace(path, this.allows);
     return { workspace: workspace.directory, repository: workspace.repository };
   }
-  async bind(principal: ConnectorPrincipal, input: unknown, project?: { id: string; relativePath: string }) {
+  async bind(
+    principal: ConnectorPrincipal,
+    input: unknown,
+    project?: { id: string; relativePath: string; checkoutOnly?: boolean },
+  ) {
     admin(principal);
     if (
       !isRecord(input) ||
+      (project?.checkoutOnly && input.access !== "read") ||
       Object.keys(input).some((key) => !["connectorId", "workspace", "access"].includes(key)) ||
       typeof input.connectorId !== "string" ||
       (input.access !== "read" && input.access !== "read-write")
@@ -163,7 +169,8 @@ export class GitWorkspaceBindings {
         connectorId,
         project ? "project-git-checkout" : "git-workspace",
       );
-      if (connection.configuration.settings.repository !== workspace.repository)
+      if (project) gitTarget(connection.configuration.settings, workspace.repository);
+      else if (connection.configuration.settings.repository !== workspace.repository)
         throw new ConnectorError("workspaceOriginMismatch");
       const existing = await this.store.read(storageId(id));
       if (workspace.included || (existing && !decode(existing).record.cleared)) throw new ConnectorError("conflict");
@@ -176,6 +183,7 @@ export class GitWorkspaceBindings {
         connectorId,
         workspace: workspace.directory,
         ...(project ? { projectId: project.id, relativePath: project.relativePath } : {}),
+        ...(project?.checkoutOnly ? { checkoutOnly: true as const } : {}),
         repository: workspace.repository,
         access,
         revoked: false,
@@ -198,13 +206,15 @@ export class GitWorkspaceBindings {
       });
       try {
         const current = await this.workspace(record);
-        await installGitWorkspaceConfig(current, id, this.config(view(record, row.revision), capability));
+        if (!record.checkoutOnly)
+          await installGitWorkspaceConfig(current, id, this.config(view(record, row.revision), capability));
       } catch (error) {
         // Preserve the monotonic revision, even if installation was interrupted. No usable
         // credential is issued while cleanup is pending.
         let cleared = false;
         try {
-          await uninstallGitWorkspaceConfig(await inspectGitWorkspaceConfig(record.workspace, this.allows), id);
+          if (!record.checkoutOnly)
+            await uninstallGitWorkspaceConfig(await inspectGitWorkspaceConfig(record.workspace, this.allows), id);
           cleared = true;
         } catch {}
         const failed: StoredBinding = { ...record, revoked: true, ...(cleared ? { cleared: true as const } : {}) };
@@ -242,7 +252,8 @@ export class GitWorkspaceBindings {
           await tx.put(revoked, row.revision);
         });
       try {
-        await uninstallGitWorkspaceConfig(await inspectGitWorkspaceConfig(record.workspace, this.allows), id);
+        if (!record.checkoutOnly)
+          await uninstallGitWorkspaceConfig(await inspectGitWorkspaceConfig(record.workspace, this.allows), id);
       } catch {
         return { removed: false, binding: view(updated, revoked.revision) };
       }
@@ -267,7 +278,7 @@ export class GitWorkspaceBindings {
     for (const record of await this.store.list(gitWorkspaceRecordKind, owner)) {
       try {
         const { row, record: binding } = decode(record);
-        if (binding.revoked) continue;
+        if (binding.revoked || binding.checkoutOnly) continue;
         const workspace = await this.workspace(binding);
         await installGitWorkspaceConfig(
           workspace,
@@ -288,6 +299,7 @@ export class GitWorkspaceBindings {
     if (typeof supplied !== "string" || !hex.test(supplied)) throw new ConnectorError("forbidden");
     const { record } = await this.read(id);
     if (
+      record.checkoutOnly ||
       record.revoked ||
       (operation === "git-receive-pack" && record.access !== "read-write") ||
       parseGitEndpoint(record.repository).method !== method
@@ -303,6 +315,12 @@ export class GitWorkspaceBindings {
       record.projectId ? "project-git-checkout" : "git-workspace",
     );
     if (bindingScope(connection.configuration.settings) !== record.scope) throw new ConnectorError("forbidden");
-    return connection;
+    return {
+      ...connection,
+      configuration: {
+        ...connection.configuration,
+        settings: gitTarget(connection.configuration.settings, record.repository),
+      },
+    };
   }
 }

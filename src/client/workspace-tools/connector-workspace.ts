@@ -8,12 +8,66 @@ import { confirmAction } from "../ui/confirmation-dialog.js";
 import { connectorApi, SystemConnectorApiError } from "./connector-api.js";
 import { connectorLabel, openConnectorEditor } from "./connector-editor.js";
 
+function atCheckout(item: ConnectorView) {
+  return item.settings.method === "https" && !item.settings.repository;
+}
 const status: Record<ConnectorView["verification"], MessageId> = {
   unverified: "connectors.verificationUnverified",
   verified: "connectors.verificationVerified",
   failed: "connectors.verificationFailed",
 };
-export function createConnectorWorkspace(t: Translate) {
+function renderConnections(list: HTMLElement, catalog: ConnectorCatalog, msg: (id: MessageId) => string) {
+  const action = (item: ConnectorView, kind: string, label: MessageId) =>
+    '<button type="button" class="wb-button" data-connector-action="' +
+    kind +
+    '" data-connector-id="' +
+    escapeHtml(item.id) +
+    '">' +
+    msg(label) +
+    "</button>";
+  setMessageHtml(
+    list,
+    catalog.connections
+      .map((item) => {
+        const type = catalog.types.find((type) => type.id === item.typeId),
+          summaryKey = type?.summaryField && Object.hasOwn(item.settings, type.summaryField) ? type.summaryField : "",
+          address =
+            (summaryKey ? item.settings[summaryKey] : undefined) ??
+            item.settings.repository ??
+            item.settings.baseUrl ??
+            item.settings.username ??
+            item.settings.username ??
+            "";
+        return (
+          '<li class="remote-connection-row connector-connection-row"><span class="remote-node-icon" aria-hidden="true">' +
+          codexIcon("link") +
+          "</span>" +
+          '<div class="remote-node-info"><strong data-i18n-ignore>' +
+          escapeHtml(item.name) +
+          "</strong><span data-i18n-ignore>" +
+          escapeHtml(type ? connectorLabel(type.title) : item.typeId) +
+          "</span><span data-i18n-ignore>" +
+          escapeHtml(
+            item.settings.repositoryScope === "group" ? address.slice(0, address.lastIndexOf("/") + 1) : address,
+          ) +
+          "</span></div>" +
+          '<span class="remote-node-method">' +
+          msg(item.enabled ? "connectors.enabled" : "connectors.disabled") +
+          " · " +
+          msg(atCheckout(item) ? "connectors.verifyCheckout" : status[item.verification]) +
+          "</span>" +
+          '<div class="remote-node-actions connector-node-actions">' +
+          action(item, "edit", "connectors.edit") +
+          (atCheckout(item) ? "" : action(item, "test", "connectors.test")) +
+          action(item, "enabled", item.enabled ? "connectors.disable" : "connectors.enable") +
+          action(item, "delete", "connectors.delete") +
+          "</div></li>"
+        );
+      })
+      .join(""),
+  );
+}
+export function createConnectorWorkspace(t: Translate, category?: "project-git-checkout" | "model-api") {
   let section: HTMLElement | undefined, lifetime: AbortController | undefined, closeEditor: (() => void) | undefined;
   let catalog: ConnectorCatalog = { types: [], connections: [] };
   let busy = false;
@@ -36,51 +90,7 @@ export function createConnectorWorkspace(t: Translate) {
   function render() {
     if (!section) return;
     const list = requireElement("[data-connector-list]", section);
-    const action = (item: ConnectorView, kind: string, label: MessageId) =>
-      '<button type="button" class="wb-button" data-connector-action="' +
-      kind +
-      '" data-connector-id="' +
-      escapeHtml(item.id) +
-      '">' +
-      msg(label) +
-      "</button>";
-    setMessageHtml(
-      list,
-      catalog.connections
-        .map((item) => {
-          const type = catalog.types.find((type) => type.id === item.typeId),
-            summaryKey = type?.summaryField && Object.hasOwn(item.settings, type.summaryField) ? type.summaryField : "",
-            address =
-              (summaryKey ? item.settings[summaryKey] : undefined) ??
-              item.settings.repository ??
-              item.settings.baseUrl ??
-              "";
-          return (
-            '<li class="remote-connection-row connector-connection-row"><span class="remote-node-icon" aria-hidden="true">' +
-            codexIcon("link") +
-            "</span>" +
-            '<div class="remote-node-info"><strong data-i18n-ignore>' +
-            escapeHtml(item.name) +
-            "</strong><span data-i18n-ignore>" +
-            escapeHtml(type ? connectorLabel(type.title) : item.typeId) +
-            "</span><span data-i18n-ignore>" +
-            escapeHtml(address) +
-            "</span></div>" +
-            '<span class="remote-node-method">' +
-            msg(item.enabled ? "connectors.enabled" : "connectors.disabled") +
-            " · " +
-            msg(status[item.verification]) +
-            "</span>" +
-            '<div class="remote-node-actions connector-node-actions">' +
-            action(item, "edit", "connectors.edit") +
-            action(item, "test", "connectors.test") +
-            action(item, "enabled", item.enabled ? "connectors.disable" : "connectors.enable") +
-            action(item, "delete", "connectors.delete") +
-            "</div></li>"
-          );
-        })
-        .join(""),
-    );
+    renderConnections(list, catalog, msg);
     const empty = requireElement("[data-connector-empty]", section);
     empty.hidden = catalog.connections.length > 0;
     (requireElement("[data-connector-add]", section) as HTMLButtonElement).disabled = busy || !catalog.types.length;
@@ -93,7 +103,10 @@ export function createConnectorWorkspace(t: Translate) {
     try {
       const response = await connectorApi.catalog(signal);
       if (active !== section || signal.aborted) return;
-      catalog = response;
+      const types = category ? response.types.filter((type) => type.capabilities?.includes(category)) : response.types;
+      catalog = category
+        ? { types, connections: response.connections.filter((item) => types.some((type) => type.id === item.typeId)) }
+        : response;
       requireElement("[data-connector-refresh]", active).hidden = true;
       render();
     } catch (error) {
@@ -109,10 +122,17 @@ export function createConnectorWorkspace(t: Translate) {
     closeEditor = openConnectorEditor(
       t,
       catalog.types,
-      () => {
+      (saved) => {
         closeEditor = undefined;
         feedback("connectors.saved");
-        void refresh();
+        if (
+          category === "project-git-checkout" &&
+          !atCheckout(saved) &&
+          saved.enabled &&
+          saved.verification !== "verified"
+        )
+          void operate(saved, "test");
+        else void refresh();
       },
       item,
     );
@@ -172,13 +192,25 @@ export function createConnectorWorkspace(t: Translate) {
     setMessageHtml(
       active,
       '<header class="remote-heading"><div><h1>' +
-        msg("connectors.title") +
+        msg(
+          category === "project-git-checkout"
+            ? "connectors.gitKeys"
+            : category
+              ? "connectors.modelKeys"
+              : "connectors.title",
+        ) +
         "</h1><p>" +
-        msg("connectors.description") +
+        msg(
+          category === "project-git-checkout"
+            ? "connectors.gitHelp"
+            : category
+              ? "connectors.sharedHelp"
+              : "connectors.description",
+        ) +
         "</p></div>" +
         '<button class="wb-button primary" type="button" data-connector-add disabled>' +
         codexIcon("plus") +
-        msg("connectors.add") +
+        msg(category ? "creation.credentialAdd" : "connectors.add") +
         "</button></header>" +
         '<p role="status" data-connector-status hidden></p><button type="button" class="wb-button" data-connector-refresh hidden>' +
         msg("common.retry") +

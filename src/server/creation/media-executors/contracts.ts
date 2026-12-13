@@ -80,6 +80,7 @@ export interface CreationMediaExecutorPort {
     id: string,
     prompt: string,
     signal: AbortSignal,
+    projectId?: string,
   ): Promise<MediaResult>;
   poll(owner: string, binding: ExternalMediaBinding, taskId: string, signal: AbortSignal): Promise<MediaPoll>;
   cancel(owner: string, binding: ExternalMediaBinding, taskId: string, signal: AbortSignal): Promise<MediaStop>;

@@ -152,6 +152,7 @@ export function createApplicationBrowserRuntime({
   const remoteSessions = new RemoteTerminalSessions(remoteRegistry);
   const remoteHostKeys = new RemoteHostKeyProbe();
   const { security, admission } = conversationRuntime.conversations;
+  const stopSpending = admission.ledger?.start(localAccountFeature?.mail.spendingNotice.bind(localAccountFeature.mail));
   const ingress = protectBrowser(platform.auth, conversationRuntime);
   const controls = securityEndpoint(security, admission, ingress, (owner) =>
     securityInventory(
@@ -280,6 +281,7 @@ export function createApplicationBrowserRuntime({
   return {
     ...http,
     close() {
+      stopSpending?.();
       connections.close();
       remoteSessions.close();
       remoteHostKeys.close();

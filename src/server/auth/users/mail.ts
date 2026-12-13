@@ -187,6 +187,45 @@ export class LocalAccountMail implements InvitationMail {
     const html = `<!doctype html><html><body><h1>${escapeHtml(title)}</h1>${content}<p>${escapeHtml(t("users.mailIgnore"))}</p></body></html>`;
     return this.deliver(message, subject, html, signal, smtp, connection);
   }
+  async spendingNotice(id: string, message: import("../../../shared/spending.js").SpendAlert) {
+    const settings = await this.repository.settings();
+    const to = settings.administratorEmail?.email;
+    if (!to || !settings.smtp) throw new AccountError("smtpRequired", 409);
+    const t = serverTranslator(message.locale ?? "en");
+    const subject = t("settings.securitySpendTitle");
+    const metric = t(
+      (
+        {
+          calls: "settings.securitycalls",
+          tokens: "settings.securitytokens",
+          gateway: "settings.securitygateway",
+          failures: "settings.securityfailures",
+          parallel: "settings.securityparallel",
+          cost: "settings.securitycost",
+        } as const
+      )[message.metric],
+    );
+    const html =
+      "<h1>" +
+      escapeHtml(subject) +
+      "</h1><p>" +
+      escapeHtml(metric) +
+      " · " +
+      (message.overrun ? escapeHtml(t("settings.securitySpendOverrun")) : message.threshold + "%") +
+      " · " +
+      new Date(message.at).toISOString() +
+      "</p><p>" +
+      escapeHtml(t("settings.securitySpendNotice")) +
+      "</p>";
+    await this.deliver(
+      { id, to },
+      subject,
+      html,
+      AbortSignal.timeout(12000),
+      await this.require(),
+      await this.connection(),
+    );
+  }
   async securityNotice(
     message: {
       id: string;

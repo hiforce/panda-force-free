@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import type { ConnectorSettings } from "../../shared/connectors/contracts.js";
 import type { SystemConnectorAdapter } from "./ports.js";
 import { ConnectorError } from "./errors.js";
-import { GitEndpointPolicy, gitCredentials, gitSettings, parseGitEndpoint } from "./git-settings.js";
+import { GitEndpointPolicy, projectGitLogin, gitCredentials, gitSettings, parseGitEndpoint } from "./git-settings.js";
 
 const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
 type GitInvocation = { directory: string; repository: string; env: NodeJS.ProcessEnv };
@@ -47,7 +47,11 @@ export async function withGitCredential<T>(
     if (endpoint.method === "ssh") {
       const key = join(directory, "identity"),
         knownHosts = join(directory, "known_hosts");
-      await writeFile(key, credentials.privateKey, { mode: 0o600, flag: "wx" });
+      if (credentials.agentSocket) env.SSH_AUTH_SOCK = credentials.agentSocket;
+      await writeFile(key, credentials.agentSocket ? credentials.agentPublicKey + "\n" : credentials.privateKey, {
+        mode: 0o600,
+        flag: "wx",
+      });
       await writeFile(knownHosts, "panda-repository " + settings.hostKey + "\n", { mode: 0o600, flag: "wx" });
       const command = [
         "ssh",
@@ -146,9 +150,16 @@ export function gitConnectorAdapter(
     capabilities: ["git-workspace", "project-git-checkout"],
     supportedActions: ["observe-ssh-host-key", "bind-git-workspace", "checkout-project-code"],
     normalizeSettings: (settings) => gitSettings(policy, settings),
+    verifiesAtUse: (settings, capability) => capability === "project-git-checkout" && !!projectGitLogin(settings),
     normalizeCredentials: gitCredentials,
     credentialScope: (settings) =>
-      JSON.stringify([settings.repository, settings.method, settings.username, settings.fingerprint]),
+      JSON.stringify([
+        settings.repository,
+        settings.method,
+        settings.username,
+        settings.fingerprint,
+        settings.repositoryScope,
+      ]),
     async test(settings, credentials, signal) {
       await withGitCredential(policy, gitSettings(policy, settings), credentials, (invocation) =>
         invoke(invocation, signal),

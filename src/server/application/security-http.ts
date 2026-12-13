@@ -1,3 +1,4 @@
+import { requestLocale } from "../i18n/request-locale.js";
 import type { SecurityOverview } from "../../shared/security-center.js";
 import { matchesCookieMutationOrigin } from "../auth/origin.js";
 import { localRequestIdentity } from "../auth/users/identity.js";
@@ -28,6 +29,7 @@ export function securityEndpoint(
         const state = await policy.snapshot();
         const overview: SecurityOverview = {
           ...state,
+          spending: await admission.ledger?.overview(),
           ...(await inventory(actor)),
           addressKnown: !!address,
           events: state.events.map(({ at, action, target }) => ({ at, action, target })),
@@ -42,6 +44,11 @@ export function securityEndpoint(
           !Number.isSafeInteger(data.revision)
         )
           throw new ControlFailure("invalid", 400);
+        if (data.spending !== undefined && admission.ledger) {
+          await admission.ledger.change(data.spending, data.revision, actor, requestLocale(req));
+          send(200, { saved: true });
+          return true;
+        }
         const command = commandOf(data.command);
         if (command.action === "assign" && !(await inventory(actor)).assets.some((a) => a.source === command.source))
           throw new ControlFailure("invalid", 400);

@@ -17,7 +17,7 @@ In the default `isolated` arrangement, PandaForce runs Codex inside the same con
 
 ## Start the published container
 
-The current release is **`hiforceai/panda-force:0.2.22`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
+The current release is **`hiforceai/panda-force:0.2.23`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.22
+  hiforceai/panda-force:0.2.23
 
 docker logs panda-force-host
 ```
@@ -106,6 +106,38 @@ Key requirements for shared mode:
 - **Identical workspace paths:** Mount the workspace at the **exact same absolute path** on host and container so attachments and file edits resolve consistently.
 - **Socket mount & permissions:** Resolving the control-socket symlink and mounting its parent directory keeps the socket working across daemon restarts. Run the container with matching host `UID:GID` (rootless Docker or SELinux may require extra mount options).
 - **Isolated secrets:** Host model credentials stay on the host; `.panda-force` inside the workspace stores local app state and attachments—keep it private and out of Git. Never expose the control socket over a network.
+
+## Project Git checkouts
+
+Use **Settings → Credentials** (`/settings/credentials`) to manage AI providers, Git, model APIs, object storage and SSH hosts. Personal keys stay separate from administrator-managed connections. Project members never receive Git tokens.
+
+1. Choose **Git repositories → Add credential**. For HTTPS, save a name, username or email and password or access token. No host or repository is required. Use the corresponding token username for a project token.
+2. In **Project → Code**, add a repository by entering its full HTTPS clone URL and selecting a credential. Leave **Download code after adding** checked or clear it to save the repository for later. Repeat for additional repositories. Credentials can be reused across projects and approved hosts. Confirm the destination before downloading.
+3. SSH requires a repository address and independent host fingerprint verification. Attach an existing checkout with **+** in a project conversation. Manage rotations centrally.
+
+For SSH, an administrator can open **Settings → Container SSH public key** and generate a dedicated Ed25519 key. Copy the public key to the repository’s deploy keys, then choose **Use this container’s SSH key** when adding an SSH clone URL or editing Git credentials. Verify the Git server fingerprint separately. This key is shared by the installation’s application replicas. Back up the encrypted connector records and their encryption key together. The key does not grant Git access to a separate host shell.
+
+For checkout-only deployments, an operator can provide a dedicated OpenSSH agent in the state directory under `config/git-agent` (or set `PANDA_FORCE_GIT_AGENT_DIR` to an absolute directory). Set directory permissions to 0700. Supply the Ed25519 public key as `identity.pub` and the agent socket as `agent.sock` with the same owner. Load only that key and restrict its destinations to the intended Git servers. Keep private keys outside the application. Each replica needs access to a local socket and `ssh-add`. Existing installation keys take precedence. An unavailable or mismatched configured agent blocks use until restored.
+
+The first download checks out the remote default branch under `<project>/code/<repository>`. Check local folders and origins from the list. Pull fast-forwards the current branch from the remote branch of the same name. Resolve uncommitted changes or divergent history locally before retrying. Removing a repository leaves its files on disk.
+
+### Host and container setup
+
+A shared socket carries requests. Mount the project root read-write at the **same absolute path** and check permissions for both the application and host runtime users. Deployments with `PANDA_FORCE_HARNESS_PROCESS_SOCKET` already use server-side downloads. If you share only the Codex App Server and the host and container have separate networks, merge these settings into your existing Compose service, keeping its socket and data mounts.
+
+```yaml
+environment:
+  PANDA_FORCE_PROJECTS_ROOT: /srv/projects
+  PANDA_FORCE_GIT_CHECKOUT_ONLY: "true"
+volumes:
+  - /srv/projects:/srv/projects:rw
+```
+
+The application container authenticates and clones. The host can edit, diff and commit locally. The connector does not supply credentials for host pulls or pushes. Each side has its own loopback address. Keep proxy ports private.
+
+- **Download unavailable** — Unset `PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS` to enable checkouts. Even the string `false` disables them. Check project access and verify that the connector is enabled and tested.
+- **Self-hosted Git** — Check DNS and port reachability from the container. The defaults allow ports 22 and 443 on github.com, gitlab.com, e.coding.net and cnb.cool. Setting `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` replaces that list, for example `["git.example.org:2222","github.com:443"]`. Verify SSH host fingerprints independently. Recreate the application container after environment changes.
+- **Missing files in chat** — Check the project path, mounts, user permissions and session directory restrictions. Create a temporary file on one side, verify it on the other, then remove it. Keep credentials out of Git URLs, repositories and conversations.
 
 ## Connecting from Kubernetes
 

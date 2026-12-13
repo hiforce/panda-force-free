@@ -125,6 +125,7 @@ export class CreationWorker {
     if (engine.id !== input.profile.engineId) throw new CreationError("unavailable");
     const result = await engine.run(
       {
+        projectId: claim.task.spec.projectId,
         ...creationRunInput(input, history, tooling.hasDestinations, tooling.hasDirectories),
         tools: scoped.definitions,
       },

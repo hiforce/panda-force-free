@@ -8,6 +8,7 @@ import type {
 import { isRecord } from "../../shared/records.js";
 import type { CredentialEncryption, SecretEnvelope } from "../security/crypto/contracts.js";
 import type { RecordStore, StoredRecord } from "../storage-records/contracts.js";
+import { containerKey } from "./container-key.js";
 import { ConnectorError } from "./errors.js";
 import type { ConnectorPrincipal } from "./ports.js";
 import type { InstalledConnectorType } from "./type-catalog.js";
@@ -69,6 +70,7 @@ function view(row: StoredRecord, record: StoredConnector): ConnectorView {
     ...(record.checkedAt !== undefined ? { checkedAt: record.checkedAt } : {}),
     revision: row.revision,
     hasCredential: true,
+    ...(record.containerKeyFingerprint ? { containerKeyFingerprint: record.containerKeyFingerprint } : {}),
   };
 }
 function fields(
@@ -118,6 +120,7 @@ export class SystemConnectorRegistry {
     private readonly store: RecordStore,
     private readonly cipher: CredentialEncryption,
     types: readonly InstalledConnectorType[],
+    private readonly agentDirectory?: string,
   ) {
     this.types = new Map(types.map((type) => [type.view.id, type]));
     if (this.types.size !== types.length) throw new Error("Duplicate connector type");
@@ -131,6 +134,25 @@ export class SystemConnectorRegistry {
     const found = decode(await this.store.read(key(id(value))));
     if (!found) throw new ConnectorError("notFound");
     return found;
+  }
+  private async credentials(record: StoredConnector): Promise<ConnectorSettings> {
+    const secret = await this.cipher.open(binding(record), record.credential);
+    if (!record.containerKeyFingerprint && !secret.containerKeyFingerprint) return secret as ConnectorSettings;
+    if (
+      record.typeId !== "git-repository" ||
+      record.settings.method !== "ssh" ||
+      secret.containerKeyFingerprint !== record.containerKeyFingerprint
+    )
+      throw new ConnectorError("credentialRequired");
+    const pair = await containerKey(this.store, this.cipher, false, this.agentDirectory);
+    if (!pair || pair.view.fingerprint !== record.containerKeyFingerprint)
+      throw new ConnectorError("credentialRequired");
+    if ("socket" in pair) return { agentSocket: pair.socket, agentPublicKey: pair.view.publicKey };
+    return this.type(record.typeId).adapter.normalizeCredentials(record.settings, { privateKey: pair.privateKey });
+  }
+  async gitPublicKey(principal: ConnectorPrincipal, create = false) {
+    admin(principal);
+    return (await containerKey(this.store, this.cipher, create, this.agentDirectory))?.view ?? null;
   }
   async catalog(principal: ConnectorPrincipal): Promise<ConnectorCatalog> {
     admin(principal);
@@ -147,7 +169,17 @@ export class SystemConnectorRegistry {
     if (
       !isRecord(input) ||
       Object.keys(input).some(
-        (key) => !["id", "typeId", "revision", "name", "enabled", "settings", "credentials"].includes(key),
+        (key) =>
+          ![
+            "id",
+            "typeId",
+            "revision",
+            "name",
+            "enabled",
+            "settings",
+            "credentials",
+            "containerKeyFingerprint",
+          ].includes(key),
       )
     )
       throw new ConnectorError("invalidInput");
@@ -164,7 +196,21 @@ export class SystemConnectorRegistry {
     if ((existing?.row.revision ?? 0) !== expected || (existing && existing.record.typeId !== type.view.id))
       throw new ConnectorError("conflict");
     let credential = existing?.record.credential;
-    if (input.credentials !== undefined) {
+    const fingerprint = input.containerKeyFingerprint;
+    if (fingerprint !== undefined) {
+      if (
+        typeof fingerprint !== "string" ||
+        input.credentials !== undefined ||
+        type.view.id !== "git-repository" ||
+        settings.method !== "ssh" ||
+        settings.repositoryScope !== undefined
+      )
+        throw new ConnectorError("invalidInput");
+      const keyPair = await containerKey(this.store, this.cipher, false, this.agentDirectory);
+      if (!keyPair || keyPair.view.fingerprint !== fingerprint) throw new ConnectorError("credentialRequired");
+      const secret = { containerKeyFingerprint: fingerprint };
+      credential = await this.cipher.seal(binding({ id: instanceId, typeId: type.view.id }), secret);
+    } else if (input.credentials !== undefined) {
       const secret = type.adapter.normalizeCredentials(
         settings,
         fields(input.credentials, type.view.fields, settings, "credentials"),
@@ -177,10 +223,18 @@ export class SystemConnectorRegistry {
       throw new ConnectorError("credentialRequired");
     if (!credential) throw new ConnectorError("credentialRequired");
     const changed =
+      fingerprint !== undefined ||
       !existing ||
       input.credentials !== undefined ||
       JSON.stringify(existing.record.settings) !== JSON.stringify(settings);
+    const containerKeyFingerprint =
+      typeof fingerprint === "string"
+        ? fingerprint
+        : input.credentials === undefined
+          ? existing?.record.containerKeyFingerprint
+          : undefined;
     const record: StoredConnector = {
+      ...(containerKeyFingerprint ? { containerKeyFingerprint } : {}),
       id: instanceId,
       typeId: type.view.id,
       name: label,
@@ -211,7 +265,8 @@ export class SystemConnectorRegistry {
     const { row, record } = await this.read(value);
     if (row.revision !== revision(expected)) throw new ConnectorError("conflict");
     const adapter = this.type(record.typeId).adapter;
-    const credentials = (await this.cipher.open(binding(record), record.credential)) as ConnectorSettings;
+    if (adapter.verifiesAtUse?.(record.settings, "project-git-checkout")) throw new ConnectorError("gitAddress");
+    const credentials = await this.credentials(record);
     let verification: ConnectorView["verification"] = "verified";
     try {
       await adapter.test(record.settings, credentials, AbortSignal.timeout(15000));
@@ -259,6 +314,12 @@ export class SystemConnectorRegistry {
     if (capability === "project-git-checkout") return Boolean(type.view.actions?.includes("checkout-project-code"));
     return true;
   }
+  private ready(type: InstalledConnectorType, record: StoredConnector, capability: ConnectorCapability) {
+    return (
+      record.verification === "verified" ||
+      (record.verification === "unverified" && type.adapter.verifiesAtUse?.(record.settings, capability) === true)
+    );
+  }
   async listByCapability(principal: ConnectorPrincipal, capability: ConnectorCapability): Promise<ConnectorView[]> {
     admin(principal);
     return (await this.store.list(connectorRecordKind, owner))
@@ -266,7 +327,10 @@ export class SystemConnectorRegistry {
       .filter(({ record }) => {
         const type = this.types.get(record.typeId);
         return Boolean(
-          type && this.typeSupportsCapability(type, capability) && record.enabled && record.verification === "verified",
+          type &&
+          this.typeSupportsCapability(type, capability) &&
+          record.enabled &&
+          this.ready(type, record, capability),
         );
       })
       .map(({ row, record }) => view(row, record));
@@ -284,11 +348,11 @@ export class SystemConnectorRegistry {
     if (!type || !this.typeSupportsCapability(type, capability)) throw new ConnectorError("invalidInput");
     if (expectedRevision !== undefined && row.revision !== expectedRevision) throw new ConnectorError("conflict");
     if (!record.enabled) throw new ConnectorError("disabled");
-    if (record.verification !== "verified") throw new ConnectorError("unverified");
+    if (!this.ready(type, record, capability)) throw new ConnectorError("unverified");
     type.adapter.normalizeSettings(record.settings);
     return {
       configuration: view(row, record),
-      credentials: (await this.cipher.open(binding(record), record.credential)) as ConnectorSettings,
+      credentials: await this.credentials(record),
     };
   }
   /** Internal execution port only. Callers must additionally authorize their workspace and operation. */
@@ -302,7 +366,7 @@ export class SystemConnectorRegistry {
     this.type(record.typeId).adapter.normalizeSettings(record.settings);
     return {
       configuration: view(row, record),
-      credentials: (await this.cipher.open(binding(record), record.credential)) as ConnectorSettings,
+      credentials: await this.credentials(record),
     };
   }
 }

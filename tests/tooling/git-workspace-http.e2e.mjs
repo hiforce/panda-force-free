@@ -79,7 +79,10 @@ try {
     port: 0,
     tls: { key: Bun.file(key), cert: Bun.file(cert) },
     async fetch(request) {
-      if (request.headers.get("authorization") !== "Basic " + Buffer.from("git:" + token).toString("base64"))
+      if (
+        request.headers.get("authorization") !==
+        "Basic " + Buffer.from("git.user@example.test:" + token).toString("base64")
+      )
         return new Response("Authenticate", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="fixture"' } });
       const url = new URL(request.url);
       assert(/^\/fixture\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/.test(url.pathname));
@@ -170,9 +173,33 @@ try {
     name: "Fixture HTTPS",
     enabled: true,
     revision: 0,
-    settings: { method: "https", repository, username: "git" },
+    settings: { method: "https", repository, username: "git.user@example.test" },
     credentials: { token },
   };
+  const hostLogin = await registry.save(admin, {
+    ...input,
+    id: randomUUID(),
+    settings: { method: "https", username: input.settings.username },
+  });
+  assert.equal(hostLogin.verification, "unverified");
+  assert((await registry.listByCapability(admin, "project-git-checkout")).some((item) => item.id === hostLogin.id));
+  await assert.rejects(registry.resolveByCapability(admin, hostLogin.id, "git-workspace"), { code: "unverified" });
+  const resolved = await registry.resolveByCapability(admin, hostLogin.id, "project-git-checkout");
+  const { gitTarget, GitEndpointPolicy } = await import("../../src/server/system-connectors/git-settings.ts");
+  const { withGitCredential } = await import("../../src/server/system-connectors/git-adapter.ts");
+  await withGitCredential(
+    new GitEndpointPolicy(environment),
+    gitTarget(resolved.configuration.settings, repository),
+    resolved.credentials,
+    async (invocation) => {
+      await run(
+        "git",
+        ["-c", "credential.helper=", "-c", "http.followRedirects=false", "ls-remote", "--", invocation.repository],
+        { cwd: invocation.directory, env: { ...invocation.env, GIT_SSL_CAINFO: cert }, timeout: 15000 },
+      );
+    },
+  );
+  await registry.remove(admin, hostLogin.id, hostLogin.revision);
   const created = await registry.save(admin, input);
   const verified = await registry.test(admin, input.id, created.revision);
   assert.equal(verified.verification, "verified");

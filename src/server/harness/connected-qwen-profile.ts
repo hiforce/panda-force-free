@@ -100,29 +100,31 @@ export function connectedQwenProfile(
             { mode: 0o600, flag: "wx" },
           );
           await rename(temporary, join(directory, "settings.json"));
-          return new QwenCodeHarnessAgent(
-            {
-              command,
-              cwd: scope.cwd,
-              env: {
-                ...profileEnvironment(env, ["PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"]),
-                HOME: home,
-                XDG_CONFIG_HOME: join(home, "config"),
-                XDG_DATA_HOME: join(home, "data"),
-                XDG_CACHE_HOME: join(home, "cache"),
-                DISABLE_AUTOUPDATER: "1",
-                NO_PROXY: "127.0.0.1",
-                PANDA_FORCE_MODEL_SESSION_TOKEN: gateway.token,
+          return gateway.bind(
+            new QwenCodeHarnessAgent(
+              {
+                command,
+                cwd: scope.cwd,
+                env: {
+                  ...profileEnvironment(env, ["PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"]),
+                  HOME: home,
+                  XDG_CONFIG_HOME: join(home, "config"),
+                  XDG_DATA_HOME: join(home, "data"),
+                  XDG_CACHE_HOME: join(home, "cache"),
+                  DISABLE_AUTOUPDATER: "1",
+                  NO_PROXY: "127.0.0.1",
+                  PANDA_FORCE_MODEL_SESSION_TOKEN: gateway.token,
+                },
               },
-            },
-            async () => {
-              gateway.close();
-              if (/^(catalog|ping|probe|application)-/.test(scope.scopeId))
-                await rm(home, { recursive: true, force: true });
-            },
-            true,
-            scope.application,
-            contextPolicy,
+              async () => {
+                gateway.close();
+                if (/^(catalog|ping|probe|application)-/.test(scope.scopeId))
+                  await rm(home, { recursive: true, force: true });
+              },
+              true,
+              scope.application,
+              contextPolicy,
+            ),
           );
         } catch (error) {
           gateway.close();

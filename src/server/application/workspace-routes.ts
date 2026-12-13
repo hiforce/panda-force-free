@@ -93,8 +93,8 @@ export function workspaceRoutes({
     {
       path: "/api/workspace/context",
       onError: respondBadRequest,
-      handler: ({ res, url }) => {
-        const context = readWorkspaceContext(url.searchParams.get("cwd") || defaultCwd, browseRoots);
+      handler: async ({ res, url }) => {
+        const context = await readWorkspaceContext(url.searchParams.get("cwd") || defaultCwd, browseRoots);
         respondJson(res, 200, context);
       },
     },

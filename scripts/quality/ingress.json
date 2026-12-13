@@ -942,7 +942,7 @@
     "router method: [\"GET\", \"POST\", \"DELETE\"] path: (path) => pattern.test(path)"
   ],
   "system-connectors/routes.ts": [
-    "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === root || path === root + \"/ssh-host-key\" || new RegExp(\"^\" + root + \"/[a-f0-9-]+(?:/(?:test|enabled))?$\").test(path)"
+    "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === root || path === root + \"/ssh-host-key\" || path === root + \"/container-ssh-key\" || new RegExp(\"^\" + root + \"/[a-f0-9-]+(?:/(?:test|enabled))?$\").test(path)"
   ],
   "template-previews/routes.ts": [
     "path /api/template-previews",

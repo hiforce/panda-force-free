@@ -145,3 +145,219 @@ test("new declarations and changes to method, path and listener require ingress 
   expect(read('http.createServer(handle);server.on("upgrade", upgrade);')).toHaveLength(2);
   expect(read('if(url.pathname==="/api/new")handle()')).toHaveLength(1);
 });
+
+test("Usage is attributed once to a Bot and a task, with gateway activity kept separate", async () => {
+  const db = new SQLiteHarnessMetadata(":memory:");
+  try {
+    const { SpendingLedger } = await import("../../src/server/security/spending/ledger.js");
+    const ledger = new SpendingLedger(db),
+      gate = new Admission(new SecurityPolicy(db), ledger);
+    const rule = { scope: "bot", id: "a", period: "day", metric: "calls", limit: 1, enforce: true, email: false };
+    await ledger.change({ action: "budget", rule }, 0, "installation", "en");
+    const send = () =>
+      gate.within({ owner: "owner", botId: "a" }, () =>
+        gate.run(
+          { owner: "owner", runtimeId: "r" },
+          undefined,
+          async () => {
+            await gate.run({ owner: "owner", runtimeId: "r" }, undefined, async () => 1, { channel: "gateway" });
+            return 42;
+          },
+          { actual: { tokens: 81 } },
+        ),
+      );
+    expect(await send()).toBe(42);
+    await expect(send()).rejects.toMatchObject({ status: 403 });
+    await gate.run({ owner: "owner", botId: "b" }, undefined, async () => true);
+    const v = await ledger.overview();
+    expect(v.days.at(-1)).toMatchObject({ tokens: 81, calls: 2, gateway: 1, blocked: 1, unknown: 1 });
+    expect(v.rules[0]).toMatchObject({ used: 1, held: 0 });
+    expect(v.recent.filter((e) => e.botId === "a")).toHaveLength(3);
+    await expect(ledger.change({ action: "removeBudget", index: 0 }, 0, "operator", "en")).rejects.toMatchObject({
+      status: 409,
+    });
+  } finally {
+    db.close();
+  }
+});
+test("A fixed cost ceiling serializes concurrent holds, survives restart and settles in the original month", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spend-"));
+  const { SpendingLedger } = await import("../../src/server/security/spending/ledger.js");
+  let now = Date.UTC(2026, 0, 31, 23, 59);
+  const path = join(root, "db");
+  let db = new SQLiteHarnessMetadata(path);
+  const open = () => new SpendingLedger(db, () => now);
+  const unit = 1000000;
+  const rule = {
+    scope: "account",
+    id: "cloud",
+    period: "month",
+    metric: "cost",
+    currency: "CNY",
+    limit: 100 * unit,
+    enforce: true,
+    email: true,
+  };
+  const begin = (n: number) =>
+    open().begin({ owner: "owner" }, ["cloud"], "media", { currency: "CNY", cost: n * unit });
+  try {
+    await open().change({ action: "budget", rule }, 0, "operator", "en");
+    await open().finish(await begin(82), "done", { currency: "CNY", cost: 82 * unit });
+    const inFlight = await begin(12);
+    const outcomes = await Promise.allSettled([begin(4), begin(4)]);
+    const winners = outcomes.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    expect(winners).toHaveLength(1);
+    const id = winners[0]!;
+    await open().finish(id, "uncertain");
+    db.close();
+    db = new SQLiteHarnessMetadata(path);
+    expect((await open().overview()).rules[0]).toMatchObject({ used: 82 * unit, held: 16 * unit });
+    expect(await open().finish(id, "done", { currency: "CNY", cost: 2500000 })).toBe(true);
+    expect(await open().finish(id, "done", { currency: "CNY", cost: 2500000 })).toBe(false);
+    expect((await open().overview()).rules[0]).toMatchObject({ used: 84500000, held: 12 * unit });
+    await expect(begin(4)).rejects.toMatchObject({ status: 403 });
+    now += 120000;
+    expect((await open().overview()).rules[0]).toMatchObject({ used: 0, held: 0 });
+    expect((await open().overview()).unresolved[0]?.id).toBe(inFlight);
+    await open().finish(inFlight, "done", { currency: "CNY", cost: 10 * unit });
+    expect((await open().overview()).rules[0]?.used).toBe(0);
+    await expect(open().begin({ owner: "owner" }, ["cloud"], "media")).rejects.toMatchObject({ status: 403 });
+  } finally {
+    db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test("Alert claims, observation thresholds, failure breaker and outstanding reservations", async () => {
+  const { SpendingLedger } = await import("../../src/server/security/spending/ledger.js");
+  const { maintain } = await import("../../src/server/security/spending/maintenance.js");
+  const db = new SQLiteHarnessMetadata(":memory:");
+  let now = Date.UTC(2026, 5, 1);
+  const l = new SpendingLedger(db, () => now);
+  const begin = () => l.begin({ owner: "u", projectId: "p" }, [], "task");
+  const rule = {
+    scope: "project",
+    id: "p",
+    period: "minute",
+    metric: "failures",
+    limit: 2,
+    enforce: true,
+    email: true,
+  };
+  try {
+    await l.change({ action: "budget", rule }, 0, "operator", "zh-CN");
+    await l.change(
+      { action: "budget", rule: { ...rule, metric: "tokens", limit: 10, email: false, enforce: false } },
+      1,
+      "operator",
+      "zh-CN",
+    );
+    await l.finish(await begin(), "failed", { tokens: 8 });
+    await l.finish(await begin(), "failed", { tokens: 4 });
+    await expect(begin()).rejects.toMatchObject({ status: 403 });
+    const delivered: string[] = [];
+    const send = async (id: string) => {
+      delivered.push(id);
+    };
+    await Promise.all([maintain(db, now, send), maintain(db, now, send)]);
+    await maintain(db, now, send);
+    expect(new Set(delivered).size).toBe(2);
+    expect(delivered).toHaveLength(2);
+    expect((await l.overview()).rules[1]?.used).toBe(12);
+    now += 60000;
+    await l.change({ action: "budget", rule: { ...rule, metric: "parallel", limit: 1 } }, 2, "operator", "en");
+    const id = await begin();
+    await l.finish(id, "uncertain");
+    await expect(begin()).rejects.toMatchObject({ status: 403 });
+    await l.change({ action: "reconcile", id, outcome: "done", tokens: 1 }, 3, "operator", "en");
+    expect(await l.finish(id, "done")).toBe(false);
+    await l.finish(await begin(), "done");
+  } finally {
+    db.close();
+  }
+});
+
+test("Only a proven unsent call can release a reservation without a receipt", async () => {
+  const { SpendingLedger } = await import("../../src/server/security/spending/ledger.js");
+  const { HarnessPromptError } = await import("../../src/shared/harness/contracts.js");
+  const db = new SQLiteHarnessMetadata(":memory:");
+  try {
+    const ledger = new SpendingLedger(db),
+      gate = new Admission(new SecurityPolicy(db), ledger);
+    const rule = {
+      scope: "global",
+      id: "all",
+      period: "day",
+      metric: "cost",
+      currency: "CNY",
+      enforce: true,
+      limit: 10,
+      email: false,
+    };
+    await ledger.change({ action: "budget", rule }, 0, "operator", "en");
+    const target = { owner: "u" },
+      bounds = { cost: 10, currency: "CNY" };
+    const denied = new HarnessPromptError("timeout", false);
+    await expect(
+      gate.run(
+        target,
+        undefined,
+        async () => {
+          throw denied;
+        },
+        { bounds },
+      ),
+    ).rejects.toBe(denied);
+    expect((await ledger.overview()).rules[0]).toMatchObject({ held: 0, used: 0, unknown: 0 });
+    const timeout = new DOMException("timeout", "TimeoutError");
+    await expect(
+      gate.run(
+        target,
+        undefined,
+        async () => {
+          throw timeout;
+        },
+        { bounds },
+      ),
+    ).rejects.toBe(timeout);
+    const id = (await ledger.overview()).unresolved[0]!.id;
+    expect(await ledger.finish(id, "unsent")).toBe(false);
+    await expect(ledger.begin(target, [], "task", bounds)).rejects.toMatchObject({ status: 403 });
+    await ledger.finish(id, "done");
+    expect((await ledger.overview()).rules[0]).toMatchObject({ held: 10, used: 0 });
+    await expect(
+      ledger.change({ action: "reconcile", id, outcome: "done", cost: 1, currency: "USD" }, 1, "operator", "en"),
+    ).rejects.toMatchObject({ status: 400 });
+    await ledger.change({ action: "reconcile", id, outcome: "done", cost: 4, currency: "CNY" }, 1, "operator", "en");
+    expect(await ledger.finish(id, "done", bounds)).toBe(false);
+    expect((await ledger.overview()).rules[0]).toMatchObject({ held: 0, used: 4, unknown: 0 });
+  } finally {
+    db.close();
+  }
+});
+
+test("Measured overruns trip only the enforced budget, once per window", async () => {
+  const { SpendingLedger } = await import("../../src/server/security/spending/ledger.js");
+  const db = new SQLiteHarnessMetadata(":memory:");
+  let now = Date.UTC(2026, 1, 1);
+  try {
+    const ledger = new SpendingLedger(db, () => now);
+    const rule = { scope: "user", id: "u", period: "minute", metric: "tokens", enforce: true, limit: 100, email: true };
+    await ledger.change({ action: "budget", rule }, 0, "operator", "en");
+    const begin = (owner = "u") => ledger.begin({ owner }, [], "task", { tokens: 5 });
+    const a = await begin(),
+      b = await begin();
+    await ledger.finish(a, "done", { tokens: 6 });
+    await ledger.finish(b, "done", { tokens: 7 });
+    await expect(begin()).rejects.toMatchObject({ status: 403 });
+    const overview = await ledger.overview();
+    expect(overview.rules[0]).toMatchObject({ used: 13, held: 0, overrun: true });
+    expect(overview.alerts).toHaveLength(1);
+    expect(overview.alerts[0]).toMatchObject({ overrun: true, delivery: "pending" });
+    await ledger.finish(await begin("other"), "done", { tokens: 7 });
+    now += 60000;
+    await ledger.finish(await begin(), "done", { tokens: 4 });
+    expect((await ledger.overview()).rules[0]?.used).toBe(4);
+  } finally {
+    db.close();
+  }
+});

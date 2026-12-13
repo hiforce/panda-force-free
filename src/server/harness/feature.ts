@@ -85,10 +85,15 @@ export async function createHarnessFeature(options: HarnessFeatureOptions) {
       if (!options.directoryPolicy.allowsPath(path)) throw new HarnessError("workspaceUnavailable", 409);
       return options.workspaces.resolveDirectory(path);
     },
-    authorize: async (principal, conversation) => {
+    authorize: async (principal, conversation, listProjects) => {
       if (!principal.administrator || !options.directoryPolicy.allowsPath(conversation.cwd))
         throw new HarnessError("forbidden", 403);
-      if (conversation.projectId) await options.authorizeProject(principal.owner, conversation.projectId);
+      if (conversation.projectId) {
+        const id = conversation.projectId;
+        const access = listProjects?.get(id) ?? options.authorizeProject(principal.owner, id);
+        listProjects?.set(id, access);
+        await access;
+      }
     },
     attachments: (principal, ids, conversation) => materials.resolve(principal, ids, conversation),
     instructions: (conversation) => options.workspaces.instructions(conversation.cwd, conversation.id),

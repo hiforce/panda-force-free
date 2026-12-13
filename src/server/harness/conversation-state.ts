@@ -72,7 +72,11 @@ export interface HarnessConversationOptions {
     principal: HarnessPrincipal,
     input: { projectId: string | null; cwd?: string; preserveSourceDirectory?: boolean },
   ): Promise<string>;
-  authorize(principal: HarnessPrincipal, conversation: HarnessConversation): Promise<void>;
+  authorize(
+    principal: HarnessPrincipal,
+    conversation: HarnessConversation,
+    listProjects?: Map<string, Promise<void>>,
+  ): Promise<void>;
   bindProject?(projectId: string, session: ProjectSessionBinding): Promise<void>;
   attachments(
     principal: HarnessPrincipal,

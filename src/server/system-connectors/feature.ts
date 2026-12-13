@@ -1,4 +1,5 @@
 import { isAbsolute, join } from "node:path";
+import { containerKeyId } from "./container-key.js";
 import { CredentialCipher } from "../security/crypto/cipher.js";
 import { FileCredentialKey, initializableCredentialKey } from "../security/crypto/file-key.js";
 import type { RecordStore } from "../storage-records/contracts.js";
@@ -28,6 +29,7 @@ export function createSystemConnectorFeature(options: {
     : initializableCredentialKey(
         path,
         async () =>
+          Number(!!(await options.metadata.read(containerKeyId))) +
           (await options.metadata.list(connectorRecordKind, "installation", { limit: 1 })).length +
           (await options.metadata.list(gitWorkspaceRecordKind, "installation", { limit: 1 })).length,
       );
@@ -36,7 +38,14 @@ export function createSystemConnectorFeature(options: {
     ["model-provider", () => modelConnectorAdapter(env)],
   ]);
   const cipher = new CredentialCipher(keys);
-  const registry = new SystemConnectorRegistry(options.metadata, cipher, installedConnectorTypes(adapters));
+  const registry = new SystemConnectorRegistry(
+    options.metadata,
+    cipher,
+    installedConnectorTypes(adapters),
+    env.PANDA_FORCE_HARNESS_PROCESS_SOCKET || env.PANDA_FORCE_GIT_CHECKOUT_ONLY === "true"
+      ? (env.PANDA_FORCE_GIT_AGENT_DIR ?? join(options.stateRoot, "config", "git-agent"))
+      : undefined,
+  );
   const policy = new GitEndpointPolicy(env);
   let observing = 0;
   return {

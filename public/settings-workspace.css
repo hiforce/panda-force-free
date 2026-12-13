@@ -567,6 +567,13 @@
   flex: none;
   white-space: nowrap;
 }
+[data-credential-categories] {
+  flex-wrap: wrap;
+  gap: var(--pf-space-2) var(--pf-space-4);
+}
+[data-credential-categories] > button {
+  min-height: var(--pf-touch-target);
+}
 .executor-page-description {
   margin: 0 0 var(--pf-space-5);
   color: var(--pf-muted);
@@ -956,7 +963,7 @@
   .executor-dialog,
   .executor-workspace,
   [data-settings-content="media-executors"],
-  [data-settings-content="media-credentials"] {
+  [data-settings-content="credentials"] {
     --pf-control-height: var(--pf-touch-target);
   }
 }
@@ -1949,4 +1956,98 @@
 }
 .sc-center .login-methods {
   justify-content: flex-start;
+}
+
+.sc-budget :is(summary, small) {
+  color: var(--pf-muted);
+  font-size: var(--pf-text-meta);
+}
+.sc-budget summary {
+  cursor: pointer;
+  padding-block: var(--pf-space-3);
+}
+.sc-budget :is(progress, strong) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  accent-color: var(--pf-accent);
+}
+.sc-budget .wb-field[hidden] {
+  display: none;
+}
+.sc-budget-form,
+.sc-kpis,
+.sc-plot {
+  display: grid;
+  gap: var(--pf-space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block: var(--pf-space-3);
+}
+.sc-plot {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.sc-plot progress {
+  width: 100%;
+}
+.sc-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.sc-kpis strong {
+  display: block;
+  color: var(--pf-accent);
+  font-size: var(--pf-text-title);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .sc-budget-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sc-budget summary {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+}
+
+.git-public-key {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--pf-space-3);
+  padding: var(--pf-space-4);
+  border: 1px solid var(--pf-line);
+  border-radius: var(--pf-radius);
+  background: var(--pf-card);
+  overflow-wrap: anywhere;
+}
+.git-public-key p {
+  margin: 0;
+}
+.git-public-key textarea {
+  inline-size: 100%;
+  resize: vertical;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  font-family: monospace;
+}
+.git-public-key [role="status"]:empty {
+  display: none;
+}
+.git-public-key summary {
+  cursor: pointer;
+  font-size: var(--pf-text-body);
+  padding-block: var(--pf-space-2);
+}
+.git-public-key [data-key-detail] {
+  min-inline-size: 0;
+}
+.git-public-key code {
+  user-select: all;
+}
+@media (max-width: 480px) {
+  .git-public-key.wb-form .wb-field > textarea {
+    min-block-size: 7lh;
+  }
 }

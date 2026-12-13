@@ -32,12 +32,13 @@ interface ConversationRpcPorts {
   deleted(id: string): void;
 }
 
-async function listConversations(api: ConversationRpcPorts["api"], params: Params, next: NextRpc) {
+async function listConversations(
+  read: () => Promise<{ conversations: HarnessConversation[] }>,
+  params: Params,
+  next: NextRpc,
+) {
   if (params.cursor) return next();
-  const [native, managed] = await Promise.allSettled([
-    next(),
-    api<{ conversations: HarnessConversation[] }>(conversationsPath),
-  ]);
+  const [native, managed] = await Promise.allSettled([next(), read()]);
   if (managed.status === "rejected") {
     if (native.status === "fulfilled") return native.value;
     throw managed.reason;
@@ -151,12 +152,19 @@ async function dispatchManagedConversation(ports: ConversationRpcPorts, id: stri
 
 /** Maps browser RPC calls to conversation operations while retaining native fallbacks. */
 export function createHarnessConversationRpc(ports: ConversationRpcPorts): HarnessBrowserBoundary["rpc"] {
+  let pending: Promise<{ conversations: HarnessConversation[] }> | undefined;
+  const read = () =>
+    (pending ??= ports
+      .api<{ conversations: HarnessConversation[] }>(conversationsPath, "GET", undefined, ports.readSignal())
+      .finally(() => {
+        pending = undefined;
+      }));
   return async (method, params, next) => {
     if (method === "model/list") {
       const value = ports.runtime();
       if (value) return ports.modelCatalog(value);
     }
-    if (method === "thread/list") return listConversations(ports.api, params, next);
+    if (method === "thread/list") return listConversations(read, params, next);
     if (method === "thread/start" && ports.canStart()) return startConversation(ports, params, next);
     const id = harnessId(params.threadId);
     return id ? dispatchManagedConversation(ports, id, method, params) : next();

@@ -77,6 +77,7 @@
   "errorDeliveryUncertain": "Execution could not be confirmed. Review the saved conversation before continuing.",
   "errorLeaseLost": "Execution ownership changed. Refresh to see its current status.",
   "errorInvalidProtocol": "The runtime returned an unsupported protocol response.",
+  "errorBudget": "This request exceeds a budget or lacks a verified upper bound. Review Usage & budgets in Security center.",
   "errorTimeout": "The runtime did not respond in time. Check its status before sending again.",
   "errorHistoryCorrupt": "The conversation history could not be verified. The original files have been preserved.",
   "ping": "Test message",

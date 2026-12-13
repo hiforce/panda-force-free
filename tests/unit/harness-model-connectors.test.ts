@@ -1,3 +1,4 @@
+import { SpendingLedger } from "../../src/server/security/spending/ledger.js";
 import { Admission } from "../../src/server/security/control/admission.js";
 import { SecurityPolicy } from "../../src/server/security/control/policy.js";
 import { expect, test } from "bun:test";
@@ -18,6 +19,7 @@ test("runtime bindings retain the exact provider and model, observe credential r
     member = { owner: "member", administrator: false };
   let key = "fixture-provider-private-key",
     inference = 0;
+  let errorStatus = 0;
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -29,6 +31,7 @@ test("runtime bindings retain the exact provider and model, observe credential r
         const body = await request.json();
         expect(body.model).toBe("fixture");
         inference++;
+        if (errorStatus) return new Response("private error", { status: errorStatus });
         return new Response("event: response.completed\ndata: {}\n\n", {
           headers: { "Content-Type": "text/event-stream" },
         });
@@ -48,7 +51,8 @@ test("runtime bindings retain the exact provider and model, observe credential r
       },
     }).registry;
     const policy = new SecurityPolicy(store);
-    const connections = new HarnessModelConnections(registry, new Admission(policy));
+    const ledger = new SpendingLedger(store);
+    const connections = new HarnessModelConnections(registry, new Admission(policy, ledger));
     const factory = {
       async create() {
         throw new Error("registration must not launch CLI");
@@ -143,6 +147,80 @@ test("runtime bindings retain the exact provider and model, observe credential r
     expect((await call()).status).toBe(403);
     const retested = await registry.test(admin, input.id, rotated.revision);
     expect((await call()).status).toBe(200);
+    for (const status of [429, 200]) {
+      errorStatus = status;
+      const response = await call();
+      expect(response.status).toBe(status === 200 ? 502 : 429);
+      expect(await response.text()).not.toContain("private error");
+    }
+    const overview = await ledger.overview();
+    expect(overview.recent.filter((e) => e.channel === "gateway" && e.status === "failed")).toHaveLength(2);
+    expect(overview.days.at(-1)).toMatchObject({ gateway: 4, calls: 0 });
+    errorStatus = 0;
+    const projectId = "project-a",
+      botId = "bot-a";
+    const gate = connections.admission!;
+    await ledger.change(
+      {
+        action: "budget",
+        rule: {
+          scope: "project",
+          id: projectId,
+          metric: "gateway",
+          limit: 1,
+          period: "day",
+          enforce: true,
+          email: false,
+        },
+      },
+      0,
+      admin.owner,
+      "en",
+    );
+    const statuses: number[] = [];
+    const unused = async (): Promise<never> => {
+      throw Error("unexpected operation");
+    };
+    const agent = gateway.bind({
+      initialize: unused,
+      create: unused,
+      load: unused,
+      close: unused,
+      cancel: unused,
+      respondPermission: unused,
+      async prompt(_session, input) {
+        if (input.text === "abort") throw Error("cancelled");
+        for (let i = 0; i < Number(input.text); i++) {
+          const response = await call();
+          statuses.push(response.status);
+          await response.text();
+        }
+        return { stopReason: "complete" };
+      },
+    });
+    const turn = (text: string, projectId?: string) =>
+      agent.prompt(
+        { id: "test", cwd: root },
+        { text, projectId, model: "fixture", effort: null, operationId: randomUUID(), attachments: [] },
+        async () => {},
+      );
+    await gate.within({ owner: admin.owner, botId, workload: "bots" }, () => turn("2", projectId));
+    expect(statuses).toEqual([200, 403]);
+    await expect(gate.within({ owner: admin.owner, botId }, () => turn("abort", projectId))).rejects.toThrow(
+      "cancelled",
+    );
+    await gate.within({ owner: member.owner, botId, projectId }, () => turn("1"));
+    await turn("1", "project-b");
+    expect(statuses).toEqual([200, 403, 200, 200]);
+    const entries = (await ledger.overview()).recent;
+    expect(
+      entries
+        .filter((e) => e.projectId === projectId && e.botId === botId)
+        .map((e) => e.status)
+        .sort(),
+    ).toEqual(["blocked", "done"]);
+    expect(entries.find((e) => e.projectId === "project-b")?.botId).toBeUndefined();
+    expect(entries.filter((e) => !e.projectId && !e.botId && e.status === "done")).toHaveLength(3);
     const disabled = await registry.setEnabled(admin, input.id, retested.revision, false);
     expect((await call()).status).toBe(403);
     expect((await harness.create(admin, draft, operationId)).receipt).toEqual(result.receipt);
@@ -155,7 +233,7 @@ test("runtime bindings retain the exact provider and model, observe credential r
     });
     await registry.test(admin, input.id, changed.revision);
     expect((await call()).status).toBe(403);
-    expect(inference).toBe(2);
+    expect(inference).toBe(7);
   } finally {
     gateway?.close();
     upstream.stop(true);

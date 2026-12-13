@@ -77,6 +77,7 @@
   "errorDeliveryUncertain": "尚未确认执行结果，请查看已保存的对话后再继续。",
   "errorLeaseLost": "执行归属已变更，请刷新查看最新状态。",
   "errorInvalidProtocol": "实例返回了不支持的协议响应。",
+  "errorBudget": "请求超出预算或无法确认上界，请在安全中心查看用量与预算。",
   "errorTimeout": "实例未及时响应，请先检查状态再发送。",
   "errorHistoryCorrupt": "无法验证聊天记录，原始文件已保留。",
   "ping": "测试消息",

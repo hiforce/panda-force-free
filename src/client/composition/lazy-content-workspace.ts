@@ -20,7 +20,7 @@ const runtime = new LazyRuntime({
 
 /** A late optional module cannot replace a different route or revive a workspace after leaving it. */
 export function createLazyContentWorkspace(
-  kind: "create" | "project" | "memory" | "skills" | "publish",
+  kind: "create" | "project" | "code" | "memory" | "skills" | "publish",
   t: Translate,
   identity: string,
   projects: () => ContentProject[],
@@ -57,12 +57,12 @@ export function createLazyContentWorkspace(
     const pending = `<p class="busy-status busy-status-panel" role="status" data-content-workspace-status>${busyStatus(t, kind === "skills" ? "creation.loadingSkill" : "common.pageLoading")}</p>`;
     setMessageHtml(
       host,
-      ["project", "memory"].includes(kind) && first
+      ["project", "code", "memory"].includes(kind) && first
         ? projectLoadingView(
             t,
             first,
             projects().find((project) => project.id === first),
-            kind === "memory" ? "memory" : "content",
+            kind === "code" ? "code" : kind === "memory" ? "memory" : "content",
           )
         : kind === "skills"
           ? skillShell(pending, first)

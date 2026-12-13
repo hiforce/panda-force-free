@@ -1,3 +1,4 @@
+import { spendCommand, bindSpending } from "./spending.js";
 import { mountDevices } from "../login-security/devices.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type {
@@ -91,6 +92,7 @@ export function createSecuritySettings(t: Translate) {
       state = next;
       setMessageHtml(host, securityHtml(next, t));
       bind(host, next, t);
+      bindSpending(host, next, m);
       mountDevices(host, t, signal);
       clearTimeout(timer);
       if (next.trialUntil)
@@ -105,12 +107,15 @@ export function createSecuritySettings(t: Translate) {
       }
       if (code && !code.hidden) return;
       const cmd = state && command(host, state, action);
-      if (cmd && cmd.action !== "preview" && !window.confirm(t("settings.securityReview"))) return;
+      const spending = state?.spending && spendCommand(host, action);
+      if ((spending || (cmd && cmd.action !== "preview")) && !window.confirm(t("settings.securityReview"))) return;
       busy = true;
       host.setAttribute("aria-busy", "true");
       report(t("settings.securityBusy"));
       try {
-        if (cmd && state) {
+        if (spending && state?.spending) {
+          await requestJson(path, { method: "POST", body: { revision: state.spending.revision, spending }, signal });
+        } else if (cmd && state) {
           const response = await requestJson<{ allowed?: boolean; recoveryCode?: string }>(path, {
             method: "POST",
             body: { revision: state.revision, command: cmd },
@@ -131,7 +136,7 @@ export function createSecuritySettings(t: Translate) {
         const next = await requestJson<SecurityOverview>(path, { cache: "no-store", signal });
         if (signal.aborted) return;
         paint(next);
-        report(cmd ? t("settings.securitySaved") : "");
+        report(cmd || spending ? t("settings.securitySaved") : "");
       } catch (error) {
         if (!signal.aborted)
           report(

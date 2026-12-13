@@ -241,6 +241,7 @@ export interface HarnessConversationSnapshot {
   history: { beforeBytes: number; hasEarlier: boolean; nextCursor?: string | null };
 }
 export type HarnessErrorCode =
+  | "budget"
   | "invalidInput"
   | "notFound"
   | "forbidden"

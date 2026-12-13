@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "category": "connector",
   "typeId": "git-repository",
-  "revision": 4,
+  "revision": 7,
   "adapterId": "git-repository",
   "order": 0,
   "data": {
@@ -13,23 +13,43 @@
       "zh-TW": "Git 存放庫"
     },
     "description": {
-      "en": "Connect a specific Git repository using a repository-scoped credential and verified SSH host identity.",
-      "zh-CN": "使用仓库级凭证和已验证的 SSH 主机身份连接指定 Git 仓库。",
-      "zh-HK": "使用儲存庫專用憑證及已驗證的 SSH 主機身份連接指定 Git 儲存庫。",
-      "zh-TW": "使用存放庫專用憑證及已驗證的 SSH 主機身分連線至指定 Git 存放庫。"
+      "en": "For HTTPS, save your login here. Choose this credential when adding a repository to a project. SSH requires a pinned server key.",
+      "zh-CN": "HTTPS 只需保存账号和密码或令牌。添加项目仓库时再关联凭证。SSH 需核实主机指纹。",
+      "zh-HK": "HTTPS 只需儲存帳戶與密碼或權杖。新增專案儲存庫時再連結憑證。SSH 需核實主機指紋。",
+      "zh-TW": "HTTPS 只需儲存帳號與密碼或權杖。新增專案存放庫時再連結認證。SSH 需核對主機指紋。"
     },
     "fields": [
       {
-        "id": "repository",
-        "label": {
-          "en": "Repository URL",
-          "zh-CN": "仓库地址",
-          "zh-HK": "儲存庫網址",
-          "zh-TW": "存放庫網址"
-        },
-        "kind": "text",
+        "id": "repositoryScope",
+        "kind": "select",
         "group": "settings",
-        "required": true
+        "required": false,
+        "label": {
+          "en": "Credential scope",
+          "zh-CN": "凭证范围",
+          "zh-HK": "憑證範圍",
+          "zh-TW": "認證範圍"
+        },
+        "options": [
+          {
+            "value": "repository",
+            "label": {
+              "en": "This repository only",
+              "zh-CN": "仅此仓库",
+              "zh-HK": "僅此儲存庫",
+              "zh-TW": "僅此存放庫"
+            }
+          },
+          {
+            "value": "group",
+            "label": {
+              "en": "Repositories in the same directory",
+              "zh-CN": "同一目录下的仓库共用",
+              "zh-HK": "同一目錄下的儲存庫共用",
+              "zh-TW": "同一目錄下的存放庫共用"
+            }
+          }
+        ]
       },
       {
         "id": "method",
@@ -44,6 +64,15 @@
         "required": true,
         "options": [
           {
+            "value": "https",
+            "label": {
+              "en": "HTTPS · Password or token",
+              "zh-CN": "HTTPS · 密码或令牌",
+              "zh-HK": "HTTPS · 密碼或權杖",
+              "zh-TW": "HTTPS · 密碼或權杖"
+            }
+          },
+          {
             "value": "ssh",
             "label": {
               "en": "SSH key",
@@ -51,17 +80,20 @@
               "zh-HK": "SSH 密鑰",
               "zh-TW": "SSH 金鑰"
             }
-          },
-          {
-            "value": "https",
-            "label": {
-              "en": "HTTPS token",
-              "zh-CN": "HTTPS 令牌",
-              "zh-HK": "HTTPS 權杖",
-              "zh-TW": "HTTPS 權杖"
-            }
           }
         ]
+      },
+      {
+        "id": "repository",
+        "label": {
+          "en": "SSH repository URL",
+          "zh-CN": "SSH 仓库地址",
+          "zh-HK": "SSH 儲存庫網址",
+          "zh-TW": "SSH 存放庫網址"
+        },
+        "kind": "text",
+        "group": "settings",
+        "required": false
       },
       {
         "id": "hostKey",
@@ -152,10 +184,10 @@
       {
         "id": "token",
         "label": {
-          "en": "Access token",
-          "zh-CN": "访问令牌",
-          "zh-HK": "存取權杖",
-          "zh-TW": "存取權杖"
+          "en": "Password or access token",
+          "zh-CN": "密码或访问令牌",
+          "zh-HK": "密碼或存取權杖",
+          "zh-TW": "密碼或存取權杖"
         },
         "kind": "password",
         "group": "credentials",

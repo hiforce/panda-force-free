@@ -1,5 +1,13 @@
 export type ConnectorErrorCode =
   | "invalidInput"
+  | "gitUsername"
+  | "gitScope"
+  | "gitAddress"
+  | "dirtyTree"
+  | "branchConflict"
+  | "gitToken"
+  | "gitEndpoint"
+  | "originMismatch"
   | "forbidden"
   | "notFound"
   | "conflict"

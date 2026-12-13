@@ -100,6 +100,7 @@ export interface ApplicationToolEngine {
       /** Expected durable session binding generation when resuming an existing persistent session. */
       bindingId?: string;
       persistent?: boolean;
+      projectId?: string;
       prompt: string;
       instructions: string;
       tools: readonly ApplicationToolDefinition[];

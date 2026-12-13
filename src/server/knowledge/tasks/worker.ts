@@ -63,6 +63,7 @@ export class KnowledgeWorker {
       if (engine.id !== tools.input.profile.engineId) throw new KnowledgeTaskError("unavailable");
       await engine.run(
         {
+          projectId: tools.input.scope.project,
           prompt: JSON.stringify({
             purpose: tools.input.purpose,
             sources: tools.manifest,

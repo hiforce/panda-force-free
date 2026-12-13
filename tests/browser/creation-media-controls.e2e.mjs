@@ -185,7 +185,7 @@ try {
       const add = settings.locator("[data-executor-add]");
       const dialog = page.locator('dialog[aria-labelledby="executor-dialog-title"][open]');
       const credentialDialog = page.locator('dialog[aria-labelledby="executor-credential-title"][open]');
-      const credentialSettings = page.locator('[data-settings-content="media-credentials"]');
+      const credentialSettings = page.locator('[data-settings-content="credentials"]');
       const credentialField = dialog.locator('select[name="credentialId"]');
       async function saveCredential(name, target, key = "fixture-browser-key") {
         await credentialDialog.waitFor();
@@ -206,7 +206,7 @@ try {
       const model = dialog.locator('[name="model"]');
       const submit = dialog.locator('[type="submit"]');
       const category = (kind) => dialog.locator(`label:has(input[value="${kind}"])`);
-      await page.goto(app.base + "/settings/media-credentials");
+      await page.goto(app.base + "/settings/credentials");
       await credentialSettings.getByRole("heading", { name: messages.credentialEmpty, exact: true }).waitFor();
       for (const name of ["Studio", "Backup"]) {
         await activate(credentialSettings.locator("[data-credential-add]"));
@@ -584,7 +584,7 @@ try {
           media: { kind: "image", source: "executor", executorId: executors[0].id },
         });
 
-      await page.goto(app.base + "/settings/media-credentials");
+      await page.goto(app.base + "/settings/credentials");
       const preferredRow = credentialSettings.locator(`[data-credential-row="${preferredCredential}"]`);
       await activate(preferredRow.locator("[data-credential-edit]"));
       await saveCredential("Studio rotated", undefined, "fixture-rotated-key");

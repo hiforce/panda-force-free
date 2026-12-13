@@ -178,3 +178,43 @@ test("failed, stalled and cancelled work never advertises an unsaved deliverable
     await f.close();
   }
 }, 60000);
+
+test("A stalled source does not block the rest of the inbox or accumulate preview calls", async () => {
+  const { NotificationCenter } = await import("../../src/server/notifications/center.js");
+  let calls = 0;
+  const stalled = Promise.withResolvers<{ items: never[]; unreadCount: number }>();
+  const fast = {
+    id: "fast",
+    async preview() {
+      return { items: [], unreadCount: 2 };
+    },
+    async history() {
+      return { items: [], more: false };
+    },
+    async read() {
+      return false;
+    },
+  };
+  const center = new NotificationCenter(
+    [
+      fast,
+      {
+        ...fast,
+        id: "slow",
+        preview: () => {
+          calls++;
+          return stalled.promise;
+        },
+      },
+    ],
+    30,
+  );
+  expect(await center.preview("one")).toMatchObject({ partial: true, unreadCount: 2 });
+  expect(await center.preview("one")).toMatchObject({ partial: true, unreadCount: 2 });
+  expect(calls).toBe(1);
+  stalled.resolve({ items: [], unreadCount: 1 });
+  await Bun.sleep(5);
+  for (const batch of await Promise.all([center.preview("one"), center.preview("one")]))
+    expect(batch).toEqual({ items: [], unreadCount: 3 });
+  expect(calls).toBe(2);
+});

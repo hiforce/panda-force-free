@@ -1,3 +1,5 @@
+import { ControlFailure } from "../security/control/validation.js";
+import { MediaExecutorError } from "../creation/media-executors/contracts.js";
 import type { Admission } from "../security/control/admission.js";
 import { join } from "node:path";
 import { PERSONAL_CONTENT_SCOPE } from "../../shared/creative/scope.js";
@@ -27,10 +29,33 @@ export function createApplicationMedia(
     broker && admission
       ? {
           ...broker,
-          submit: (owner, binding, id, prompt, signal) =>
-            admission.run({ owner, source: "media:" + binding.executorId }, signal, (s) =>
-              broker.submit(owner, binding, id, prompt, s),
-            ),
+          submit: async (owner, binding, id, prompt, signal, projectId) => {
+            const meter = { channel: "media" as const, uncertain: false };
+            try {
+              return await admission.run(
+                {
+                  owner,
+                  model: binding.model,
+                  projectId,
+                  workload: binding.kind,
+                  source: "media:" + binding.executorId,
+                },
+                signal,
+                async (s) => {
+                  try {
+                    return await broker.submit(owner, binding, id, prompt, s);
+                  } catch (error) {
+                    meter.uncertain = !(error instanceof MediaExecutorError) || error.code === "uncertain" || s.aborted;
+                    throw error;
+                  }
+                },
+                meter,
+              );
+            } catch (error) {
+              if (error instanceof ControlFailure) throw new MediaExecutorError("rateLimited");
+              throw error;
+            }
+          },
         }
       : broker;
   const jobs = executors ? new CreationMediaJobs(join(stateRoot, "creation-media", "rendering"), executors) : undefined;

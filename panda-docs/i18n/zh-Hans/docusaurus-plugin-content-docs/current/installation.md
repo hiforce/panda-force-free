@@ -17,7 +17,7 @@ PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调
 
 ## 安装公开镜像
 
-当前发行镜像为 **`hiforceai/panda-force:0.2.22`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
+当前发行镜像为 **`hiforceai/panda-force:0.2.23`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.22
+  hiforceai/panda-force:0.2.23
 
 docker logs panda-force-host
 ```
@@ -106,6 +106,38 @@ docker logs panda-force-host
 - **路径完全一致：** 工作区必须在宿主机和容器内挂载到**相同的绝对路径**，否则附件读取和文件操作会失效。
 - **Socket 目录与权限：** 上例先解析控制 socket 的软链接并挂载其父目录，确保宿主机守护进程重启后仍可重连；容器需以相同 `UID:GID` 运行（Rootless Docker 或 SELinux 需另行配置挂载权限）。
 - **凭据边界：** 宿主机模型凭据保留在宿主机本地；工作区内的 `.panda-force` 存放本地应用状态与附件，请勿提交到 Git，也不要把控制 socket 暴露到网络。
+
+## 项目代码库与共享目录 {#project-git-checkouts}
+
+在 **设置 → 凭证**（`/settings/credentials`）按类型管理 AI 供应商、Git、模型接口、对象存储和 SSH 主机。个人密钥与管理员管理的连接保持隔离。项目成员不会收到 Git 令牌。
+
+1. 管理员选择 **Git 仓库 → 添加凭证**。HTTPS 只填写名称、用户名或邮箱和密码或访问令牌，无需填写地址。使用项目令牌时填写配套的令牌用户名。
+2. 打开项目的 **代码库** 列表，点击 **添加代码库**，粘贴完整 HTTPS 克隆地址并选择凭证。默认勾选 **添加后自动下载代码**，取消勾选可先保存，之后从列表下载。可重复添加多个仓库。下载时由目标 Git 服务验证。不同项目和已获准的主机均可复用同一凭证，提交前请核对目标主机。
+3. SSH 需填写仓库地址并独立核实主机指纹。在项目对话中通过 **+** 引用已有工作副本。轮换时在凭证页更新。
+
+管理员可以在 **设置 → 当前容器 SSH 公钥** 生成专用的 Ed25519 密钥。把公钥添加到目标仓库的部署密钥中。添加代码库时填写 SSH 克隆地址，选择 **使用本容器 SSH 密钥**，再单独核对 Git 服务器的指纹。编辑 Git 凭证时也可以选择此密钥。同一安装实例的应用副本共用该密钥，备份时请同时保存加密的连接器记录及其加密密钥。宿主机终端不会自动获得此凭证。
+
+仅在应用负责检出代码的模式下，运维人员可在状态目录的 `config/git-agent` 中配置专用 OpenSSH 代理，也可用 `PANDA_FORCE_GIT_AGENT_DIR` 指定绝对目录。目录权限设为 0700，Ed25519 公钥 `identity.pub` 和代理套接字 `agent.sock` 与目录属主一致。代理只加载这一把密钥，并限定允许访问的 Git 服务器。私钥保留在宿主机，每个副本需能使用本地套接字和 `ssh-add`。已生成的应用密钥优先使用。若已配置的代理掉线或公钥不匹配，恢复代理后方可继续使用。
+
+首次下载检出远端默认分支，保存在 `<项目目录>/code/<仓库名>`。在列表中检查本地目录和来源，或选择 Pull 从远端同名分支快进更新当前分支。工作区有未提交修改或分支分叉时，先在本地处理再重试。移除仓库会保留磁盘上的文件。
+
+### 宿主机与容器的配置
+
+共享 Socket 只传递请求。请把项目根目录以**相同绝对路径**读写挂载到容器，确保应用用户与宿主机执行用户均有读写权限。已配置 Harness 进程 Socket（`PANDA_FORCE_HARNESS_PROCESS_SOCKET`）的部署会自动使用服务端下载。若仅共享 Codex App Server，且两端网络隔离，在已有 Compose 服务下合并以下配置，保留原 Socket 和数据卷。
+
+```yaml
+environment:
+  PANDA_FORCE_PROJECTS_ROOT: /srv/projects
+  PANDA_FORCE_GIT_CHECKOUT_ONLY: "true"
+volumes:
+  - /srv/projects:/srv/projects:rw
+```
+
+应用容器负责 Git 认证和下载。宿主机可以编辑文件、查看差异和本地提交。连接器不会为宿主机上的拉取或推送提供凭证。两端的 `127.0.0.1` 不互通，无需对外开放代理端口。
+
+- **下载不可用** — 检查是否设置了 `PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS`。要使用此功能请移除该变量，字符串 `false` 也会禁用。检查项目权限、连接器是否启用并通过测试。
+- **自建 Git 服务** — 从应用容器检查 DNS 和端口。默认允许 GitHub、GitLab.com、e.coding.net 和 cnb.cool 的 22、443 端口。自定义 `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` 会替换默认列表，例如 `["git.example.org:2222","github.com:443"]`。SSH 主机指纹需通过独立渠道核实。修改环境变量后重建应用容器。
+- **下载成功但会话看不到** — 依次核对项目目录、两端挂载、用户权限和会话目录限制。在一端创建临时文件，确认另一端可读后删除。不要将密钥放进仓库、会话或 Git URL。
 
 ## 手机访问
 

@@ -4,7 +4,7 @@
 
 ## Development preview
 
-This preview adds sign-in limits, device management, passkeys, authenticator apps, one-time backup codes, sign-in notifications and administrator recovery. The security center also controls access and spending. Full-access conversations reuse the verified browser session. When verification is required, the dialog explains why and shows a support reference. Connector and storage actions now respect the capabilities of installed providers.
+Use the development build to test changes before upgrading your production installation.
 
 [Sign-in security and recovery](./panda-docs/docs/security.md)
 
@@ -22,6 +22,12 @@ docker compose up -d --no-build panda-force
 ```
 
 Open [http://localhost:8900](http://localhost:8900).
+
+## v0.2.23
+
+Manage Git repositories from the project page. Save a repository for later, clone it immediately or pull a fast-forward update into a clean checkout. Administrators can reuse HTTPS credentials or an SSH public key and verify the Git server fingerprint. Spending controls now reserve model costs before dispatch and track usage by project and Bot.
+
+This release adds sign-in limits, device management, passkeys, authenticator apps, one-time backup codes, sign-in notifications and administrator recovery. The security center also controls access and spending. Full-access conversations reuse the verified browser session. When verification is required, the dialog explains why and shows a support reference. Connector and storage actions now respect the capabilities of installed providers.
 
 ## v0.2.22
 
