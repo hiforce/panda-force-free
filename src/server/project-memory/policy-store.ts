@@ -84,6 +84,7 @@ export class MemoryPolicyStore {
         revision: policy.revision,
         write: policy.write,
         recall: policy.recall,
+        ...(policy.assistantSummaries === true ? { assistantSummaries: true } : {}),
         model: {
           enabled: "organization" in policy && policy.organization === true && policy.model?.enabled === true,
           selection,
@@ -105,7 +106,13 @@ export class MemoryPolicyStore {
     return this.metadata.transaction(async (tx) => {
       const prior = await this.policy(owner, projectId, tx);
       if (input.revision !== prior.revision) throw new HarnessError("conflict", 409);
-      const next = { write: input.write, recall: input.recall, revision: prior.revision + 1, model };
+      const next = {
+        ...((input.assistantSummaries ?? prior.assistantSummaries) === true ? { assistantSummaries: true } : {}),
+        write: input.write,
+        recall: input.recall,
+        revision: prior.revision + 1,
+        model,
+      };
       await save(tx, policyKey(owner, projectId), policyKind, namespace(owner, projectId), {
         ...next,
         organization: true,

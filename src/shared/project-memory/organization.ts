@@ -5,6 +5,7 @@ export interface MemoryOrganizationSource {
   id: string;
   user: string;
   assistant?: string;
+  summaryId?: string;
 }
 
 export interface MemoryOrganizationRelation {
@@ -14,6 +15,8 @@ export interface MemoryOrganizationRelation {
 }
 
 export interface MemoryOrganizationEntry {
+  recordedAt?: number;
+  assistantOnly?: boolean;
   event?: MemoryEventState;
   key: string;
   scope: string;

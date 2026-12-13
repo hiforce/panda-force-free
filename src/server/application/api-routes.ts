@@ -33,6 +33,7 @@ interface RoutesOptions {
     registry: Parameters<typeof remoteConnectionRoutes>[0];
     sessions: Parameters<typeof remoteConnectionRoutes>[1];
     hostKeys: Parameters<typeof remoteConnectionRoutes>[2];
+    projectAccess: NonNullable<Parameters<typeof remoteConnectionRoutes>[4]>;
   };
   conversations: {
     harness: RouteGroup;
@@ -98,7 +99,7 @@ export function createApplicationApiDispatch(options: RoutesOptions) {
   const { contentAccess, fileDocuments, documentFeature, scopedDocuments, requireDocumentProject } = documents;
   return createRouter([
     ...notificationRoutes(notifications, owner),
-    ...remoteConnectionRoutes(remote.registry, remote.sessions, remote.hostKeys, owner),
+    ...remoteConnectionRoutes(remote.registry, remote.sessions, remote.hostKeys, owner, remote.projectAccess),
     ...conversations.harness.routes,
     ...conversations.connectors.routes,
     ...conversations.memory.routes,

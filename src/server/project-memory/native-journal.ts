@@ -72,7 +72,7 @@ function recordDiagnostic(
 function item(value: unknown): Item | undefined {
   if (!isRecord(value) || typeof value.id !== "string" || !itemIdPattern.test(value.id)) return;
   const role = value.type === "userMessage" ? "user" : value.type === "agentMessage" ? "assistant" : undefined;
-  if (!role) return;
+  if (!role || (role === "assistant" && value.phase != null && value.phase !== "final_answer")) return;
   const text =
     role === "assistant" && typeof value.text === "string"
       ? value.text

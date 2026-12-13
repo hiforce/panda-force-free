@@ -31,12 +31,18 @@ export function createAssistantMessageRenderer({ turnFramesPort, identityPort, t
       el.dataset.messageTimestamp = String(timingPort.timestampSeconds(receivedTimestamp) || Date.now() / 1000);
       timingPort.setMessageTime(el, el.dataset.messageTimestamp, "Received at {time}");
       identityPort.placeAgentMessage(el, item, timeline);
+      body.dataset.remoteSuggestions = "";
       body.dataset.raw = text;
       setConversationContent(
         body,
         renderAssistantMarkdown(text, { cwd }) +
           renderItemImages(item, { cwd, className: "message-image-grid structured-message-images", excludeText: text }),
       );
+      const trigger = document.querySelector('[data-composer-control="add"]');
+      for (const code of body.querySelectorAll("pre > code")) {
+        if (/^language-(bash|sh|shell|zsh)$/.test(code.className))
+          trigger?.dispatchEvent(new CustomEvent("panda-ssh-suggestion", { detail: code }));
+      }
       timingPort.syncWorkedForDivider(turnId);
 
       return el;

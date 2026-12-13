@@ -2844,3 +2844,32 @@
     min-height: var(--pf-touch-target);
   }
 }
+
+.project-ssh [data-granted]:not([hidden]) {
+  display: grid;
+  gap: var(--pf-space-3);
+  min-inline-size: 0;
+}
+.project-ssh .remote-editor-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.project-ssh :is(select, textarea) {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.project-ssh textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.project-ssh :is(ol, header, [role="status"]) {
+  overflow-wrap: anywhere;
+}
+.confirmation-review {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-block-size: 32dvh;
+  overflow: auto;
+  padding: var(--pf-space-3);
+  border: 1px solid var(--pf-line);
+  border-radius: var(--pf-space-2);
+}

@@ -44,16 +44,27 @@ export class MemorySourceHistory {
     const evidence = await this.metadata.transaction(locate);
     if (!evidence) throw new HarnessError("notFound", 404);
     await this.sources.authorize(evidence.source);
-    if (evidence.source.archivedAt != null) {
+    if (evidence.source.archivedAt != null || evidence.item.sourceRole === "assistant") {
       const current = await this.metadata.transaction(locate);
-      if (!current || current.source.archivedAt == null) throw new HarnessError("notFound", 404);
+      if (
+        !current ||
+        current.item.id !== evidence.item.id ||
+        current.item.generation !== evidence.item.generation ||
+        (current.source.archivedAt == null && current.item.sourceRole !== "assistant")
+      )
+        throw new HarnessError("notFound", 404);
+      await this.sources.authorize(current.source);
       return {
         title: current.source.title ?? null,
-        retained: true,
+        ...(current.source.archivedAt != null ? { retained: true as const } : {}),
+        ...(current.source.archivedAt == null && current.source.nativeId
+          ? { nativeConversationId: current.source.nativeId }
+          : {}),
         ...(current.previews.length ? { previews: current.previews } : {}),
         message: {
           id: messageId,
-          text: current.item.sourceQuote ?? current.item.value,
+          text:
+            (current.item.sourceRole === "assistant" ? "[AI] " : "") + (current.item.sourceQuote ?? current.item.value),
           createdAt: current.item.recordedAt,
           sequence: current.item.sourceSequence ?? 0,
         },

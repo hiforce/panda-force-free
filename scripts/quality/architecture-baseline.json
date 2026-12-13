@@ -295,9 +295,9 @@
       "parameters": 3
     },
     "[\"server/project-memory/organization-tools.ts\",[\"FunctionDeclaration\",\"claims\",1]]": {
-      "lines": 105,
+      "lines": 100,
       "complexity": 10,
-      "totalComplexity": 68,
+      "totalComplexity": 62,
       "nesting": 2,
       "parameters": 2
     },

@@ -39,7 +39,9 @@ function identity(value: unknown): string {
 
 function prepareRun(value: RunInput, options: Options) {
   const input = structuredClone(value);
-  const timeoutMs = options.timeoutMs ?? (options.purpose === "creation" ? 600000 : 120000);
+  const timeoutMs =
+    options.timeoutMs ??
+    (options.purpose === "creation" ? 600000 : options.purpose === "project-memory" ? 165000 : 120000);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600000)
     throw new Error("Invalid application engine deadline");
   if (

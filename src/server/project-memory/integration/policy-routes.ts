@@ -64,7 +64,8 @@ export function policyRoutes(options: Pick<MemoryProjectRoutesOptions, "memory" 
       if (
         !Number.isSafeInteger(input.revision) ||
         typeof input.write !== "boolean" ||
-        typeof input.recall !== "boolean"
+        typeof input.recall !== "boolean" ||
+        (input.assistantSummaries !== undefined && typeof input.assistantSummaries !== "boolean")
       )
         throw new HarnessError("invalidInput");
       respondJson(
@@ -74,6 +75,7 @@ export function policyRoutes(options: Pick<MemoryProjectRoutesOptions, "memory" 
           revision: Number(input.revision),
           write: input.write,
           recall: input.recall,
+          assistantSummaries: input.assistantSummaries,
           model: modelPolicy(input.model),
         }),
       );

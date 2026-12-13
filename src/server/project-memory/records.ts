@@ -60,6 +60,8 @@ export const entryId = (key: string, scope: string) => digest([key, scope]);
 export const entryVersion = (id: string, value: string) => digest([id, value]);
 
 interface EvidenceRecord extends MemoryClaim {
+  confirmedAt?: number;
+  confirmations?: number;
   id: string;
   recordedAt: number;
   projectedFrom?: string;

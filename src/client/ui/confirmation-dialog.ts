@@ -9,6 +9,7 @@ interface ConfirmationOptions {
   title: MessageId;
   message: MessageId;
   values?: Record<string, unknown>;
+  reviewText?: string;
   detailMessage?: MessageId;
   detailValues?: Record<string, unknown>;
   confirmText?: MessageId;
@@ -26,6 +27,7 @@ export function confirmAction({
   confirmTone = "danger",
   cancelText = "common.cancel",
   values,
+  reviewText,
   detailMessage,
   detailValues,
   returnFocus = document.activeElement,
@@ -70,6 +72,14 @@ export function confirmAction({
       localizeText(detail, detailMessage, detailValues);
       dialog.setAttribute("aria-describedby", description.id + " " + detail.id);
       dialog.append(detail);
+    }
+    if (reviewText !== undefined) {
+      const review = document.createElement("pre");
+      review.className = "confirmation-review";
+      review.dir = "ltr";
+      review.dataset.i18nIgnore = "";
+      review.textContent = reviewText;
+      dialog.append(review);
     }
     dialog.append(form);
     let settled = false;

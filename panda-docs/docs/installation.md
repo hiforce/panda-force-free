@@ -17,7 +17,7 @@ In the default `isolated` arrangement, PandaForce runs Codex inside the same con
 
 ## Start the published container
 
-The current release is **`hiforceai/panda-force:0.2.23`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
+The current release is **`hiforceai/panda-force:0.2.24`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.23
+  hiforceai/panda-force:0.2.24
 
 docker logs panda-force-host
 ```
@@ -139,6 +139,14 @@ The application container authenticates and clones. The host can edit, diff and 
 - **Self-hosted Git** — Check DNS and port reachability from the container. The defaults allow ports 22 and 443 on github.com, gitlab.com, e.coding.net and cnb.cool. Setting `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` replaces that list, for example `["git.example.org:2222","github.com:443"]`. Verify SSH host fingerprints independently. Recreate the application container after environment changes.
 - **Missing files in chat** — Check the project path, mounts, user permissions and session directory restrictions. Create a temporary file on one side, verify it on the other, then remove it. Keep credentials out of Git URLs, repositories and conversations.
 
+## Project SSH commands
+
+In a project conversation, open **+ → Remote SSH**. Select a saved host, check the account and port, then authorize it for the project. Only the connection owner with administrator access and project contribution rights can use this grant. Editing or removing the connection invalidates its grants.
+
+Attach the host address to a draft to ask for a command, or open **Remote SSH** beside a shell snippet in the assistant’s reply. Review the exact command and target before confirming. The backend checks the saved server fingerprint and uses the stored credentials. The model never receives the stored credential. Output is displayed for review and can be edited before attaching it to a draft.
+
+Each command runs without an interactive terminal. The connection times out after 15 seconds and the display is limited to 32 KiB. If the connection drops, check the remote state before retrying. Revoking access cannot undo an operation. Recent activity includes timestamps, targets, command hashes and exit codes. Use the existing remote terminal for interactive sessions.
+
 ## Connecting from Kubernetes
 
 Downloadable manifests for `isolated`, `shared` and `cluster` deployments are in [Kubernetes deployment](./kubernetes.md).
@@ -162,3 +170,7 @@ Home-screen apps keep their own sign-in storage separate from regular browser ta
 ## Source development
 
 To run from source or build a custom container image, see the [development guide](building.md#run-from-source).
+
+## Project memory sources
+
+In Settings, open Project memory, select the project and enable automatic organization. Choose user messages only or include important AI conclusions. Save the settings. The change applies to future turns and explicit reprocessing of retained history. Check the original reply before relying on an AI finding.

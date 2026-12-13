@@ -57,3 +57,94 @@ test("remote profiles persist encrypted credentials and replay only within the a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("remote execution binds approval to the owner, project and connection revision and never replays", async () => {
+  const { Server, utils } = await import("ssh2");
+  const { sshHostFingerprint } = await import("../../src/server/remote-terminal/host-key.js");
+  const host = utils.generateKeyPairSync("ed25519");
+  const parsed = utils.parseKey(host.public);
+  if (parsed instanceof Error) throw parsed;
+  let runs = 0;
+  const server = new Server({ hostKeys: [host.private] }, (client) => {
+    client.on("error", () => {});
+    client.on("authentication", (ctx) => {
+      if (ctx.method === "password" && ctx.password === "fixture-only") ctx.accept();
+      else ctx.reject(["password"]);
+    });
+    client.on("ready", () =>
+      client.on("session", (accept) => {
+        const session = accept();
+        session.on("exec", (allow, _deny, request) => {
+          runs++;
+          const channel = allow();
+          if (request.command === "hold") return;
+          channel.write("fixture-only\n" + "x".repeat(34000));
+          channel.exit(7);
+          channel.end();
+        });
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const root = await mkdtemp(join(tmpdir(), "panda-ssh-project-"));
+  const registry = new RemoteRegistry(root);
+  const input = {
+    id: randomUUID(),
+    operationId: randomUUID(),
+    name: "SSH fixture",
+    host: "127.0.0.1",
+    port: server.address().port,
+    hostKey: sshHostFingerprint(parsed.getPublicSSH()),
+    username: "operator",
+    version: 0,
+    credential: { method: "password", password: "fixture-only" },
+  };
+  const call = (action: string, data: Record<string, unknown> = {}, project = "a", owner = "one") =>
+    registry.projects.handle(
+      owner,
+      project,
+      project,
+      { id: input.id, version: 1, operation: randomUUID(), action, ...data },
+      AbortSignal.timeout(6000),
+    );
+  try {
+    await registry.save("one", input);
+    const grant = await call("grant");
+    if (!("items" in grant)) throw Error();
+    const token = grant.items[0]!.grant;
+    expect(token).toBeTruthy();
+    const command = { grant: token, command: "fixture command", confirmed: true, operation: randomUUID() };
+    await expect(call("run", command, "b")).rejects.toThrow("denied");
+    await expect(call("run", command, "a", "two")).rejects.toThrow("notFound");
+    await expect(call("run", { ...command, confirmed: false })).rejects.toThrow("invalidInput");
+    expect(runs).toBe(0);
+    const receipt = await call("run", command);
+    if (!("output" in receipt)) throw Error();
+    expect(receipt.output).not.toContain("fixture-only");
+    expect(receipt.truncated).toBe(true);
+    expect(receipt.exitCode).toBe(7);
+    await expect(call("run", command)).rejects.toThrow("conflict");
+    expect(runs).toBe(1);
+    const history = JSON.stringify(await call("list"));
+    expect(history).not.toContain("fixture command");
+    expect(history).not.toContain("fixture-only");
+    const holding = call("run", { ...command, operation: randomUUID(), command: "hold" }).catch((err: unknown) => err);
+    for (let i = 0; i < 80 && runs !== 2; i++) await Bun.sleep(20);
+    await call("revoke", { grant: token });
+    expect(runs).toBe(2);
+    expect(await holding).toMatchObject({ code: "commandInterrupted" });
+    await expect(call("run", command)).rejects.toThrow("denied");
+    const next = await call("grant");
+    if (!("items" in next)) throw Error();
+    expect(next.items[0]!.grant).not.toBe(token);
+    await registry.save("one", { ...input, version: 1, operationId: randomUUID(), name: "updated" });
+    await expect(call("run", command)).rejects.toThrow("conflict");
+    const current = await call("list");
+    if (!("items" in current)) throw Error();
+    expect(current.items[0]!.grant).toBeUndefined();
+  } finally {
+    registry.close();
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

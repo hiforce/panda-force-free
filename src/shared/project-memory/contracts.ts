@@ -18,6 +18,7 @@ export interface MemoryPolicy {
   revision: number;
   write: boolean;
   recall: boolean;
+  assistantSummaries?: boolean;
   model?: MemoryModelPolicy;
 }
 export interface MemoryModelPolicy {
@@ -63,6 +64,7 @@ export interface MemoryAnnotations {
 }
 
 export interface MemoryEntry {
+  confirmations?: number;
   id: string;
   key: string;
   title?: string;

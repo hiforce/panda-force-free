@@ -1,5 +1,6 @@
 import type { MemoryAnnotations, MemoryEntry } from "../../shared/project-memory/contracts.js";
 import { memorySearchAnalyzer, memorySearchDocuments } from "./search-documents.js";
+import { memoryPriority } from "./priority.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 
 export const memoryKinds = ["fact", "preference", "decision", "event"] as const;
@@ -140,7 +141,7 @@ export function associationRanks(
     const reinforced = Math.min(24, Math.max(0, Math.log2(sources.size || 1)) * 12);
     const priority = Math.min(100, (entry.annotations?.importance ?? 45) + reinforced) / 1000;
     const recency = asksRecent && entry.recordedAt ? 0.12 / (1 + Math.max(0, now - entry.recordedAt) / 86400000) : 0;
-    result.set(entry.id, relevance + priority + recency + (directName ? 0.3 : 0));
+    result.set(entry.id, relevance + priority + memoryPriority(entry, now) + recency + (directName ? 0.3 : 0));
   }
   return result;
 }

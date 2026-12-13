@@ -24,6 +24,8 @@ export interface MemoryClaim {
   graph?: MemoryGraphEvidence;
   sourceRange?: { start: number; end: number };
   sourceQuote?: string;
+  sourceRole?: "assistant";
+  reinforces?: string;
   episode?: true;
   preview?: MemoryImagePreview;
 }
@@ -41,7 +43,7 @@ const convention =
   /^(Project convention|Replace project convention|项目约定|更新项目约定|項目約定|更新項目約定|專案約定|更新專案約定)(?:\s*\[([\p{L}\p{N}_. -]{1,48})\])?\s*[:：]\s*([\p{L}\p{N}_. -]{1,80})\s*[=＝]\s*(.{1,240})$/imu;
 export const memoryCredentialPattern =
   /\b(?:password|secret|credential|api.?key|access.?token|private.?key)\b|密码|密碼|凭据|憑證|密钥|金鑰|令牌|-----BEGIN|\bBearer\s|https?:\/\/[^\s/]+:[^\s/]+@/iu;
-export const memoryControlPattern = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u;
+export const memoryControlPattern = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
 
 export function verifiedMemoryTitle(value: unknown) {
   return typeof value === "string" &&

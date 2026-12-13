@@ -1,4 +1,8 @@
-import { REMOTE_CONNECTIONS_PATH, REMOTE_HOST_KEY_PATH } from "../../shared/workspace-tools/remote.js";
+import {
+  REMOTE_PROJECT_PATH,
+  REMOTE_CONNECTIONS_PATH,
+  REMOTE_HOST_KEY_PATH,
+} from "../../shared/workspace-tools/remote.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { sharedWorkspaceAllowed } from "../auth/users/access.js";
 import { matchesCookieMutationOrigin } from "../auth/origin.js";
@@ -42,6 +46,7 @@ export function remoteConnectionRoutes(
   sessions: RemoteTerminalSessions,
   probe: RemoteHostKeyProbe,
   owner: (context: RouteContext) => string,
+  projectAccess?: (owner: string, project: string) => Promise<string>,
 ): Route[] {
   const actor = requireRouteIdentity((context) => {
     if (!sharedWorkspaceAllowed(context.req) || !matchesCookieMutationOrigin(context.req))
@@ -49,6 +54,32 @@ export function remoteConnectionRoutes(
     return owner(context);
   });
   const routes: OwnedRoute[] = [
+    {
+      path: REMOTE_PROJECT_PATH,
+      method: "POST",
+      async handler({ req, res, url }, actor) {
+        if (
+          !projectAccess ||
+          url.search ||
+          !req.headers.origin ||
+          !req.headers["content-type"]?.startsWith("application/json")
+        )
+          throw new RouteIdentityError();
+        const input = await readJsonBody(req, 16000);
+        const project = input.project;
+        if (typeof project !== "string" || !project || project.length > 128 || project === "personal")
+          throw new RemoteError("invalidInput");
+        const name = await projectAccess(actor, project).catch(() => {
+          throw new RouteIdentityError();
+        });
+        const controller = new AbortController();
+        res.on("close", () => controller.abort());
+        if (res.destroyed) return;
+        res.setHeader("Cache-Control", "no-store");
+        const result = await registry.projects.handle(actor, project, name, input, controller.signal);
+        if (!res.destroyed) respondJson(res, 200, result);
+      },
+    },
     {
       path: REMOTE_HOST_KEY_PATH,
       method: "POST",

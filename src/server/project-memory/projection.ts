@@ -2,22 +2,29 @@ import { isProjectMemoryScope, type MemoryEntry } from "../../shared/project-mem
 import type { MemoryEvidence, MemoryOrder, MemoryRecall } from "./records.js";
 import { compareMemoryOrder, entryId, entryVersion } from "./records.js";
 import { memoryEvent } from "./graph/temporal.js";
+import { applyConfirmations } from "./priority.js";
 import { memoryKey } from "./rules.js";
 
 export function groupMemoryEvidence(
   evidence: readonly MemoryEvidence[],
   replacements: ReadonlyMap<string, MemoryOrder>,
 ): Map<string, MemoryEvidence[]> {
+  const signals: MemoryEvidence[] = [];
   const groups = new Map<string, MemoryEvidence[]>();
   for (const row of evidence) {
     const id = entryId(row.key, row.scope);
     const replacement = replacements.get(id);
     if (replacement && row.recordedAt < replacement.recordedAt) continue;
+    if (row.reinforces) {
+      signals.push(row);
+      continue;
+    }
     const group = groups.get(id);
     if (group) group.push(row);
     else groups.set(id, [row]);
   }
 
+  applyConfirmations(groups, signals);
   return groups;
 }
 
@@ -43,7 +50,9 @@ export function describeMemory(
     id,
     key: first.key,
     ...(title ? { title } : {}),
-    ...(annotated?.annotations ? { annotations: annotated.annotations, recordedAt: annotated.recordedAt } : {}),
+    ...(annotated?.annotations ? { annotations: annotated.annotations } : {}),
+    recordedAt: Math.max(current.at(-1)!.recordedAt, first.confirmedAt ?? 0),
+    ...(first.confirmations ? { confirmations: first.confirmations } : {}),
     ...(first.episode ? { episode: true } : {}),
     scope: first.scope,
     state: conflict ? "conflict" : "active",

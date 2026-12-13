@@ -39,6 +39,7 @@ export type RemoteErrorCode =
   | "hostKeyMismatch"
   | "hostKeyUnavailable"
   | "authenticationFailed"
+  | "commandInterrupted"
   | "connectionFailed"
   | "limit";
 
@@ -50,4 +51,16 @@ export function remoteTerminalPath(id: string) {
 
 export function remoteTerminalId(pathname: string) {
   return /^\/tools\/remote\/terminal\/([a-f0-9-]{36})\/?$/.exec(pathname)?.[1] ?? null;
+}
+
+export const REMOTE_PROJECT_PATH = REMOTE_CONNECTIONS_PATH + "/project";
+export interface RemoteProjectView {
+  projectName: string;
+  items: (RemoteConnection & { grant?: string })[];
+  audit: { time: number; target: string; event: string; digest: string; exitCode: number | null }[];
+}
+export interface RemoteOutput {
+  output: string;
+  truncated: boolean;
+  exitCode: number | null;
 }

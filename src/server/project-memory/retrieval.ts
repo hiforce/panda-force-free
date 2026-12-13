@@ -1,5 +1,6 @@
 import type { MemoryCandidates } from "../conversation-history/memory.js";
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
+import { prioritized } from "./priority.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
 import { affectPriority, associationRanks, prefersPositiveRecall } from "./association.js";
@@ -111,7 +112,7 @@ export class ProjectMemoryRetrieval {
         continue;
       if (!results.has(id)) results.set(id, entry);
     }
-    return [...results.values()];
+    return prioritized([...results.values()], this.now(), ranks);
   }
 
   async recall(
@@ -178,7 +179,7 @@ export class ProjectMemoryRetrieval {
       )) {
         if (!ranks.has(id)) ranks.set(id, rank);
       }
-      const allowed = compatibleProjectMemory(entries, shared);
+      const allowed = prioritized(compatibleProjectMemory(entries, shared), this.now());
       const matches = (entry: MemoryEntry) => entry.team || !this.search || indexedEntry(entry, candidates);
       const seen = new Set<string>();
       return matchingMemories(

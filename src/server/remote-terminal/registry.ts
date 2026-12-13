@@ -1,3 +1,4 @@
+import { ProjectRemote, projectTables } from "./project.js";
 import { Database } from "bun:sqlite";
 import { access } from "node:fs/promises";
 import { chmodSync, mkdirSync } from "node:fs";
@@ -63,6 +64,7 @@ function credential(value: unknown) {
 
 /** Connection metadata and its encrypted secret update in one owner-scoped transaction. */
 export class RemoteRegistry {
+  readonly projects = new ProjectRemote(this, () => this.db);
   private database?: Database;
   private readonly path: string;
   private readonly cipher: CredentialCipher;
@@ -101,6 +103,7 @@ export class RemoteRegistry {
           credential TEXT NOT NULL, operation TEXT NOT NULL,
           PRIMARY KEY (owner,id)
         );`);
+      db.exec(projectTables);
       this.database = db;
       return db;
     } catch (error) {
@@ -180,6 +183,7 @@ export class RemoteRegistry {
             return { connection: JSON.parse(current.data) as RemoteConnection, replayed: true };
           throw new RemoteError("conflict");
         }
+        this.projects.stop(owner, id);
         return { connection: saved, replayed: false };
       })
       .immediate();
@@ -192,8 +196,10 @@ export class RemoteRegistry {
       if (!this.row(owner, id)) throw new RemoteError("notFound");
       throw new RemoteError("conflict");
     }
+    this.projects.stop(owner, id);
   }
   close() {
+    this.projects.stop();
     this.database?.close();
     this.database = undefined;
   }

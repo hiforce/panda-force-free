@@ -3,6 +3,7 @@ import { isRecord } from "../../shared/records.js";
 import {
   REMOTE_CONNECTIONS_PATH,
   REMOTE_HOST_KEY_PATH,
+  REMOTE_PROJECT_PATH,
   type RemoteHost,
   type RemoteHostKey,
   type RemoteConnection,
@@ -36,6 +37,8 @@ function remoteFallback(status: number): MessageId {
 }
 
 export const remoteApi = {
+  project: <T>(body: Record<string, unknown>, signal: AbortSignal) =>
+    requestRemote<T>(REMOTE_PROJECT_PATH, { method: "POST", body, signal }),
   list: (signal: AbortSignal) => requestRemote<{ items: RemoteConnection[] }>(REMOTE_CONNECTIONS_PATH, { signal }),
   detail: (id: string, signal?: AbortSignal) =>
     requestRemote<{ connection: RemoteConnection }>(REMOTE_CONNECTIONS_PATH, {

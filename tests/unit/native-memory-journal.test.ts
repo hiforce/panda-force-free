@@ -1,3 +1,6 @@
+import { memoryPriority } from "../../src/server/project-memory/priority.js";
+import { organizationCli } from "../../src/server/project-memory/organization-tools.js";
+import { runDueMemory } from "../support/memory-organization.js";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -313,3 +316,133 @@ test("native memory enforces current contribute authorization, purges pending on
     await rm(directory, { force: true, recursive: true });
   }
 }, 30000);
+
+test("project opt-in accepts cited final conclusions only and preserves user-only defaults", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "panda-final-memory-"));
+  const metadata = new SQLiteHarnessMetadata(join(directory, "memory.sqlite"));
+  let now = Date.now();
+  const history = new JsonlHarnessHistory(directory, () => now);
+  const destination = { owner: "owner", id: "native-summary", projectId: "atlas", cwd: directory };
+  const { owner, projectId } = destination;
+  let final = "The array uses RAID 6.";
+  const seen: string[] = [];
+  const memory = new ProjectMemory(
+    metadata,
+    history,
+    async () => {},
+    undefined,
+    () => now,
+    undefined,
+    {
+      ...memoryFixtureOrganizer,
+      async organize(_owner, _selection, context) {
+        const cli = organizationCli({ ...context, job: "c".repeat(32) });
+        const source = context.sources[0]!;
+        seen.push(source.summaryId ? source.assistant!.trim() : "user");
+        const submit = (quote: string) =>
+          cli.submit(
+            JSON.stringify({
+              entries: [
+                { sourceId: source.summaryId ?? "unknown", key: "array", title: "阵列类型", value: final, quote },
+              ],
+            }),
+          );
+        await expect(submit("Running diagnostics")).rejects.toBeDefined();
+        if (!source.summaryId) {
+          await expect(submit(final)).rejects.toBeDefined();
+          return [];
+        }
+        await submit(final);
+        return cli.result()!;
+      },
+    },
+    undefined,
+    undefined,
+    async (id) => (id === destination.id ? { projectId, checkpoint: null } : null),
+  );
+  let journal = new NativeMemoryJournal(metadata, history, memory, () => now);
+  async function turn(id: string, question = "Summarize the result?") {
+    for (const method of ["turn/started", "turn/completed"] as const) {
+      now++;
+      journal.observe({
+        method,
+        params: {
+          threadId: destination.id,
+          turn: {
+            id,
+            ...(method === "turn/completed"
+              ? {
+                  status: "completed",
+                  items: [
+                    { id: "q-" + id, type: "userMessage", content: [{ type: "text", text: question }] },
+                    {
+                      id: "a-" + id,
+                      type: "agentMessage",
+                      phase: "final_answer",
+                      text: "正在排查\n~~~sh\ncommand\n~~~\n重建进度 89%\n" + final + "\npassword: placeholder",
+                    },
+                    { id: "c-" + id, type: "agentMessage", phase: "commentary", text: "Running diagnostics" },
+                  ],
+                }
+              : {}),
+          } as { id: string },
+        },
+      });
+    }
+    await journal.close();
+    journal = new NativeMemoryJournal(metadata, history, memory, () => now);
+    await memory.organization.close();
+    await runDueMemory(metadata, memory);
+  }
+  try {
+    const first = await memory.policies.configure(owner, projectId, {
+      revision: 0,
+      write: true,
+      recall: true,
+      model: memoryFixturePolicy,
+    });
+    await journal.configure(destination, 0, true);
+    await turn("one");
+    expect(await memory.catalog(owner, projectId)).toHaveLength(0);
+    const on = await memory.policies.configure(owner, projectId, { ...first, assistantSummaries: true });
+    await turn("two");
+    expect(seen).toEqual(["user", final]);
+    const entries = await memory.catalog(owner, projectId);
+    expect(entries).toHaveLength(1);
+    const entry = entries[0]!.sources[0]!;
+    expect(entries[0]!.value).toContain("[AI ");
+    const view = await memory.sourceHistory.sourceLocation(owner, projectId, entry.conversationId, entry.messageId);
+    expect(view.message.text).toBe("[AI] " + final);
+    final = "The array now uses RAID 10.";
+    await turn("updated");
+    const updated = await memory.catalog(owner, projectId);
+    expect(updated).toHaveLength(1);
+    expect(updated[0]?.value).toContain("RAID 10");
+    expect(updated[0]?.value).not.toContain("RAID 6");
+    expect(updated[0]?.id).toBe(entries[0]?.id);
+    expect(updated[0]?.version).not.toBe(entries[0]?.version);
+    await memory.policies.configure(owner, projectId, { ...on, assistantSummaries: false });
+    await turn("three");
+    expect(seen.slice(-2)).toEqual([final, "user"]);
+    await turn("confirm", "阵列类型很重要，请记住");
+    const confirmed = (await memory.catalog(owner, projectId))[0]!;
+    expect(confirmed.confirmations).toBe(1);
+    expect(confirmed.version).toBe(updated[0]!.version);
+    await turn("negative", "阵列类型不正确");
+    expect((await memory.catalog(owner, projectId))[0]!.confirmations).toBe(1);
+    expect(await memory.catalog(owner, projectId)).toHaveLength(1);
+  } finally {
+    await journal.close();
+    await memory.close();
+    await metadata.close();
+    await rm(directory, { force: true, recursive: true });
+  }
+}, 30000);
+
+test("confirmed evidence renews a bounded ranking bonus with a 90 day half-life", () => {
+  const now = 180 * 86400000;
+  expect(memoryPriority({ recordedAt: 0 }, now)).toBeCloseTo(0.02);
+  expect(memoryPriority({ recordedAt: now }, now)).toBeCloseTo(0.08);
+  expect(memoryPriority({ recordedAt: now, confirmations: 1 }, now)).toBeCloseTo(0.12);
+  expect(memoryPriority({ recordedAt: now, confirmations: 50 }, now)).toBeCloseTo(0.2);
+});

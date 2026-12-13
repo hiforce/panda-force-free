@@ -45,6 +45,13 @@ const ssh = new Server({ hostKeys: [hostKey] }, (connection) => {
   connection.on("ready", () => {
     connection.on("session", (accept) => {
       const session = accept();
+      session.on("exec", (accept, reject, info) => {
+        if (info.command !== "printf fixture") return reject();
+        const stream = accept();
+        stream.write("fixture output");
+        stream.exit(0);
+        stream.end();
+      });
       session.on("pty", (accept) => accept?.());
       session.on("window-change", (accept) => accept?.());
       session.on("shell", (accept) => {
@@ -257,6 +264,46 @@ try {
         assert.deepEqual(saveRequests[0], saveRequests[1]);
       }
       assert.equal((await saved()).filter((item) => item.name === name).length, 1);
+      const projectPage = await context.newPage();
+      const catalog = await (await context.request.get(app.base + "/api/projects")).json();
+      const code = "remote-" + width;
+      const created = await context.request.post(app.base + "/api/projects", {
+        headers: { Origin: app.base },
+        data: { name: "Operations " + width, code, revision: catalog.revision },
+      });
+      assert(created.ok());
+      const project = (await created.json()).projects.find((item) => item.code === code);
+      await projectPage.goto(app.base + "/new?project=" + project.id);
+      await projectPage.locator("#workspacePreparation").waitFor({ state: "hidden", timeout: 60000 });
+      const openRemote = async () => {
+        await projectPage.locator('[data-composer-control="add"]').click();
+        await projectPage.locator("[data-add-remote]").click();
+      };
+      const target = (await saved()).find((item) => item.name === name);
+      const shell = projectPage.locator(".project-ssh[open]");
+      await openRemote();
+      await shell.locator("[data-host]").selectOption(target.id);
+      await shell.locator("[data-toggle]").click();
+      await projectPage.locator(".confirmation-dialog button.danger").click();
+      await shell.locator("[data-command]").fill("printf fixture");
+      const beforeCommand = authChecks;
+      await shell.locator("[data-run]").click();
+      assert.equal(await projectPage.locator(".confirmation-review").textContent(), "printf fixture");
+      assert.equal(authChecks, beforeCommand);
+      await projectPage.locator(".confirmation-dialog button.danger").click();
+      await shell.locator("[data-output]").waitFor();
+      assert.equal(await shell.locator("[data-output]").inputValue(), "fixture output");
+      assert(await shell.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await shell.locator("[data-share]").click();
+      await projectPage.waitForFunction(() =>
+        globalThis.__pandaForceDebug.state.composerAttachments.some((a) => a.status === "ready"),
+      );
+      await openRemote();
+      await shell.locator("[data-host]").selectOption(target.id);
+      await shell.locator("[data-command]").waitFor();
+      await shell.locator("[data-toggle]").click();
+      await shell.locator("[data-command]").waitFor({ state: "hidden" });
+      await projectPage.close();
       const editSaved = () =>
         page.locator(".remote-connection-row").filter({ hasText: name }).locator("[data-remote-edit]").click();
       const savedName = dialog.locator('[name="ssh-name"]');

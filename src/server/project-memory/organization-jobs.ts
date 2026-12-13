@@ -42,8 +42,9 @@ export class MemoryOrganizationJobs {
       now,
       (destination, reader) => this.source.backfillScope(destination, reader),
       (tx, destination, turns) => writer.recordClaims(tx, destination, turns),
-      (input) =>
+      async (input) =>
         organizeHistoryPage({
+          assistantSummaries: await this.source.allowSummaries(input, this.reader),
           ...input,
           history,
           reader: this.reader,
@@ -61,6 +62,7 @@ export class MemoryOrganizationJobs {
         const page = await history.scanUserMessages(work.owner, work.conversationId, work.throughBytes, work.fromBytes);
         const turns = await organizeHistoryPage({
           ...work,
+          assistantSummaries: await this.source.allowSummaries(work, this.reader),
           selection,
           nextBytes: page.nextBytes,
           items: page.messages.filter(({ message }) => message.createdAt >= now() - memoryOrganizationLookbackMs),
@@ -145,7 +147,9 @@ export class MemoryOrganizationJobs {
       const entries = projectMemories(groups).slice(0, 80);
       const active = new Map(entries.filter(({ state }) => state === "active").map((item) => [item.id, item]));
       const links = organizedMemoryLinks(active, groups);
-      return entries.map(({ id, key, scope, title, value, version, event }) => ({
+      return entries.map(({ id, key, scope, title, value, version, event, recordedAt }) => ({
+        recordedAt,
+        assistantOnly: groups.get(id)?.every((row) => row.sourceRole === "assistant"),
         ...(event ? { event } : {}),
         key,
         scope,

@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.24
+
+Review a proposed SSH command and its target in a project conversation before running it. Administrators can grant and revoke access to their own saved hosts. Each command needs confirmation.
+
+Project memory defaults to user messages. You can opt in to cited conclusions from final AI replies. Recent and explicitly confirmed facts get a ranking boost. Updated AI findings can supersede earlier AI findings about the same property while retaining history.
+
 ## v0.2.23
 
 Manage Git repositories from the project page. Save a repository for later, clone it immediately or pull a fast-forward update into a clean checkout. Administrators can reuse HTTPS credentials or an SSH public key and verify the Git server fingerprint. Spending controls now reserve model costs before dispatch and track usage by project and Bot.

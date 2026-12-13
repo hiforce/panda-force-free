@@ -17,7 +17,7 @@ PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调
 
 ## 安装公开镜像
 
-当前发行镜像为 **`hiforceai/panda-force:0.2.23`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
+当前发行镜像为 **`hiforceai/panda-force:0.2.24`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.23
+  hiforceai/panda-force:0.2.24
 
 docker logs panda-force-host
 ```
@@ -139,6 +139,14 @@ volumes:
 - **自建 Git 服务** — 从应用容器检查 DNS 和端口。默认允许 GitHub、GitLab.com、e.coding.net 和 cnb.cool 的 22、443 端口。自定义 `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` 会替换默认列表，例如 `["git.example.org:2222","github.com:443"]`。SSH 主机指纹需通过独立渠道核实。修改环境变量后重建应用容器。
 - **下载成功但会话看不到** — 依次核对项目目录、两端挂载、用户权限和会话目录限制。在一端创建临时文件，确认另一端可读后删除。不要将密钥放进仓库、会话或 Git URL。
 
+## 项目远程 SSH 命令
+
+在项目会话中打开 **＋ → 远程 SSH**，选择已注册的主机，核对账号和端口，点击「授权给此项目」。授权只允许具备工作台管理权限和项目贡献权限的连接所有者使用。编辑或移除连接会使原授权失效。
+
+可将主机信息加入草稿，请助手建议命令。点击助手回复中 Shell 代码块旁的「远程 SSH」，检查命令全文与目标主机，确认后执行。服务端核对已保存的主机指纹并使用托管凭证，模型不会收到该凭证。输出可在本地检查并删减，确认后再加入草稿。
+
+单次命令以非交互方式运行，连接限时 15 秒，最多显示 32 KiB 输出。连接中断后请先核对远端状态。撤销授权不会回滚已执行的操作。近期操作记录包含时间、目标、命令摘要和退出码。交互操作请使用原有远程终端。
+
 ## 手机访问
 
 通过你部署的 HTTPS 地址访问 PandaForce：
@@ -151,3 +159,7 @@ volumes:
 ## 源码开发
 
 如需从源码直接运行或自行构建镜像，请参阅 [开发指南](building.md#run-from-source)。
+
+## 项目记忆来源
+
+在设置中打开项目记忆，选择项目并启用自动整理。选择“仅用户消息”或“用户消息和 AI 重要总结”并保存。变更对后续轮次和手动重新整理的已保留历史生效。采用 AI 结论前请核对原回复。

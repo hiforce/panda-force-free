@@ -63,6 +63,12 @@ export function createProjectMemorySettings(t: Translate) {
         <label class="wb-choice"><input data-memory-recall type="checkbox" disabled><span>${m("projects.memoryRecall")}</span></label>
         <label class="wb-choice"><input data-memory-model-enable type="checkbox" disabled><span>${m("projects.memoryModelEnable")}</span></label>
         <p class="wb-help">${m("projects.memoryModelHint")}</p>
+        <label class="wb-field"><span>${m("projects.memorySourceMode")}</span>
+          <select data-memory-sources disabled>
+            <option value="user">${m("projects.memoryUserOnly")}</option>
+            <option value="summaries">${m("projects.memoryWithSummaries")}</option>
+          </select></label>
+        <p class="wb-help">${m("projects.memorySourcesHint")}</p>
         <fieldset class="wb-field" data-memory-model-fields hidden disabled>${model.html()}</fieldset>
         <div class="resource-actions"><button class="wb-button primary" data-memory-save type="submit" disabled>
           ${m("common.save")}</button></div></form>`,
@@ -71,12 +77,14 @@ export function createProjectMemorySettings(t: Translate) {
       const write = form.querySelector<HTMLInputElement>("[data-memory-write]")!;
       const recall = form.querySelector<HTMLInputElement>("[data-memory-recall]")!;
       const enabled = form.querySelector<HTMLInputElement>("[data-memory-model-enable]")!;
+      const sources = form.querySelector<HTMLSelectElement>("[data-memory-sources]")!;
       const fields = form.querySelector<HTMLFieldSetElement>("[data-memory-model-fields]")!;
       const save = form.querySelector<HTMLButtonElement>("[data-memory-save]")!;
       function refreshControls() {
         if (signal.aborted) return;
         const disabled = !policy || saving;
         write.disabled = recall.disabled = enabled.disabled = disabled;
+        sources.disabled = disabled || !enabled.checked;
         fields.hidden = !enabled.checked;
         fields.disabled = disabled || !enabled.checked;
         model.setLocked(fields.disabled);
@@ -99,6 +107,7 @@ export function createProjectMemorySettings(t: Translate) {
             write.checked = policy.write;
             recall.checked = policy.recall;
             enabled.checked = policy.model?.enabled === true;
+            sources.value = policy.assistantSummaries ? "summaries" : "user";
           }
           notice.textContent = "";
         } catch (error) {
@@ -119,6 +128,7 @@ export function createProjectMemorySettings(t: Translate) {
           revision: policy.revision,
           write: write.checked,
           recall: recall.checked,
+          assistantSummaries: sources.value === "summaries",
           model: {
             enabled: enabled.checked,
             selection: enabled.checked ? model.read() : (policy.model?.selection ?? null),

@@ -173,7 +173,15 @@ export function createApplicationBrowserRuntime({
     owner: resolveOwner,
     documentOwner: (context) => publicationOwner(authState, context),
     notifications,
-    remote: { registry: remoteRegistry, sessions: remoteSessions, hostKeys: remoteHostKeys },
+    remote: {
+      registry: remoteRegistry,
+      sessions: remoteSessions,
+      hostKeys: remoteHostKeys,
+      projectAccess: async (owner, project) => {
+        await contentAccess.require(owner, project, "contribute");
+        return (await projectCatalog.project(project)).name;
+      },
+    },
     conversations: { harness, memory, connectors, images: engineImages },
     engines: { runtime, runtimeOwner: (context) => runtimeAuthority.forRequest(context).owner, media: media.executors },
     management: {

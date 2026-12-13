@@ -2,7 +2,7 @@
 title: Package and publish manually
 ---
 
-Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current public release is `hiforceai/panda-force:0.2.23` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
+Maintainers build a tested source export and push versioned images to the selected registry. End users should pull a published image; local builds are a separate source-development path. The current public release is `hiforceai/panda-force:0.2.24` for Linux amd64. Application builds reuse the matched, digest-pinned public Rocky creative build/runtime bases. Verify a release digest after pushing and test a pristine container before announcing it.
 
 ```bash
 PANDA_FORCE_IMAGE=hiforceai/panda-force:VERSION
@@ -38,6 +38,14 @@ bun scripts/release/prepare-update.mjs \
 ```
 
 Three-way application preserves independent public changes and stops on conflicts. The tool neither commits nor pushes. Do not merge private Git branches into the public repository. New commercial material in an existing filename still needs explicit review; a path whitelist cannot make that licensing decision.
+
+## 0.2.24
+
+Use Git tag `v0.2.24` and image `hiforceai/panda-force:0.2.24` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
+
+Review a proposed SSH command and its target in a project conversation before running it. Administrators can grant and revoke access to their own saved hosts. Each command needs confirmation.
+
+Project memory defaults to user messages. You can opt in to cited conclusions from final AI replies. Recent and explicitly confirmed facts get a ranking boost. Updated AI findings can supersede earlier AI findings about the same property while retaining history.
 
 ## 0.2.23
 

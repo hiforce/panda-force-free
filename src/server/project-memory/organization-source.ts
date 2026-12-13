@@ -91,6 +91,11 @@ export class MemoryOrganizationSource {
     };
   }
 
+  async allowSummaries(work: { owner: string; projectId: string; policyRevision: number }, reader: Reader) {
+    const policy = await this.policies.policy(work.owner, work.projectId, reader);
+    return policy.revision === work.policyRevision && policy.assistantSummaries === true;
+  }
+
   preferences(owner: string, projectId: string) {
     return this.policies.effectiveLanguage(owner, projectId);
   }

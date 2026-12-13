@@ -58,7 +58,10 @@ try {
       await enabled.waitFor();
       assert(!(await enabled.isChecked()));
       await panel.locator("[data-memory-write]").check();
+      const mode = panel.locator("[data-memory-sources]");
+      assert.equal(await mode.inputValue(), "user");
       await enabled.check();
+      await mode.selectOption("summaries");
       const model = panel.locator('[name="project-memory-model"]');
       await panel.locator('[name="project-memory-runtime"]').selectOption("codex");
       await model.selectOption("gpt-fixture");
@@ -73,6 +76,9 @@ try {
         effort: "medium",
       });
 
+      assert.equal((await api(path + "/memory-policy")).assistantSummaries, true);
+      await page.reload();
+      await waitFor(async () => (await mode.inputValue()) === "summaries");
       const harness = "/api/personal/harness/conversations";
       const { conversation } = await api(harness, "POST", { runtimeId: "codex", projectId: project.id });
       const session = harness + "/" + conversation.id;

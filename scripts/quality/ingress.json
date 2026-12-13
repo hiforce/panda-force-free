@@ -860,6 +860,7 @@
   ],
   "remote-terminal/routes.ts": [
     "router method: \"POST\" path: REMOTE_HOST_KEY_PATH",
+    "router method: \"POST\" path: REMOTE_PROJECT_PATH",
     "router method: [\"GET\", \"POST\", \"DELETE\"] path: REMOTE_CONNECTIONS_PATH"
   ],
   "search/integration/routes.ts": [

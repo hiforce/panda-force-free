@@ -3233,9 +3233,11 @@
   }
 }
 @media (max-width: 359px) {
-  .remote-console-header,
-  .remote-console-status {
+  .remote-console-header {
     padding-inline: var(--pf-space-1);
+  }
+  .remote-console-status {
+    padding-inline: calc(var(--pf-space-1) / 2);
   }
   .remote-console-header h1 {
     font-size: var(--pf-text-nav);

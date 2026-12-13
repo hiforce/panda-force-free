@@ -65,6 +65,31 @@ export function modelExcerpt(text: string) {
   return visible && !linkStart.test(visible) ? visible : null;
 }
 
+// Keep original offsets for evidence. Redacted spans cannot be used as quotes.
+export function summaryExcerpt(text: string) {
+  if (!text || text.length > 16384 || /-----BEGIN|-----END/iu.test(text)) return;
+  let fence = "";
+  const safe = text
+    .split("\n")
+    .map((line) => {
+      const delimiter = /^\s*(\x60{3,}|~{3,})/u.exec(line)?.[1];
+      if (delimiter) {
+        if (!fence) fence = delimiter;
+        else if (fence[0] === delimiter[0] && delimiter.length >= fence.length) fence = "";
+      } else if (
+        !fence &&
+        !/^\s*(?:[$#>]\s|(?:sudo|ssh|kubectl|curl|docker|storcli\S*)\s)|正在(?:检查|排查|执行|查询)|(?:進度|进度|progress).{0,24}\d\s*%|(?:我会|我将|下一步|我先|接下来)|\b(?:I will|I am checking|running command)\b/iu.test(
+          line,
+        ) &&
+        modelExcerpt(line) === line.trim()
+      )
+        return line;
+      return " ".repeat(line.length);
+    })
+    .join("\n");
+  return safe.trim() && Buffer.byteLength(safe) <= inputBytes ? safe : undefined;
+}
+
 export function organizationSourceExcerpts(text: string) {
   const visible = reviewedExcerpt(text);
   if (!visible) return [];
@@ -151,7 +176,7 @@ export function createMemoryModelReview(runtime: MemoryModelRuntime): ModelRevie
           tools: memoryOrganizationTools,
         },
         {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(115_000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(155_000)]),
           started() {},
           async call(call) {
             try {
