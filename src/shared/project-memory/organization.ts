@@ -6,6 +6,8 @@ export interface MemoryOrganizationSource {
   user: string;
   assistant?: string;
   summaryId?: string;
+  hasImage?: true;
+  recentlyRecalledKeys?: string[];
 }
 
 export interface MemoryOrganizationRelation {

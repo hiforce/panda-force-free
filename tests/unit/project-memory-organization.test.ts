@@ -67,6 +67,15 @@ test("organization uses only completed shared-history turns and never holds a fo
         await release.promise;
       }
       const cli = organizationCli({ ...context, job: "a".repeat(32) });
+      const photo = context.sources.find((source) => source.hasImage && source.user.includes("青杉港"));
+      if (photo) {
+        await cli.submit(
+          JSON.stringify({
+            entries: [{ action: "image", key: "photo", value: photo.user, quote: photo.user, sourceId: photo.id }],
+          }),
+        );
+        return cli.result()!;
+      }
       const approved = context.sources.find(({ user }) => user.includes("24 hours"));
       await cli.submit(
         JSON.stringify({
@@ -201,6 +210,10 @@ test("organization uses only completed shared-history turns and never holds a fo
     expect(seen.at(-1)).not.toContain("This was sent while memory was paused.");
     expect(await memory.catalog(owner, projectId)).toHaveLength(1);
 
+    await send("再看下测试集群的数据迁移进展");
+    await send("The quarterly review is complete.");
+    await memory.organization.processPending();
+    expect((await metadata.list("project-memory-evidence")).some((row) => JSON.parse(row.data).episode)).toBe(false);
     await send("請記住這張照片，青杉港晨跑活動的紀念照片。", [
       { id: "visual-attachment", name: "memory.jpg", kind: "image", mimeType: "image/jpeg", bytes: 7 },
     ]);

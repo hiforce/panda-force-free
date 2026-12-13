@@ -17111,8 +17111,8 @@
     },
     {
       "path": "src/server/project-memory/association.ts",
-      "bytes": 7114,
-      "sha256": "d4a8cc26b04fd86d8aab47433e0f9779b62db4c7f953661ccec1557a65e739e9",
+      "bytes": 5437,
+      "sha256": "1e438e54b75a7da21f9f029133cd5b8116fd8052f76937b7aff9fe31e5c23011",
       "mode": "100644"
     },
     {
@@ -17123,8 +17123,8 @@
     },
     {
       "path": "src/server/project-memory/backfill.ts",
-      "bytes": 12995,
-      "sha256": "cd017b81b0c6cbd2dbe495059bef6487a3e6e0d4348ea30ead888616f5e478e9",
+      "bytes": 12606,
+      "sha256": "b67abcb48cd7b511db51f186ed99df83eeb08aa23adbdcceadece087a6c3e919",
       "mode": "100644"
     },
     {
@@ -17345,8 +17345,8 @@
     },
     {
       "path": "src/server/project-memory/model-review.ts",
-      "bytes": 13361,
-      "sha256": "1d2205aa4ef034d43d8bdb51bd2b345cb9a249b872096c2e6625421a57590971",
+      "bytes": 13080,
+      "sha256": "7308babb1d1c0f780393d7deb567a0315a18d3690b38885f70be1d685ca19bc8",
       "mode": "100644"
     },
     {
@@ -17387,14 +17387,14 @@
     },
     {
       "path": "src/server/project-memory/organization-tools.ts",
-      "bytes": 23100,
-      "sha256": "e44e2bdfd7cdd199164d7f79985d843969c046005b0fdaca7749c4f16fbfb018",
+      "bytes": 25013,
+      "sha256": "b4256f15619ef74b65eb117efd05cd05d0db724c9273fa4f46e3c8b187c0febb",
       "mode": "100644"
     },
     {
       "path": "src/server/project-memory/organization-worker.ts",
-      "bytes": 18247,
-      "sha256": "cf3420b8659b476707ad2ed8887902acb515c86802cadb71bc82b90b1c4dfc40",
+      "bytes": 18082,
+      "sha256": "5835afae005a30beb9d0f12091c34072233ba54e716efd682bcc03a56c729e49",
       "mode": "100644"
     },
     {
@@ -17453,8 +17453,8 @@
     },
     {
       "path": "src/server/project-memory/priority.ts",
-      "bytes": 4165,
-      "sha256": "38e6f98d3ea597d36464f6a2126458487ed31bdbdf13f7ed4a63a290e1bd0d29",
+      "bytes": 2579,
+      "sha256": "46b31a847070352a07ef75f87b701106049a8dcb23c3be46fbfe1cb40a334aca",
       "mode": "100644"
     },
     {
@@ -22475,8 +22475,8 @@
     },
     {
       "path": "src/shared/project-memory/organization.ts",
-      "bytes": 1079,
-      "sha256": "dae6e94729fe8a1f7e38eb7150e9e84a13ddf8a09d950f7fac94f1c02e16834e",
+      "bytes": 1133,
+      "sha256": "17d3f1ac271a94a5fe9d28ff4fbbd05a54044b84957aad688e42e427825d7869",
       "mode": "100644"
     },
     {
@@ -26483,8 +26483,8 @@
     },
     {
       "path": "tests/support/app-fixture.mjs",
-      "bytes": 52806,
-      "sha256": "d02e27439de2b64e7d53b1ce32a9b635717c892f4221a4de0127edf5bd38e0fb",
+      "bytes": 53437,
+      "sha256": "fb27168692c249e3dfc6af4c9c655854b2227a8668db4e2fae2642b8a2d1cd0b",
       "mode": "100644"
     },
     {
@@ -28523,8 +28523,8 @@
     },
     {
       "path": "tests/unit/native-memory-journal.test.ts",
-      "bytes": 17728,
-      "sha256": "ca8a230c7fc806c231a0c3ed9fe66c7d3c3168d668881245c7e97e16b3971ca4",
+      "bytes": 18383,
+      "sha256": "a525832b070e1480f840cc958ec02e0d1a5caaf4952a14412916600e32863228",
       "mode": "100644"
     },
     {
@@ -28841,8 +28841,8 @@
     },
     {
       "path": "tests/unit/project-memory-organization.test.ts",
-      "bytes": 13293,
-      "sha256": "ad70a1eeed878ba1c1a96a4f29233b269449ad1d61778bee6883478f739660b9",
+      "bytes": 13933,
+      "sha256": "8f88adce6c153babd59f78d35ea746dcadccbe1a3c7339a4d6f0f6fd6b8a516c",
       "mode": "100644"
     },
     {
@@ -28853,8 +28853,8 @@
     },
     {
       "path": "tests/unit/project-memory-personal-recall.test.ts",
-      "bytes": 12626,
-      "sha256": "8219b92c22b1e57b72a75f921256ca13b73dffc1377946b2947bda63a0888bb8",
+      "bytes": 12366,
+      "sha256": "3f151011fbc853d348663a88a6ef872c2afe85e92d0ee9a5ef243cd4c8f7093a",
       "mode": "100644"
     },
     {
@@ -29698,5 +29698,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "0772b520711f442bc231ebb8d0d156b9dfab29999fa000b9b9b7597a119df311"
+  "contentSha256": "9c67d818ee9bee75e5f51ee7f3b50434af2a22aedf7c43d83bbbc09f3292c148"
 }

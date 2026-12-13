@@ -5,14 +5,6 @@ import { visibleHarnessText } from "../../shared/harness/text.js";
 
 export const memoryKinds = ["fact", "preference", "decision", "event"] as const;
 
-export function imageMemoryScore(excerpt: string) {
-  const described = terms(excerpt).length >= 4;
-  const image = /[圖图]片|照片|相片|[這这]張|[這这]张|\b(?:image|photo|picture)\b/iu.test(excerpt);
-  if (!described || !image) return 0;
-  if (/[記记]住|[請请]保[留存]|\b(?:remember|save to project memory)\b/iu.test(excerpt)) return 90;
-  return /重要|[紀纪]念|里程碑|\b(?:illustrates an important|milestone)\b/iu.test(excerpt) ? 76 : 0;
-}
-
 export function expressedAffect(text: string): NonNullable<MemoryAnnotations["affect"]> {
   const positive =
     /(?<![不沒没])(?:很喜[歡欢]|很[開开]心|很放[鬆松]|[愉愈]快|美好|喜[悅悦])|\b(?:i loved|i enjoyed|i was happy|wonderful|joyful)\b/iu.test(
@@ -49,35 +41,6 @@ function terms(value: string) {
     (term) => term.length >= (/\p{Script=Han}/u.test(term) ? 2 : 3) && !generic.has(term),
   );
 }
-const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
-
-/** Episode text is a literal author span. Questions alone don't assert an event. */
-export function memoryEpisodes(excerpt: string) {
-  return Array.from(sentenceSegmenter.segment(excerpt)).flatMap(({ segment, index }) => {
-    const value = segment.trim();
-    if (!value || /[?？]$/u.test(value)) return [];
-    const start = index + segment.indexOf(value);
-    return Array.from(value.matchAll(/.{1,220}/gu), (match) => {
-      const value = match[0];
-      const keywords = terms(value).slice(0, 12);
-      const emphasized = /[記记]住|很重要|[請请]保[留存]|\b(?:remember this|important|make a note)\b/iu.test(value);
-      return {
-        value,
-        start: start + match.index,
-        end: start + match.index + value.length,
-        annotations: {
-          kind: "event",
-          keywords,
-          aliases: [],
-          path: ["history"],
-          importance: emphasized ? 75 : 15,
-          affect: expressedAffect(value),
-        } satisfies MemoryAnnotations,
-      };
-    }).filter(({ annotations }) => annotations.keywords.length >= (annotations.importance > 15 ? 1 : 2));
-  });
-}
-
 export function memoryAssociationVector(entry: Pick<MemoryEntry, "key" | "title" | "value" | "annotations">) {
   const vector = new Map<string, number>();
   const include = (value: string, weight: number) => {

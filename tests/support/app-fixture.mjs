@@ -345,6 +345,12 @@ const handleLine=line=>{
           sourceId:transit.id,quote:transit.user,
           relations:[{key:'user-profession',scope:'project',kind:'dependsOn'}],
         });
+        for(const source of context.sources){
+          if(source.hasImage && ["請記住這張照片，青杉港晨跑活動的紀念照片。","請記住這張照片，白砂碼頭晨跑活動的紀念照片。"].includes(source.user))
+            entries.push({key:"morning-run-photo",action:"image",sourceId:source.id,value:source.user,quote:source.user});
+          if(["上週去了青石湾，沿海散步很放鬆。","上週去了銀礫灣，沿海散步很放鬆。"].includes(source.user))
+            entries.push({key:"coastal-walk",action:"episode",sourceId:source.id,value:source.user,quote:source.user});
+        }
         const graphFixtures=[
           {starts:'I will visit Willow Cove with my daughter Mira',status:'planned',evidence:'I will visit'},
           {starts:'I cancelled the Willow Cove visit',status:'cancelled',evidence:'I cancelled'},

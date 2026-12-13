@@ -76,14 +76,7 @@ export function summaryExcerpt(text: string) {
       if (delimiter) {
         if (!fence) fence = delimiter;
         else if (fence[0] === delimiter[0] && delimiter.length >= fence.length) fence = "";
-      } else if (
-        !fence &&
-        !/^\s*(?:[$#>]\s|(?:sudo|ssh|kubectl|curl|docker|storcli\S*)\s)|正在(?:检查|排查|执行|查询)|(?:進度|进度|progress).{0,24}\d\s*%|(?:我会|我将|下一步|我先|接下来)|\b(?:I will|I am checking|running command)\b/iu.test(
-          line,
-        ) &&
-        modelExcerpt(line) === line.trim()
-      )
-        return line;
+      } else if (!fence && !/^\s*[$>]\s/u.test(line) && modelExcerpt(line) === line.trim()) return line;
       return " ".repeat(line.length);
     })
     .join("\n");

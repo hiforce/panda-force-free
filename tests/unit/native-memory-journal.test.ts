@@ -338,7 +338,12 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
       async organize(_owner, _selection, context) {
         const cli = organizationCli({ ...context, job: "c".repeat(32) });
         const source = context.sources[0]!;
-        seen.push(source.summaryId ? source.assistant!.trim() : "user");
+        if (source.summaryId) {
+          expect(source.assistant).toContain(final);
+          expect(source.assistant).not.toContain("password");
+          expect(source.assistant).not.toContain("Running diagnostics");
+        }
+        seen.push(source.summaryId ? final : "user");
         const submit = (quote: string) =>
           cli.submit(
             JSON.stringify({
@@ -348,6 +353,17 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
             }),
           );
         await expect(submit("Running diagnostics")).rejects.toBeDefined();
+        if (source.user === "阵列类型很重要，请记住") {
+          const prior = context.existing.find((entry) => entry.title === "阵列类型")!;
+          await cli.submit(
+            JSON.stringify({
+              entries: [
+                { action: "confirm", sourceId: source.id, key: prior.key, value: prior.value, quote: source.user },
+              ],
+            }),
+          );
+          return cli.result()!;
+        }
         if (!source.summaryId) {
           await expect(submit(final)).rejects.toBeDefined();
           return [];

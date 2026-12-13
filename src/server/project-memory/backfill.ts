@@ -55,15 +55,6 @@ export type RecordedMemoryTurn = {
   expectedRelations?: Array<{ id: string; version: string }>;
   languageRevision?: string;
 };
-export class MemoryOrganizationIncomplete extends Error {
-  constructor(
-    readonly episodes: readonly RecordedMemoryTurn[],
-    cause: unknown,
-  ) {
-    super("Memory organization did not complete", { cause });
-  }
-}
-
 const pendingKind = "project-memory-backfill";
 const receiptKind = "project-memory-backfill-receipt";
 const key = (id: string) => `memory-backfill:${id}`;
@@ -326,7 +317,7 @@ export class MemoryBackfills {
         };
         await persist(tx, next, row, now);
       });
-    } catch (error) {
+    } catch {
       await this.metadata.transaction(async (tx) => {
         const row = await tx.get(lease.id);
         const now = this.now();
@@ -335,8 +326,6 @@ export class MemoryBackfills {
           await persist(tx, { ...work, state: "queued", attempts: work.attempts - 1, updatedAt: now }, row, now);
           return;
         }
-        if (error instanceof MemoryOrganizationIncomplete && current(work, await this.scope(work, tx)))
-          await this.record(tx, work, error.episodes);
         const state = work.attempts >= maxAttempts ? "failed" : "queued";
         await persist(
           tx,

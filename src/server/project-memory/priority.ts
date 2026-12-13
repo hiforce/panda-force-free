@@ -2,7 +2,7 @@ import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
 import type { MemoryOrganizationEntry } from "../../shared/project-memory/organization.js";
 import type { RecordTransaction } from "../storage-records/contracts.js";
 type MemoryReader = Pick<RecordTransaction, "list">;
-import type { RecordedMemoryTurn } from "./backfill.js";
+
 import {
   entryId,
   entryVersion,
@@ -45,62 +45,20 @@ export function applyConfirmations(groups: Map<string, MemoryEvidence[]>, signal
   }
 }
 
-const confirmation =
-  /^(?:对的?|沒錯|没错|正确|正確|确认|確認|是的|就是这样|这条很重要|请记住这一点|correct|yes,? that['’]s right|please remember this)[。.!！\s]*$/iu;
-const emphasis =
-  /确认|確認|正确|正確|很重要|务必记住|請記住|请记住|\b(?:confirmed|correct|important|remember this)\b/iu;
-
-export async function confirmedTurns(
-  reader: MemoryReader,
-  items: Iterable<{ job: MemoryJob; user: string }>,
-  entries: MemoryOrganizationEntry[],
-): Promise<RecordedMemoryTurn[]> {
-  const result: RecordedMemoryTurn[] = [];
-  for (const { job, user } of items) {
-    if (
-      user.length > 160 ||
-      /[?？]|不对|不對|不正确|并非|不是|取消|改为|不要|不再|错误|\b(?:not|wrong|instead|incorrect)\b/iu.test(user)
-    )
-      continue;
-    const plain = confirmation.test(user.trim());
-    if (!plain && !emphasis.test(user)) continue;
-    const received = await reader.list(recallKind, job.conversationId, { limit: 1, updatedThrough: job.createdAt - 1 });
-    const row = received[0];
-    const receipt = decode<MemoryReceipt>(row ?? null);
-    const recent =
-      !!row &&
-      row.updatedAt <= job.createdAt &&
-      job.createdAt - row.updatedAt <= 30 * 60_000 &&
-      receipt?.status === "sent";
-    const matches = entries.filter((entry) => {
-      if (!entry.version || !entry.value || entry.event || (entry.recordedAt ?? 0) > job.createdAt) return false;
-      const named = entry.title && entry.title.length >= 2 && user.includes(entry.title);
-      if (!plain) return named || (entry.value.length >= 4 && user.includes(entry.value));
-      return (
-        recent &&
-        receipt.references.length === 1 &&
+// Supply only current project references. The organizer decides whether a reply is an affirmation.
+export async function recallContext(reader: MemoryReader, job: MemoryJob, entries: MemoryOrganizationEntry[]) {
+  const [row] = await reader.list(recallKind, job.conversationId, { limit: 1, updatedThrough: job.createdAt - 1 });
+  if (!row || row.updatedAt >= job.createdAt || job.createdAt - row.updatedAt > 30 * 60_000) return [];
+  const receipt = decode<MemoryReceipt>(row);
+  if (receipt?.status !== "sent") return [];
+  return entries
+    .filter(
+      (entry) =>
+        entry.version &&
         receipt.references.some(
           (ref) =>
             !ref.team && !ref.material && ref.id === entryId(entry.key, entry.scope) && ref.version === entry.version,
-        )
-      );
-    });
-    const entry = matches[0];
-    if (matches.length !== 1 || !entry?.version) continue;
-    result.push({
-      job,
-      expected: { id: entryId(entry.key, entry.scope), version: entry.version },
-      claims: [
-        {
-          key: entry.key,
-          scope: entry.scope,
-          value: "",
-          replaces: false,
-          reinforces: entry.version,
-          sourceQuote: user,
-        },
-      ],
-    });
-  }
-  return result;
+        ),
+    )
+    .map((entry) => entry.key);
 }

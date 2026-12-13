@@ -7,7 +7,6 @@ import { matchingMemories, projectMemoryMatcher } from "../../src/server/project
 import {
   affectPriority,
   associationRanks,
-  memoryEpisodes,
   prefersPositiveRecall,
 } from "../../src/server/project-memory/association.js";
 
@@ -140,12 +139,9 @@ test("organization sends only contiguous text from a message with a link", () =>
 });
 
 test("association ranking separates user emphasis and independent repeated evidence from query relevance", async () => {
-  const episodes = memoryEpisodes("謝謝。上週去了青石灣，沿海散步很放鬆。下次去哪裡？");
-  expect(episodes).toMatchObject([{ value: "上週去了青石灣，沿海散步很放鬆。", annotations: { importance: 15 } }]);
-  expect(memoryEpisodes("請記住，青石灣的海岸步道很重要。")[0]?.annotations.importance).toBe(75);
-  const entry = {
-    ...memory("recent-visit", "project", episodes[0]!.value),
-    annotations: { ...episodes[0]!.annotations, aliases: ["海邊小旅行"] },
+  const entry: MemoryEntry = {
+    ...memory("recent-visit", "project", "上週去了青石灣，沿海散步很放鬆。"),
+    annotations: { kind: "event", importance: 15, keywords: ["青石灣"], aliases: ["海邊小旅行"], path: ["history"] },
   };
   const duplicate = { ...entry, sources: [...entry.sources, ...entry.sources] };
   const repeated = { ...entry, sources: [...entry.sources, { conversationId: source, messageId: "another-message" }] };
@@ -184,7 +180,7 @@ test("association ranking separates user emphasis and independent repeated evide
 
 test("an uncommon Traditional Chinese place name survives word segmentation", () => {
   const value = "上週去了銀礫灣，沿海散步很放鬆。";
-  const episode = memoryEpisodes(value)[0]!;
+
   const entry: MemoryEntry = {
     id: "visit",
     key: "episode-visit",
@@ -193,7 +189,7 @@ test("an uncommon Traditional Chinese place name survives word segmentation", ()
     state: "active",
     sources: [],
     value,
-    annotations: episode.annotations,
+    annotations: { kind: "event", importance: 15, keywords: ["銀礫灣"], aliases: [], path: ["history"] },
     episode: true,
   };
   expect(associationRanks("銀礫灣", [entry], () => true, Date.now()).has(entry.id)).toBe(true);
