@@ -132,5 +132,18 @@
   "keyMissing": "尚未生成 Git SSH 密钥。",
   "keyCopyManual": "已选中公钥，请手动复制。",
   "useContainerKey": "使用本容器 SSH 密钥",
-  "keyRepoHint": "确认 Git 服务器指纹后，会为此仓库保存一条专用凭证。"
+  "keyRepoHint": "确认 Git 服务器指纹后，会为此仓库保存一条专用凭证。",
+  "gitAccessTitle": "Git 出站访问策略",
+  "gitMode": "访问模式",
+  "gitStrict": "仅允许信任列表",
+  "gitPublic": "允许公网",
+  "gitPrivate": "允许公网和内网",
+  "gitModeHint": "保存后对所有项目的新 Git 连接生效。信任的主机和端口可访问内网并跳过端口限制。始终禁止回环和链路本地地址。",
+  "gitPorts": "允许端口，逗号分隔，留空允许所有端口",
+  "gitTrusted": "信任列表，每行填写一个主机名或 IP 及端口",
+  "gitManaged": "部署环境已设置 PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS，此处只读。",
+  "gitInvalid": "请检查主机名:端口格式。端口范围为 1 到 65535，每个列表最多 128 项。",
+  "gitPrivateWarning": "所有项目都将能通过允许的端口连接内网 Git 主机。确定保存吗？",
+  "gitApproveHint": "允许所有项目通过 Git 连接 {endpoint} 吗？这也会授权内网访问，可在安全中心撤销。",
+  "gitApprove": "授权并继续"
 }

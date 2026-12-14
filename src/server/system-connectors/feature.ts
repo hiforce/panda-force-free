@@ -33,8 +33,9 @@ export function createSystemConnectorFeature(options: {
           (await options.metadata.list(connectorRecordKind, "installation", { limit: 1 })).length +
           (await options.metadata.list(gitWorkspaceRecordKind, "installation", { limit: 1 })).length,
       );
+  const policy = new GitEndpointPolicy(env, options.metadata);
   const adapters = new Map<string, ConnectorAdapterFactory>([
-    ["git-repository", () => gitConnectorAdapter(env)],
+    ["git-repository", () => gitConnectorAdapter(env, undefined, policy)],
     ["model-provider", () => modelConnectorAdapter(env)],
   ]);
   const cipher = new CredentialCipher(keys);
@@ -46,19 +47,25 @@ export function createSystemConnectorFeature(options: {
       ? (env.PANDA_FORCE_GIT_AGENT_DIR ?? join(options.stateRoot, "config", "git-agent"))
       : undefined,
   );
-  const policy = new GitEndpointPolicy(env);
+
   let observing = 0;
   return {
     registry,
+    policy,
     cipher,
-    routes: systemConnectorRoutes(registry, options.principal, async (repository) => {
-      if (observing >= 3) throw new ConnectorError("unavailable");
-      observing++;
-      try {
-        return await observeGitHostKey(policy, repository, AbortSignal.timeout(9000));
-      } finally {
-        observing--;
-      }
-    }),
+    routes: systemConnectorRoutes(
+      registry,
+      options.principal,
+      async (repository) => {
+        if (observing >= 3) throw new ConnectorError("unavailable");
+        observing++;
+        try {
+          return await observeGitHostKey(policy, repository, AbortSignal.timeout(9000));
+        } finally {
+          observing--;
+        }
+      },
+      policy.access,
+    ),
   };
 }

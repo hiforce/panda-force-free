@@ -81,7 +81,13 @@ export class JsonlHarnessHistory implements HarnessHistory {
       await file.close();
     }
   }
-  async scanUserMessages(owner: string, id: string, committed: number, afterBytes: number) {
+  async scanUserMessages(
+    owner: string,
+    id: string,
+    committed: number,
+    afterBytes: number,
+    maxMessages: 1 | 2 | 4 | 8 = 8,
+  ) {
     if (
       !Number.isSafeInteger(committed) ||
       !Number.isSafeInteger(afterBytes) ||
@@ -107,7 +113,7 @@ export class JsonlHarnessHistory implements HarnessHistory {
       let filled = 0;
       let previous: number | undefined;
       let count = 0;
-      while (count < 256 && messages.length < 8 && (searchAt < filled || filled < budget)) {
+      while (count < 256 && (searchAt < filled || filled < budget)) {
         // Small messages usually fill the page before the maximum frame-sized read is needed.
         if (searchAt >= filled) {
           const end = Math.min(budget, Math.max(SCAN_CHUNK, filled * 2));
@@ -127,6 +133,8 @@ export class JsonlHarnessHistory implements HarnessHistory {
         const { event } = historyFrame(bytes.toString("utf8", cursor, newline));
         if (!Number.isSafeInteger(event.seq) || (previous !== undefined && event.seq !== previous + 1))
           throw new HarnessError("historyCorrupt", 503);
+        // Keep the last user's final reply in this page. Leave the next user for the next scan.
+        if (messages.length === maxMessages && event.type === "message" && event.message.role === "user") break;
         previous = event.seq;
         count++;
         cursor = newline + 1;

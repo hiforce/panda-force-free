@@ -1,3 +1,4 @@
+import { openGitSigningLease } from "./git-signing.js";
 import { spawn } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,8 +28,9 @@ export async function withGitCredential<T>(
   work: (invocation: GitInvocation) => Promise<T>,
 ) {
   const endpoint = parseGitEndpoint(settings.repository);
-  policy.allows(endpoint);
+  const relay = await policy.destination(endpoint);
   const directory = await mkdtemp(join(tmpdir(), "panda-git-connector-"));
+  let lease: Awaited<ReturnType<typeof openGitSigningLease>> | undefined;
   try {
     await chmod(directory, 0o700);
     const env: NodeJS.ProcessEnv = {
@@ -47,7 +49,11 @@ export async function withGitCredential<T>(
     if (endpoint.method === "ssh") {
       const key = join(directory, "identity"),
         knownHosts = join(directory, "known_hosts");
-      if (credentials.agentSocket) env.SSH_AUTH_SOCK = credentials.agentSocket;
+      if (credentials.agentSocket) {
+        if (credentials.signingConnector)
+          lease = await openGitSigningLease(credentials.agentSocket, credentials.signingConnector);
+        env.SSH_AUTH_SOCK = lease?.socket ?? credentials.agentSocket;
+      }
       await writeFile(key, credentials.agentSocket ? credentials.agentPublicKey + "\n" : credentials.privateKey, {
         mode: 0o600,
         flag: "wx",
@@ -70,7 +76,7 @@ export async function withGitCredential<T>(
         "-i",
         key,
       ];
-      const relay = policy.relay(endpoint);
+
       if (relay) {
         command.push("-oHostName=" + relay.host, "-p", String(relay.port));
         // Keep scp-style relative remote paths unchanged; strip the explicit port from an SSH URL
@@ -80,6 +86,12 @@ export async function withGitCredential<T>(
       }
       env.GIT_SSH_COMMAND = command.map(quote).join(" ");
     } else {
+      if (relay) {
+        const ip = relay.host.includes(":") ? "[" + relay.host + "]" : relay.host;
+        env.GIT_CONFIG_COUNT = "1";
+        env.GIT_CONFIG_KEY_0 = "http.curloptResolve";
+        env.GIT_CONFIG_VALUE_0 = endpoint.host + ":" + endpoint.port + ":" + ip;
+      }
       const askpass = join(directory, "askpass"),
         username = join(directory, "username"),
         token = join(directory, "token");
@@ -92,6 +104,7 @@ export async function withGitCredential<T>(
     }
     return await work({ directory, repository, env });
   } finally {
+    lease?.close();
     await rm(directory, { recursive: true, force: true });
   }
 }
@@ -144,8 +157,8 @@ async function readRemote(invocation: GitInvocation, signal: AbortSignal) {
 export function gitConnectorAdapter(
   env: NodeJS.ProcessEnv = process.env,
   invoke: (invocation: GitInvocation, signal: AbortSignal) => Promise<void> = readRemote,
+  policy = new GitEndpointPolicy(env),
 ): SystemConnectorAdapter {
-  const policy = new GitEndpointPolicy(env);
   return {
     capabilities: ["git-workspace", "project-git-checkout"],
     supportedActions: ["observe-ssh-host-key", "bind-git-workspace", "checkout-project-code"],

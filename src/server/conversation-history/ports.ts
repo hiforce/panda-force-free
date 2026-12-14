@@ -38,6 +38,7 @@ export interface ConversationHistory {
     conversationId: string,
     committedBytes: number,
     afterBytes: number,
+    maxMessages?: 1 | 2 | 4 | 8,
   ): Promise<{ messages: Array<{ message: HarnessMessage; throughBytes: number }>; nextBytes: number }>;
   messageAt(
     owner: string,

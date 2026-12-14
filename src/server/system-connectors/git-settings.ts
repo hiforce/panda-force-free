@@ -1,3 +1,5 @@
+import { GitAccessStore } from "./git-access.js";
+import type { RecordStore } from "../storage-records/contracts.js";
 import { createHash } from "node:crypto";
 import { utils } from "ssh2";
 import type { ConnectorSettings } from "../../shared/connectors/contracts.js";
@@ -36,7 +38,9 @@ export interface GitRelay {
 export class GitEndpointPolicy {
   private readonly permitted: Set<string>;
   private readonly relays: ReadonlyMap<string, GitRelay>;
-  constructor(env: NodeJS.ProcessEnv = process.env) {
+  readonly access?: GitAccessStore;
+  private readonly dynamic: boolean;
+  constructor(env: NodeJS.ProcessEnv = process.env, store?: RecordStore) {
     const approved: unknown = JSON.parse(env.PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS || JSON.stringify(defaults));
     if (
       !Array.isArray(approved) ||
@@ -49,6 +53,8 @@ export class GitEndpointPolicy {
     )
       throw new Error("Invalid approved Git endpoints");
     this.permitted = new Set(approved);
+    this.dynamic = !!store && !env.PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS;
+    if (store) this.access = new GitAccessStore(store, approved, !this.dynamic, undefined, env);
     const raw: unknown = JSON.parse(env.PANDA_FORCE_GIT_CONNECTOR_SSH_RELAYS || "{}");
     if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).length > 32)
       throw new Error("Invalid approved Git relays");
@@ -70,7 +76,22 @@ export class GitEndpointPolicy {
     this.relays = new Map(entries);
   }
   allows(target: GitEndpoint) {
-    if (!this.permitted.has(target.host + ":" + target.port)) throw new ConnectorError("gitEndpoint", 403);
+    if (!this.dynamic && !this.permitted.has(target.host + ":" + target.port))
+      throw new ConnectorError("gitEndpoint", 403);
+  }
+  async destination(target: GitEndpoint) {
+    const relay = this.relay(target);
+    if (!this.dynamic || !this.access) return relay;
+    if (relay) {
+      const rule = await this.access.read();
+      if (
+        !rule.trusted.includes(target.host + ":" + target.port) &&
+        (rule.mode === "strict" || (rule.ports.length && !rule.ports.includes(target.port)))
+      )
+        throw new ConnectorError("gitEndpoint", 403);
+      return relay;
+    }
+    return { host: await this.access.address(target), port: target.port };
   }
   relay(target: GitEndpoint) {
     this.allows(target);

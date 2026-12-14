@@ -17,10 +17,10 @@ FROM ${BUILD_BASE} AS build-base
 USER root
 COPY --from=qwen-tools /opt/panda-qwen /opt/panda-qwen
 RUN ln -s /opt/panda-qwen/qwen /usr/local/bin/qwen
-LABEL org.pandaforce.qwen-code.version="0.29.6"
+LABEL org.pandaforce.qwen-code.version="0.30.0"
 
 FROM ${RUNTIME_BASE} AS runtime-base
 USER root
 COPY --from=qwen-tools /opt/panda-qwen /opt/panda-qwen
 RUN ln -s /opt/panda-qwen/qwen /usr/local/bin/qwen
-LABEL org.pandaforce.qwen-code.version="0.29.6"
+LABEL org.pandaforce.qwen-code.version="0.30.0"

@@ -6,7 +6,7 @@ For end-user runtime selection and quick-start steps, see [panda-docs/docs/harne
 
 ## Grok Build managed authentication
 
-Combine the standard Compose file with the Grok overlay (`0.2.25` application and helper services default to `hiforceai/panda-force:0.2.25`):
+Combine the standard Compose file with the Grok overlay (`0.2.26` application and helper services default to `hiforceai/panda-force:0.2.26`):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d
@@ -48,7 +48,7 @@ Expose operator profiles via the environment variables below, then register name
 
 ### ZCode notes
 
-- The tested combination is ZCode 3.18.2 / CLI `0.17.1` (`app-server --stdio`). Mount your private provider JSON read-only at runtime; `providerId` and `model` must match the file.
+- The tested combination is ZCode 4.0.0 / CLI `0.18.0` (`app-server --stdio`). Mount your private provider JSON read-only at runtime; `providerId` and `model` must match the file.
 - For BigModel Coding Plan keys, configure ZCode's OpenAI-compatible endpoint `https://open.bigmodel.cn/api/coding/paas/v4`.
 - For the official ZCode image plugin, set optional `creationImageHome` and follow [self-hosted creation setup](../../panda-docs/docs/self-hosted-creation.md#5-configure-native-zcode-image-generation).
 - For end-user Compose setup, see [ZCode in Harness Runtimes](../../panda-docs/docs/harness-runtimes.md#zcode).
@@ -102,12 +102,12 @@ archive_url=$(node -p 'require("./scripts/build/antigravity-runtime.lock.json").
 curl --fail --location "$archive_url" --output .artifacts/antigravity-base/inputs/cli_linux_x64.tar.gz
 for base_target in build runtime; do
   docker build --network=none --platform linux/amd64 -f scripts/build/Dockerfile.antigravity-bases \
-    --target "${base_target}-base" -t "panda-force-${base_target}-base:rocky9-antigravity-1.5.14" \
+    --target "${base_target}-base" -t "panda-force-${base_target}-base:rocky9-antigravity-1.5.30" \
     .artifacts/antigravity-base/inputs
 done
 
-export PANDA_FORCE_BUILD_BASE=panda-force-build-base:rocky9-antigravity-1.5.14
-export PANDA_FORCE_RUNTIME_BASE=panda-force-runtime-base:rocky9-antigravity-1.5.14
+export PANDA_FORCE_BUILD_BASE=panda-force-build-base:rocky9-antigravity-1.5.30
+export PANDA_FORCE_RUNTIME_BASE=panda-force-runtime-base:rocky9-antigravity-1.5.30
 export PANDA_FORCE_IMAGE=panda-force:antigravity
 docker compose -f docker-compose.yml -f docker-compose.build.yml build panda-force
 ```
@@ -127,7 +127,7 @@ In **Settings → Harness Runtimes**, add the Antigravity CLI profile and verify
 
 ## Claude Code for a personal instance
 
-Use an unmodified Claude Code CLI together with the [Claude Agent ACP adapter](https://github.com/agentclientprotocol/claude-agent-acp) (tested with adapter `0.110.1`, Claude Code `2.1.332`, ACP v1, Node.js 22+). Account homes must be owned by the PandaForce service user with mode `0700`. Claude Code profiles serve administrator conversations, subject to [Claude Code authentication and hosting terms](https://code.claude.com/docs/en/legal-and-compliance).
+Use an unmodified Claude Code CLI together with the [Claude Agent ACP adapter](https://github.com/agentclientprotocol/claude-agent-acp) (tested with adapter `0.117.1`, Claude Code `2.1.346`, ACP v1, Node.js 22+). Account homes must be owned by the PandaForce service user with mode `0700`. Claude Code profiles serve administrator conversations, subject to [Claude Code authentication and hosting terms](https://code.claude.com/docs/en/legal-and-compliance).
 
 ### Linux source installation
 
@@ -143,7 +143,7 @@ export PANDA_FORCE_CLAUDE_CODE_HARNESS_PROFILES='[{"id":"claude-code","name":"Cl
 
 ### Docker Compose
 
-Prepare a host tools directory containing `npm install --ignore-scripts --save-exact @agentclientprotocol/claude-agent-acp@0.110.1` and the matching Linux `claude` binary, then set `PANDA_FORCE_CLAUDE_CODE_TOOLS_HOST` and `PANDA_FORCE_CLAUDE_CODE_ACCOUNT_HOME_HOST` (owned by `PUID`/`PGID`):
+Prepare a host tools directory containing `npm install --ignore-scripts --save-exact @agentclientprotocol/claude-agent-acp@0.117.1` and the matching Linux `claude` binary, then set `PANDA_FORCE_CLAUDE_CODE_TOOLS_HOST` and `PANDA_FORCE_CLAUDE_CODE_ACCOUNT_HOME_HOST` (owned by `PUID`/`PGID`):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.claude-code.yml \
@@ -161,7 +161,7 @@ Run `node scripts/build/claude-runtime.mjs prepare /path/to/context/tools` (Node
 
 ### Docker Compose
 
-The `0.2.21` Linux amd64 image bundles **MiniMax Code CLI 0.8.2** (`mcode`). Start with the overlay and sign in (`--region cn` for mainland China, `--region global` for international accounts):
+The `0.2.21` Linux amd64 image bundles **MiniMax Code CLI 0.8.8** (`mcode`). Start with the overlay and sign in (`--region cn` for mainland China, `--region global` for international accounts):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.minimax-code.yml up -d
@@ -190,7 +190,7 @@ Add `{"id":"minimax-code","name":"MiniMax Code","kind":"minimax-code","socketPat
 
 ## Qwen Code
 
-The `0.2.21` image bundles **Qwen Code CLI 0.29.6** (`/usr/local/bin/qwen`) speaking native ACP (`qwen --acp`). Managed launches enable safe mode and disable auto-updates, telemetry, peer messaging and workflows.
+The `0.2.21` image bundles **Qwen Code CLI 0.30.0** (`/usr/local/bin/qwen`) speaking native ACP (`qwen --acp`). Managed launches enable safe mode and disable auto-updates, telemetry, peer messaging and workflows.
 
 1. Copy `deploy/harness/qwen-code-provider.example.json` to a private file and place the API key alone in a separate read-only file referenced via `QWEN_CODE_API_KEY` (never embed the key in the JSON).
 2. Set `baseUrl` (including `/v1`) to an OpenAI-compatible endpoint reachable from the **CLI process** (host `127.0.0.1` is not directly reachable inside a container).

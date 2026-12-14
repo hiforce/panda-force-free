@@ -10,9 +10,9 @@ PandaForce separates its reusable runtime toolchain from application code. Base 
 
 | Layer | Contents | Image & usage |
 | --- | --- | --- |
-| **Rocky creative build base** | Rocky Linux 9, five Harness CLIs, Conda, native compilers, locked dev dependencies and the creative toolchain | `hiforceai/panda-force-build-base:rocky9-20261210` (pinned by immutable digest in Dockerfiles and Compose). |
-| **Rocky creative runtime base** | Rocky Linux 9, five Harness CLIs, Conda, production dependencies and the same creative toolchain | `hiforceai/panda-force-runtime-base:rocky9-20261210` (paired by immutable digest). |
-| **Application image** | Runtime base, application code, compiled browser bundles, CLI and startup entrypoint | `hiforceai/panda-force:0.2.25` — **ordinary Docker installations pull only this image.** |
+| **Rocky creative build base** | Rocky Linux 9, five Harness CLIs, Conda, native compilers, locked dev dependencies and the creative toolchain | `hiforceai/panda-force-build-base:rocky9-20261214` (pinned by immutable digest in Dockerfiles and Compose). |
+| **Rocky creative runtime base** | Rocky Linux 9, five Harness CLIs, Conda, production dependencies and the same creative toolchain | `hiforceai/panda-force-runtime-base:rocky9-20261214` (paired by immutable digest). |
+| **Application image** | Runtime base, application code, compiled browser bundles, CLI and startup entrypoint | `hiforceai/panda-force:0.2.26` — **ordinary Docker installations pull only this image.** |
 | **Legacy Debian bases** | Earlier locked dependencies, Codex/Grok seed, FFmpeg and Noto CJK fonts | `engines-20261120-b3302dd60ade` — kept only for legacy builds and as the Debian seed. |
 
 </div>
@@ -21,15 +21,15 @@ Both default Rocky bases and the `0.2.21` application image are published for **
 
 ## Use the published base pair in your own CI
 
-Ordinary installations only need `hiforceai/panda-force:0.2.25`. Base images are reusable dependency layers for source builds and self-hosted CI—not standalone web services.
+Ordinary installations only need `hiforceai/panda-force:0.2.26`. Base images are reusable dependency layers for source builds and self-hosted CI—not standalone web services.
 
 ### 1. Select the matched base images
 
 The short tags below alias the exact digest-pinned pair in `scripts/build/base-images.json`:
 
 ```bash
-export BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
-export RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+export BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261214
+export RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261214
 
 # Optional prefetch (docker build pulls them automatically).
 docker pull "$BUILD_BASE"
@@ -45,8 +45,8 @@ git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.gi
 cd panda-force-free
 
 docker build --platform linux/amd64 -f Dockerfile.ci \
-  --build-arg BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210 \
-  --build-arg RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210 \
+  --build-arg BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261214 \
+  --build-arg RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261214 \
   --build-arg VERIFICATION_PROFILE=none \
   -t panda-force:local .
 
@@ -60,8 +60,8 @@ Run source checks separately from packaging, and manage registry credentials exc
 The [Compose source-build overlay](https://github.com/hiforce/panda-force-free/blob/main/docker-compose.build.yml) supports the same overrides:
 
 ```bash
-export PANDA_FORCE_BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
-export PANDA_FORCE_RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+export PANDA_FORCE_BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261214
+export PANDA_FORCE_RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261214
 export PANDA_FORCE_IMAGE=panda-force:local
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build panda-force
 ```
@@ -71,7 +71,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build p
 
 ## Conda environments
 
-Both `rocky9-20261210` bases include **Miniforge3 26.9.4-2 (Conda 26.9.4)** at `/opt/conda`, while keeping the default creative Python 3.11 environment and `PATH` unchanged.
+Both `rocky9-20261214` bases include **Miniforge3 26.9.4-2 (Conda 26.9.4)** at `/opt/conda`, while keeping the default creative Python 3.11 environment and `PATH` unchanged.
 
 Because the application user cannot write to `/opt/conda`, create project environments inside an authorized persistent workspace:
 
@@ -93,7 +93,7 @@ _Maintainer note:_ To reproduce the Conda layer offline, download the installer 
 | Capability | Preinstalled tools | Purpose |
 | --- | --- | --- |
 | **Core runtime** | Node.js, Bun, Python 3.11 venv, Miniforge3/Conda, Git, OpenSSH, curl, ZIP tools, fontconfig | Run scripts, manage isolated Python envs, fetch authorized resources and handle archives. |
-| **Harness engines** | Codex CLI (`0.171.0`), Grok Build (`1.0.89`), ZCode CLI (`0.17.1`), MiniMax Code CLI (`0.8.2`), Qwen Code CLI (`0.29.6`) | Launch native engine sessions; accounts and mutable credentials stay outside images. |
+| **Harness engines** | Codex CLI (`0.177.4`), Grok Build (`1.0.112`), ZCode CLI (`0.18.0`), MiniMax Code CLI (`0.8.8`), Qwen Code CLI (`0.30.0`) | Launch native engine sessions; accounts and mutable credentials stay outside images. |
 | **Slides** | PptxGenJS, python-pptx, LibreOffice Impress, Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`), pdf2image | Author editable PPTX decks, export PDFs and generate page previews. |
 | **Images** | Sharp, Pillow | Resize, composite, convert and render multilingual text onto images. |
 | **Research** | Tesseract OCR (EN/SC/TC), PyMuPDF, pypdf, MarkItDown, httpx, Beautiful Soup, lxml, trafilatura, NumPy, pandas, Matplotlib | Extract text from PDFs/Office files, analyze data and render charts. |
@@ -104,7 +104,7 @@ _Maintainer note:_ To reproduce the Conda layer offline, download the installer 
 
 </div>
 
-Verified toolchain baseline: Rocky Linux **9.9**, Node.js **22.23.4**, Python **3.11.13**, Miniforge3/Conda **26.9.4**, LibreOffice **26.8.3.1**, FFmpeg **7.1.5**, PptxGenJS **4.0.1**, Codex CLI **0.171.0**, Grok Build **1.0.89**, ZCode CLI **0.17.1**, MiniMax Code CLI **0.8.2** and Qwen Code CLI **0.29.6**. Run `panda-tools inventory` inside any rebuilt image for its exact package list.
+Verified toolchain baseline: Rocky Linux **9.9**, Node.js **22.23.4**, Python **3.11.13**, Miniforge3/Conda **26.9.4**, LibreOffice **26.8.3.1**, FFmpeg **7.1.5**, PptxGenJS **4.0.1**, Codex CLI **0.177.4**, Grok Build **1.0.112**, ZCode CLI **0.18.0**, MiniMax Code CLI **0.8.8** and Qwen Code CLI **0.30.0**. Run `panda-tools inventory` inside any rebuilt image for its exact package list.
 
 ## Find installed tools before reinstalling
 

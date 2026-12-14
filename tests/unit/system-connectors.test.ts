@@ -425,3 +425,125 @@ test("Only administrators can create and reuse the stable Git container identity
   expect(saved.verification).toBe("unverified");
   expect(JSON.stringify((await registry.catalog(admin)).connections)).not.toContain("privateKey");
 });
+
+test("Git access policy enforces ports, private address approval and immediate revocation across instances", async () => {
+  const { store } = await fixture();
+  const { GitAccessStore } = await import("../../src/server/system-connectors/git-access.js");
+  const { parseGitEndpoint, GitEndpointPolicy } = await import("../../src/server/system-connectors/git-settings.js");
+  const target = parseGitEndpoint("ssh://git@git.example.org:2222/org/code.git");
+  let ips = ["93.184.216.34"];
+  const reader = new GitAccessStore(store, [], false, async () => ips, { KUBERNETES_SERVICE_HOST: "178.111.1.1" });
+  const writer = new GitEndpointPolicy({}, store).access!;
+  const initial = await writer.read();
+  expect(initial.mode).toBe("public");
+  expect(await reader.address(target)).toBe(ips[0]);
+  ips.push("10.2.3.4");
+  await expect(reader.address(target)).rejects.toThrow("gitEndpoint");
+  ips = ["10.2.3.4"];
+  const strict = await writer.save({ ...initial, mode: "strict", trusted: ["git.example.org:2222"] });
+  await expect(writer.save(initial)).rejects.toThrow("conflict");
+  expect(await reader.address(target)).toBe(ips[0]);
+  await expect(reader.address({ ...target, port: 22 })).rejects.toThrow("gitEndpoint");
+  const revoked = await writer.save({ ...strict, mode: "public", ports: [443], trusted: [] });
+  await expect(reader.address(target)).rejects.toThrow("gitEndpoint");
+  ips = ["93.184.216.34"];
+  await expect(reader.address(target)).rejects.toThrow("gitEndpoint");
+  expect(await reader.address({ ...target, port: 443 })).toBe(ips[0]);
+  const open = await writer.save({ ...revoked, mode: "private", ports: [] });
+  ips = ["192.168.10.1"];
+  expect(await reader.address(target)).toBe(ips[0]);
+  for (const ip of [
+    "127.0.0.1",
+    "0.0.0.0",
+    "169.254.169.254",
+    "178.111.1.1",
+    "::1",
+    "fc00::1",
+    "fd00:ec2::254",
+    "::ffff:127.0.0.1",
+    "168.63.129.16",
+  ]) {
+    ips = [ip];
+    if (ip === "fc00::1") expect(await reader.address(target)).toBe(ip);
+    else await expect(reader.address(target)).rejects.toThrow("gitEndpoint");
+  }
+  for (const entry of ["*", "a:0", "a:65536", "https://bad:22", "foo..bar:80"])
+    await expect(writer.save({ ...open, trusted: [entry] })).rejects.toThrow("invalidInput");
+  const locked = new GitEndpointPolicy({ PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS: '["github.com:22"]' }, store);
+  expect((await locked.access!.read()).managed).toBe(true);
+  await expect(locked.access!.save(initial)).rejects.toThrow("forbidden");
+  await expect(locked.destination(target)).rejects.toThrow("gitEndpoint");
+});
+
+test("Git transports pin validated destinations and retain SSH trust settings", async () => {
+  const { store } = await fixture();
+  const { GitEndpointPolicy } = await import("../../src/server/system-connectors/git-settings.js");
+  const { withGitCredential } = await import("../../src/server/system-connectors/git-adapter.js");
+  const policy = new GitEndpointPolicy({}, store);
+  const repository = "ssh://git@93.184.216.34:2222/org/demo.git";
+  await withGitCredential(policy, { repository, hostKey: "fixture" }, { privateKey: "fixture" }, async ({ env }) => {
+    expect(env.GIT_SSH_COMMAND).toContain("HostName=93.184.216.34");
+    expect(env.GIT_SSH_COMMAND).toContain("StrictHostKeyChecking=yes");
+    expect(env.GIT_SSH_COMMAND).toContain("2222");
+  });
+  await withGitCredential(
+    policy,
+    { repository: "https://93.184.216.34/org/demo.git", username: "git" },
+    { token: "fixture" },
+    async ({ env }) => {
+      expect(env.GIT_CONFIG_KEY_0).toBe("http.curloptResolve");
+      expect(env.GIT_CONFIG_VALUE_0).toBe("93.184.216.34:443:93.184.216.34");
+    },
+  );
+});
+
+test("Git signing leases share no mutable host list and close on success or error", async () => {
+  const { createServer } = await import("node:net");
+  const { withGitCredential } = await import("../../src/server/system-connectors/git-adapter.js");
+  const { GitEndpointPolicy } = await import("../../src/server/system-connectors/git-settings.js");
+  const { openGitSigningLease } = await import("../../src/server/system-connectors/git-signing.js");
+  const dir = await mkdtemp(join(tmpdir(), "pf-sign-"));
+  const socket = join(dir, "sign.sock");
+  const a = randomUUID(),
+    b = randomUUID(),
+    denied = randomUUID();
+  const requests: string[] = [];
+  let closed = 0;
+  const server = createServer((client) => {
+    client.on("error", () => {});
+    client.on("close", () => {
+      closed++;
+    });
+    client.once("data", (chunk) => {
+      const line = chunk.toString();
+      requests.push(line);
+      if (line === a + "\n") client.write("lease-abc123\n");
+      else if (line === b + "\n") client.write("lease-xyz456\n");
+      else client.end("../agent.sock\n");
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  try {
+    const policy = new GitEndpointPolicy({});
+    const run = (id: string) =>
+      withGitCredential(
+        policy,
+        { repository: "git@github.com:org/demo.git", hostKey: "fixture" },
+        { agentSocket: socket, agentPublicKey: "fixture", signingConnector: id },
+        async ({ env }) => {
+          expect(env.SSH_AUTH_SOCK).toBe(join(dir, id === a ? "lease-abc123" : "lease-xyz456", "agent.sock"));
+          expect(env.GIT_SSH_COMMAND).toContain("StrictHostKeyChecking=yes");
+          if (id === b) throw Error("cancelled");
+          return true;
+        },
+      );
+    await Promise.all([expect(run(a)).resolves.toBe(true), expect(run(b)).rejects.toThrow("cancelled")]);
+    await expect(openGitSigningLease(socket, denied)).rejects.toThrow("unavailable");
+    expect(requests.sort()).toEqual([a + "\n", b + "\n", denied + "\n"].sort());
+    for (let i = 0; i < 30 && closed < 3; i++) await Bun.sleep(10);
+    expect(closed).toBe(3);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

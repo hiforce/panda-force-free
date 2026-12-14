@@ -17,6 +17,8 @@ if (
   throw new Error("Media base recipe changed; publish and select matching bases before packaging.");
 for (const [path, key] of [
   ["scripts/build/Dockerfile.engine-bases", "engineRecipeSha256"],
+  ["scripts/build/Dockerfile.harness-refresh", "harnessRefreshRecipeSha256"],
+  ["scripts/build/claude-tools/runtime.lock.json", "claudeSetupLockSha256"],
   ["scripts/build/harness-engines.lock.json", "engineLockSha256"],
 ] as const) {
   if (expected[key] && createHash("sha256").update(readFileSync(path)).digest("hex") !== expected[key])

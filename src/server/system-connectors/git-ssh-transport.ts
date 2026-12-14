@@ -96,7 +96,8 @@ export async function openGitSshTransport(bindings: GitWorkspaceBindings, policy
         const settings = connection.configuration.settings;
         const target = parseGitEndpoint(settings.repository);
         if (!matches(target, command) || completed || socket.destroyed) throw new ConnectorError("forbidden");
-        const relay = policy.relay(target);
+        const relay = await policy.destination(target);
+        if (completed || socket.destroyed) return;
         client = new Client();
         let remoteExit = 1;
         client.on("error", () => finish(1));

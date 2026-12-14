@@ -1,3 +1,4 @@
+import type { GitAccess } from "../../shared/connectors/git-access.js";
 import {
   systemConnectorsPath,
   type ContainerPublicKey,
@@ -36,6 +37,10 @@ function request<T>(path: string, method: string, body?: unknown, signal?: Abort
 }
 const projectGitPath = (project: string) => "/projects/" + encodeURIComponent(project) + "/git";
 export const connectorApi = {
+  gitAccess: (signal: AbortSignal) => request<GitAccess>("/git-access", "GET", undefined, signal),
+  saveGitAccess: (value: GitAccess, signal: AbortSignal) => request<GitAccess>("/git-access", "PATCH", value, signal),
+  previewEndpoint: (repository: string, signal: AbortSignal) =>
+    request<{ endpoint: string }>("/git-access", "POST", { repository }, signal),
   repositories: (project: string, signal?: AbortSignal) =>
     request<ProjectGitCatalog>(projectGitPath(project) + "/repositories", "GET", undefined, signal),
   forgetRepository: (project: string, id: string, signal?: AbortSignal) =>

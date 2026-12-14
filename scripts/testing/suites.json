@@ -460,7 +460,7 @@
     },
     {
       "file": "tooling/harness-qwen-creation.e2e.mjs",
-      "requires": "Pinned Qwen Code 0.29.6 CLI with disposable state and loopback provider; verifies scoped creation tool isolation.",
+      "requires": "Pinned Qwen Code 0.30.0 CLI with disposable state and loopback provider; verifies scoped creation tool isolation.",
       "timeoutMs": 120000
     },
     {

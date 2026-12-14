@@ -12,7 +12,7 @@ npm rebuild node-pty --build-from-source
 bun run verify
 ```
 
-Full verification targets Linux with Node.js 22+, Bun 1.4.2, Codex CLI `0.171.0`, Vim and Playwright Chromium/WebKit (`bun x playwright install chromium webkit`). Disposable PostgreSQL tests use local PostgreSQL binaries when installed, or Docker otherwise. Normal verification requires no model account or production credentials.
+Full verification targets Linux with Node.js 22+, Bun 1.4.2, Codex CLI `0.177.4`, Vim and Playwright Chromium/WebKit (`bun x playwright install chromium webkit`). Disposable PostgreSQL tests use local PostgreSQL binaries when installed, or Docker otherwise. Normal verification requires no model account or production credentials.
 
 - **What `verify` covers:** dependency boundaries and cycle checks, i18n locale contracts, TypeScript/`checkJs`, DOM element declarations, ESLint, formatting, client builds, unit tests, integration tests and browser suites (logs go to `.artifacts/verification/`).
 - **Run individual phases:** `bun run check:dependencies`, `bun run typecheck`, `bun run lint`, `bun run test:unit`, `bun run test:integration`, `bun run test:browser`, or target one browser suite via `bun scripts/testing/run.mjs browser cache-identity.e2e.mjs`.
@@ -26,7 +26,7 @@ Install Bun 1.4.2, Node.js 22+, Git, Python 3 and a C++ build toolchain. Keep mo
 ```bash
 bun install --frozen-lockfile
 npm rebuild node-pty --build-from-source
-npm install -g @openai/codex@0.171.0
+npm install -g @openai/codex@0.177.4
 codex login --device-auth
 bun run start
 ```
@@ -55,7 +55,7 @@ Keep your existing account and workspace volumes when rebuilding. Packaging runs
 
 ## Container base images
 
-PandaForce `0.2.21` defaults to the public **Rocky Linux 9 creative build/runtime base pair** (`rocky9-20261210`, `linux/amd64`), bundling five Harness CLIs, Miniforge3/Conda and the complete creative toolchain. See [Base image contents and purpose](base-images.md) for the full inventory, `Dockerfile.ci` self-hosted CI workflow, and private registry overrides (`PANDA_FORCE_BUILD_BASE` / `PANDA_FORCE_RUNTIME_BASE` or `BUILD_BASE` / `RUNTIME_BASE`).
+PandaForce `0.2.21` defaults to the public **Rocky Linux 9 creative build/runtime base pair** (`rocky9-20261214`, `linux/amd64`), bundling five Harness CLIs, Miniforge3/Conda and the complete creative toolchain. See [Base image contents and purpose](base-images.md) for the full inventory, `Dockerfile.ci` self-hosted CI workflow, and private registry overrides (`PANDA_FORCE_BUILD_BASE` / `PANDA_FORCE_RUNTIME_BASE` or `BUILD_BASE` / `RUNTIME_BASE`).
 
 ## Build your own base images
 

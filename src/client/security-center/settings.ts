@@ -1,3 +1,4 @@
+import { mountGitAccess } from "./git-access.js";
 import { spendCommand, bindSpending } from "./spending.js";
 import { mountDevices } from "../login-security/devices.js";
 import type { Translate } from "../../shared/i18n/messages.js";
@@ -94,6 +95,7 @@ export function createSecuritySettings(t: Translate) {
       bind(host, next, t);
       bindSpending(host, next, m);
       mountDevices(host, t, signal);
+      void mountGitAccess(host, t, signal);
       clearTimeout(timer);
       if (next.trialUntil)
         timer = setTimeout(() => void perform("refresh"), Math.max(1000, next.trialUntil - Date.now() + 500));

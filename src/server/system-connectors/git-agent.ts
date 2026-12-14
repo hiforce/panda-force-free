@@ -18,7 +18,12 @@ export async function checkoutAgent(directory: string) {
       throw error;
     });
     if (!dir) return null;
-    const socket = join(directory, "agent.sock"),
+    const managed = await lstat(join(directory, "managed")).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (managed && (!managed.isFile() || managed.uid !== dir.uid)) throw new Error();
+    const socket = join(directory, managed ? "sign.sock" : "agent.sock"),
       file = join(directory, "identity.pub");
     if (!dir.isDirectory() || (dir.mode & 0o077) !== 0) throw new Error();
     const [pin, agent] = await Promise.all([lstat(file), lstat(socket)]);
@@ -29,16 +34,26 @@ export async function checkoutAgent(directory: string) {
     if (key instanceof Error || key.isPrivateKey() || key.type !== "ssh-ed25519") throw new Error();
     const bytes = key.getPublicSSH();
     if (publicKey !== "ssh-ed25519 " + bytes.toString("base64")) throw new Error();
-    const { stdout } = await run("ssh-add", ["-L"], {
-      env: { PATH: process.env.PATH, SSH_AUTH_SOCK: socket },
-      timeout: 3000,
-      maxBuffer: 8192,
-    });
-    if (stdout.trim().split("\n").length !== 1 || stdout.trim().split(/\s+/).slice(0, 2).join(" ") !== publicKey)
-      throw new Error();
+    if (!managed) {
+      const { stdout } = await run("ssh-add", ["-L"], {
+        env: { PATH: process.env.PATH, SSH_AUTH_SOCK: socket },
+        timeout: 3000,
+        maxBuffer: 8192,
+      });
+      if (stdout.trim().split("\n").length !== 1 || stdout.trim().split(/\s+/).slice(0, 2).join(" ") !== publicKey)
+        throw new Error();
+    }
     const fingerprint = "SHA256:" + createHash("sha256").update(bytes).digest("base64").replace(/=+$/, "");
-    return { socket, view: { publicKey, fingerprint, hostAgent: true as const } };
+    return { socket, managed: !!managed, view: { publicKey, fingerprint, hostAgent: true as const } };
   } catch {
     throw new ConnectorError("unavailable");
   }
+}
+
+export function agentCredentials(pair: NonNullable<Awaited<ReturnType<typeof checkoutAgent>>>, id: string) {
+  return {
+    agentSocket: pair.socket,
+    agentPublicKey: pair.view.publicKey,
+    ...(pair.managed ? { signingConnector: id } : {}),
+  };
 }

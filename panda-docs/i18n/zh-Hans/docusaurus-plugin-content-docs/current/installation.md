@@ -4,7 +4,7 @@ title: 安装、登录与数据库选择
 
 ## 运行方式与引擎位置 {#understand-what-runs-where}
 
-PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调度底层 AI 引擎。`0.2.21` 公开镜像已内置 **Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1**、**MiniMax Code CLI 0.8.2**、**Qwen Code CLI 0.29.6**、**Miniforge3 / Conda 26.9.4** 以及完整创作工具链。PandaForce 管理员账号与各模型服务商账号完全独立。
+PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调度底层 AI 引擎。`0.2.21` 公开镜像已内置 **Codex CLI 0.177.4**、**Grok Build 1.0.112**、**ZCode CLI 0.18.0**、**MiniMax Code CLI 0.8.8**、**Qwen Code CLI 0.30.0**、**Miniforge3 / Conda 26.9.4** 以及完整创作工具链。PandaForce 管理员账号与各模型服务商账号完全独立。
 
 多引擎配置（Grok Build、ZCode、MiniMax Code、Qwen Code、Claude Code、Antigravity）见 [Harness Runtime 配置指南](harness-runtimes.md)。下方「共享模式」专门针对宿主机已有的 Codex 守护进程。
 
@@ -17,7 +17,7 @@ PandaForce 提供浏览器工作台，并通过所选的 **Harness Runtime** 调
 
 ## 安装公开镜像
 
-当前发行镜像为 **`hiforceai/panda-force:0.2.25`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
+当前发行镜像为 **`hiforceai/panda-force:0.2.26`**（**Linux amd64**，Rocky Linux 9），宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -68,7 +68,7 @@ Kubernetes 部署使用 [Kubernetes 模板](/kubernetes/) 中带容量上限的�
 
 ## 使用宿主机已有 Codex {#use-codex-already-installed-on-the-host}
 
-在已登录 **Codex CLI 0.171.0** 的 Linux Docker 宿主机上，共享模式可通过 Unix socket 复用宿主机 `codex app-server`，无需在容器内重复登录。
+在已登录 **Codex CLI 0.177.4** 的 Linux Docker 宿主机上，共享模式可通过 Unix socket 复用宿主机 `codex app-server`，无需在容器内重复登录。
 
 请使用实际运行 Codex 的同一 Linux 用户执行（如有自定义 `CODEX_HOME` 请保持环境变量一致）：
 
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.25
+  hiforceai/panda-force:0.2.26
 
 docker logs panda-force-host
 ```
@@ -136,7 +136,7 @@ volumes:
 应用容器负责 Git 认证和下载。宿主机可以编辑文件、查看差异和本地提交。连接器不会为宿主机上的拉取或推送提供凭证。两端的 `127.0.0.1` 不互通，无需对外开放代理端口。
 
 - **下载不可用** — 检查是否设置了 `PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS`。要使用此功能请移除该变量，字符串 `false` 也会禁用。检查项目权限、连接器是否启用并通过测试。
-- **自建 Git 服务** — 从应用容器检查 DNS 和端口。默认允许 GitHub、GitLab.com、e.coding.net 和 cnb.cool 的 22、443 端口。自定义 `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` 会替换默认列表，例如 `["git.example.org:2222","github.com:443"]`。SSH 主机指纹需通过独立渠道核实。修改环境变量后重建应用容器。
+- **自建 Git 服务** — 管理员可在「设置 → 安全中心 → Git 出站访问策略」限制端口或信任指定地址，例如 `git.example.org:2222`。默认允许公网主机的任意合法端口。保存后对所有项目的新 Git 连接生效，无需重启。部署时显式设置的 `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` 优先，此时界面只读。请独立核对 SSH 服务器指纹。
 - **下载成功但会话看不到** — 依次核对项目目录、两端挂载、用户权限和会话目录限制。在一端创建临时文件，确认另一端可读后删除。不要将密钥放进仓库、会话或 Git URL。
 
 ## 项目远程 SSH 命令

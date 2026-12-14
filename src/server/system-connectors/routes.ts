@@ -1,3 +1,5 @@
+import type { GitAccessStore } from "./git-access.js";
+import { parseGitEndpoint } from "./git-settings.js";
 import { systemConnectorsPath } from "../../shared/connectors/contracts.js";
 import { matchesCookieMutationOrigin } from "../auth/origin.js";
 import { readJsonBody, RequestBodyError } from "../http/body.js";
@@ -24,11 +26,13 @@ export function systemConnectorRoutes(
   registry: SystemConnectorRegistry,
   principal: (context: RouteContext) => ConnectorPrincipal,
   observeHost?: (repository: unknown) => Promise<{ hostKey: string; fingerprint: string }>,
+  access?: GitAccessStore,
 ): Route[] {
   return [
     {
       path: (path) =>
         path === root ||
+        path === root + "/git-access" ||
         path === root + "/ssh-host-key" ||
         path === root + "/container-ssh-key" ||
         new RegExp("^" + root + "/[a-f0-9-]+(?:/(?:test|enabled))?$").test(path),
@@ -41,6 +45,17 @@ export function systemConnectorRoutes(
         if (context.url.search) throw new ConnectorError("invalidInput");
         const method = context.req.method,
           suffix = context.url.pathname.slice(root.length).split("/").filter(Boolean);
+        if (suffix[0] === "git-access" && access) {
+          if (method === "GET") return respondJson(context.res, 200, await access.read(), headers);
+          if (method === "PATCH")
+            return respondJson(context.res, 200, await access.save(await readJsonBody(context.req, 65536)), headers);
+          if (method === "POST") {
+            const target = parseGitEndpoint((await readJsonBody(context.req, 4096)).repository);
+            await access.address(target, true);
+            return respondJson(context.res, 200, { endpoint: target.host + ":" + target.port }, headers);
+          }
+          throw new ConnectorError("invalidInput");
+        }
         if (suffix[0] === "container-ssh-key") {
           if (method === "POST") {
             const input = await readJsonBody(context.req, 1024);

@@ -1,0 +1,39 @@
+# Refresh the bundled Rocky Harness tools without changing application or creative dependencies.
+ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:00a6497f3e443b142a8230f97fd609bfe131d74656cd91745c078f0834ee5769
+ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:a57f99a1606233694b01286971e8d8d03e792b60c3f8e81861a7d2083c80356e
+FROM ${BUILD_BASE} AS engines
+USER root
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+WORKDIR /tmp/inputs
+COPY harness-engines.mjs harness-engines.lock.json codex.tgz grok grok-LICENSE ./
+RUN node harness-engines.mjs verify --output . \
+    && npm install --prefix /stage/panda-harness -g --registry="$NPM_REGISTRY" --ignore-scripts --no-audit --no-fund ./codex.tgz \
+    && install -m 755 grok /stage/panda-harness/bin/grok \
+    && install -D -m 644 grok-LICENSE /stage/panda-harness/licenses/grok-LICENSE \
+    && install -m 644 harness-engines.lock.json /stage/panda-harness/engines.json
+COPY qwen/ /stage/panda-qwen/
+RUN cd /stage/panda-qwen && npm ci --include=optional --ignore-scripts --no-audit --no-fund --registry="$NPM_REGISTRY" \
+    && chmod 755 qwen
+COPY minimax/ /stage/panda-minimax-code/
+RUN cd /stage/panda-minimax-code && npm ci --include=optional --ignore-scripts --no-audit --no-fund --registry="$NPM_REGISTRY"
+RUN --network=none cd /stage/panda-minimax-code/node_modules/better-sqlite3 \
+    && node "$(npm root -g)/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild --nodedir=/opt/node-headers --jobs=3 \
+    && mv build/Release/better_sqlite3.node /tmp/sqlite.node && rm -rf build \
+    && install -D -m 755 /tmp/sqlite.node build/Release/better_sqlite3.node \
+    && cd ../.. && node node_modules/@minimax-ai/code/verify-native-install.mjs
+COPY claude-tools/ /stage/panda-claude-setup/claude-tools/
+COPY zcode/ /stage/panda-zcode/
+RUN --network=none cd /stage/panda-zcode && node zcode-runtime.mjs verify . \
+    && cp /opt/panda-zcode/zcode . && chmod -R a+rX /stage
+
+FROM ${BUILD_BASE} AS build-base
+USER root
+RUN rm -rf /opt/panda-harness /opt/panda-qwen /opt/panda-minimax-code /opt/panda-zcode /opt/panda-claude-setup/claude-tools
+COPY --from=engines /stage/ /opt/
+LABEL org.pandaforce.qwen-code.version="0.30.0" org.pandaforce.harness.codex="0.177.4" org.pandaforce.harness.grok="1.0.112"
+
+FROM ${RUNTIME_BASE} AS runtime-base
+USER root
+RUN rm -rf /opt/panda-harness /opt/panda-qwen /opt/panda-minimax-code /opt/panda-zcode /opt/panda-claude-setup/claude-tools
+COPY --from=engines /stage/ /opt/
+LABEL org.pandaforce.qwen-code.version="0.30.0" org.pandaforce.harness.codex="0.177.4" org.pandaforce.harness.grok="1.0.112"

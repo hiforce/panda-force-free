@@ -132,5 +132,18 @@
   "keyMissing": "尚未產生 Git SSH 金鑰。",
   "keyCopyManual": "已選取公開金鑰，請手動複製。",
   "useContainerKey": "使用本容器的 SSH 金鑰",
-  "keyRepoHint": "確認 Git 伺服器指紋後，會為此存放庫儲存專用認證。"
+  "keyRepoHint": "確認 Git 伺服器指紋後，會為此存放庫儲存專用認證。",
+  "gitAccessTitle": "Git 對外連線原則",
+  "gitMode": "存取模式",
+  "gitStrict": "僅允許信任清單",
+  "gitPublic": "允許公用網路",
+  "gitPrivate": "允許公用及私人網路",
+  "gitModeHint": "儲存後套用至所有專案的新 Git 連線。信任的主機和連接埠可存取內網並略過連接埠限制。一律封鎖回送及連結本機位址。",
+  "gitPorts": "允許的連接埠，以逗號分隔，留空代表全部",
+  "gitTrusted": "信任清單，每行輸入一個主機名稱或 IP 及連接埠",
+  "gitManaged": "部署環境已設定 PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS，此清單僅供讀取。",
+  "gitInvalid": "請檢查主機名稱:連接埠格式。連接埠範圍為 1 到 65535，每份清單最多 128 項。",
+  "gitPrivateWarning": "所有專案都能透過允許的連接埠連線至內網 Git 主機。確定儲存嗎？",
+  "gitApproveHint": "要允許所有專案透過 Git 連線至 {endpoint} 嗎？這也會授權內網存取，可在安全中心撤銷。",
+  "gitApprove": "授權並繼續"
 }

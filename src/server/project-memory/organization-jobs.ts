@@ -3,7 +3,7 @@ import type { MemoryModelReview } from "../../shared/project-memory/contracts.js
 import type { ConversationHistory } from "../conversation-history/ports.js";
 import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
 import { decode } from "./storage/values.js";
-import { MemoryBackfills } from "./backfill.js";
+import { MemoryBackfills, organizationPageSize } from "./backfill.js";
 import type { MemoryEvidenceWriter } from "./evidence-writer.js";
 import type { MemoryReader as Reader, ProjectMemoryEvidence } from "./evidence.js";
 import type { ModelReviewPort } from "./model-review.js";
@@ -59,7 +59,13 @@ export class MemoryOrganizationJobs {
       now,
       (work, reader) => this.source.organizationScope(work, reader),
       async (work, selection, signal) => {
-        const page = await history.scanUserMessages(work.owner, work.conversationId, work.throughBytes, work.fromBytes);
+        const page = await history.scanUserMessages(
+          work.owner,
+          work.conversationId,
+          work.throughBytes,
+          work.fromBytes,
+          organizationPageSize(work.attempts),
+        );
         const turns = await organizeHistoryPage({
           ...work,
           assistantSummaries: await this.source.allowSummaries(work, this.reader),

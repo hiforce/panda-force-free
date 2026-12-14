@@ -1,3 +1,4 @@
+import { withGitApproval } from "../workspace-tools/git-access.js";
 import type { ProjectGitCatalog, ProjectRepository, RepositoryAction } from "../../shared/connectors/contracts.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
@@ -133,7 +134,7 @@ function addDialog(catalog: ProjectGitCatalog, t: Translate, m: Label, save: (in
         }
         payload.connectorId = linked;
       }
-      await save({ ...payload, id });
+      await withGitApproval(payload.repository, lifetime.signal, () => save({ ...payload, id }));
       if (el.isConnected) close();
     } catch (error) {
       status.textContent = t(reason(error));

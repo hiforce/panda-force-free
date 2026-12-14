@@ -86,5 +86,5 @@ export function securityHtml(state: SecurityOverview, t: Translate) {
   return `<div class="sc-center"><header class="sc-line"><strong>${m("Overview")}</strong>${button("refresh", m("Refresh"))}</header>
  <p data-result role="status" tabindex="-1"></p>
  <div data-code hidden><p>${m("Code")}</p><code data-i18n-ignore></code>${button("dismiss", m("Dismiss"))}</div>
- ${spendingHtml(state, m)}${stops(state, m)}<section data-devices></section>${access(state, m)}${billing(state, m)}${inventory(state, m)}</div>`;
+ ${spendingHtml(state, m)}${stops(state, m)}<section data-devices></section>${access(state, m)}<section data-git-access></section>${billing(state, m)}${inventory(state, m)}</div>`;
 }

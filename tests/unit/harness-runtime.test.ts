@@ -2638,7 +2638,16 @@ test("project memory scans bounded history pages through a large frame and stops
   await history.append(owner, id, committed, [event(11, "uncommitted")]);
 
   const firstPage = await history.scanUserMessages(owner, id, committed, 0);
-  expect(firstPage.nextBytes).toBe(firstEnd);
+  for (const limit of [4, 2, 1] as const) {
+    const retry = await history.scanUserMessages(owner, id, committed, 0, limit);
+    expect(retry.messages).toEqual(firstPage.messages.slice(0, limit));
+    const resume = await history.scanUserMessages(owner, id, committed, retry.nextBytes);
+    expect(resume.messages[0]).toEqual(firstPage.messages[limit]);
+  }
+  expect(firstPage.nextBytes).toBeGreaterThan(firstEnd);
+  const window = await history.window(owner, id, committed, { beforeBytes: firstPage.nextBytes });
+  expect(window.events.at(-1)?.seq).toBe(9);
+  expect(firstPage.messages.at(-1)?.throughBytes).toBe(firstEnd);
   expect(firstPage.messages.map(({ message }) => message.id)).toEqual(first.map(({ message }) => message.id));
   const finalPage = await history.scanUserMessages(owner, id, committed, firstPage.nextBytes);
   expect(finalPage).toEqual({ messages: [{ message: last.message, throughBytes: committed }], nextBytes: committed });

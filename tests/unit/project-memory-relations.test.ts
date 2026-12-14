@@ -130,3 +130,13 @@ test("two-hop focus pages retain the real intermediate entry and omit unrelated 
     ),
   ).toHaveLength(1);
 });
+
+test("repeated assistant labels collapse without reversioning or changing authored text", () => {
+  const raw = "[AI 2026-12-14] [AI 2026-12-13] " + passing;
+  const row = evidence("tests", raw, sourceId);
+  expect(describeMemory(b, [row]).value).toBe(raw);
+  expect(describeMemory(b, [{ ...row, sourceRole: "assistant" }])).toMatchObject({
+    value: "[AI 2026-12-14] " + passing,
+    version: entryVersion(b, raw),
+  });
+});

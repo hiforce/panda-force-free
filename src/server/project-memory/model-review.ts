@@ -42,8 +42,8 @@ export interface ModelReviewPort {
   ): Promise<Pick<MemoryModelReview, "status" | "candidates" | "tokens">>;
 }
 
-const unsafeExcerpt =
-  /(?:^\s*(?:>|[`~]{3})|data:[^\s]+;base64|\b(?:sk|ghp|gho|ghs|xoxb|xoxp)[-_][A-Za-z0-9_-]{16,}|\b[A-Za-z0-9_+/-]{48,}={0,2}\b)/imu;
+const opaqueText =
+  /(?:data:[^\s]+;base64|\b(?:sk|ghp|gho|ghs|xoxb|xoxp)[-_][A-Za-z0-9_-]{16,}|\b[A-Za-z0-9_+/-]{48,}={0,2}\b)/imu;
 const linkStart = /\bhttps?:\/\//iu;
 
 function reviewedExcerpt(text: string) {
@@ -53,7 +53,8 @@ function reviewedExcerpt(text: string) {
     !visible ||
     Buffer.byteLength(visible) > inputBytes ||
     memoryCredentialPattern.test(visible) ||
-    unsafeExcerpt.test(visible) ||
+    /^\s*(?:>|[`~]{3})/mu.test(visible) ||
+    opaqueText.test(visible) ||
     memoryControlPattern.test(visible.replace(/[\n\r\t]/gu, ""))
   )
     return null;
@@ -65,37 +66,89 @@ export function modelExcerpt(text: string) {
   return visible && !linkStart.test(visible) ? visible : null;
 }
 
-// Keep original offsets for evidence. Redacted spans cannot be used as quotes.
-export function summaryExcerpt(text: string) {
-  if (!text || text.length > 16384 || /-----BEGIN|-----END/iu.test(text)) return;
-  let fence = "";
-  const safe = text
+// Mask only non-evidence lines. Keep UTF-16 offsets aligned with the history event.
+function maskedLines(text: string, assistant: boolean) {
+  const opaque = new RegExp(opaqueText.source, "giu");
+  let fence = "",
+    pem = false,
+    location = false,
+    continuation = false;
+  return text
     .split("\n")
     .map((line) => {
-      const delimiter = /^\s*(\x60{3,}|~{3,})/u.exec(line)?.[1];
+      const hide = () => (assistant ? " " : "\0").repeat(line.length);
+      if (location) {
+        location = false;
+        return hide();
+      }
+      const delimiter = /^\s*(`{3,}|~{3,})/u.exec(line)?.[1];
       if (delimiter) {
         if (!fence) fence = delimiter;
         else if (fence[0] === delimiter[0] && delimiter.length >= fence.length) fence = "";
-      } else if (!fence && !/^\s*[$>]\s/u.test(line) && modelExcerpt(line) === line.trim()) return line;
-      return " ".repeat(line.length);
+        return hide();
+      }
+      if (fence) return hide();
+      if (line.includes("-----BEGIN")) pem = true;
+      if (pem) {
+        if (line.includes("-----END")) pem = false;
+        return hide();
+      }
+      if (/^\s*Attached file: ".*"\s*$/u.test(line)) {
+        location = true;
+        return hide();
+      }
+      if (continuation && line.trim()) {
+        continuation = false;
+        return hide();
+      }
+      if (memoryCredentialPattern.test(line)) {
+        continuation = /[:=：]\s*$/u.test(line);
+        return hide();
+      }
+      if (
+        /^\s*(?:[$>]\s|Attached file:)/u.test(line) ||
+        /^\s*>/u.test(line) ||
+        memoryControlPattern.test(line.replace(/[\t\r]/gu, "")) ||
+        (assistant && linkStart.test(line))
+      )
+        return hide();
+      return line.replace(opaque, (token) => (assistant ? " " : "\0").repeat(token.length));
     })
     .join("\n");
-  return safe.trim() && Buffer.byteLength(safe) <= inputBytes ? safe : undefined;
+}
+
+export function summaryExcerpt(text: string) {
+  if (!text || text.length > 65_536) return;
+  const safe = maskedLines(text, true);
+  return safe.trim() ? safe : undefined;
+}
+
+export function organizationSourceRanges(text: string) {
+  const visible = visibleHarnessText(text);
+  const excerpts: { user: string; offset: number }[] = [];
+  if (visible.length > 65_536) return excerpts;
+  const masked = maskedLines(visible, false);
+  const append = (start: number, end: number) => {
+    const part = visible.slice(start, end);
+    const user = part.trim();
+    if (excerpts.length < 32 && /[\p{L}\p{N}]/u.test(user))
+      excerpts.push({ user, offset: start + part.length - part.trimStart().length });
+  };
+  // Split only at redactions and non-repository URLs. Never join separate evidence spans.
+  for (const part of masked.matchAll(/[^\0]+/gu)) {
+    let from = part.index;
+    for (const { url, start, end } of memoryLinks(part[0])) {
+      if (isMemoryRepositoryLink(url)) continue;
+      append(from, part.index + start);
+      from = part.index + end;
+    }
+    append(from, part.index + part[0].length);
+  }
+  return excerpts;
 }
 
 export function organizationSourceExcerpts(text: string) {
-  const visible = reviewedExcerpt(text);
-  if (!visible) return [];
-  const excerpts: string[] = [];
-  let from = 0;
-  for (const { url, start, end } of memoryLinks(visible)) {
-    if (isMemoryRepositoryLink(url)) continue;
-    excerpts.push(visible.slice(from, start));
-    from = end;
-  }
-  excerpts.push(visible.slice(from));
-  // Separate excerpts preserve the exact boundaries of each authored quotation.
-  return excerpts.map((part) => part.trim()).filter((part) => /[\p{L}\p{N}]/u.test(part));
+  return organizationSourceRanges(text).map(({ user }) => user);
 }
 
 export function organizationEvidenceExcerpt(text: string) {

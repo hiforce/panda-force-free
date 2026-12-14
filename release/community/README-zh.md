@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.25"><img src="https://img.shields.io/badge/Release-v0.2.25-2496ED" width="105" height="20" alt="发行版 v0.2.25" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.26"><img src="https://img.shields.io/badge/Release-v0.2.26-2496ED" width="105" height="20" alt="发行版 v0.2.26" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT 许可证" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="开发语言：TypeScript 和 JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub 镜像，支持 Linux amd64" /></a>
@@ -14,7 +14,9 @@
 
 PandaForce 是一个可自行部署的 AI 工作台。用可复用的技能把想法变成插画、幻灯片、网页和文档；在同一套界面下切换多个 AI 编程引擎；再通过持久可靠的 Bot API，把重复工作交给专属熊猫助理自动完成。
 
-**当前版本：** `v0.2.25` · [版本说明](./RELEASE_NOTES-zh.md)
+**当前版本：** `v0.2.26` · [版本说明](./RELEASE_NOTES-zh.md)
+
+本版升级了五个内置 CLI，并改进了项目记忆中的短名称检索。
 
 项目记忆由模型判断哪些事件、照片和用户确认值得保留。整理失败时不再把提问原文存为记忆。
 
@@ -94,7 +96,7 @@ _这是为本 README 生成的中文插画示例，点击可查看原始 PNG。�
 
 ## 快速开始
 
-从 **`main` 分支** 获取安装配置，运行 **`hiforceai/panda-force:0.2.25`** 镜像（**Linux amd64**，Rocky Linux 9）。镜像内置 **Codex CLI 0.171.0**、**Grok Build 1.0.89**、**ZCode CLI 0.17.1**、**MiniMax Code CLI 0.8.2**、**Qwen Code CLI 0.29.6**、**Miniforge3 / Conda 26.9.4**，以及 Bun、Node.js、Python、LibreOffice、PDF/OCR、字体、Chromium 和 FFmpeg。宿主机只需安装 Git 和 Docker（含 Compose）。
+从 **`main` 分支** 获取安装配置，运行 **`hiforceai/panda-force:0.2.26`** 镜像（**Linux amd64**，Rocky Linux 9）。镜像内置 **Codex CLI 0.177.4**、**Grok Build 1.0.112**、**ZCode CLI 0.18.0**、**MiniMax Code CLI 0.8.8**、**Qwen Code CLI 0.30.0**、**Miniforge3 / Conda 26.9.4**，以及 Bun、Node.js、Python、LibreOffice、PDF/OCR、字体、Chromium 和 FFmpeg。宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -134,11 +136,11 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml \
 
 | 引擎 | 镜像内置 | 配置入口 |
 | --- | --- | --- |
-| **Codex CLI**（`0.171.0`） | 是 | 上方容器内登录，或[宿主机共享模式](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/installation.md#使用宿主机已有-codex-use-codex-already-installed-on-the-host) |
-| **Grok Build**（`1.0.89`） | 是 | [Grok 叠加配置与自动续期](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#启用-grok-build-与托管账户续期) |
-| **ZCode CLI**（`0.17.1`） | 是 | [挂载 Provider JSON](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#zcode) |
-| **MiniMax Code**（`0.8.2`） | 是 | [MiniMax Compose 配置](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code) |
-| **Qwen Code**（`0.29.6`） | 是 | [Qwen 接入指南](./deploy/harness/README.md#qwen-code) · [本地模型用量 FAQ](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#qwen-本地模型用量-faq-qwen-local-model-usage-faq) |
+| **Codex CLI**（`0.177.4`） | 是 | 上方容器内登录，或[宿主机共享模式](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/installation.md#使用宿主机已有-codex-use-codex-already-installed-on-the-host) |
+| **Grok Build**（`1.0.112`） | 是 | [Grok 叠加配置与自动续期](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#启用-grok-build-与托管账户续期) |
+| **ZCode CLI**（`0.18.0`） | 是 | [挂载 Provider JSON](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#zcode) |
+| **MiniMax Code**（`0.8.8`） | 是 | [MiniMax Compose 配置](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#minimax-code) |
+| **Qwen Code**（`0.30.0`） | 是 | [Qwen 接入指南](./deploy/harness/README.md#qwen-code) · [本地模型用量 FAQ](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#qwen-本地模型用量-faq-qwen-local-model-usage-faq) |
 | **Claude Code / Antigravity** | 可选 | [宿主机与容器模式指南](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/harness-runtimes.md#选择宿主机模式或容器模式) |
 
 应用状态、模型账号与工作区分别保存在独立的 Docker 命名卷中（`docker compose down` 会保留数据卷）。升级时请沿用原 Compose 项目名与卷名，远程访问请自行配置 HTTPS 入口。[存储与备份 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/storage.md) · [升级指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/updates.md)
@@ -212,8 +214,8 @@ docker compose exec panda-force panda --version
 
 普通 Docker 安装只需拉取上方完整应用镜像，无需单独运行基础镜像。如果你需要从源码构建或接入自建 CI，可使用公开的 [`Dockerfile.ci`](./Dockerfile.ci) 与配套的 Rocky Linux 9（`linux/amd64`）基础镜像对：
 
-- **Build Base：** `hiforceai/panda-force-build-base:rocky9-20261210` — 预置编译工具链与锁定开发依赖。
-- **Runtime Base：** `hiforceai/panda-force-runtime-base:rocky9-20261210` — 预置生产依赖、五种 Harness CLI、创作工具链与 Conda。
+- **Build Base：** `hiforceai/panda-force-build-base:rocky9-20261214` — 预置编译工具链与锁定开发依赖。
+- **Runtime Base：** `hiforceai/panda-force-runtime-base:rocky9-20261214` — 预置生产依赖、五种 Harness CLI、创作工具链与 Conda。
 
 [基础镜像与 CI 配置指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/base-images.md#在自建-ci-中使用公开基础镜像-use-the-published-base-pair-in-your-own-ci) · [源码开发指南 →](./panda-docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current/building.md)
 

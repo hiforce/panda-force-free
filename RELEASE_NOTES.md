@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.26
+
+The Rocky Linux image bundles Codex 0.177.4, Grok Build 1.0.112, ZCode 0.18.0, MiniMax Code 0.8.8 and Qwen Code 0.30.0. Manage Git ports in Security Center. Project memory now retains more facts from long replies and attachment descriptions and improves recall for short identifiers.
+
 ## v0.2.25
 
 The configured model decides which events, photos and confirmations belong in project memory. If organization fails, PandaForce retries without saving the original request as a memory. Existing memories stay in place until you review or remove them.

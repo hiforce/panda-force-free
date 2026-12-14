@@ -22,7 +22,6 @@ import { memorySessionOperations } from "../project-memory/session-operations.js
 import { memorySessionHttp } from "../project-memory/integration/session-http.js";
 import { ProjectGitCheckouts } from "../system-connectors/project-git-checkouts.js";
 import { projectGitRoutes } from "../system-connectors/project-git-routes.js";
-import { GitEndpointPolicy } from "../system-connectors/git-settings.js";
 import { createGitWorkspaceFeature } from "../system-connectors/git-workspace-feature.js";
 import { gitWorkspaceRoutes } from "../system-connectors/git-workspace-routes.js";
 import { createSystemConnectorFeature } from "../system-connectors/feature.js";
@@ -128,7 +127,7 @@ export async function createApplicationConversationFeatures(options: Options) {
     () => (gitWorkspaces.projectCheckoutOnly ? "checkout-only" : gitWorkspaces.available),
     options.gitProjectRoot,
     allowsGitPath,
-    new GitEndpointPolicy(),
+    connectors.policy,
   );
   if (gitWorkspaces.available || gitWorkspaces.projectCheckoutOnly) await projectGit.recover();
   return {

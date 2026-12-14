@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:00a6497f3e443b142a8230f97fd609bfe131d74656cd91745c078f0834ee5769
-ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:a57f99a1606233694b01286971e8d8d03e792b60c3f8e81861a7d2083c80356e
+ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:2507ff316675577176cd8e05c3b0bd4c5e9981b0be6494a851e14a4f5b8961f0
+ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:d1da35db9357e9cb884ac9b4b488ac03b01b0cc99689caa2849b7e7e847215d8
 FROM ${BUILD_BASE} AS build
 USER root
 WORKDIR /app

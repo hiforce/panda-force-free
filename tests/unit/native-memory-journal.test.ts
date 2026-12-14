@@ -348,7 +348,13 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
           cli.submit(
             JSON.stringify({
               entries: [
-                { sourceId: source.summaryId ?? "unknown", key: "array", title: "阵列类型", value: final, quote },
+                {
+                  sourceId: source.summaryId ?? "unknown",
+                  key: "array",
+                  title: "阵列类型",
+                  value: "[AI 2026-01-01] " + final,
+                  quote,
+                },
               ],
             }),
           );
@@ -395,7 +401,11 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
                       id: "a-" + id,
                       type: "agentMessage",
                       phase: "final_answer",
-                      text: "正在排查\n~~~sh\ncommand\n~~~\n重建进度 89%\n" + final + "\npassword: placeholder",
+                      text:
+                        "正在排查\n".repeat(480) +
+                        "~~~sh\ncommand\n~~~\n重建进度 89%\n" +
+                        final +
+                        "\npassword: placeholder",
                     },
                     { id: "c-" + id, type: "agentMessage", phase: "commentary", text: "Running diagnostics" },
                   ],
@@ -421,16 +431,16 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
     await turn("one");
     expect(await memory.catalog(owner, projectId)).toHaveLength(0);
     const on = await memory.policies.configure(owner, projectId, { ...first, assistantSummaries: true });
-    await turn("two");
+    await turn("two", '请记住部署情况\nAttached file: "deployment.md"\n/attachments/input/' + "a".repeat(54));
     expect(seen).toEqual(["user", final]);
     const entries = await memory.catalog(owner, projectId);
     expect(entries).toHaveLength(1);
     const entry = entries[0]!.sources[0]!;
-    expect(entries[0]!.value).toContain("[AI ");
+    expect(entries[0]!.value?.match(/\[AI /gu)).toHaveLength(1);
     const view = await memory.sourceHistory.sourceLocation(owner, projectId, entry.conversationId, entry.messageId);
     expect(view.message.text).toBe("[AI] " + final);
     final = "The array now uses RAID 10.";
-    await turn("updated");
+    await turn("updated", "password: removed");
     const updated = await memory.catalog(owner, projectId);
     expect(updated).toHaveLength(1);
     expect(updated[0]?.value).toContain("RAID 10");

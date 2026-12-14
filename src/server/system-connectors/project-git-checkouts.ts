@@ -347,7 +347,7 @@ export class ProjectGitCheckouts {
       settings,
       values.repository === undefined ? settings.repository : values.repository,
     ).repository!;
-    this.policy.allows(parseGitEndpoint(repository));
+    await this.policy.destination(parseGitEndpoint(repository));
     const directoryName = typeof values.directoryName === "string" ? values.directoryName : defaultFolder(repository);
     const operation = values.operation as StoredJob["operation"];
     const bound = (await this.bindings.list(principal)).find(

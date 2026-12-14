@@ -1,3 +1,4 @@
+import { withGitApproval } from "../workspace-tools/git-access.js";
 import type { ConnectorTypeView, ConnectorView } from "../../shared/connectors/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { requireElement } from "../core/dom.js";
@@ -67,7 +68,9 @@ export function createConnectorHostTrust(options: {
     localizeText(hostObservation, "connectors.hostKeyLoading", undefined, t);
     hostObservation.hidden = false;
     try {
-      const observed = await connectorApi.observeHost(repository, options.signal);
+      const observed = await withGitApproval(repository, options.signal, () =>
+        connectorApi.observeHost(repository, options.signal),
+      );
       if (!relevantRepository(repository, sourceType)) return false;
       const previous = approvedHost?.repository === repository ? approvedHost : undefined;
       const changed = previous && previous.fingerprint !== observed.fingerprint;

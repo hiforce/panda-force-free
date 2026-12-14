@@ -10,15 +10,9 @@ import type { RecordStore, RecordTransaction } from "../storage-records/contract
 import { decode } from "./storage/values.js";
 import type { RecordedMemoryTurn } from "./backfill.js";
 import type { ModelReviewPort } from "./model-review.js";
-import {
-  summaryExcerpt,
-  modelExcerpt,
-  organizationEvidenceExcerpt,
-  organizationSourceExcerpts,
-} from "./model-review.js";
+import { summaryExcerpt, modelExcerpt, organizationEvidenceExcerpt, organizationSourceRanges } from "./model-review.js";
 import { digest, entryId, namespace, type MemoryJob } from "./records.js";
 
-import { visibleHarnessText } from "../../shared/harness/text.js";
 import { recallContext } from "./priority.js";
 
 interface MemoryOrganizationWork extends MemoryOrganizationBoundary {
@@ -242,7 +236,8 @@ async function finalReplies(
   for (const event of visible.events) {
     if (event.type !== "text" || event.activity || !assistantText.has(event.messageId)) continue;
     const previous = assistantText.get(event.messageId)!;
-    if (previous.length < 16_385) assistantText.set(event.messageId, previous + event.text.slice(0, 16_385));
+    if (previous.length < 65_537)
+      assistantText.set(event.messageId, previous + event.text.slice(0, 65_537 - previous.length));
   }
   return assistantText;
 }
@@ -315,8 +310,11 @@ export async function organizeHistoryPage(input: {
   for (const item of input.items) {
     const { message } = item;
     if (message.runtimeId === "import" || !message.runId) continue;
-    const excerpts = organizationSourceExcerpts(message.text);
-    if (!excerpts.length) continue;
+    const excerpts = organizationSourceRanges(message.text);
+    if (!excerpts.length) {
+      if (!input.assistantSummaries || input.graphOnly) continue;
+      excerpts.push({ user: "", offset: 0 });
+    }
     const run = decode<HarnessRun>(await input.reader.get(`run:${message.runId}`));
     if (
       !run ||
@@ -338,12 +336,7 @@ export async function organizeHistoryPage(input: {
       createdAt: message.createdAt,
       attempts: 0,
     };
-    const visible = visibleHarnessText(message.text);
-    let from = 0;
-    for (const [index, user] of excerpts.entries()) {
-      const offset = visible.indexOf(user, from);
-      if (offset < 0) continue;
-      from = offset + user.length;
+    for (const [index, { user, offset }] of excerpts.entries()) {
       if (!input.graphOnly && run.status !== "complete") continue;
       const sourceId = index === 0 ? message.id : `${message.id}:${index}`;
       accepted.set(sourceId, {
@@ -363,16 +356,19 @@ export async function organizeHistoryPage(input: {
 
   const { sources: rawSources, summaries } = organizationSources(accepted, assistantText, input);
   const sources = await Promise.all(
-    rawSources.map(async (source) => {
-      const { images, job } = accepted.get(source.id)!;
-      const recalled = await recallContext(input.reader, job, entries);
-      return {
-        ...source,
-        ...(images.length && input.captureImage ? { hasImage: true as const } : {}),
-        ...(recalled.length ? { recentlyRecalledKeys: recalled } : {}),
-      };
-    }),
+    rawSources
+      .filter((source) => source.user || source.summaryId)
+      .map(async (source) => {
+        const { images, job } = accepted.get(source.id)!;
+        const recalled = await recallContext(input.reader, job, entries);
+        return {
+          ...source,
+          ...(images.length && input.captureImage ? { hasImage: true as const } : {}),
+          ...(recalled.length ? { recentlyRecalledKeys: recalled } : {}),
+        };
+      }),
   );
+  if (!sources.length) return [];
   const existing = entries.map((entry) => ({
     ...entry,
     value: entry.value && organizationEvidenceExcerpt(entry.value),
@@ -408,15 +404,17 @@ export async function organizeHistoryPage(input: {
           return [];
         const summary = summaries.get(sourceId);
         if (summary) {
+          const content = claim.value.replace(/^(?:\[AI \d{4}-\d{2}-\d{2}\]\s*)+/u, "");
           if (
+            !content ||
             !sourceRange ||
             claim.sourceRole !== "assistant" ||
             claim.replaces ||
-            !canUpdateSummary(prior, summary.job, claim.value)
+            !canUpdateSummary(prior, summary.job, content)
           )
             return [];
           const quote = summary.text.slice(sourceRange.start, sourceRange.end);
-          if (!quote || !assistantText.get(sourceId)?.includes(quote)) return [];
+          if (!quote || assistantText.get(sourceId)?.slice(sourceRange.start, sourceRange.end) !== quote) return [];
           const date = new Date(summary.job.createdAt).toISOString().slice(0, 10);
           return [
             {
@@ -425,7 +423,7 @@ export async function organizeHistoryPage(input: {
                 {
                   ...claim,
                   replaces: !!prior,
-                  value: "[AI " + date + "] " + claim.value,
+                  value: "[AI " + date + "] " + content,
                   sourceRange,
                   sourceQuote: quote,
                 },

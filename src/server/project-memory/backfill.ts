@@ -60,6 +60,11 @@ const receiptKind = "project-memory-backfill-receipt";
 const key = (id: string) => `memory-backfill:${id}`;
 const leaseMs = 180_000;
 const maxAttempts = 6;
+
+// Retry the same cursor with a smaller model input. Only committed pages advance.
+export function organizationPageSize(attempt: number) {
+  return attempt <= 1 ? 8 : attempt === 2 ? 4 : attempt === 3 ? 2 : 1;
+}
 const batchPages = 8;
 const batchBudgetMs = 150;
 const batchPauseMs = 50;
@@ -270,7 +275,13 @@ export class MemoryBackfills {
       const scope = await this.scope(work, reader);
       const page =
         scope.availability === "available" && current(work, scope)
-          ? await this.history.scanUserMessages(work.owner, work.id, work.throughBytes, work.nextBytes)
+          ? await this.history.scanUserMessages(
+              work.owner,
+              work.id,
+              work.throughBytes,
+              work.nextBytes,
+              organizationPageSize(work.attempts),
+            )
           : null;
       const turns =
         page && scope.availability === "available"

@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 打开 [http://localhost:8900](http://localhost:8900)。
 
+## v0.2.26
+
+Rocky Linux 镜像内置 Codex 0.177.4、Grok Build 1.0.112、ZCode 0.18.0、MiniMax Code 0.8.8 和 Qwen Code 0.30.0。管理员可在安全中心管理 Git 端口。项目记忆改进了长回复、附件描述中的事实提取和短标识符检索。
+
 ## v0.2.25
 
 项目记忆由配置的模型判断哪些事件、照片和用户确认值得保留。整理失败时系统会重试，不再把提问原文直接存为记忆。升级后已有记忆会保留，可按需检查和清理。

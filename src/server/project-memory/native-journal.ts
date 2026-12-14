@@ -85,7 +85,7 @@ function item(value: unknown): Item | undefined {
   // Match the organizer's bounded text input. Do not stage tool output or attachment bodies.
   if (text.length > 65_536) return;
   const cleaned = visibleNativeMemoryText(text);
-  if (!cleaned || Buffer.byteLength(cleaned) > 4096) return;
+  if (!cleaned) return;
   return { id: value.id, role, text: cleaned };
 }
 

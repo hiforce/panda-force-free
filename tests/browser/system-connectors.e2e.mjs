@@ -54,6 +54,16 @@ try {
     assert([401, 403].includes(unauthorized.status()));
     await app.signIn(context);
     const headers = { Origin: app.base };
+    const policy = await context.request.get(app.base + path + "/git-access");
+    assert.equal(policy.status(), 200);
+    const locked = await policy.json();
+    assert.equal(locked.managed, true);
+    assert.deepEqual(locked.trusted, ["127.0.0.1:" + sshPort]);
+    const override = await context.request.patch(app.base + path + "/git-access", {
+      headers,
+      data: { ...locked, mode: "public" },
+    });
+    assert.equal(override.status(), 403);
     const identity = await context.request.post(app.base + path + "/ssh-host-key", { headers, data: { repository } });
     assert.equal(identity.status(), 200, await identity.text());
     assert.equal((await identity.json()).fingerprint, offeredFingerprint);

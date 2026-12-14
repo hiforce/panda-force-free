@@ -132,5 +132,18 @@
   "keyMissing": "No Git SSH key yet.",
   "keyCopyManual": "The public key is selected. Copy it manually.",
   "useContainerKey": "Use this container’s SSH key",
-  "keyRepoHint": "Confirm the Git host fingerprint to save a credential for this repository."
+  "keyRepoHint": "Confirm the Git host fingerprint to save a credential for this repository.",
+  "gitAccessTitle": "Git outbound access",
+  "gitMode": "Access mode",
+  "gitStrict": "Trusted endpoints only",
+  "gitPublic": "Public networks",
+  "gitPrivate": "Public and private networks",
+  "gitModeHint": "Applies to new Git connections across all projects. Trusted host and port pairs can also reach private networks and override port limits. Loopback and link-local addresses stay blocked.",
+  "gitPorts": "Allowed ports, comma-separated. Leave blank for all ports.",
+  "gitTrusted": "Trusted endpoints, one host:port per line",
+  "gitManaged": "Managed by PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS in the deployment. This list is read-only.",
+  "gitInvalid": "Check each host:port pair and use ports from 1 to 65535. Each list accepts up to 128 entries.",
+  "gitPrivateWarning": "All projects will be able to connect to private Git hosts on the allowed ports. Save this change?",
+  "gitApproveHint": "Trust {endpoint} for Git connections across all projects, including private network access? You can revoke this in Security Center.",
+  "gitApprove": "Trust and continue"
 }

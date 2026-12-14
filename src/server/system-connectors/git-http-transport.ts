@@ -48,7 +48,8 @@ export function openGitHttpTransport(
       try {
         const connection = await bindings.resolve(id, capability, "https", operation);
         const { settings } = connection.configuration;
-        policy.allows(parseGitEndpoint(settings.repository));
+        const endpoint = parseGitEndpoint(settings.repository);
+        const pinned = await policy.destination(endpoint);
         const headers = new Headers({
           Authorization:
             "Basic " + Buffer.from(settings.username + ":" + connection.credentials.token).toString("base64"),
@@ -60,7 +61,15 @@ export function openGitHttpTransport(
         const protocol = request.headers.get("git-protocol");
         if (protocol && /^version=[012]$/.test(protocol)) headers.set("Git-Protocol", protocol);
         if (suffix !== "info/refs") headers.set("Content-Type", "application/x-" + operation + "-request");
-        const response = await send(settings.repository.replace(/\/$/, "") + "/" + suffix + url.search, {
+        const upstream = new URL(settings.repository.replace(/\/$/, "") + "/" + suffix + url.search);
+        if (pinned) {
+          headers.set("Host", upstream.host);
+          upstream.hostname = pinned.host.includes(":") ? "[" + pinned.host + "]" : pinned.host;
+          if (upstream.hostname !== pinned.host && upstream.hostname !== "[" + pinned.host + "]")
+            throw new ConnectorError("gitEndpoint", 403);
+        }
+        const response = await send(upstream.href, {
+          ...(pinned ? { tls: { serverName: endpoint.host }, keepalive: false, proxy: "" } : {}),
           method: request.method,
           headers,
           ...(request.method === "POST" && request.body ? { body: request.body } : {}),

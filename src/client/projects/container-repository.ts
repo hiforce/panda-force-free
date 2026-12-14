@@ -1,3 +1,4 @@
+import { withGitApproval } from "../workspace-tools/git-access.js";
 import { confirmAction } from "../ui/confirmation-dialog.js";
 import { connectorApi, SystemConnectorApiError } from "../workspace-tools/connector-api.js";
 
@@ -15,7 +16,7 @@ export async function connectContainerRepository(repository: string, fingerprint
   );
   if (existing && !existing.enabled) throw new SystemConnectorApiError("connectors.errorDisabled");
   if (existing?.verification === "verified") return existing.id;
-  const observed = await connectorApi.observeHost(repository, signal);
+  const observed = await withGitApproval(repository, signal, () => connectorApi.observeHost(repository, signal));
   const changed = existing && existing.settings.fingerprint !== observed.fingerprint;
   if (
     !(await confirmAction({

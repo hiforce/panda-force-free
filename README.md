@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.25"><img src="https://img.shields.io/badge/Release-v0.2.25-2496ED" width="105" height="20" alt="Release v0.2.25" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.26"><img src="https://img.shields.io/badge/Release-v0.2.26-2496ED" width="105" height="20" alt="Release v0.2.26" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT license" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="Languages: TypeScript and JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub image for Linux amd64" /></a>
@@ -14,7 +14,9 @@
 
 PandaForce is a self-hosted AI workspace with a friendly kung-fu panda at its heart. Create illustrations, slides, web pages and documents with reusable skills, run multiple AI coding engines side by side, and put repeatable work behind a durable Bot API.
 
-**Current release:** `v0.2.25` · [Release notes](./RELEASE_NOTES.md)
+**Current release:** `v0.2.26` · [Release notes](./RELEASE_NOTES.md)
+
+This release updates all five bundled CLIs and improves project memory recall for short names.
 
 The model now decides which events, photos and confirmations to remember. Failed attempts no longer save the original request.
 
@@ -94,7 +96,7 @@ Available outputs depend on your configured model and rendering tools. Video cur
 
 ## Quick start
 
-Clone the **`main` branch** for the installation files and run **`hiforceai/panda-force:0.2.25`** (**Linux amd64**, Rocky Linux 9). The published image bundles **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2**, **Qwen Code CLI 0.29.6**, **Miniforge3 / Conda 26.9.4**, Bun, Node.js, Python, LibreOffice, PDF/OCR, fonts, Chromium and FFmpeg. You only need Git and Docker with Compose on the host.
+Clone the **`main` branch** for the installation files and run **`hiforceai/panda-force:0.2.26`** (**Linux amd64**, Rocky Linux 9). The published image bundles **Codex CLI 0.177.4**, **Grok Build 1.0.112**, **ZCode CLI 0.18.0**, **MiniMax Code CLI 0.8.8**, **Qwen Code CLI 0.30.0**, **Miniforge3 / Conda 26.9.4**, Bun, Node.js, Python, LibreOffice, PDF/OCR, fonts, Chromium and FFmpeg. You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -134,11 +136,11 @@ Then open **Settings → Harness Runtimes**, verify the connection (or run the o
 
 | Engine | Included in image | Where to configure |
 | --- | --- | --- |
-| **Codex CLI** (`0.171.0`) | Yes | Built-in container login above, or [host shared mode](./panda-docs/docs/installation.md#use-codex-already-installed-on-the-host) |
-| **Grok Build** (`1.0.89`) | Yes | [Grok overlay & managed renewal](./panda-docs/docs/harness-runtimes.md#enable-grok-build-with-managed-account-renewal) |
-| **ZCode CLI** (`0.17.1`) | Yes | [Mount your provider JSON](./panda-docs/docs/harness-runtimes.md#zcode) |
-| **MiniMax Code** (`0.8.2`) | Yes | [MiniMax Compose setup](./panda-docs/docs/harness-runtimes.md#minimax-code) |
-| **Qwen Code** (`0.29.6`) | Yes | [Qwen setup](./deploy/harness/README.md#qwen-code) · [Local-model usage FAQ](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq) |
+| **Codex CLI** (`0.177.4`) | Yes | Built-in container login above, or [host shared mode](./panda-docs/docs/installation.md#use-codex-already-installed-on-the-host) |
+| **Grok Build** (`1.0.112`) | Yes | [Grok overlay & managed renewal](./panda-docs/docs/harness-runtimes.md#enable-grok-build-with-managed-account-renewal) |
+| **ZCode CLI** (`0.18.0`) | Yes | [Mount your provider JSON](./panda-docs/docs/harness-runtimes.md#zcode) |
+| **MiniMax Code** (`0.8.8`) | Yes | [MiniMax Compose setup](./panda-docs/docs/harness-runtimes.md#minimax-code) |
+| **Qwen Code** (`0.30.0`) | Yes | [Qwen setup](./deploy/harness/README.md#qwen-code) · [Local-model usage FAQ](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq) |
 | **Claude Code / Antigravity** | Optional | [Host & container Harness guide](./panda-docs/docs/harness-runtimes.md#choose-host-or-container-mode) |
 
 Application state, model accounts and workspaces persist in separate Docker volumes (`docker compose down` preserves named volumes). Keep the same Compose project and volume names when upgrading, and configure HTTPS for remote access. [Storage & backups →](./panda-docs/docs/storage.md) · [Upgrade guide →](./panda-docs/docs/updates.md)
@@ -212,8 +214,8 @@ To run Panda CLI from your workstation, install the [Panda CLI npm package](http
 
 Ordinary Docker installations only need the complete application image above. If you build from source or run a self-hosted CI pipeline, use [`Dockerfile.ci`](./Dockerfile.ci) with the matched Rocky Linux 9 (`linux/amd64`) base pair:
 
-- **Build Base:** `hiforceai/panda-force-build-base:rocky9-20261210` — compilers and pinned development dependencies.
-- **Runtime Base:** `hiforceai/panda-force-runtime-base:rocky9-20261210` — production dependencies, five Harness CLIs, creative tools and Conda.
+- **Build Base:** `hiforceai/panda-force-build-base:rocky9-20261214` — compilers and pinned development dependencies.
+- **Runtime Base:** `hiforceai/panda-force-runtime-base:rocky9-20261214` — production dependencies, five Harness CLIs, creative tools and Conda.
 
 [Base image & CI guide →](./panda-docs/docs/base-images.md#use-the-published-base-pair-in-your-own-ci) · [Source development guide →](./panda-docs/docs/building.md)
 

@@ -10,9 +10,9 @@ PandaForce 将可复用的工具链与应用源码解耦。基础镜像预先安
 
 | 层 | 内容 | 镜像与用途 |
 | --- | --- | --- |
-| **Rocky 创作构建基础镜像** | Rocky Linux 9、五种 Harness CLI、Conda、原生编译工具、锁定开发依赖与创作工具链 | `hiforceai/panda-force-build-base:rocky9-20261210`（Dockerfile 与 Compose 默认按不可变摘要固定）。 |
-| **Rocky 创作运行基础镜像** | Rocky Linux 9、五种 Harness CLI、Conda、生产依赖与同一套创作工具链 | `hiforceai/panda-force-runtime-base:rocky9-20261210`（配套不可变摘要）。 |
-| **应用镜像** | 运行基础镜像、应用代码、编译后前端资源、CLI 与启动入口 | `hiforceai/panda-force:0.2.25` — **普通 Docker 安装只需拉取此镜像。** |
+| **Rocky 创作构建基础镜像** | Rocky Linux 9、五种 Harness CLI、Conda、原生编译工具、锁定开发依赖与创作工具链 | `hiforceai/panda-force-build-base:rocky9-20261214`（Dockerfile 与 Compose 默认按不可变摘要固定）。 |
+| **Rocky 创作运行基础镜像** | Rocky Linux 9、五种 Harness CLI、Conda、生产依赖与同一套创作工具链 | `hiforceai/panda-force-runtime-base:rocky9-20261214`（配套不可变摘要）。 |
+| **应用镜像** | 运行基础镜像、应用代码、编译后前端资源、CLI 与启动入口 | `hiforceai/panda-force:0.2.26` — **普通 Docker 安装只需拉取此镜像。** |
 | **旧版 Debian 基础镜像** | 早期锁定依赖、Codex/Grok seed、FFmpeg 与 Noto CJK 字体 | `engines-20261120-b3302dd60ade` — 仅用于旧环境兼容或作为 Debian seed。 |
 
 </div>
@@ -21,15 +21,15 @@ PandaForce 将可复用的工具链与应用源码解耦。基础镜像预先安
 
 ## 在自建 CI 中使用公开基础镜像 {#use-the-published-base-pair-in-your-own-ci}
 
-普通安装只需拉取 `hiforceai/panda-force:0.2.25`。基础镜像是供源码构建和自建 CI 使用的依赖层，并非独立运行的 Web 服务。
+普通安装只需拉取 `hiforceai/panda-force:0.2.26`。基础镜像是供源码构建和自建 CI 使用的依赖层，并非独立运行的 Web 服务。
 
 ### 1. 选择配套基础镜像
 
 以下短标签与 `scripts/build/base-images.json` 中的不可变摘要指向同一对镜像：
 
 ```bash
-export BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
-export RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+export BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261214
+export RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261214
 
 # 可选提前拉取（docker build 时也会自动拉取）。
 docker pull "$BUILD_BASE"
@@ -45,8 +45,8 @@ git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.gi
 cd panda-force-free
 
 docker build --platform linux/amd64 -f Dockerfile.ci \
-  --build-arg BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210 \
-  --build-arg RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210 \
+  --build-arg BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261214 \
+  --build-arg RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261214 \
   --build-arg VERIFICATION_PROFILE=none \
   -t panda-force:local .
 
@@ -60,8 +60,8 @@ PANDA_FORCE_IMAGE=panda-force:local docker compose up -d --no-build
 [Compose 源码构建叠加文件](https://github.com/hiforce/panda-force-free/blob/main/docker-compose.build.yml) 支持同样的覆盖参数：
 
 ```bash
-export PANDA_FORCE_BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261210
-export PANDA_FORCE_RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261210
+export PANDA_FORCE_BUILD_BASE=hiforceai/panda-force-build-base:rocky9-20261214
+export PANDA_FORCE_RUNTIME_BASE=hiforceai/panda-force-runtime-base:rocky9-20261214
 export PANDA_FORCE_IMAGE=panda-force:local
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build panda-force
 ```
@@ -71,7 +71,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build p
 
 ## Conda 环境
 
-两份 `rocky9-20261210` 基础镜像均在 `/opt/conda` 内置了 **Miniforge3 26.9.4-2（Conda 26.9.4）**，同时保持默认创作 Python 3.11 环境与 `PATH` 不变。
+两份 `rocky9-20261214` 基础镜像均在 `/opt/conda` 内置了 **Miniforge3 26.9.4-2（Conda 26.9.4）**，同时保持默认创作 Python 3.11 环境与 `PATH` 不变。
 
 应用运行用户不可写入 `/opt/conda`，请在已授权的持久化项目工作区内按需创建环境：
 
@@ -93,7 +93,7 @@ _维护者说明：_ 如需离线复现 Conda 层，按 `scripts/build/conda-run
 | 能力 | 预装内容 | 用途 |
 | --- | --- | --- |
 | **通用环境** | Node.js、Bun、Python 3.11 虚拟环境、Miniforge3/Conda、Git、OpenSSH、curl、ZIP 工具、fontconfig | 运行脚本、创建独立 Python 环境、拉取授权资源与处理归档。 |
-| **Harness 引擎** | Codex CLI（`0.171.0`）、Grok Build（`1.0.89`）、ZCode CLI（`0.17.1`）、MiniMax Code CLI（`0.8.2`）、Qwen Code CLI（`0.29.6`） | 启动原生引擎会话；账号与凭据均保存在镜像之外。 |
+| **Harness 引擎** | Codex CLI（`0.177.4`）、Grok Build（`1.0.112`）、ZCode CLI（`0.18.0`）、MiniMax Code CLI（`0.8.8`）、Qwen Code CLI（`0.30.0`） | 启动原生引擎会话；账号与凭据均保存在镜像之外。 |
 | **幻灯片** | PptxGenJS、python-pptx、LibreOffice Impress、Poppler（`pdfinfo`/`pdftotext`/`pdftoppm`）、pdf2image | 生成可编辑 PPTX、转 PDF 与渲染页面预览。 |
 | **图像** | Sharp、Pillow | 缩放、合成、转换格式并渲染多语言文字。 |
 | **研究** | Tesseract OCR（英/简/繁）、PyMuPDF、pypdf、MarkItDown、httpx、Beautiful Soup、lxml、trafilatura、NumPy、pandas、Matplotlib | 解析 PDF/Office、提取正文、数据分析与绘图。 |
@@ -104,7 +104,7 @@ _维护者说明：_ 如需离线复现 Conda 层，按 `scripts/build/conda-run
 
 </div>
 
-已验证工具链基线：Rocky Linux **9.9**、Node.js **22.23.4**、Python **3.11.13**、Miniforge3/Conda **26.9.4**、LibreOffice **26.8.3.1**、FFmpeg **7.1.5**、PptxGenJS **4.0.1**、Codex CLI **0.171.0**、Grok Build **1.0.89**、ZCode CLI **0.17.1**、MiniMax Code CLI **0.8.2** 与 Qwen Code CLI **0.29.6**。每次重建的实际软件清单以镜像内 `panda-tools inventory` 为准。
+已验证工具链基线：Rocky Linux **9.9**、Node.js **22.23.4**、Python **3.11.13**、Miniforge3/Conda **26.9.4**、LibreOffice **26.8.3.1**、FFmpeg **7.1.5**、PptxGenJS **4.0.1**、Codex CLI **0.177.4**、Grok Build **1.0.112**、ZCode CLI **0.18.0**、MiniMax Code CLI **0.8.8** 与 Qwen Code CLI **0.30.0**。每次重建的实际软件清单以镜像内 `panda-tools inventory` 为准。
 
 ## 安装前先查找现有工具
 

@@ -40,7 +40,7 @@ export async function createGitWorkspaceFeature(options: {
   projectMatches?: (projectId: string, workspace: string, relativePath: string) => Promise<boolean>;
 }) {
   const env = options.env ?? process.env;
-  const policy = new GitEndpointPolicy(env);
+  const policy = new GitEndpointPolicy(env, options.metadata);
   const shell = process.execPath;
 
   let sshPort = 0,

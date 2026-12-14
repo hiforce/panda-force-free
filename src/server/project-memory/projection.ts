@@ -43,6 +43,11 @@ export function describeMemory(
   const annotated = current.findLast(({ annotations }) => annotations !== undefined);
   const event = memoryEvent(current);
   const value = event?.latest.value ?? first.value;
+  // Keep the stored version for citations and indexes when older summaries echoed a date label.
+  const display =
+    first.sourceRole === "assistant"
+      ? value.replace(/^(\[AI \d{4}-\d{2}-\d{2}\] )(?:\[AI \d{4}-\d{2}-\d{2}\] )+/u, "$1")
+      : value;
   const conflict = !event && current.some((row) => row.value !== value);
   const sourceOrder = event?.newestFirst ?? current;
   const packages = [...new Set(current.flatMap((row) => (row.packageId ? [row.packageId] : [])))];
@@ -56,7 +61,7 @@ export function describeMemory(
     ...(first.episode ? { episode: true } : {}),
     scope: first.scope,
     state: conflict ? "conflict" : "active",
-    value: conflict ? null : value,
+    value: conflict ? null : display,
     version: conflict ? null : entryVersion(id, value),
     ...(event ? { event: event.state } : {}),
     sources: sourceOrder.flatMap(({ conversationId, messageId }) =>

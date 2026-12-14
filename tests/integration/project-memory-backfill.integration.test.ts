@@ -54,6 +54,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
       const durable = new JsonlHarnessHistory(join(root, "history"), () => now);
       let afterRead: (() => Promise<void>) | undefined;
       let shouldFail = false;
+      const pageSizes: Array<number | undefined> = [];
       const history = new Proxy<HarnessHistory>(durable, {
         get(target, name, receiver) {
           if (name !== "scanUserMessages") {
@@ -61,6 +62,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
             return typeof value === "function" ? value.bind(target) : value;
           }
           return async (...args: Parameters<HarnessHistory["scanUserMessages"]>) => {
+            pageSizes.push(args[4]);
             if (shouldFail) throw Error("injected read failure");
             const page = await durable.scanUserMessages(...args);
             await afterRead?.();
@@ -240,6 +242,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
         shouldFail = false;
         clock += 5000;
         expect(await finish(reopened)).toMatchObject({ progress: 100, added: 11 });
+        expect(pageSizes.slice(0, 3)).toEqual([8, 8, 4]);
         expect(await active.organization.backfills.start(destination, intent)).toMatchObject({
           state: "complete",
           added: 11,

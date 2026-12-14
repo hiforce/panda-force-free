@@ -11,7 +11,9 @@ const nativeModes = {
   "full-access": "yolo",
 } as const satisfies Partial<Record<HarnessPermissionMode, string>>;
 
-// Qwen Code 0.29.6's built-in tool catalogue. Scoped creation uses only the
+const reviewedQwenVersion = (version: unknown) => version === "0.29.6" || version === "0.30.0";
+
+// Reviewed built-in tool catalogue. Scoped creation uses only the
 // application MCP server, not the ordinary conversation's native tools.
 const nativeTools = [
   "exec",
@@ -123,7 +125,7 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
       visibleThoughts: true,
       // The reviewed Qwen version implements pull-based input, not concurrent session/prompt.
       queuedSteering: {
-        supports: (agent) => agent.name === "qwen-code" && agent.version === "0.29.6",
+        supports: (agent) => agent.name === "qwen-code" && reviewedQwenVersion(agent.version),
         signalMethod: "craft/midTurnSendNow",
         drainMethod: "craft/drainMidTurnQueue",
         // Qwen's mid-turn parser accepts inline images, but silently drops resource_link blocks.
@@ -140,7 +142,7 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
         matchesDrain: (sessionId, params) => params.sessionId === sessionId && params.promptId === undefined,
         reply: (content) => ({ items: content ? [{ content }] : [], hasQueuedPrompt: false }),
       },
-      // Qwen Code 0.29.6 reports each model response in the transcript extension, not in session/prompt.
+      // Qwen Code reports each model response in the transcript extension, not in session/prompt.
       reportedUsageFromUpdate: (update) =>
         update.sessionUpdate === "agent_message_chunk" ? acpRecord(update._meta).usage : undefined,
       ...(contextPolicy ? { contextPolicy } : {}),
@@ -148,7 +150,7 @@ export class QwenCodeHarnessAgent extends AcpSessionAgent {
         ? {
             application,
             applicationTransport: "http" as const,
-            applicationAgentSupported: (agent: Record<string, unknown>) => agent.version === "0.29.6",
+            applicationAgentSupported: (agent: Record<string, unknown>) => reviewedQwenVersion(agent.version),
             allowApplicationTool: (tool: Record<string, unknown>) =>
               tool.kind === "other" &&
               (application.toolNames ?? []).some(

@@ -143,7 +143,7 @@ The Rocky build and runtime images include the official [MiniMax Code npm packag
 ## Optional Qwen Code runtime
 
 The reviewed Qwen Code base-image layer uses the original
-[@qwen-code/qwen-code 0.29.6](https://github.com/QwenLM/qwen-code)
+[@qwen-code/qwen-code 0.30.0](https://github.com/QwenLM/qwen-code)
 CLI under Apache-2.0 through its public ACP interface. Its upstream license
 and the installed dependency notices remain with the pinned npm packages in
 /opt/panda-qwen/node_modules. Qwen and Qwen Code marks belong to their

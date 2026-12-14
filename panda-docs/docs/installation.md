@@ -4,7 +4,7 @@ title: Install and sign in
 
 ## Understand what runs where
 
-PandaForce serves the browser interface and dispatches tasks through your selected Harness Runtime. The `0.2.21` container bundles **Codex CLI 0.171.0**, **Grok Build 1.0.89**, **ZCode CLI 0.17.1**, **MiniMax Code CLI 0.8.2**, **Qwen Code CLI 0.29.6**, **Miniforge3 / Conda 26.9.4** and the creative toolchain. Your PandaForce administrator account and model-provider logins are completely independent.
+PandaForce serves the browser interface and dispatches tasks through your selected Harness Runtime. The `0.2.21` container bundles **Codex CLI 0.177.4**, **Grok Build 1.0.112**, **ZCode CLI 0.18.0**, **MiniMax Code CLI 0.8.8**, **Qwen Code CLI 0.30.0**, **Miniforge3 / Conda 26.9.4** and the creative toolchain. Your PandaForce administrator account and model-provider logins are completely independent.
 
 For multi-engine setup (Grok Build, ZCode, MiniMax Code, Qwen Code, Claude Code and Antigravity), see the [Harness Runtimes guide](harness-runtimes.md). The shared host-daemon option below applies specifically to Codex.
 
@@ -17,7 +17,7 @@ In the default `isolated` arrangement, PandaForce runs Codex inside the same con
 
 ## Start the published container
 
-The current release is **`hiforceai/panda-force:0.2.25`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
+The current release is **`hiforceai/panda-force:0.2.26`** (**Linux amd64**, Rocky Linux 9). You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -68,7 +68,7 @@ Click **Test connection**, then **Review migration** and **Move data to MySQL**.
 
 ## Use Codex already installed on the host
 
-On a Linux Docker host with an existing Codex login (**Codex CLI 0.171.0** tested), shared mode connects the container to the host `codex app-server` over a Unix socket without creating a second login.
+On a Linux Docker host with an existing Codex login (**Codex CLI 0.177.4** tested), shared mode connects the container to the host `codex app-server` over a Unix socket without creating a second login.
 
 Run the commands below as the same Linux user who owns the Codex login (preserving any custom `CODEX_HOME`):
 
@@ -96,7 +96,7 @@ docker run -d --name panda-force-host --restart unless-stopped \
   -e PANDA_FORCE_APP_SERVER_MODE=shared \
   -e PANDA_FORCE_APP_SERVER_SOCKET="/run/panda-force/codex-control/$(basename "$PANDA_FORCE_HOST_SOCKET")" \
   -e PANDA_FORCE_AUTH_MODE=password \
-  hiforceai/panda-force:0.2.25
+  hiforceai/panda-force:0.2.26
 
 docker logs panda-force-host
 ```
@@ -136,7 +136,7 @@ volumes:
 The application container authenticates and clones. The host can edit, diff and commit locally. The connector does not supply credentials for host pulls or pushes. Each side has its own loopback address. Keep proxy ports private.
 
 - **Download unavailable** — Unset `PANDA_FORCE_DISABLE_GIT_WORKSPACE_CONNECTORS` to enable checkouts. Even the string `false` disables them. Check project access and verify that the connector is enabled and tested.
-- **Self-hosted Git** — Check DNS and port reachability from the container. The defaults allow ports 22 and 443 on github.com, gitlab.com, e.coding.net and cnb.cool. Setting `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` replaces that list, for example `["git.example.org:2222","github.com:443"]`. Verify SSH host fingerprints independently. Recreate the application container after environment changes.
+- **Self-hosted Git** — In Settings → Security Center → Git outbound access, administrators can restrict ports or trust an exact endpoint such as `git.example.org:2222`. Public hosts on any port are allowed by default. Changes apply to new Git connections across projects without restarting. An explicit `PANDA_FORCE_GIT_CONNECTOR_ENDPOINTS` list takes precedence and makes the form read-only. Verify SSH fingerprints independently.
 - **Missing files in chat** — Check the project path, mounts, user permissions and session directory restrictions. Create a temporary file on one side, verify it on the other, then remove it. Keep credentials out of Git URLs, repositories and conversations.
 
 ## Project SSH commands

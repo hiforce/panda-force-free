@@ -30,7 +30,11 @@ const generic = new Set(
     " ",
   ),
 );
-function terms(value: string) {
+function terms(value: string, query = false) {
+  // Retain short identifiers from the evidence without matching every two-letter word.
+  const identifiers = new Set(
+    Array.from(value.normalize("NFKC").matchAll(/\b[A-Z][A-Z0-9]\b/gu), ([name]) => name.toLowerCase()),
+  );
   const tokens = memorySearchAnalyzer.tokens(value);
   // The segmenter can split an unfamiliar Han name entirely into single characters.
   for (const { 0: span } of value.normalize("NFKC").matchAll(/\p{Script=Han}{2,}/gu)) {
@@ -38,7 +42,11 @@ function terms(value: string) {
     for (let i = 1; i < chars.length; i++) tokens.push(chars[i - 1]! + chars[i]!);
   }
   return [...new Set(tokens)].filter(
-    (term) => term.length >= (/\p{Script=Han}/u.test(term) ? 2 : 3) && !generic.has(term),
+    (term) =>
+      !generic.has(term) &&
+      (term.length >= 3 ||
+        (term.length === 2 &&
+          (/\p{Script=Han}/u.test(term) || identifiers.has(term) || (query && /^[a-z][a-z0-9]$/u.test(term))))),
   );
 }
 export function memoryAssociationVector(entry: Pick<MemoryEntry, "key" | "title" | "value" | "annotations">) {
@@ -84,7 +92,7 @@ export function associationRanks(
   now: number,
 ) {
   const text = visibleHarnessText(prompt);
-  const query = terms(text);
+  const query = terms(text, true);
   const result = new Map<string, number>();
   if (!query.length || !text.trim()) return result;
   const asksRecent = /最近|近期|[剛刚][剛刚]|上次|\b(?:recently|latest|last)\b/iu.test(text);

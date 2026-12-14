@@ -1,3 +1,4 @@
+import { agentCredentials } from "./git-agent.js";
 import type {
   ConnectorCapability,
   ConnectorCatalog,
@@ -147,7 +148,7 @@ export class SystemConnectorRegistry {
     const pair = await containerKey(this.store, this.cipher, false, this.agentDirectory);
     if (!pair || pair.view.fingerprint !== record.containerKeyFingerprint)
       throw new ConnectorError("credentialRequired");
-    if ("socket" in pair) return { agentSocket: pair.socket, agentPublicKey: pair.view.publicKey };
+    if ("socket" in pair) return agentCredentials(pair, record.id);
     return this.type(record.typeId).adapter.normalizeCredentials(record.settings, { privateKey: pair.privateKey });
   }
   async gitPublicKey(principal: ConnectorPrincipal, create = false) {

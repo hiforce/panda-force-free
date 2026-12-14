@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import type { MemoryEntry } from "../../src/shared/project-memory/contracts.js";
-import { modelExcerpt, organizationSourceExcerpts } from "../../src/server/project-memory/model-review.js";
+import {
+  modelExcerpt,
+  organizationSourceExcerpts,
+  organizationSourceRanges,
+  summaryExcerpt,
+} from "../../src/server/project-memory/model-review.js";
 import { organizationCli } from "../../src/server/project-memory/organization-tools.js";
 import { personalRecallMatches, personalRecallTopics } from "../../src/server/project-memory/personal-recall.js";
 import { matchingMemories, projectMemoryMatcher } from "../../src/server/project-memory/projection.js";
@@ -130,9 +135,9 @@ test("organization sends only contiguous text from a message with a link", () =>
   expect(modelExcerpt(statement)).toBeNull();
   expect(organizationSourceExcerpts(statement)).toEqual(["I grow alpine plants.", "I collect old maps."]);
   expect(organizationSourceExcerpts("https://example.test/archive")).toEqual([]);
-  expect(organizationSourceExcerpts("I grow alpine plants. https://example.test/archive\n> Quoted content")).toEqual(
-    [],
-  );
+  expect(organizationSourceExcerpts("I grow alpine plants. https://example.test/archive\n> Quoted content")).toEqual([
+    "I grow alpine plants.",
+  ]);
   expect(
     organizationSourceExcerpts("I grow alpine plants. https://example.test/archive API key: fixture-value"),
   ).toEqual([]);
@@ -285,4 +290,44 @@ test("organization creates project entries and updates a legacy memory without s
   });
   await edit.submit(JSON.stringify({ entries: [{ ...proposal, action: "replace" }] }));
   expect(edit.result()).toMatchObject([{ scope: "user", replaces: true, expectedVersion: "prior" }]);
+});
+
+test("attachment metadata and redacted lines do not suppress independent evidence", () => {
+  const name = "Region-Cluster-Production-Operations-Deployment-Guide-20261207.md";
+  const request = "请记住机房的集群配置";
+  const attachment = 'Attached file: "' + name + '"\n/work/attachments/input/uuid/' + name;
+  const text = [
+    request,
+    attachment,
+    "password:",
+    "short-value",
+    ["-----BEGIN", "PRIVATE KEY-----"].join(" "),
+    "protected",
+    ["-----END", "PRIVATE KEY-----"].join(" "),
+    "生产集群有三个控制节点。",
+  ].join("\r\n");
+  expect(organizationSourceExcerpts(text)).toEqual([request, "生产集群有三个控制节点。"]);
+  for (const { user, offset } of organizationSourceRanges(text))
+    expect(text.slice(offset, offset + user.length)).toBe(user);
+  expect(organizationSourceExcerpts(attachment)).toEqual([]);
+  expect(organizationSourceExcerpts(request + " " + "x".repeat(64) + " 生产集群")).toEqual([request, "生产集群"]);
+  expect(summaryExcerpt(text)).not.toMatch(/protected|short-value|attachments|Guide/u);
+  expect(summaryExcerpt(text)).toContain("生产集群有三个控制节点。");
+  expect(summaryExcerpt("password: value")).toBeUndefined();
+  expect(organizationSourceExcerpts("生产机房".repeat(900))).toEqual(["生产机房".repeat(900)]);
+});
+
+test("mixed-language questions retain short project identifiers with a second matching term", () => {
+  const fact = {
+    ...memory("cluster", "project", "NJ 机房的 Kubernetes 集群已配置三台控制节点和八台工作节点。"),
+    title: "NJ集群拓扑",
+  };
+  const unrelated = memory("other", "project", "The service is in another region.");
+  const query = "你知道nj机房的k8s搭建情况吗？";
+  const ranks = associationRanks(query, [fact, unrelated], () => true, Date.now());
+  expect(
+    matchingMemories([fact, unrelated], projectMemoryMatcher(query)!, "another", () => true, undefined, [], ranks),
+  ).toEqual([fact]);
+  expect(associationRanks("is it in", [unrelated], () => true, Date.now()).size).toBe(0);
+  expect(associationRanks(query, [fact], () => false, Date.now()).size).toBe(0);
 });
