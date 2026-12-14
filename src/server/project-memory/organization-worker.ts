@@ -202,12 +202,14 @@ function organizationSources(
   input: { assistantSummaries?: boolean; graphOnly?: true },
 ) {
   const summaries = new Map<string, { job: MemoryJob; text: string }>();
+  const seenReplies = new Set<string>();
   const sources = [...accepted.entries()].map(([id, { run, user, job }]) => {
     const text = run.status === "complete" ? (assistantText.get(run.assistantMessageId) ?? "") : "";
     const summaryId = run.assistantMessageId;
     if (input.assistantSummaries && !input.graphOnly && !accepted.has(summaryId) && !summaries.has(summaryId)) {
       const assistant = summaryExcerpt(text);
-      if (assistant) {
+      if (assistant && !seenReplies.has(assistant)) {
+        seenReplies.add(assistant);
         summaries.set(summaryId, { job: { ...job, messageId: summaryId }, text: assistant });
         return { id, user, assistant, summaryId };
       }
@@ -369,10 +371,20 @@ export async function organizeHistoryPage(input: {
       }),
   );
   if (!sources.length) return [];
-  const existing = entries.map((entry) => ({
-    ...entry,
-    value: entry.value && organizationEvidenceExcerpt(entry.value),
-  }));
+  // Keep the most relevant existing identities in view when the catalog grows.
+  const corpus = sources
+    .map((s) => [s.user, s.assistant].join(" "))
+    .join("\n")
+    .toLowerCase();
+  const relevance = (e: (typeof entries)[number]) =>
+    [e.title, ...(e.path ?? [])].filter((x) => x && corpus.includes(x.toLowerCase())).length;
+  const existing = [...entries]
+    .sort((a, b) => relevance(b) - relevance(a))
+    .slice(0, 64)
+    .map((entry) => ({
+      ...entry,
+      value: entry.value && organizationEvidenceExcerpt(entry.value),
+    }));
   input.signal?.throwIfAborted();
   if (input.eligible && !(await input.eligible())) return [];
   const found = await input.models.organize(

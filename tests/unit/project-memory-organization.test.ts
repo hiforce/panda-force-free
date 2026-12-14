@@ -363,3 +363,30 @@ test("weekly archive verifies before removing bytes and preserves old source ref
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("job-local line citations preserve exact source bytes across table rows and reject out-of-range references", async () => {
+  const { citedOrganization } = await import("../../src/server/project-memory/organization-tools.js");
+  const input = {
+    job: "d".repeat(32),
+    sources: [
+      {
+        id: "user",
+        user: "Keep our inventory",
+        assistant: "Header\r\n| A | entrance |\r\n| B | backend |",
+        summaryId: "reply",
+      },
+    ],
+    existing: [],
+  };
+  const cited = citedOrganization(input);
+  const item = { key: "inventory-route", value: "Entrance A serves B", sourceId: "A1", quote: "@2-3" };
+  const cli = organizationCli(input);
+  await cli.submit(JSON.stringify(cited.expand({ entries: [item] })));
+  expect(cli.result()?.[0]).toMatchObject({
+    sourceId: "reply",
+    sourceRole: "assistant",
+    sourceRange: { start: 8, end: input.sources[0]!.assistant.length },
+  });
+  expect(() => cited.expand({ entries: [{ ...item, quote: "@2-4" }] })).toThrow();
+  expect(() => cited.expand({ entries: [{ ...item, quote: "@0" }] })).toThrow();
+});

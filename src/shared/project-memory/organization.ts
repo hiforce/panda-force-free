@@ -19,6 +19,7 @@ export interface MemoryOrganizationRelation {
 export interface MemoryOrganizationEntry {
   recordedAt?: number;
   assistantOnly?: boolean;
+  path?: readonly string[];
   event?: MemoryEventState;
   key: string;
   scope: string;

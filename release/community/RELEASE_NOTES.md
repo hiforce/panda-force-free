@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.27
+
+New conversations load a compact memory.md view of key project facts. Codex can look up related topics and use the latest recorded status for follow-up questions. Administrator sessions can keep their host environment while reading project memory. Completed replies now clear the thinking indicator and show the recorded run time.
+
 ## v0.2.26
 
 The Rocky Linux image bundles Codex 0.177.4, Grok Build 1.0.112, ZCode 0.18.0, MiniMax Code 0.8.8 and Qwen Code 0.30.0. Manage Git ports in Security Center. Project memory now retains more facts from long replies and attachment descriptions and improves recall for short identifiers.

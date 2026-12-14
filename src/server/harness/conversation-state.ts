@@ -26,6 +26,7 @@ import type { HarnessPrincipal, HarnessRegistry } from "./registry.js";
 
 export interface StoredBinding extends HarnessBinding {
   sharedCodex?: true;
+  ephemeralHost?: true;
   memoryReferences?: MemoryRecall[];
   contextObservation?: StoredContextObservation;
 }

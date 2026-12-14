@@ -6,6 +6,8 @@ import {
   memoryOrganizationTools,
   memoryOrganizationToolNames,
   organizationCli,
+  citedOrganization,
+  independentSummaries,
   type OrganizationClaim,
 } from "./organization-tools.js";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
@@ -213,11 +215,31 @@ export function createMemoryModelReview(runtime: MemoryModelRuntime): ModelRevie
     },
     async organize(owner, selection, context, signal) {
       const engine = runtime.select(owner, selection);
-      const cli = organizationCli({ ...context, job: randomBytes(16).toString("hex") });
+      const job = { ...context, job: randomBytes(16).toString("hex") };
+      const cited = citedOrganization(job);
+      let accepted: unknown[] = [];
+      let result: OrganizationClaim[] | undefined;
+      const submit = async (payload: unknown) => {
+        const expanded = cited.expand(payload);
+        const cli = organizationCli(job);
+        const combined = { entries: [...accepted, ...expanded.entries] };
+        let entries = combined.entries;
+        try {
+          await cli.submit(JSON.stringify(combined));
+        } catch (error) {
+          const valid = independentSummaries(job, combined);
+          if (!valid || valid.entries.length <= accepted.length) throw error;
+          entries = valid.entries;
+          await cli.submit(JSON.stringify(valid));
+        }
+        accepted = entries;
+        result = cli.result();
+        return { accepted: accepted.length, omitted: combined.entries.length - accepted.length };
+      };
       let output = "";
       const completed = await engine.run(
         {
-          prompt: JSON.stringify(await cli.context()),
+          prompt: JSON.stringify(cited.input),
           instructions: memoryOrganizationInstructions,
           tools: memoryOrganizationTools,
         },
@@ -228,13 +250,16 @@ export function createMemoryModelReview(runtime: MemoryModelRuntime): ModelRevie
             try {
               const result =
                 call.name === memoryOrganizationToolNames[0]
-                  ? await cli.context()
+                  ? cited.input
                   : call.name === memoryOrganizationToolNames[1]
-                    ? await cli.submit(JSON.stringify(call.arguments))
+                    ? await submit(call.arguments)
                     : undefined;
               if (result !== undefined) return { success: true, text: JSON.stringify(result) };
             } catch {
-              return { success: false, text: "Invalid memory submission. Check the schema and evidence." };
+              return {
+                success: false,
+                text: "Resubmit the full batch. Use sourceId U1 or A1 etc. Use quote @N or @N-M for a short unique supporting line or range, no more than 360 characters. Check keys, labels and summary restrictions.",
+              };
             }
             return { success: false, text: "Unknown memory command." };
           },
@@ -244,8 +269,8 @@ export function createMemoryModelReview(runtime: MemoryModelRuntime): ModelRevie
         },
       );
       if (completed.status !== "completed") throw new Error("Memory organization did not complete.");
-      if (!cli.result()) await cli.submit(output.trim());
-      return cli.result()!;
+      if (!result) await submit(JSON.parse(output.trim()));
+      return result!;
     },
     async resolveConflict(owner, selection, context, signal) {
       const engine = runtime.select(owner, selection);

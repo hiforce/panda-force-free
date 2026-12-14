@@ -331,3 +331,44 @@ test("mixed-language questions retain short project identifiers with a second ma
   expect(associationRanks("is it in", [unrelated], () => true, Date.now()).size).toBe(0);
   expect(associationRanks(query, [fact], () => false, Date.now()).size).toBe(0);
 });
+
+test("the handbook is a live project view and never keeps retired, private or duplicate topics", async () => {
+  const { coreEntries, topicRanks } = await import("../../src/server/project-memory/handbook.js");
+  const foundation: MemoryEntry = {
+    ...memory("studio", "project", "Studio East hosts the edit suite"),
+    annotations: {
+      kind: "fact",
+      importance: 99,
+      path: ["Studio", "East"],
+      keywords: ["Studio East", "edit suite"],
+      aliases: [],
+    },
+  };
+  const detail: MemoryEntry = {
+    ...foundation,
+    id: "room",
+    value: "The edit suite is in room twelve",
+    annotations: { ...foundation.annotations!, importance: 71 },
+  };
+  const unrelated = {
+    ...memory("garden"),
+    annotations: { ...foundation.annotations!, path: ["Garden"], keywords: [], importance: 50 },
+  };
+  expect(
+    coreEntries(
+      [
+        foundation,
+        detail,
+        unrelated,
+        { ...foundation, id: "other", scope: "preview" },
+        { ...foundation, id: "retired", state: "withdrawn" },
+      ],
+      Date.now(),
+    ),
+  ).toEqual([foundation]);
+  expect(coreEntries([{ ...foundation, state: "conflict" }], Date.now())).toEqual([]);
+  const ranks = new Map([[foundation.id, 0.8]]);
+  topicRanks([foundation, detail, unrelated], ranks);
+  expect(ranks.get(detail.id)).toBeGreaterThan(0);
+  expect(ranks.has(unrelated.id)).toBe(false);
+});

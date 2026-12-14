@@ -70,7 +70,7 @@ export interface MemoryCandidates extends Omit<MemorySearchSnapshot, "hits"> {
 }
 
 type MaterialRecallHit = MemoryMaterialHit & { id: string; version: string };
-type RecalledEntry = MemoryEntry & { projectId: string; preview?: MemoryImagePreview };
+type RecalledEntry = MemoryEntry & { core?: true; projectId: string; preview?: MemoryImagePreview };
 
 /** Read and write capabilities shared with the turn transaction. The caller retains dispatch and history ownership. */
 export interface ConversationMemory {

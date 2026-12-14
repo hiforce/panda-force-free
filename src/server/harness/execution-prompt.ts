@@ -37,7 +37,7 @@ export async function prepareHarnessPrompt(
   options: PromptOptions,
   principal: HarnessPrincipal,
   run: StoredRun,
-  { conversation, binding, sharedCodex, info }: OpenedHarnessTurn,
+  { conversation, binding, sharedCodex, ephemeralHost, info }: OpenedHarnessTurn,
 ) {
   const memory = options.memory;
   const window = await options.history.window(run.owner, conversation.id, conversation.historyBytes);
@@ -59,11 +59,41 @@ export async function prepareHarnessPrompt(
       : undefined,
     sameNativeSession: Boolean(binding),
   });
+  // Disposable host threads have no native history. Carry only the previous completed
+  // answer when all of its evidence is still authorized, including inherited citations.
+  const prior =
+    ephemeralHost && restricted !== undefined && run.memoryProjectId
+      ? conversation.bindings.find(
+          (b) =>
+            b.ephemeralHost &&
+            b.runtimeId === run.runtimeId &&
+            b.synchronizedSeq === conversation.lastCompletedRuntime?.seq,
+        )
+      : undefined;
+  const previousAnswer =
+    prior &&
+    window.events.find((e) => e.seq === prior.synchronizedSeq && e.type === "status" && e.status === "complete");
+  const carried =
+    previousAnswer?.type === "status" &&
+    prior?.memoryReferences?.length &&
+    prior.memoryReferences.length <= 20 &&
+    memory &&
+    (await memory.receipts.bindingIsCurrent(conversation, prior.memoryReferences).catch(() => false))
+      ? prior.memoryReferences
+      : [];
   const handoff = handoffContext(
     restricted === undefined
       ? window.events
       : window.events.filter(
-          (event) => event.seq <= restricted || (event.type === "message" && event.message.role === "user"),
+          (event) =>
+            event.seq <= restricted ||
+            (event.type === "message" && event.message.role === "user") ||
+            (carried.length > 0 &&
+              previousAnswer?.type === "status" &&
+              event.seq <= previousAnswer.seq &&
+              (event.type === "message"
+                ? event.message.id === previousAnswer.messageId
+                : (event.type === "text" || event.type === "status") && event.messageId === previousAnswer.messageId)),
         ),
     {
       afterSeq: binding?.synchronizedSeq ?? 0,
@@ -110,13 +140,10 @@ export async function prepareHarnessPrompt(
   const maxPromptBytes = budget.maxPromptBytes;
   await options.authorize(principal, conversation);
   const memoryCandidates =
-    !sharedCodex &&
-    run.memoryProjectId &&
-    memory &&
-    (await memory.sources.acceptsTurn(conversation.id, user.seq).catch(() => false))
+    run.memoryProjectId && memory && (await memory.sources.acceptsTurn(conversation.id, user.seq).catch(() => false))
       ? await memory.retrieval.prepareRecall(conversation, user.message.text)
       : undefined;
-  const previousReferences = binding?.memoryReferences ?? [];
+  const previousReferences = binding?.memoryReferences ?? carried;
   const project = memoryCandidates?.projectId;
   const visuals =
     info.capabilities.imageInput && memory && options.memoryVisuals && project

@@ -9,14 +9,9 @@ import { geographicMemoryRanks } from "./graph/locations.js";
 import { projectSemanticGraph } from "./graph/projection.js";
 import { graphMemoryRanks } from "./graph/traversal.js";
 import type { ProjectMemoryMaterialSearch } from "./material-search.js";
+import { coreEntries, topicRanks } from "./handbook.js";
 import { personalRecallMatches } from "./personal-recall.js";
-import {
-  compatibleProjectMemory,
-  matchingMemories,
-  matchesMemoryEntry,
-  projectMemoryMatcher,
-  projectMemories,
-} from "./projection.js";
+import { compatibleProjectMemory, matchingMemories, projectMemoryMatcher, projectMemories } from "./projection.js";
 import { entryId, namespace, type MemoryConversation, type MemoryRecall } from "./records.js";
 import { organizedMemoryLinks } from "./relations.js";
 import { memoryCredentialPattern } from "./rules.js";
@@ -137,14 +132,26 @@ export class ProjectMemoryRetrieval {
       const { groups } = await this.evidence.read(conversation.owner, projectId, tx, {
         includeEpisodes: !!associations?.hits.size,
         withGraph: true,
-        select: (entry) =>
-          matchesMemoryEntry(entry, matchesPrompt) ||
-          candidates?.hits.has(entryId(entry.key, entry.scope)) ||
-          associations?.hits.has(entryId(entry.key, entry.scope)) ||
-          (personal?.(entry) ?? -1) >= 0,
       });
       const entries = projectMemories(groups);
-      const ranks = associationRanks(text, entries, (entry) => indexedEntry(entry, associations), this.now());
+      const now = this.now();
+      const ranks = associationRanks(
+        text,
+        entries,
+        (entry) =>
+          indexedEntry(entry, associations) ||
+          (!entry.episode && !!entry.annotations?.path.length && !associations?.available),
+        now,
+      );
+      const context = precedingUserMessages
+        .slice(-2)
+        .map((m) => m.slice(-360))
+        .join(" ");
+      if (context) {
+        const recent = associationRanks(context, entries, (e) => !e.episode, now);
+        for (const [id, score] of recent) ranks.set(id, (ranks.get(id) ?? 0) + score * (ranks.has(id) ? 0.7 : 0.38));
+      }
+      topicRanks(entries, ranks);
       const seeds = entries
         .filter((entry) => !entry.episode && ranks.has(entry.id) && ranks.get(entry.id)! >= 0.4)
         .sort((a, b) => ranks.get(b.id)! - ranks.get(a.id)!)
@@ -157,10 +164,6 @@ export class ProjectMemoryRetrieval {
         ),
       );
       if (linked.size) {
-        const { groups: neighbors } = await this.evidence.read(conversation.owner, projectId, tx, {
-          select: ({ key, scope }) => linked.has(entryId(key, scope)) && !groups.has(entryId(key, scope)),
-        });
-        entries.push(...projectMemories(neighbors));
         const active = new Map(entries.filter(({ state }) => state === "active").map((entry) => [entry.id, entry]));
         const paths = organizedMemoryLinks(active, groups);
         for (const { id } of seeds) {
@@ -182,8 +185,16 @@ export class ProjectMemoryRetrieval {
       const allowed = prioritized(compatibleProjectMemory(entries, shared), this.now());
       const matches = (entry: MemoryEntry) => entry.team || !this.search || indexedEntry(entry, candidates);
       const seen = new Set<string>();
-      return matchingMemories(
-        allowed,
+      const core = coreEntries(
+        allowed.filter(
+          (e) =>
+            !existing.some((r) => r.id === e.id && r.version === e.version) &&
+            e.sources.some((s) => s.conversationId !== conversation.id),
+        ),
+        now,
+      );
+      const selected = matchingMemories(
+        allowed.filter((e) => !core.some((c) => c.id === e.id)),
         matchesPrompt,
         conversation.id,
         matches,
@@ -191,7 +202,13 @@ export class ProjectMemoryRetrieval {
         existing,
         ranks,
         prefersPositiveRecall(text) ? affectPriority : undefined,
-      )
+      );
+      return [
+        ...selected,
+        ...core
+          .filter((e) => !selected.some((item) => item.id === e.id))
+          .map((e) => ({ ...e, sources: e.sources.filter((s) => s.conversationId !== conversation.id).slice(0, 2) })),
+      ]
         .filter((entry) => {
           const key = entryId(entry.key, entry.scope);
           if (seen.has(key)) return false;
@@ -209,7 +226,12 @@ export class ProjectMemoryRetrieval {
                     conversationId === row.conversationId && messageId === row.messageId,
                 ),
             )?.preview;
-          return { ...entry, projectId, ...(preview ? { preview } : {}) };
+          return {
+            ...entry,
+            projectId,
+            ...(core.some((c) => c.id === entry.id) ? { core: true as const } : {}),
+            ...(preview ? { preview } : {}),
+          };
         });
     } catch {
       return [];

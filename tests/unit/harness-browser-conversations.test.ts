@@ -204,3 +204,64 @@ test("Browser TimeoutError maps to a localized read failure and never replays an
     globalThis.fetch = saved;
   }
 });
+
+test("detailed reasoning and delayed terminal receipts settle the same live placeholder", async () => {
+  const { mergeConversationHistory } = await import("../../src/client/conversation-history/merge.js");
+  const live = snapshot(1);
+  live.run = {
+    id: "run",
+    runtimeId: "codex",
+    model: null,
+    effort: null,
+    createdAt: 1000,
+    updatedAt: 2000,
+    status: "running",
+    thinking: true,
+  };
+  const assistant = {
+    id: "answer",
+    role: "assistant",
+    seq: 2,
+    runId: "run",
+    text: "",
+    status: "running",
+    attachments: [],
+    createdAt: 1000,
+    runtimeId: "codex",
+    model: null,
+  } as const;
+  live.messages = [{ ...assistant, attachments: [] }];
+  const initial = harnessPresentation(live);
+  expect(initial.turns[0]!.items).toContainEqual(expect.objectContaining({ id: "run:thinking", status: "inProgress" }));
+  const detail = {
+    ...assistant,
+    attachments: [],
+    id: "detail",
+    seq: 3,
+    role: "tool" as const,
+    activity: { kind: "reasoning" as const },
+    status: "complete" as const,
+  };
+  for (const status of ["complete", "cancelled", "error"] as const) {
+    const final = harnessPresentation({
+      ...live,
+      run: { ...live.run, status, thinking: false, updatedAt: 27929 },
+      messages: [detail],
+    });
+    const merged = mergeConversationHistory(initial, {
+      thread: final,
+      history: { mode: "delta", turns: final.turns, nextCursor: null },
+    });
+    expect(merged.turns[0]).toMatchObject({ startedAt: 1, completedAt: 27.929 });
+    expect(merged.turns[0]!.items.some((i) => i.status === "inProgress")).toBe(false);
+  }
+  const continued = harnessPresentation({
+    ...live,
+    run: { ...live.run, thinking: false },
+    messages: [...live.messages, detail],
+  });
+  expect(continued.turns[0]!.items).toContainEqual(
+    expect.objectContaining({ id: "run:thinking", status: "completed" }),
+  );
+  expect(continued.turns[0]!.completedAt).toBeUndefined();
+});

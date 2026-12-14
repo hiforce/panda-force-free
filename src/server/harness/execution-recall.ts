@@ -31,7 +31,7 @@ export async function selectHarnessRecall(
       event.seq < user.seq && event.type === "message" && event.message.role === "user" ? [event.message.text] : [],
     )
     .slice(-6);
-  const entries = await memory.retrieval.recall(
+  const recalled = await memory.retrieval.recall(
     tx,
     conversation,
     user.message.text,
@@ -46,6 +46,8 @@ export async function selectHarnessRecall(
     memoryCandidates,
     tx,
   );
+  const entries = recalled.filter((e) => !e.core);
+  const core = recalled.filter((e) => e.core);
   let quote = "";
   const candidateMemoryImages = info.capabilities.imageInput
     ? entries.flatMap(({ id, preview }) => (preview ? [{ id, preview }] : [])).slice(0, 2)
@@ -65,7 +67,7 @@ export async function selectHarnessRecall(
     const totalVisuals = [...visualEvidence, ...addedVisuals];
     const candidatePrompt = instructions + (totalVisuals.length ? visualNote : "") + next + filteredEnvelope;
     if (
-      Buffer.byteLength(next) > 4800 ||
+      Buffer.byteLength(next) > (core.length ? 8000 : 4800) ||
       !evaluatePromptBudget(budget, candidatePrompt, [...userImages, ...totalVisuals]).ok
     )
       return false;
@@ -74,16 +76,14 @@ export async function selectHarnessRecall(
     visualEvidence.push(...addedVisuals);
     return true;
   }
-  const memoryReferences = entries.map(({ id, version, sources, packages, manual, projectId, team, event }) => ({
-    id,
-    version: version!,
-    sources,
-    ...(packages ? { packages } : {}),
-    ...(manual ? { manual } : {}),
-    ...(team ? { team } : {}),
-    ...(event ? { event } : {}),
-    projectId,
-  }));
+  const memoryReferences = entries.map(recallReference);
+  while (core.length) {
+    const markdown = ["# memory.md", ...core.map((e) => "- [" + e.annotations!.path.join(" / ") + "] " + e.value)].join(
+      "\n",
+    );
+    if (addEvidence("Project memory", markdown, core.map(recallReference))) break;
+    core.pop();
+  }
   const memoryPayload = (imageNumbers: ReadonlyMap<string, number>) =>
     entries.map(({ id, key, value, scope, sources, packages, team, episode, recordedAt, event }) => ({
       key,
@@ -100,7 +100,8 @@ export async function selectHarnessRecall(
   const fullImageNumbers = new Map(candidateMemoryImages.map(({ id }, index) => [id, index + 1]));
   // Prefer including memory visuals when they fit; fall back to text-only memory if visual budget is tight.
   if (!addEvidence("Project memory", memoryPayload(fullImageNumbers), memoryReferences, fullMemoryImages)) {
-    if (fullMemoryImages.length) addEvidence("Project memory", memoryPayload(new Map()), memoryReferences);
+    const data = memoryPayload(new Map());
+    while (data.length && !addEvidence("Project memory", data, memoryReferences.slice(0, data.length))) data.pop();
   }
   for (const { id, version, excerpt, ...source } of materials) {
     const candidate = visuals?.get(id);
@@ -134,5 +135,28 @@ export async function selectHarnessRecall(
     references,
     visualEvidence,
     promptText: instructions + (visualEvidence.length ? visualNote : "") + quote + filteredEnvelope,
+  };
+}
+
+type RecallEntry = Awaited<ReturnType<ConversationMemory["retrieval"]["recall"]>>[number];
+export function recallReference({
+  id,
+  version,
+  sources,
+  packages,
+  manual,
+  projectId,
+  team,
+  event,
+}: RecallEntry): MemoryRecall {
+  return {
+    id,
+    version: version!,
+    sources,
+    ...(packages ? { packages } : {}),
+    ...(manual ? { manual } : {}),
+    ...(team ? { team } : {}),
+    ...(event ? { event } : {}),
+    projectId,
   };
 }

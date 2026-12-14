@@ -6,7 +6,7 @@ import { runKey } from "./conversation-state.js";
 import type { HarnessConversationStore } from "./conversation-store.js";
 import { usesSharedCodex, type OpenedHarnessTurn } from "./execution-native.js";
 import type { PreparedHarnessPrompt } from "./execution-prompt.js";
-import { selectHarnessRecall } from "./execution-recall.js";
+import { recallReference, selectHarnessRecall } from "./execution-recall.js";
 import type { HarnessVisualEvidence } from "./ports.js";
 import type { HarnessPrincipal } from "./registry.js";
 import { save } from "./records.js";
@@ -16,10 +16,11 @@ type DispatchOptions = Pick<HarnessConversationOptions, "metadata" | "memory" | 
 /** The native binding, durable dispatch state, and recall receipt move together. */
 export async function stageHarnessDispatch(
   options: DispatchOptions,
-  records: Pick<HarnessConversationStore, "fenced" | "write">,
+  records: Pick<HarnessConversationStore, "fenced" | "write"> & Partial<Pick<HarnessConversationStore, "owned">>,
   run: StoredRun,
-  { binding, native, sharedCodex, info }: OpenedHarnessTurn,
+  { binding, native, sharedCodex, ephemeralHost, info }: OpenedHarnessTurn,
   prompt: PreparedHarnessPrompt,
+  principal?: HarnessPrincipal,
 ) {
   const memory = options.memory;
   const { user, memoryCandidates, previousReferences, budget, userImages } = prompt;
@@ -49,6 +50,7 @@ export async function stageHarnessDispatch(
         synchronizedSeq: 0,
         configurationRevision: 0,
         ...(sharedCodex ? { sharedCodex: true as const } : {}),
+        ...(ephemeralHost ? { ephemeralHost: true as const } : {}),
       };
       conversation.bindings = [
         ...conversation.bindings.filter((item) => item.runtimeId !== run.runtimeId),
@@ -56,9 +58,17 @@ export async function stageHarnessDispatch(
       ];
     }
     let recalled = false;
-    if (memory && !sharedCodex && acceptsMemory && liveBinding && current.memoryProjectId) {
-      const evidence = await selectHarnessRecall(memory, tx, conversation, info, prompt);
-      const { references } = evidence;
+    if (memory && acceptsMemory && liveBinding && current.memoryProjectId) {
+      const evidence = await selectHarnessRecall(
+        memory,
+        tx,
+        conversation,
+        info,
+        ephemeralHost ? { ...prompt, previousReferences: [] } : prompt,
+      );
+      const references = ephemeralHost
+        ? [...new Map([...previousReferences, ...evidence.references].map((r) => [r.id, r])).values()]
+        : evidence.references;
       if (references.length) {
         await memory.receipts.recordRecall(tx, conversation, {
           runId: run.id,
@@ -83,7 +93,7 @@ export async function stageHarnessDispatch(
       const memoryGuidance =
         "Use relevant user-provided conversation context and authorized project memory as evidence before deciding whether to search the web. " +
         "For a question about the user's earlier experiences or preferences, avoid guessing a personal fact from public results. " +
-        "If the relevant detail is missing, say so or ask for a clue. Use the web when asked or when useful for public details, " +
+        "Treat memory.md as a topic index. If a link is missing, use panda_memory_search when available with the subject, aliases or related topic before asking. Check dates and verify live state. Use the web when asked or when useful for public details, " +
         "and distinguish those findings from what the user previously shared. Keep private details out of web queries.\n\n";
       if (evaluatePromptBudget(budget, memoryGuidance + promptText, [...userImages, ...visualEvidence]).ok) {
         promptText = memoryGuidance + promptText;
@@ -101,7 +111,52 @@ export async function stageHarnessDispatch(
     await records.write(tx, conversation);
   });
 
-  return { promptText, visualEvidence, dispatchReferences };
+  let searches = 0;
+  const memoryLookup =
+    memory && principal && run.memoryProjectId
+      ? async (query: string) => {
+          if (++searches > 6 || !query.trim() || query.length > 320)
+            throw new HarnessPromptError("invalidInput", false, 400);
+          const scoped = await records.owned!(principal, run.conversationId);
+          const prepared = await memory.retrieval.prepareRecall(scoped, query);
+          return options.metadata.transaction(async (tx) => {
+            const { current, conversation } = await records.fenced(tx, run);
+            const live = conversation.bindings.find(
+              (b) => b.nativeSessionId === native.id && b.runtimeId === run.runtimeId,
+            );
+            const previous = live?.memoryReferences ?? [];
+            if (
+              !live ||
+              !current.memoryProjectId ||
+              current.memoryProjectId !== conversation.projectId ||
+              !(await memory.sources.acceptsTurn(conversation.id, user.seq, tx)) ||
+              (previous.length && !(await memory.receipts.bindingIsCurrent(conversation, previous, tx)))
+            )
+              throw new HarnessPromptError("conflict", false, 409);
+            const found = (await memory.retrieval.recall(tx, conversation, query, [], prepared))
+              .filter((e) => !e.core)
+              .slice(0, 4);
+            const refs = new Map(previous.map((r) => [r.id, r]));
+            for (const entry of found) refs.set(entry.id, recallReference(entry));
+            if (refs.size > 32) throw new HarnessPromptError("conflict", false, 409);
+            if (found.length) {
+              live.memoryReferences = [...refs.values()];
+              conversation.memorySafeThroughSeq ??= user.seq - 1;
+              await memory.receipts.recordRecall(tx, conversation, {
+                runId: run.id,
+                nativeSessionId: native.id,
+                status: "possible",
+                references: live.memoryReferences,
+              });
+              await records.write(tx, conversation);
+            }
+            return JSON.stringify({
+              evidence: found.map(({ title, value, recordedAt, sources }) => ({ title, value, recordedAt, sources })),
+            });
+          });
+        }
+      : undefined;
+  return { promptText, visualEvidence, dispatchReferences, memoryLookup };
 }
 
 export function harnessDispatchGuard(
@@ -109,7 +164,7 @@ export function harnessDispatchGuard(
   records: Pick<HarnessConversationStore, "owned">,
   principal: HarnessPrincipal,
   run: StoredRun,
-  { conversation, sharedCodex }: OpenedHarnessTurn,
+  { conversation, sharedCodex, ephemeralHost }: OpenedHarnessTurn,
   userSeq: number,
   dispatchReferences: readonly MemoryRecall[],
 ) {
@@ -117,7 +172,9 @@ export function harnessDispatchGuard(
   if (!memory || (!dispatchReferences.length && !sharedCodex)) return undefined;
   return async () => {
     const current = await records.owned(principal, conversation.id).catch(() => null);
-    if (sharedCodex && (!current || !(await usesSharedCodex(options, current, run.runtimeId))))
+    if (ephemeralHost && (!principal.administrator || !current || current.projectId !== run.memoryProjectId))
+      throw new HarnessPromptError("conflict", false, 409);
+    if (sharedCodex && !ephemeralHost && (!current || !(await usesSharedCodex(options, current, run.runtimeId))))
       throw new HarnessPromptError("conflict", false, 409);
     if (
       dispatchReferences.length &&

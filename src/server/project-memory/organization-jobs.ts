@@ -150,10 +150,13 @@ export class MemoryOrganizationJobs {
   private organizerEntries(owner: string, projectId: string) {
     return this.metadata.transaction(async (tx) => {
       const { groups } = await this.evidence.read(owner, projectId, tx);
-      const entries = projectMemories(groups).slice(0, 80);
+      const entries = projectMemories(groups)
+        .sort((a, b) => (b.recordedAt ?? 0) - (a.recordedAt ?? 0))
+        .slice(0, 160);
       const active = new Map(entries.filter(({ state }) => state === "active").map((item) => [item.id, item]));
       const links = organizedMemoryLinks(active, groups);
-      return entries.map(({ id, key, scope, title, value, version, event, recordedAt }) => ({
+      return entries.map(({ id, key, scope, title, value, version, event, recordedAt, annotations }) => ({
+        ...(annotations?.path.length ? { path: annotations.path } : {}),
         recordedAt,
         assistantOnly: groups.get(id)?.every((row) => row.sourceRole === "assistant"),
         ...(event ? { event } : {}),

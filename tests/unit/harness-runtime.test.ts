@@ -871,6 +871,27 @@ for (const late of ["success", "failure"] as const)
     }
   });
 
+test("private read-only recall uses disposable host sessions for an authorized administrator without contributing", async () => {
+  const f = await fixture({ memory: true, sharedCodex: true });
+  const projectId = "workspace";
+  await f.memory.policies.configure(administrator.owner, projectId, { revision: 0, write: true, recall: true });
+  const { conversation } = await f.conversations.create(administrator, {
+    runtimeId: "codex",
+    projectId,
+    memoryPrivate: true,
+  });
+  for (const text of ["Project convention: secret-theme = jade", "Continue"]) {
+    await f.conversations.submit(administrator, conversation.id, { requestId: randomUUID(), text });
+    await eventually(
+      async () => (await f.conversations.snapshot(administrator, conversation.id)).run?.status === "complete",
+    );
+  }
+  expect(f.sharedConnections).toEqual([true, true]);
+  expect(f.prompts[1]!.session).not.toBe(f.prompts[0]!.session);
+  expect(f.prompts[1]!.text).toContain("secret-theme");
+  expect(await f.memory.catalog(administrator.owner, projectId)).toEqual([]);
+}, 30000);
+
 test("an existing non-private project conversation resumes through shared Codex without changing its history", async () => {
   const projectId = "workspace";
   const f = await fixture({ memory: true, sharedCodex: true });
@@ -886,14 +907,14 @@ test("an existing non-private project conversation resumes through shared Codex 
     return sent.runId;
   };
   const original = await run("Existing history");
-  expect(f.sharedConnections).toEqual([false]);
+  expect(f.sharedConnections).toEqual([true]);
   await f.memory.policies.configure(administrator.owner, projectId, {
     revision: enabled.revision,
     write: false,
     recall: false,
   });
   const resumed = await run("Resume this same conversation");
-  expect(f.sharedConnections).toEqual([false, true]);
+  expect(f.sharedConnections).toEqual([true, true]);
   expect(f.prompts[0]!.session).not.toBe(f.prompts[1]!.session);
   expect(f.prompts[1]!.cwd).toBe(f.directory);
   expect(f.prompts[1]!.text).toContain("Existing history");
@@ -912,7 +933,7 @@ test("an existing non-private project conversation resumes through shared Codex 
     memoryPrivate: true,
   });
   await run("Stay private", privateSession.conversation.id);
-  expect(f.sharedConnections).toEqual([false, true, true, false]);
+  expect(f.sharedConnections).toEqual([true, true, true, false]);
 }, 30000);
 
 test("an advertised ACP steering implementation uses the shared interface and never starts a detached turn", async () => {
@@ -1433,7 +1454,10 @@ test("Qwen ACP thought chunks stream into expandable reasoning activity, not fin
   }
   await eventually(async () => (await snapshot()).run?.status === "complete");
   const settled = await snapshot();
-  const reasoning = harnessPresentation(settled).turns[0]!.items.filter((item) => item.type === "reasoning");
+  const settledTurn = harnessPresentation(settled).turns[0]!;
+  const reasoning = settledTurn.items.filter(
+    (item) => item.type === "reasoning" && item.id !== settledTurn.id + ":thinking",
+  );
   expect(reasoning.map((item) => ({ summary: item.summary, status: item.status }))).toEqual([
     { summary: "分析 测试", status: "completed" },
     { summary: "Second step", status: "completed" },

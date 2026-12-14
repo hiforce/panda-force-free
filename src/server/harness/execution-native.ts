@@ -43,21 +43,34 @@ export async function openHarnessTurn(
   const run = execution.run;
   const conversation = await records.owned(principal, run.conversationId);
   const permissionMode = run.permissionMode ?? "ask";
-  const sharedCodex = await usesSharedCodex(options, conversation, run.runtimeId);
+  // An authorized host conversation with recall uses a disposable thread. Keep recalled
+  // content out of the host's persistent session catalog and rebuild context from receipts.
+  const ephemeralHost = Boolean(
+    principal.administrator &&
+    options.sharedCodex &&
+    options.memory &&
+    run.memoryProjectId &&
+    run.memoryProjectId === conversation.projectId &&
+    isLegacyCodexRuntimeId(run.runtimeId) &&
+    (await options.memory.policies.policy(conversation.owner, run.memoryProjectId)).recall,
+  );
+  const sharedCodex = ephemeralHost || (await usesSharedCodex(options, conversation, run.runtimeId));
   const { agent } = await options.registry.agent(principal, run.runtimeId, conversation.id, conversation.cwd, {
     permissionMode,
-    persistentConversation: true,
+    persistentConversation: !ephemeralHost,
     sharedCodex,
   });
   execution.agent = agent;
   if (stopped() || execution.cancelled) return null;
   const initialInfo = await agent.initialize();
   const memory = options.memory;
-  const previousBinding = initialInfo.capabilities.load
-    ? conversation.bindings.find(
-        (value) => value.runtimeId === run.runtimeId && Boolean(value.sharedCodex) === sharedCodex,
-      )
-    : undefined;
+  const previousBinding =
+    !ephemeralHost && initialInfo.capabilities.load
+      ? conversation.bindings.find(
+          (value) =>
+            !value.ephemeralHost && value.runtimeId === run.runtimeId && Boolean(value.sharedCodex) === sharedCodex,
+        )
+      : undefined;
   let binding =
     previousBinding &&
     (!memory ||
@@ -70,7 +83,11 @@ export async function openHarnessTurn(
       : undefined;
   if (permissionMode !== "ask" && !initialInfo.capabilities.permissionModes?.includes(permissionMode))
     throw new HarnessPromptError("capabilityUnavailable", false, 409);
-  const settings = { permissionMode, model: run.model };
+  const settings = {
+    permissionMode,
+    model: run.model,
+    memoryLookup: Boolean(run.memoryProjectId),
+  };
   const loaded = binding
     ? await agent.load(binding.nativeSessionId, conversation.cwd, settings).catch((error: unknown) => {
         if (!(error instanceof HarnessError && error.code === "notFound")) throw error;
@@ -94,7 +111,8 @@ export async function openHarnessTurn(
     if (!(attachment.kind === "image" ? info.capabilities.imageInput : info.capabilities.fileInput))
       throw new HarnessError("capabilityUnavailable", 409);
 
-  return { conversation, sharedCodex, native, info, binding, agent };
+  return { conversation, sharedCodex, ephemeralHost, native, info, binding, agent };
 }
 
-export type OpenedHarnessTurn = NonNullable<Awaited<ReturnType<typeof openHarnessTurn>>>;
+type Opened = NonNullable<Awaited<ReturnType<typeof openHarnessTurn>>>;
+export type OpenedHarnessTurn = Omit<Opened, "ephemeralHost"> & { ephemeralHost?: boolean };

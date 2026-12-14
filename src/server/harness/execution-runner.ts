@@ -74,12 +74,13 @@ export async function runHarnessTurn(
       return;
     }
     const prepared = await prepareHarnessPrompt(options, principal, run, opened);
-    const { promptText, visualEvidence, dispatchReferences } = await stageHarnessDispatch(
+    const { promptText, visualEvidence, dispatchReferences, memoryLookup } = await stageHarnessDispatch(
       options,
       records,
       run,
       opened,
       prepared,
+      principal,
     );
     if (lifecycle.stopped() || execution.cancelled) {
       await lifecycle.finish(run, "cancelled");
@@ -98,6 +99,7 @@ export async function runHarnessTurn(
       opened.native,
       {
         text: promptText,
+        ...(memoryLookup ? { memoryLookup } : {}),
         projectId: opened.conversation.projectId ?? undefined,
         attachments,
         ...(visualEvidence.length ? { visualEvidence } : {}),

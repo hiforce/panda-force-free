@@ -60,6 +60,7 @@ export type HarnessAgentEvent =
   | { type: "tool"; id: string; name: string; status: "running" | "complete" | "error"; text?: string }
   | { type: "permission"; id: string; title: string; options: Array<{ id: string; name: string; kind: string }> };
 export interface HarnessPrompt {
+  memoryLookup?: (query: string) => Promise<string>;
   projectId?: string;
   text: string;
   attachments: Array<HarnessAttachment & { path: string }>;
@@ -73,6 +74,7 @@ export interface HarnessPrompt {
 }
 export type { ImageEvidence as HarnessVisualEvidence } from "../conversation-history/ports.js";
 export interface HarnessOpenOptions {
+  memoryLookup?: boolean;
   permissionMode?: HarnessPermissionMode;
   model?: string | null;
   discoverModels?: boolean;

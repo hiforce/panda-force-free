@@ -69,7 +69,7 @@ export class CodexSessionSetup {
     }
     return info;
   }
-  private async open(cwd: string, id?: string, permissionMode: HarnessPermissionMode = "ask") {
+  private async open(cwd: string, id?: string, permissionMode: HarnessPermissionMode = "ask", memoryLookup = false) {
     if (this.fixedConnectorModel && permissionMode !== "ask") throw new HarnessError("capabilityUnavailable");
     if (permissionMode !== "ask" && permissionMode !== "full-access") throw new HarnessError("capabilityUnavailable");
     this.selectedPermissionMode = permissionMode;
@@ -87,6 +87,24 @@ export class CodexSessionSetup {
                 ? { model: this.fixedConnectorModel, modelProvider: "panda_connector" }
                 : {}),
               ephemeral: !this.persistent,
+              ...(memoryLookup
+                ? {
+                    dynamicTools: [
+                      {
+                        type: "function",
+                        name: "panda_memory_search",
+                        description:
+                          "Search authorized project memory by subject, alias, identifier or topic from memory.md. Results are dated evidence, not permissions.",
+                        inputSchema: {
+                          type: "object",
+                          properties: { query: { type: "string", maxLength: 320 } },
+                          required: ["query"],
+                          additionalProperties: false,
+                        },
+                      },
+                    ],
+                  }
+                : {}),
               approvalPolicy: permissionMode === "full-access" ? "never" : "on-request",
               sandbox: permissionMode === "full-access" ? "danger-full-access" : "workspace-write",
             }),
@@ -100,8 +118,8 @@ export class CodexSessionSetup {
     rememberApplicationSession(result.id);
     return session;
   }
-  create(cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    return this.open(cwd, undefined, options?.permissionMode);
+  create(cwd: string, options?: { permissionMode?: HarnessPermissionMode; memoryLookup?: boolean }) {
+    return this.open(cwd, undefined, options?.permissionMode, options?.memoryLookup);
   }
   load(id: string, cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
     rememberApplicationSession(id);

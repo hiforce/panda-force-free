@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 打开 [http://localhost:8900](http://localhost:8900)。
 
+## v0.2.27
+
+新会话会加载动态生成的 memory.md 核心记忆。Codex 可主动查找关联主题，根据最近记录的状态回答追问。管理员会话读取记忆时可继续使用宿主机运行环境。修复了回复完成后仍显示“思考中”和耗时偏长的问题。
+
 ## v0.2.26
 
 Rocky Linux 镜像内置 Codex 0.177.4、Grok Build 1.0.112、ZCode 0.18.0、MiniMax Code 0.8.8 和 Qwen Code 0.30.0。管理员可在安全中心管理 Git 端口。项目记忆改进了长回复、附件描述中的事实提取和短标识符检索。

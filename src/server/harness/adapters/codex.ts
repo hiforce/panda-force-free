@@ -84,6 +84,7 @@ function codexPromptResult(stopReason: "complete" | "cancelled", turn: CodexTurn
 /** Adapts the existing Codex driver without creating or stopping the application's shared daemon. */
 export class CodexHarnessAgent implements HarnessAgent {
   private unsubscribe: (() => void) | null = null;
+  private lookup?: HarnessPrompt["memoryLookup"];
   private emitter: ((event: HarnessAgentEvent) => Promise<void>) | null = null;
   private completion: {
     resolve(value: HarnessPromptResult): void;
@@ -126,6 +127,27 @@ export class CodexHarnessAgent implements HarnessAgent {
     const emit = this.emitter;
     if (event.kind === "approval") {
       this.progress.flush();
+      if (
+        envelope.method === "item/tool/call" &&
+        params.tool === "panda_memory_search" &&
+        this.lookup &&
+        params.namespace == null
+      ) {
+        const query = record(params.arguments).query;
+        const reply = (success: boolean, value: string) =>
+          this.setup.driver.respond(event.envelope.id, { success, contentItems: [{ type: "inputText", text: value }] });
+        const lookup = this.lookup;
+        this.notifications = this.notifications.then(async () => {
+          try {
+            if (typeof query !== "string" || !query.trim() || query.length > 320 || this.cancelled) throw new Error();
+            const result = await lookup(query);
+            reply(true, result);
+          } catch {
+            reply(false, "Memory lookup unavailable");
+          }
+        });
+        return;
+      }
       const id = String(event.envelope.id),
         model = event.envelope.surface?.kind === "approval" ? event.envelope.surface.model : null;
       if (!model) {
@@ -194,6 +216,7 @@ export class CodexHarnessAgent implements HarnessAgent {
     const deadline = (this.turnDeadline = new HarnessActivityDeadline(() =>
       this.completion?.reject(new HarnessError("timeout", 504)),
     ));
+    this.lookup = input.memoryLookup;
     this.emitter = (event) => {
       if (event.type !== "text" || event.text.length > 0) deadline.touch();
       return emit(event);
@@ -242,6 +265,7 @@ export class CodexHarnessAgent implements HarnessAgent {
       this.progress.flush();
       this.completion = null;
       this.emitter = null;
+      this.lookup = undefined;
       this.turnId = null;
     }
   }

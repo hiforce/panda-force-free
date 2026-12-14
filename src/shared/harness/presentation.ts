@@ -49,9 +49,7 @@ export function harnessPresentation(
   localizeError: (code: string) => string = (code) => code,
 ): Conversation {
   const turns = new Map<string, EngineTurn>();
-  const detailedThinking = new Set(
-    snapshot.messages.filter(({ activity }) => activity?.kind === "reasoning").map(({ runId }) => runId),
-  );
+  let assistantOrder: number | undefined;
   for (const message of snapshot.messages) {
     let turn = turns.get(message.runId);
     if (!turn) {
@@ -99,17 +97,7 @@ export function harnessPresentation(
           message: localizeError(`harness.error${message.error[0]!.toUpperCase()}${message.error.slice(1)}`),
           code: message.error,
         };
-      if (
-        snapshot.run?.id === turn.id &&
-        typeof snapshot.run.thinking === "boolean" &&
-        (snapshot.run.thinking || !detailedThinking.has(turn.id))
-      )
-        turn.items.push({
-          id: `${turn.id}:thinking`,
-          type: "reasoning",
-          historyOrder: message.seq,
-          status: snapshot.run.thinking && turn.status === "inProgress" ? "inProgress" : "completed",
-        });
+      if (snapshot.run?.id === turn.id) assistantOrder = message.seq;
       if (message.text)
         turn.items.push({
           id: message.id,
@@ -141,15 +129,24 @@ export function harnessPresentation(
         : receipt.status === "cancelled"
           ? "interrupted"
           : "failed";
+    // Use server timestamps even when the browser resumes polling well after completion.
+    latest.startedAt = receipt.createdAt / 1000;
+    if (latest.status !== "inProgress") latest.completedAt = receipt.updatedAt / 1000;
     if (receipt.error && latest.status === "failed")
       latest.error = {
         message: localizeError(`harness.error${receipt.error[0]!.toUpperCase()}${receipt.error.slice(1)}`),
         code: receipt.error,
       };
     else delete latest.error;
-    // Thinking indicators must not be settled prematurely because an initial message is clipped.
-    const thinking = latest.items.find((item) => item.id === `${latest.id}:thinking`);
-    if (thinking) thinking.status = receipt.thinking && latest.status === "inProgress" ? "inProgress" : "completed";
+    // History deltas merge by item ID. Explicitly settle the placeholder even
+    // when detailed reasoning has replaced it or the assistant was paged out.
+    if (typeof receipt.thinking === "boolean")
+      latest.items.push({
+        id: latest.id + ":thinking",
+        type: "reasoning",
+        historyOrder: assistantOrder ?? latest.historyOrder,
+        status: receipt.thinking && latest.status === "inProgress" ? "inProgress" : "completed",
+      });
   }
   for (const turn of turns.values()) {
     turn.items.sort((left, right) => (left.historyOrder ?? 0) - (right.historyOrder ?? 0));

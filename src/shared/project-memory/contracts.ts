@@ -55,6 +55,7 @@ export interface MemoryIndexStatus {
 export const isProjectMemoryScope = (scope: string) => scope === "project" || scope === "user";
 
 export interface MemoryAnnotations {
+  core?: true;
   kind: "fact" | "preference" | "decision" | "event";
   keywords: string[];
   aliases: string[];
