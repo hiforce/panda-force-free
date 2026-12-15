@@ -3467,8 +3467,8 @@
     },
     {
       "path": "src/client/composer/add-menu.ts",
-      "bytes": 16296,
-      "sha256": "116b08c14d711e1fe2a07ee7fb3d4a9dd219b4f7f035240b188cf06b6a12c68c",
+      "bytes": 15950,
+      "sha256": "07858420d65dcbc980642a78ba9243c3b3856da5455c5731182b00130f980f87",
       "mode": "100644"
     },
     {
@@ -3551,8 +3551,8 @@
     },
     {
       "path": "src/client/composer/remote-project.ts",
-      "bytes": 12140,
-      "sha256": "32914677f66ef223e7b988623759fb079265218f7d67857bbe2af8ca632ab50e",
+      "bytes": 11748,
+      "sha256": "0d6621d80777185885365d5c4a6a7a3a60481a11aa9998c1daaf7162d9d36b0b",
       "mode": "100644"
     },
     {
@@ -24311,8 +24311,8 @@
     },
     {
       "path": "tests/browser/remote-workspace.e2e.mjs",
-      "bytes": 28562,
-      "sha256": "c58e62b089d08f9ac3c2816f4bc2356fed294f96bc5d56ab0f87178feb9f17ca",
+      "bytes": 29274,
+      "sha256": "8df64bd0d94992dc834f346072211ecb342d34707c464923db84f194184e0e67",
       "mode": "100644"
     },
     {
@@ -29740,5 +29740,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "43087a2541763b99cca64f2e942cc89d6751be070fad9f9910ab5a0614b09a6d"
+  "contentSha256": "133ac1a047f2c70d0a1bd95b5336b04c31d60bb314ef148a11a4293a505d14f1"
 }

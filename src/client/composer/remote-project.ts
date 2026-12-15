@@ -6,19 +6,14 @@ import { confirmAction } from "../ui/confirmation-dialog.js";
 import { remoteApi, RemoteApiError } from "../workspace-tools/remote-api.js";
 import { requireElement } from "../core/dom.js";
 
-export function bindRemoteProject(
-  dialog: HTMLElement,
-  options: {
-    t: Translate;
-    project: () => string;
-    projectConnectors?: { available(): boolean; session?(): string };
-    attach: (name: string, load: () => Promise<File>) => void;
-    trigger: HTMLElement;
-    close(restore: boolean): void;
-  },
-) {
-  const { t, project, projectConnectors, attach, trigger, close } = options;
-  const remote = dialog.querySelector<HTMLButtonElement>("[data-add-remote]")!;
+export function bindRemoteProject(options: {
+  t: Translate;
+  project: () => string;
+  projectConnectors?: { available(): boolean; session?(): string };
+  attach: (name: string, load: () => Promise<File>) => void;
+  trigger: HTMLElement;
+}) {
+  const { t, project, projectConnectors, attach, trigger } = options;
   const visible = () =>
     projectConnectors?.available() &&
     !!project() &&
@@ -41,17 +36,7 @@ export function bindRemoteProject(
     code.parentElement.after(button);
   };
   if (projectConnectors) trigger.addEventListener("panda-ssh-suggestion", offer);
-  remote.onclick = () => {
-    if (!visible()) return;
-    close(false);
-    openRemoteProject(t, project, projectConnectors?.session ?? (() => ""), attach, trigger);
-  };
-  return {
-    refresh: () => {
-      remote.hidden = !visible();
-    },
-    dispose: () => trigger.removeEventListener("panda-ssh-suggestion", offer),
-  };
+  return () => trigger.removeEventListener("panda-ssh-suggestion", offer);
 }
 function openRemoteProject(
   t: Translate,
@@ -59,7 +44,7 @@ function openRemoteProject(
   session: () => string,
   attach: (name: string, load: () => Promise<File>) => void,
   trigger: HTMLElement,
-  suggestion = "",
+  suggestion: string,
 ) {
   const scope = project(),
     thread = session(),
@@ -277,7 +262,7 @@ function openRemoteProject(
         result.value
       : "Remote SSH target: " +
         address() +
-        ". Suggest the requested command in one fenced bash block. The user can review and run it using + > Remote SSH. Do not request credentials or connect directly.";
+        ". Suggest the requested command in one fenced bash block. The user can review and run it using the review button below the command. Do not request credentials or connect directly.";
     close();
     attach(name, async () => new File([text], name, { type: "text/plain" }));
   }

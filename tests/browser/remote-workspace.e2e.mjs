@@ -275,10 +275,22 @@ try {
       const project = (await created.json()).projects.find((item) => item.code === code);
       await projectPage.goto(app.base + "/new?project=" + project.id);
       await projectPage.locator("#workspacePreparation").waitFor({ state: "hidden", timeout: 60000 });
-      const openRemote = async () => {
-        await projectPage.locator('[data-composer-control="add"]').click();
-        await projectPage.locator("[data-add-remote]").click();
-      };
+      const add = projectPage.locator('[data-composer-control="add"]');
+      await add.click();
+      const menu = projectPage.locator(".composer-add-menu[open]");
+      await menu.locator("[data-add-connectors]").waitFor();
+      assert.equal(await menu.locator("[data-add-remote]").count(), 0);
+      await menu.locator("[data-add-close]").click();
+      // Command review remains available on a suggested shell command.
+      await add.evaluate((trigger) => {
+        const pre = document.createElement("pre");
+        const code = document.createElement("code");
+        code.textContent = "printf fixture";
+        pre.append(code);
+        document.querySelector("#conversation").append(pre);
+        trigger.dispatchEvent(new CustomEvent("panda-ssh-suggestion", { detail: code }));
+      });
+      const openRemote = () => projectPage.locator("#conversation > [data-remote-review]").click();
       const target = (await saved()).find((item) => item.name === name);
       const shell = projectPage.locator(".project-ssh[open]");
       await openRemote();
