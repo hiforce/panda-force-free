@@ -675,6 +675,7 @@
   "src/client/core/async-view-state.ts",
   "src/client/core/clipboard-text.ts",
   "src/client/core/codex-icons.ts",
+  "src/client/core/conversation-visible.ts",
   "src/client/core/dom-elements.d.ts",
   "src/client/core/dom.ts",
   "src/client/core/html-safety.ts",

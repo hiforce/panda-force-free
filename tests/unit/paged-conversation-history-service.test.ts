@@ -283,3 +283,62 @@ test("manual history pagination drops a response after the current cursor change
   expect(await loaded.loadEarlierConversation(old)).toBeUndefined();
   expect(requests).toBe(1);
 });
+
+import { presentSessionResult } from "../../src/server/bridge/shared-session-routes.js";
+import { historyRefreshDelay } from "../../src/client/application/active-conversation-sync.js";
+
+test("browser history trims generated previews and only compacts unchanged native windows", () => {
+  const preview =
+    "User text<panda_attachment_workspace>\nPandaForce application context: internal only\n</panda_attachment_workspace>";
+  const thread = { id: "a", preview, path: "/internal", status: { type: "idle" }, tokenUsage: { total: 42 } };
+  const history = {
+    nativePages: true,
+    mode: "delta",
+    preserveOlderPages: true,
+    revision: "latest",
+    turns: [],
+    removedItemIds: [],
+    nextCursor: "cursor",
+  };
+  const params = { compact: true, threadId: "a", revision: "latest" };
+  const present = (overrides = {}, query = {}) =>
+    presentSessionResult(
+      "host/thread/history",
+      { ...params, ...query },
+      { thread, history: { ...history, ...overrides } },
+    );
+  expect(present()).toEqual({
+    thread: { id: "a", status: thread.status, tokenUsage: thread.tokenUsage },
+    history: {
+      nativePages: true,
+      mode: "delta",
+      unchanged: true,
+      revision: "latest",
+      preserveOlderPages: true,
+      turns: [],
+      totalItems: undefined,
+    },
+  });
+  for (const item of [
+    present({ turns: [{}] }),
+    present({ questionTurns: [{}] }),
+    present({ removedItemIds: ["x"] }),
+    present({ mode: "snapshot" }),
+    present({ nativePages: false }),
+    present({}, { cursor: "page" }),
+    present({}, { revision: "older" }),
+    present({}, { compact: false }),
+  ]) {
+    expect(item).toMatchObject({ thread: { preview: "User text" }, history: { nextCursor: "cursor" } });
+  }
+  expect(presentSessionResult("thread/list", {}, { data: [thread] })).toMatchObject({
+    data: [{ preview: "User text" }],
+  });
+  expect(thread.preview).toBe(preview);
+});
+test("idle history backs off and live push uses a slower fallback than polling alone", () => {
+  expect(historyRefreshDelay(false, false, true, false)).toBe(60000);
+  expect(historyRefreshDelay(false, false, false, false)).toBe(30000);
+  expect(historyRefreshDelay(true, false, false, true)).toBeGreaterThan(historyRefreshDelay(true, false, false, false));
+  expect(historyRefreshDelay(true, true, false, false)).toBeLessThan(2000);
+});

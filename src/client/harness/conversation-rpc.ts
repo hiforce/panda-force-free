@@ -6,7 +6,13 @@ import type { MemoryRemovalImpact } from "../../shared/project-memory/contracts.
 import { isRecord } from "../../shared/records.js";
 import type { ComposerMemoryMode, HarnessBrowserBoundary } from "../contracts/harness.js";
 import type { runtimeRequest } from "../runtime-access/request.js";
-import { conversationsPath, createdHarnessThread, type HarnessSnapshot, type HarnessSnapshotReads } from "./api.js";
+import {
+  conversationsPath,
+  createdHarnessThread,
+  type HarnessSnapshot,
+  type HarnessSnapshotReads,
+  type foregroundSnapshots,
+} from "./api.js";
 import { shouldFallbackToLegacyStart } from "./legacy-codex-adapter.js";
 import type { HarnessPermissionPreferences } from "./permission-preferences.js";
 import type { HarnessTurnCommands } from "./turn-commands.js";
@@ -19,6 +25,7 @@ interface ConversationRpcPorts {
   api: ReturnType<typeof runtimeRequest>;
   t: Translate;
   snapshots: HarnessSnapshotReads;
+  foreground?: ReturnType<typeof foregroundSnapshots>;
   memoryMode: ComposerMemoryMode;
   permissions: Pick<HarnessPermissionPreferences, "forNewConversation">;
   turns: Pick<HarnessTurnCommands, "send">;
@@ -75,11 +82,10 @@ async function startConversation(ports: ConversationRpcPorts, params: Params, ne
 }
 
 async function readConversation(ports: ConversationRpcPorts, id: string, method: ReadMethod, params: Params) {
-  const result = await ports.snapshots.read(
-    id,
-    typeof params.cursor === "string" ? params.cursor : undefined,
-    ports.readSignal(),
-  );
+  const cursor = typeof params.cursor === "string" ? params.cursor : undefined;
+  const result = await (ports.foreground && !cursor
+    ? ports.foreground.read(id)
+    : ports.snapshots.read(id, cursor, ports.readSignal()));
   const thread = ports.present(result);
   ports.sync();
   if (method === "host/thread/live") {
@@ -167,6 +173,10 @@ export function createHarnessConversationRpc(ports: ConversationRpcPorts): Harne
     if (method === "thread/list") return listConversations(read, params, next);
     if (method === "thread/start" && ports.canStart()) return startConversation(ports, params, next);
     const id = harnessId(params.threadId);
-    return id ? dispatchManagedConversation(ports, id, method, params) : next();
+    if (!id) return next();
+    const result = dispatchManagedConversation(ports, id, method, params);
+    if (method.startsWith("turn/") || method === "thread/name/set" || method === "thread/delete")
+      return result.finally(() => ports.foreground?.invalidate(id));
+    return result;
   };
 }

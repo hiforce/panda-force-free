@@ -86,6 +86,7 @@ export function assembleHistory({
       const response = await transportPort.rpc("host/thread/history", {
         threadId: id,
         revision: previous?.history?.revision,
+        compact: !!previous?.history?.revision && !!previous.turns,
         oldestItemId: previous?.history?.oldestItemId,
         limit,
       });
@@ -93,7 +94,16 @@ export function assembleHistory({
         // A load-older request may finish while this refresh is in flight. Merge
         // against the current view so the older page is not overwritten.
         const current = getCurrent?.();
-        const thread = mergeConversationHistory(current?.id === id ? current : previous, response);
+        const base = current?.id === id ? current : previous;
+        if (response.history.unchanged && base?.turns && base.history?.revision === response.history.revision) {
+          return {
+            ...base,
+            ...response.thread,
+            turns: base.turns,
+            history: { ...base.history, reset: false, removedItems: false, unchanged: true },
+          };
+        }
+        const thread = mergeConversationHistory(base, response);
         return {
           ...thread,
           history: {

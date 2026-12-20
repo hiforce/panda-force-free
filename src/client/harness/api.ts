@@ -60,3 +60,34 @@ export function createHarnessSnapshotReads(api: ReturnType<typeof runtimeRequest
 }
 
 export type HarnessSnapshotReads = ReturnType<typeof createHarnessSnapshotReads>;
+
+// History and the interaction observer share a page lifetime. Never reuse
+// pagination, independent settings reads, or a request started before a write.
+export function foregroundSnapshots(source: HarnessSnapshotReads, signal: () => AbortSignal, now = Date.now) {
+  const pending = new Map<string, Promise<HarnessSnapshot>>();
+  const received = new WeakMap<HarnessSnapshot, number>();
+  function invalidate(id: string) {
+    pending.delete(id);
+    const value = source.get(id);
+    if (value) received.delete(value);
+  }
+  function read(id: string, observe = false) {
+    const current = pending.get(id);
+    if (current) return current;
+    const value = source.get(id);
+    const ttl = observe && !value?.conversation.activeRunId ? 30000 : 500;
+    if (value && now() - (received.get(value) ?? -Infinity) < ttl) return Promise.resolve(value);
+    const work = source
+      .read(id, undefined, signal())
+      .then((result) => {
+        if (pending.get(id) === work) received.set(result, now());
+        return result;
+      })
+      .finally(() => {
+        if (pending.get(id) === work) pending.delete(id);
+      });
+    pending.set(id, work);
+    return work;
+  }
+  return { read, invalidate };
+}

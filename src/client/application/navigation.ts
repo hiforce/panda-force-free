@@ -254,7 +254,8 @@ function createSessionOpening(options: NavigationOptions) {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => void historyPort.prefetchEarlierConversation(thread, navigationId)),
         );
-      synchronizationPort.scheduleActiveThreadSync(shouldPrefetch ? synchronizationPort.ACTIVE_THREAD_SYNC_IDLE_MS : 0);
+      const busy = thread.status?.type === "active" || thread.turns?.at(-1)?.status === "inProgress";
+      synchronizationPort.scheduleActiveThreadSync(busy ? 1000 : synchronizationPort.ACTIVE_THREAD_SYNC_IDLE_MS);
       return true;
     } catch (error) {
       if (!isCurrentDestination(selection, navigationId, canAdopt)) return false;

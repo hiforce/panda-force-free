@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { conversationsPath, createHarnessSnapshotReads, type HarnessSnapshot } from "../../src/client/harness/api.js";
+import {
+  conversationsPath,
+  createHarnessSnapshotReads,
+  foregroundSnapshots,
+  type HarnessSnapshot,
+} from "../../src/client/harness/api.js";
 import { createHarnessObservation } from "../../src/client/harness/conversation-observation.js";
 import { harnessPresentation } from "../../src/shared/harness/presentation.js";
 
@@ -264,4 +269,40 @@ test("detailed reasoning and delayed terminal receipts settle the same live plac
     expect.objectContaining({ id: "run:thinking", status: "completed" }),
   );
   expect(continued.turns[0]!.completedAt).toBeUndefined();
+});
+
+test("managed observation shares foreground reads and resumes fast checks after a turn", async () => {
+  let calls = 0,
+    time = 0,
+    active = false;
+  const source = createHarnessSnapshotReads(
+    async <T>() => {
+      const value = snapshot(++calls);
+      if (!active) value.conversation.activeRunId = null;
+      return value as T;
+    },
+    (key) => key,
+  );
+  const page = foregroundSnapshots(
+    source,
+    () => new AbortController().signal,
+    () => time,
+  );
+  const first = page.read("fixture");
+  expect(page.read("fixture", true)).toBe(first);
+  await first;
+  for (time = 1000; time < 30000; time += 1000) await page.read("fixture", true);
+  expect(calls).toBe(1);
+  await page.read("fixture", true);
+  expect(calls).toBe(2);
+  active = true;
+  page.invalidate("fixture");
+  await page.read("fixture");
+  await page.read("fixture", true);
+  expect(calls).toBe(3);
+  time += 1000;
+  await page.read("fixture", true);
+  expect(calls).toBe(4);
+  source.forget("fixture");
+  await expect(page.read("fixture")).rejects.toThrow();
 });

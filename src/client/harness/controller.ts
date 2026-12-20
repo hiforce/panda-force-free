@@ -1,3 +1,4 @@
+import { conversationVisible } from "../core/conversation-visible.js";
 import { runtimeModelCatalog as loadRuntimeCatalog } from "../runtime-models/model-catalog.js";
 import type { ComposerMemoryMode, HarnessBrowserBoundary, HarnessCreationWorkspace } from "../contracts/harness.js";
 import { runtimeModelCatalog as projectRuntimeCatalog } from "../../shared/harness/runtime-selection.js";
@@ -7,7 +8,7 @@ import type { HarnessCatalog } from "../../shared/harness/contracts.js";
 import type { Translate, MessageId } from "../../shared/i18n/messages.js";
 import type { StateReader, StateStore } from "../contracts/ownership.js";
 import type { ComposerPort, NavigationPort, ModelsPort, NoticesPort } from "../contracts/features.js";
-import { conversationsPath, createHarnessSnapshotReads, type HarnessSnapshot } from "./api.js";
+import { conversationsPath, createHarnessSnapshotReads, foregroundSnapshots, type HarnessSnapshot } from "./api.js";
 import { createHarnessConversationRpc } from "./conversation-rpc.js";
 import { createHarnessObservation } from "./conversation-observation.js";
 import {
@@ -167,10 +168,11 @@ export function createHarnessController(options: {
     sync();
   }
   const pageReadSignal = () => AbortSignal.any([lifecycle.signal, AbortSignal.timeout(30000)]);
+  const foreground = foregroundSnapshots(snapshots, pageReadSignal);
   const observation = createHarnessObservation({
     currentId: current,
-    visible: () => document.visibilityState !== "hidden",
-    read: (id) => snapshots.read(id, undefined, pageReadSignal()),
+    visible: conversationVisible,
+    read: (id) => foreground.read(id, true),
     present: presentation,
     emit: options.emit,
     sync,
@@ -210,6 +212,7 @@ export function createHarnessController(options: {
       api,
       t,
       snapshots,
+      foreground,
       permissions,
       turns,
       memoryMode: options.memoryMode,

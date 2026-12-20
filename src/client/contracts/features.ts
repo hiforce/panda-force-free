@@ -613,6 +613,7 @@ export interface SidebarLayoutPort {
 export interface SynchronizationPort {
   stopSynchronization: () => void;
   resetActiveThreadSync: () => void;
+  noteActiveStream: () => void;
   scheduleActiveThreadSync: (delay: number) => void;
   threadListHasFreshData: boolean;
   ACTIVE_THREAD_SYNC_IDLE_MS: number;
@@ -620,7 +621,7 @@ export interface SynchronizationPort {
   scheduleThreadListRefresh: (delay?: number) => void;
   refreshThreadList: () => Promise<void>;
   refreshThreadsSoon: () => void;
-  resumeSessionSync: () => void;
+  resumeSessionSync: (focusOnly?: boolean, surfaceChange?: boolean) => void;
   syncTurnSnapshot: (turn: View<EngineTurn> | undefined, threadId?: string) => boolean;
 }
 

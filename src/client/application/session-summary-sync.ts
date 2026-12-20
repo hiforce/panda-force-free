@@ -67,9 +67,15 @@ export function createSessionSummarySync({
           sortKey: "recency_at",
           sortDirection: "desc",
         });
-        if (current()) applyThreadSummaries(result.data || []);
+        if (!current()) return;
+        const before = threadListSignature;
+        const threads = result.data || [];
+        applyThreadSummaries(threads);
+        if (threads.some((thread) => thread.status?.type === "active")) return 8000;
+        return before === threadListSignature ? 30000 : 10000;
       } catch (error) {
         reportDiagnostic("session-list", error);
+        return 15000;
       } finally {
         if (current()) statusPort.refreshThreadRowMetadata();
       }

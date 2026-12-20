@@ -99,16 +99,16 @@ export function assembleBindings({
       if (state.modelLoadStatus === "error") modelsPort.loadModels();
       synchronizationPort.resumeSessionSync();
     });
-    addEventListener(
-      "pageshow",
-      /** @param {Parameters<typeof synchronizationPort.resumeSessionSync>} args */ (...args) =>
-        synchronizationPort.resumeSessionSync(...args),
-    );
-    addEventListener(
-      "focus",
-      /** @param {Parameters<typeof synchronizationPort.resumeSessionSync>} args */ (...args) =>
-        synchronizationPort.resumeSessionSync(...args),
-    );
+    // A restored tab must re-arm any poller stopped while it was hidden.
+    window.addEventListener("pageshow", resumeRestoredPage(synchronizationPort));
+
+    // Focus also fires on tab restoration. Coalesce it with visibilitychange.
+    addEventListener("focus", () => {
+      synchronizationPort.resumeSessionSync(true);
+    });
+
+    addEventListener("online", () => synchronizationPort.resumeSessionSync());
+    observeSessionSurface(synchronizationPort);
 
     addEventListener("resize", () => {
       panelsPort.syncOverlayPanelMode();
@@ -166,5 +166,24 @@ export function assembleBindings({
 
   return {
     bind,
+  };
+}
+
+/** @param {import("../contracts/features.js").SynchronizationPort} sync */
+function observeSessionSurface(sync) {
+  let page = document.body.dataset.workbenchPage;
+  const observer = new MutationObserver(() => {
+    const next = document.body.dataset.workbenchPage;
+    if (next === page) return;
+    page = next;
+    sync.resumeSessionSync(false, true);
+  });
+  observer.observe(document.body, { attributes: true, attributeFilter: ["data-workbench-page"] });
+}
+
+/** @param {import("../contracts/features.js").SynchronizationPort} sync */
+function resumeRestoredPage(sync) {
+  return (/** @type {PageTransitionEvent} */ event) => {
+    if (event.persisted) sync.resumeSessionSync();
   };
 }

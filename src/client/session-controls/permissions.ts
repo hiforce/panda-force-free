@@ -110,7 +110,18 @@ export function createSessionPermissionControls({
     mutations.set("permissionProfiles", normalizePermissionProfiles(profiles));
     syncPermissionControl();
   }
-  async function loadPermissionProfiles() {
+  let loading: { cwd: string | null; work: Promise<boolean> } | undefined;
+  function loadPermissionProfiles() {
+    if (!state.connected) return Promise.resolve(false);
+    const cwd = permissionProfileCwd();
+    if (loading && loading.cwd === cwd) return loading.work;
+    const work = loadProfiles().finally(() => {
+      if (loading?.work === work) loading = undefined;
+    });
+    loading = { cwd, work };
+    return work;
+  }
+  async function loadProfiles() {
     if (!state.connected) return false;
     const requestId = permissionProfileRequestGate.next();
     const cwd = permissionProfileCwd();

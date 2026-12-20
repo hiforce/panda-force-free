@@ -64,6 +64,8 @@ export function assembleNotifications(options: Options): ApplicationPorts["notif
       }
       return;
     }
+    if (method.startsWith("item/") && eventThreadId && eventThreadId === state.active?.id)
+      synchronizationPort.noteActiveStream();
     render(method, p, eventThreadId);
   }
   return { belongsToActiveThread, onNotification };

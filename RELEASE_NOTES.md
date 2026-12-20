@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.29
+
+Idle conversations refresh less often. History checks pause when you leave the conversation or hide the tab, then resume when you return.
+
+When native history is unchanged, the browser keeps the messages and pagination it already has. Managed conversations share pending requests. Session previews omit generated workspace instructions.
+
 ## v0.2.28
 
 The new topic view loads one branch at a time. Open **Project → Memory → Topics → Organize memory** to enable automatic organization. Exact duplicates merge directly. A second model check reviews complementary facts before merging them. Conflicts and important changes stay available for review without blocking other work. Each applied batch preserves its sources and can be undone.

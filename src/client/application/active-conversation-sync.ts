@@ -1,3 +1,5 @@
+import { conversationVisible } from "../core/conversation-visible.js";
+import { harnessId } from "../../shared/engine/session-reference.js";
 import type { DataView } from "../../shared/data-view.js";
 import type { FeatureOptions } from "./ports.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
@@ -5,8 +7,12 @@ import { createSerialPoller } from "../core/serial-poller.js";
 import type { Conversation, EngineTurn, SessionSummary } from "../../shared/engine/types.js";
 import { findElements } from "../core/dom.js";
 
-export const ACTIVE_THREAD_SYNC_IDLE_MS = 2400;
-const ACTIVE_THREAD_SYNC_ACTIVE_MS = 800;
+export const ACTIVE_THREAD_SYNC_IDLE_MS = 30000;
+export function historyRefreshDelay(active: boolean, managed: boolean, unchanged: boolean, streaming: boolean) {
+  if (!active) return unchanged ? 60000 : ACTIVE_THREAD_SYNC_IDLE_MS;
+  if (streaming) return 10000;
+  return managed ? 1500 : 3500;
+}
 
 function recoverVisibleConversation(current: () => boolean, resync: () => Promise<boolean>) {
   requestAnimationFrame(() => {
@@ -36,11 +42,30 @@ export function createActiveConversationSync({
   viewportPort,
 }: ActiveConversationSyncOptions) {
   let activeThreadSyncSignature = "";
+  let lastStream = 0,
+    lastRead = 0,
+    failures = 0,
+    requested = false;
+  function activeDelay(id: string, busy: boolean, unchanged = false) {
+    return historyRefreshDelay(busy, !!harnessId(id), unchanged, Date.now() - lastStream < 8000);
+  }
+  function schedule(delay: number) {
+    if (delay === 0 && activeThreadPoller.pending) {
+      requested = true;
+      return;
+    }
+    activeThreadPoller.schedule(delay);
+  }
   const activeThreadPoller = createSerialPoller({
-    read: (current) => syncActiveThreadRead(current),
-    enabled: () => Boolean(state.active && (state.connected || transportPort.harnessAvailable())),
+    read: async (current) => {
+      requested = false;
+      lastRead = Date.now();
+      const delay = await syncActiveThreadRead(current);
+      return requested ? 150 : delay;
+    },
+    enabled: () =>
+      conversationVisible() && Boolean(state.active && (state.connected || transportPort.harnessAvailable())),
     interval: ACTIVE_THREAD_SYNC_IDLE_MS,
-    hiddenInterval: 6000,
   });
   function applyActiveThreadSnapshot(thread: DataView<Conversation>) {
     const previous = state.active;
@@ -53,11 +78,13 @@ export function createActiveConversationSync({
     const active = state.active;
     if (!active || active.id !== summary.id) return;
     applyActiveThreadSnapshot({ ...active, ...summary, turns: active.turns });
-    if (summary.status?.type === "active") activeThreadPoller.schedule(0);
+    if (summary.status?.type === "active" && active.status?.type !== "active") schedule(0);
   }
 
   function resetActiveThreadSync() {
     activeThreadPoller.reset();
+    lastStream = lastRead = failures = 0;
+    requested = false;
     activeThreadSyncSignature = "";
   }
   async function latestThreadTurn(threadId: string) {
@@ -113,13 +140,27 @@ export function createActiveConversationSync({
           getCurrent: () => state.active,
         });
         if (!current() || threadId !== state.active?.id) return;
+        failures = 0;
+        const latest = thread.turns.at(-1);
+        const busy =
+          latest?.status === "inProgress" || thread.status?.type === "active" || !!composerPort.activeTurnId();
+        nextDelay = activeDelay(threadId, busy, !!thread.history?.unchanged);
+        if (
+          thread.history?.unchanged &&
+          thread.turns === state.active.turns &&
+          thread.status?.type === state.active.status?.type
+        ) {
+          if (thread.tokenUsage) {
+            sessions.recordTokenUsage(threadId, thread.tokenUsage);
+            viewUpdates.request("contextUsage");
+          }
+          return nextDelay;
+        }
         applyActiveThreadSnapshot(thread);
         viewUpdates.request("contextUsage");
         repositoriesPort.cacheConversation(thread);
         statusPort.syncThreadErrorsFromTurns(threadId, thread.turns || []);
-        const latest = thread.turns.at(-1);
         if (latest) {
-          nextDelay = latest.status === "inProgress" ? ACTIVE_THREAD_SYNC_ACTIVE_MS : ACTIVE_THREAD_SYNC_IDLE_MS;
           statusPort.syncThreadErrorSurface(threadId);
           composerPort.syncTurnRuntime(latest);
         } else viewUpdates.request("composerSubmit");
@@ -135,19 +176,24 @@ export function createActiveConversationSync({
       }
       const turn = await latestThreadTurn(threadId);
       if (!current() || threadId !== state.active?.id) return;
+      failures = 0;
       if (turn) {
         const signature = JSON.stringify(turn);
-        nextDelay = turn.status === "inProgress" ? ACTIVE_THREAD_SYNC_ACTIVE_MS : ACTIVE_THREAD_SYNC_IDLE_MS;
+        nextDelay = activeDelay(threadId, turn.status === "inProgress", signature === activeThreadSyncSignature);
         if (signature !== activeThreadSyncSignature) {
           activeThreadSyncSignature = signature;
           syncTurnSnapshot(turn, threadId);
         }
       }
     } catch {
-      recoverVisibleConversation(
-        () => current() && threadId === state.active?.id,
-        historyPort.resyncActiveConversation,
-      );
+      if (!current() || threadId !== state.active?.id) return;
+      failures++;
+      nextDelay = Math.min(60000, 3000 * 2 ** Math.min(5, failures - 1));
+      if (failures === 2)
+        recoverVisibleConversation(
+          () => current() && threadId === state.active?.id,
+          historyPort.resyncActiveConversation,
+        );
     } finally {
       if (current() && threadId === state.active?.id) historyPort.syncConversationLoadingSurface(false);
     }
@@ -157,11 +203,16 @@ export function createActiveConversationSync({
     activeThreadId: () => state.active?.id,
     applySummary,
     reset: resetActiveThreadSync,
-    schedule: activeThreadPoller.schedule,
+    schedule,
+    stream() {
+      lastStream = Date.now();
+    },
     syncTurnSnapshot,
     resume() {
-      if (state.active && !activeThreadPoller.pending) void activeThreadPoller.run();
-      else activeThreadPoller.schedule(0);
+      if (!state.active || activeThreadPoller.pending) return;
+      const elapsed = Date.now() - lastRead;
+      if (elapsed < 2000) schedule(2000 - elapsed);
+      else void activeThreadPoller.run();
     },
   };
 }

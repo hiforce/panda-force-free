@@ -62,6 +62,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.clock.install();
   await page.goto(base, { waitUntil: "networkidle" });
   await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.connected);
   await page.evaluate(
@@ -109,6 +110,18 @@ try {
                 nextCursor: range.history.nextCursor,
               },
             };
+            if (call.params.compact)
+              result = {
+                thread: { id: "paged", status: { type: "idle" } },
+                history: {
+                  nativePages: true,
+                  revision: call.params.revision,
+                  unchanged: true,
+                  mode: "delta",
+                  preserveOlderPages: true,
+                  turns: [],
+                },
+              };
             if (window.__snapshotRefresh) {
               result = first;
               window.__snapshotRefresh = false;
@@ -134,6 +147,7 @@ try {
   assert.ok(
     (await page.locator("[data-local-conversation-final-assistant]").textContent()).trim().startsWith("Latest answer"),
   );
+  await verifyIdleSync(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {
     window.__holdEarlier = true;
@@ -488,4 +502,35 @@ try {
 } finally {
   await browser?.close();
   await runtime.dispose();
+}
+
+async function verifyIdleSync(page) {
+  const count = () =>
+    page.evaluate(() => window.__historyCalls.filter((call) => call.method === "host/thread/history" && call.params.compact).length);
+  const initial = await count();
+  await page.clock.fastForward(31000);
+  assert.equal(await count(), initial + 1);
+  await page.clock.fastForward(61000);
+  await page.clock.fastForward(18000);
+  assert.equal(await count(), initial + 2);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(120000);
+  assert.equal(await count(), initial + 2);
+  await page.evaluate(() => {
+    delete document.hidden;
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+    for (let i = 0; i < 5; i++) window.dispatchEvent(new Event("focus"));
+  });
+  assert.equal(await count(), initial + 3);
+  await page.evaluate(() => (document.body.dataset.workbenchPage = "project"));
+  await page.clock.fastForward(120000);
+  assert.equal(await count(), initial + 3);
+  await page.evaluate(() => (document.body.dataset.workbenchPage = "task"));
+  await page.clock.fastForward(16000);
+  assert.equal(await count(), initial + 4);
 }

@@ -18,7 +18,11 @@ import { projectSessionRequest, type ProjectDirectoryPolicy } from "../projects/
 import type { ProjectWorkspaceService } from "../projects/workspaces/service.js";
 import type { createAutoContinueRecovery } from "./auto-continue.js";
 import { createBrowserDispatch, type DispatchContext } from "./browser-dispatch.js";
-import { installSharedSessionResolvers, observeBrowserSessions } from "./shared-session-routes.js";
+import {
+  installSharedSessionResolvers,
+  observeBrowserSessions,
+  presentSessionResult,
+} from "./shared-session-routes.js";
 import { installSteeringReceipts } from "./steering-receipts.js";
 
 async function prepareAttachmentContext(
@@ -291,8 +295,16 @@ export function createBrowserEngine({
       };
     }
     const reply = await browserDispatch.dispatch(message, receiptScope);
-    return presentBrowserData(reply);
+    return presentBrowserData(browserSessionReply(message, reply));
   }
 
   return dispatchBrowserMessage;
+}
+
+function browserSessionReply(
+  message: ReturnType<typeof browserEnvelope>,
+  reply: Awaited<ReturnType<ReturnType<typeof createBrowserDispatch>["dispatch"]>>,
+) {
+  if (reply.type !== "rpc/result" || !("result" in reply)) return reply;
+  return { ...reply, result: presentSessionResult(message.method, message.params, reply.result) };
 }

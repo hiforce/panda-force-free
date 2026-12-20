@@ -1,3 +1,5 @@
+import { stripAttachmentWorkspacePreview } from "../../shared/attachment-workspace.js";
+import { stripSessionSkillPreview } from "../../shared/session-skills.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { isRecord } from "../../shared/records.js";
 import type { RpcRequest } from "../../shared/rpc-types.js";
@@ -96,4 +98,52 @@ export function installSharedSessionResolvers(
       history.markSubscribed(thread.id);
     },
   };
+}
+
+function visiblePreview(thread: unknown) {
+  if (!isRecord(thread) || typeof thread.preview !== "string") return thread;
+  const preview = stripSessionSkillPreview(stripAttachmentWorkspacePreview(thread.preview));
+  return preview === thread.preview ? thread : { ...thread, preview };
+}
+
+// Only shape the browser copy after subscription, path and permission checks.
+export function presentSessionResult(method: string, params: Record<string, unknown>, result: unknown) {
+  if (!isRecord(result)) return result;
+  if (method === "thread/list" && Array.isArray(result.data))
+    return { ...result, data: result.data.map(visiblePreview) };
+  const { thread, history } = result;
+  if (!isRecord(thread)) return result;
+  if (
+    method === "host/thread/history" &&
+    params.compact === true &&
+    !params.cursor &&
+    thread.id === params.threadId &&
+    isRecord(history) &&
+    history.nativePages === true &&
+    history.mode === "delta" &&
+    history.preserveOlderPages === true &&
+    !history.resetLoadedHistory &&
+    typeof params.revision === "string" &&
+    params.revision === history.revision &&
+    Array.isArray(history.turns) &&
+    !history.turns.length &&
+    Array.isArray(history.removedItemIds) &&
+    !history.removedItemIds.length &&
+    (!history.questionTurns || (Array.isArray(history.questionTurns) && !history.questionTurns.length))
+  ) {
+    return {
+      ...result,
+      thread: { id: thread.id, status: thread.status, tokenUsage: thread.tokenUsage },
+      history: {
+        mode: "delta",
+        nativePages: true,
+        unchanged: true,
+        revision: history.revision,
+        preserveOlderPages: true,
+        turns: [],
+        totalItems: history.totalItems,
+      },
+    };
+  }
+  return { ...result, thread: visiblePreview(thread) };
 }
