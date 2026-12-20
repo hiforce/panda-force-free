@@ -6,7 +6,6 @@ import { respondJson } from "../../http/respond.js";
 import type { MemoryProjectRequest, MemoryProjectRoutesOptions } from "./route-contracts.js";
 import { readJsonBody } from "../../http/body.js";
 import { memoryArchiveId } from "../../../shared/project-memory/archive.js";
-import { isRecord } from "../../../shared/records.js";
 import type { MemoryPackageUploads } from "../pmf-uploads.js";
 import type { OpenMemoryMaterials } from "../pmf-materials.js";
 

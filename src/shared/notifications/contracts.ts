@@ -34,6 +34,7 @@ export function notificationKey(item: Pick<NotificationItem, "source" | "id">) {
 
 /** An application path or an ordinary web URL. URLs must never carry credentials. */
 export function notificationHref(value: string): string | null {
+  // eslint-disable-next-line no-control-regex -- Reject control bytes in notification URLs.
   if (!value || value.length > 2048 || /[\u0000-\u0020\u007f\\]/.test(value)) return null;
   if (value.startsWith("/")) return value.startsWith("//") ? null : value;
   if (!/^https?:\/\//i.test(value)) return null;

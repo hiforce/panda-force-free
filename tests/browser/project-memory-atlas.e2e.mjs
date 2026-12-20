@@ -153,7 +153,13 @@ try {
           await route.continue();
         });
       }
-      await page.goto(app.base + "/project?id=" + id + "&tab=memory" + (width === 1440 ? "&mapLayout=network" : ""));
+      await page.goto(
+        app.base +
+          "/project?id=" +
+          id +
+          "&tab=memory&memoryView=terrain" +
+          (width === 1440 ? "&mapLayout=network" : ""),
+      );
       if (width === 1440) await page.locator('[data-place-action="retry"]').click();
       const scene = page.locator("[data-atlas-scene]");
       const markers = scene.locator("[data-atlas-node]");

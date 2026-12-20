@@ -50,8 +50,17 @@ export function createSessionSummarySync({
 }: SessionSummarySyncOptions) {
   let threadListHasFreshData = false;
   let threadListSignature = "";
+  let explicit = false;
   const threadListPoller = createSerialPoller({
     read: async (current) => {
+      // Keep the timer alive across SPA navigation, but only fetch for a list consumer.
+      const page = document.body.dataset.workbenchPage;
+      const visibleList =
+        !page ||
+        page === "tasks" ||
+        (page === "project" && new URLSearchParams(location.search).get("tab") === "sessions");
+      if (document.hidden || (threadListHasFreshData && !visibleList && !explicit)) return;
+      explicit = false;
       try {
         const result = await transportPort.rpc("thread/list", {
           limit: 50,
@@ -99,7 +108,10 @@ export function createSessionSummarySync({
   }
   return {
     reset: threadListPoller.reset,
-    refresh: threadListPoller.run,
+    refresh: () => {
+      explicit = true;
+      return threadListPoller.run();
+    },
     schedule: threadListPoller.schedule,
     get hasFreshData() {
       return threadListHasFreshData;

@@ -1,3 +1,5 @@
+import { dirtyTopics, TopicIndex } from "./topic-index.js";
+import { namespace } from "./records.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import type { RecordStore, RecordTransaction } from "../storage-records/contracts.js";
 import { associationDocuments } from "./association.js";
@@ -8,6 +10,7 @@ import { ProjectMemorySearch, type MemorySearchProviders } from "./search-index.
 
 /** Owns the lifecycle of the rebuildable project-memory indexes. */
 export class ProjectMemoryIndexes {
+  readonly topics: TopicIndex;
   readonly primary?: ProjectMemorySearch;
   readonly associations?: ProjectMemorySearch;
 
@@ -18,6 +21,7 @@ export class ProjectMemoryIndexes {
     searchProviders?: MemorySearchProviders,
     readonly materials?: ProjectMemoryMaterialSearch,
   ) {
+    this.topics = new TopicIndex(metadata, evidence);
     if (searchProviders) {
       this.primary = new ProjectMemorySearch(
         metadata,
@@ -49,7 +53,8 @@ export class ProjectMemoryIndexes {
     await Promise.all([this.primary?.close(), this.associations?.close(), this.materials?.close()]);
   }
 
-  async dirty(tx: RecordTransaction, owner: string, project: string, createOnly = false) {
+  async dirty(tx: RecordTransaction, owner: string, project: string, createOnly = false, ids?: string[]) {
+    await dirtyTopics(tx, namespace(owner, project), ids);
     await this.primary?.dirty(tx, owner, project, createOnly);
     await this.associations?.dirty(tx, owner, project, createOnly);
   }

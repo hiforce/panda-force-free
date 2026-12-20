@@ -1,3 +1,4 @@
+import { MemoryConsolidation } from "./consolidation.js";
 import { MemoryOrganizationJobs } from "./organization-jobs.js";
 import { MemoryOrganizationSource, type CaptureMemoryImage } from "./organization-source.js";
 import { MemorySourceChanges } from "./source-changes.js";
@@ -25,6 +26,7 @@ import type { MemoryArchiveAuthorize } from "./portability.js";
 export class ProjectMemory {
   private readonly evidence: ProjectMemoryEvidence;
   private readonly workers: ProjectMemoryWorkers;
+  readonly cleanup: MemoryConsolidation;
   readonly organization: MemoryOrganizationJobs;
   readonly team: ProjectTeamMemory;
   readonly retrieval: ProjectMemoryRetrieval;
@@ -72,6 +74,16 @@ export class ProjectMemory {
     );
     this.indexes = new ProjectMemoryIndexes(metadata, this.evidence, now, searchProviders, materialSearch);
     const stopBackfills = new AbortController();
+    this.cleanup = new MemoryConsolidation(
+      metadata,
+      this.evidence,
+      this.policies,
+      this.indexes,
+      now,
+      stopBackfills.signal,
+      models,
+      authorizeProject,
+    );
     const conflicts = new MemoryConflictJobs(
       metadata,
       history,
@@ -142,6 +154,7 @@ export class ProjectMemory {
 
   start() {
     this.workers.start();
+    this.cleanup.start();
   }
 
   wake() {
@@ -149,7 +162,7 @@ export class ProjectMemory {
   }
 
   close() {
-    return this.workers.close();
+    return Promise.all([this.workers.close(), this.cleanup.close()]).then(() => {});
   }
 
   catalog(owner: string, projectId: string, history = false) {

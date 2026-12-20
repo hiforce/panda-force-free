@@ -69,6 +69,17 @@ export function terrainRoutes(options: Pick<MemoryProjectRoutesOptions, "memory"
       const offset = Number(raw);
       if (!/^\d+$/u.test(raw) || !Number.isSafeInteger(offset)) throw new HarnessError("invalidInput");
       const query = (context.url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 160);
+      if (context.url.searchParams.get("view") === "topics") {
+        const topic = context.url.searchParams.get("topic") ?? "";
+        if (topic && !/^[a-f0-9]{64}$/u.test(topic)) throw new HarnessError("invalidInput");
+
+        respondJson(
+          context.res,
+          200,
+          await options.memory.indexes.topics.page(principal.owner, projectId, topic, query, offset),
+        );
+        return;
+      }
       const [matches, index, materials] = await Promise.all([
         options.memory.find(principal.owner, projectId, query),
         options.memory.indexes.status(principal.owner, projectId),

@@ -42,17 +42,27 @@ export function topicRanks(entries: readonly MemoryEntry[], ranks: Map<string, n
     .slice(0, 3);
   const links = (e: MemoryEntry) =>
     [...(e.annotations?.keywords ?? []), ...(e.annotations?.aliases ?? [])].map((x) => x.toLowerCase());
+  const initial = new Map(ranks);
   for (const seed of seeds) {
     const labels = new Set(links(seed));
     const path = seed.annotations?.path;
-    for (const entry of entries) {
-      if (entry.team || entry.episode || entry.state !== "active" || entry === seed || entry.scope !== seed.scope)
-        continue;
-      const match =
-        path && path.length >= 2 && path.slice(0, 2).every((part, i) => part === entry.annotations?.path[i]);
-      const shared = links(entry).filter((x) => labels.has(x)).length;
-      if (!match && shared < 2) continue;
-      const score = ranks.get(seed.id)! * (match ? 0.65 : 0.5);
+    const counts = new Map<number, number>();
+    const candidates = entries
+      .filter((e) => !e.team && !e.episode && e.state === "active" && e !== seed && e.scope === seed.scope)
+      .map((entry) => {
+        let depth = 0;
+        while (path && depth < path.length && path[depth] === entry.annotations?.path[depth]) {
+          depth++;
+          counts.set(depth, (counts.get(depth) ?? 0) + 1);
+        }
+        return { entry, depth };
+      });
+    for (const { entry, depth } of candidates) {
+      const shared = new Set(links(entry).filter((x) => labels.has(x))).size;
+      if (depth < 2 && shared < 2) continue;
+      // Preserve precise branches while reducing spillover from crowded parents.
+      const weight = depth >= 2 ? 0.65 * Math.min(1, Math.sqrt(16 / counts.get(depth)!)) : 0;
+      const score = initial.get(seed.id)! * Math.max(weight, shared >= 2 ? 0.5 : 0);
       ranks.set(entry.id, Math.max(score, ranks.get(entry.id) ?? 0));
     }
   }

@@ -6,7 +6,7 @@ For end-user runtime selection and quick-start steps, see [panda-docs/docs/harne
 
 ## Grok Build managed authentication
 
-Combine the standard Compose file with the Grok overlay (`0.2.27` application and helper services default to `hiforceai/panda-force:0.2.27`):
+Combine the standard Compose file with the Grok overlay (`0.2.28` application and helper services default to `hiforceai/panda-force:0.2.28`):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d

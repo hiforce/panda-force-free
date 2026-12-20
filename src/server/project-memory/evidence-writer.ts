@@ -173,7 +173,7 @@ export class MemoryEvidenceWriter {
       select: ({ key, scope }) => affected.has(entryId(key, scope)),
     });
     await this.enqueueConflicts(tx, owner, projectId, groups);
-    await this.indexes.dirty(tx, owner, projectId);
+    await this.indexes.dirty(tx, owner, projectId, false, [...affected.keys()]);
     await appendMemoryVersions(tx, bucket, [...affected.keys()], groups, this.now(), "learn", replaced);
   }
 

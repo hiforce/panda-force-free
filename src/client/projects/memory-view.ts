@@ -1,3 +1,4 @@
+import { mountMemoryTopics } from "./memory-topics.js";
 import { createMemoryRecordHistory } from "./memory-record-history.js";
 import { mountProjectTeamMemory } from "./memory-team.js";
 import type { MemoryMaterialSearchPage } from "../../shared/project-memory/materials.js";
@@ -17,6 +18,7 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
   const packages = createMemoryPackages(t);
   const layout = createMemoryViewLayout(t);
   let section: HTMLElement | undefined;
+  let topics: ReturnType<typeof mountMemoryTopics> | undefined;
   let terrain: ReturnType<typeof createMemoryTerrainView> | undefined;
   let controller: AbortController | undefined;
   let teamLifecycle: AbortController | undefined;
@@ -33,7 +35,7 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
     return `<ul>${entry.sources
       .map(
         (source) =>
-          `<li><a href="${escape(memorySourceHref(project, source, { mode: "records" }))}">${messageHtml("projects.memorySourcePosition", {}, t)}</a></li>`,
+          `<li><a href="${escape(memorySourceHref(project, source, memoryBrowse(new URLSearchParams(location.search))))}">${messageHtml("projects.memorySourcePosition", {}, t)}</a></li>`,
       )
       .join(
         "",
@@ -45,7 +47,8 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
     request,
     sourceList,
     onMissing: () => {
-      if (section) void load();
+      if (section?.querySelector("[data-memory-topics]:not([hidden])")) topics?.show();
+      else if (section) void load();
     },
   });
 
@@ -109,6 +112,9 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
       controller?.abort();
       teamLifecycle?.abort();
       terrain?.hide();
+      topics?.hide();
+      topics = undefined;
+      team = undefined;
       project = id;
       entries = [];
       search = "";
@@ -154,15 +160,42 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
             : null;
         if (button?.dataset.memoryTeamPublish) void team?.publish(button.dataset.memoryTeamPublish, button);
       });
-      const initial = memoryBrowse(new URLSearchParams(location.search));
-      terrain = createMemoryTerrainView(t, terrainHost, path(), id, initial, (browse) =>
-        rememberMemoryBrowse(id, browse),
+      const params = new URLSearchParams(location.search);
+      const initial = memoryBrowse(params);
+      if (!["memoryView", "topic", "place", "mapLayout", "plate"].some((key) => params.has(key)))
+        initial.mode = "topics";
+      const topicHost = section.querySelector<HTMLElement>("[data-memory-topics]")!;
+      topics = mountMemoryTopics(
+        topicHost,
+        id,
+        path(),
+        t,
+        request,
+        recordHistory,
+        sourceList,
+        initial.mode === "topics" ? initial.topic : undefined,
+      );
+      terrain = createMemoryTerrainView(
+        t,
+        terrainHost,
+        path(),
+        id,
+        initial.mode === "topics" ? { mode: "terrain" } : initial,
+        (browse) => rememberMemoryBrowse(id, browse),
       );
       const modes = section.querySelectorAll<HTMLButtonElement>("[data-memory-mode]");
       const chooseMode = (next: MemoryView, place?: string) => {
         for (const control of modes) control.setAttribute("aria-pressed", String(control.dataset.memoryMode === next));
         records.hidden = next !== "records";
-        terrainHost.hidden = !records.hidden;
+        controller?.abort();
+        topicHost.hidden = next !== "topics";
+        terrainHost.hidden = next === "topics" || next === "records";
+        if (next === "topics") {
+          terrain?.hide();
+          topics?.show();
+          return;
+        }
+        topics?.hide();
         if (next === "records") {
           rememberMemoryBrowse(id, { mode: "records" });
           terrain?.hide();
@@ -228,7 +261,7 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
       section.querySelector<HTMLButtonElement>("[data-memory-index-refresh]")!.onclick = () => void load();
       section.querySelector<HTMLButtonElement>("[data-memory-retry]")!.onclick = () => void load();
       section.querySelector<HTMLButtonElement>("[data-memory-more]")!.onclick = () => void load(true);
-      void load();
+      if (initial.mode === "records") void load();
     },
     hide() {
       packages.close();
@@ -236,6 +269,8 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
       team = undefined;
       terrain?.hide();
       terrain = undefined;
+      topics?.hide();
+      topics = undefined;
       controller?.abort();
       recordHistory.cancel();
       materials = undefined;

@@ -1,3 +1,4 @@
+import type { MemoryOrganizationEntry } from "../../shared/project-memory/organization.js";
 import type { MemoryAnnotations, MemoryEntry } from "../../shared/project-memory/contracts.js";
 import { memorySearchAnalyzer, memorySearchDocuments } from "./search-documents.js";
 import { memoryPriority } from "./priority.js";
@@ -115,4 +116,32 @@ export function associationRanks(
     result.set(entry.id, relevance + priority + memoryPriority(entry, now) + recency + (directName ? 0.3 : 0));
   }
   return result;
+}
+
+// Rank candidate identities for model review. A rare shared term carries more
+// evidence than a category name repeated across the entire catalog.
+export function organizationCandidates(entries: readonly MemoryOrganizationEntry[], corpus: string) {
+  const wanted = new Set(terms(corpus, true));
+  const frequency = new Map<string, number>();
+  const rows = entries.map((entry) => {
+    const vector = memoryAssociationVector({
+      key: entry.key,
+      title: [entry.title, ...(entry.path ?? [])].join(" "),
+      value: entry.value?.slice(0, 320) ?? null,
+    });
+    const hits = [...vector].filter(([term]) => wanted.has(term));
+    for (const [term] of hits) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+    return { entry, hits };
+  });
+  const lower = corpus.toLowerCase();
+  return rows
+    .map(({ entry, hits }) => ({
+      entry,
+      score:
+        (entry.title && lower.includes(entry.title.toLowerCase()) ? 4 : 0) +
+        hits.reduce((sum, [term, w]) => sum + w * Math.log1p(entries.length / frequency.get(term)!), 0),
+    }))
+    .sort((a, b) => b.score - a.score || (b.entry.recordedAt ?? 0) - (a.entry.recordedAt ?? 0))
+    .slice(0, 64)
+    .map((row) => row.entry);
 }

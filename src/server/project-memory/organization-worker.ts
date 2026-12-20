@@ -1,3 +1,4 @@
+import { organizationCandidates } from "./association.js";
 import type { MemoryOrganizationBoundary } from "../conversation-history/memory.js";
 import { randomUUID } from "node:crypto";
 import type { HarnessAttachment, HarnessRun, HarnessMessage } from "../../shared/harness/contracts.js";
@@ -372,19 +373,11 @@ export async function organizeHistoryPage(input: {
   );
   if (!sources.length) return [];
   // Keep the most relevant existing identities in view when the catalog grows.
-  const corpus = sources
-    .map((s) => [s.user, s.assistant].join(" "))
-    .join("\n")
-    .toLowerCase();
-  const relevance = (e: (typeof entries)[number]) =>
-    [e.title, ...(e.path ?? [])].filter((x) => x && corpus.includes(x.toLowerCase())).length;
-  const existing = [...entries]
-    .sort((a, b) => relevance(b) - relevance(a))
-    .slice(0, 64)
-    .map((entry) => ({
-      ...entry,
-      value: entry.value && organizationEvidenceExcerpt(entry.value),
-    }));
+  const corpus = sources.map((s) => [s.user, s.assistant].join(" ")).join("\n");
+  const existing = organizationCandidates(entries, corpus).map((entry) => ({
+    ...entry,
+    value: entry.value && organizationEvidenceExcerpt(entry.value),
+  }));
   input.signal?.throwIfAborted();
   if (input.eligible && !(await input.eligible())) return [];
   const found = await input.models.organize(

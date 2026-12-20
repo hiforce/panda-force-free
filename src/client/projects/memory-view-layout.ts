@@ -41,6 +41,7 @@ export function createMemoryViewLayout(t: Translate) {
         <header class="project-section-heading project-memory-header"><h2>${m("projects.memory")}</h2>
         <div class="memory-toolbar" role="group" ${messageAttributes("aria-label", "projects.memory", {}, t)}>
           <div class="memory-toolbar-group">
+            ${toolbarButton("projects.memoryTopicView", "folderOpen", 'data-memory-mode="topics" aria-pressed="false"')}
             ${toolbarButton("projects.memoryTerrain", "compass", 'data-memory-mode="terrain" aria-pressed="true"')}
             ${toolbarButton("projects.memoryTerrainEvidence", "gitBranch", 'data-memory-mode="evidence" aria-pressed="false"')}
             ${toolbarButton("projects.memoryTerrainRecords", "list", 'data-memory-mode="records" aria-pressed="false"')}
@@ -52,7 +53,7 @@ export function createMemoryViewLayout(t: Translate) {
               ${codexIcon("slidersHorizontal")}<span class="memory-toolbar-label">${m("projects.memorySettings")}</span></a>
           </div>
         </div></header>
-        <div data-memory-terrain></div>
+        <div data-memory-topics hidden></div><div data-memory-terrain></div>
         <div data-memory-records hidden>
         <div class="project-memory-search">
           <div class="memory-package-buttons">

@@ -62,6 +62,23 @@ export function projectMemoryRoutes(options: MemoryProjectRoutesOptions): Route[
     [["memory-material-copy"], materials.copy],
     [["memory-export-preview"], materials.exportPreview],
     [["memory-policy", "memory-language", "memory-model-review", "memory-index"], policyRoutes(options)],
+    [
+      ["memory-cleanup"],
+      async ({ context, principal, projectId, id }: MemoryProjectRequest) => {
+        if (id) throw new HarnessError("notFound", 404);
+        if (context.req.method === "GET") {
+          const page = Number(context.url.searchParams.get("page") ?? 0);
+          if (!Number.isSafeInteger(page) || page < 0) throw new HarnessError("invalidInput");
+          respondJson(context.res, 200, await options.memory.cleanup.view(principal.owner, projectId, page));
+          return;
+        }
+        if (context.req.method !== "POST" || !matchesCookieMutationOrigin(context.req))
+          throw new HarnessError("forbidden", 403);
+        await options.authorize(principal.owner, projectId, "contribute");
+        const body = await readJsonBody(context.req, 4096);
+        respondJson(context.res, 200, await options.memory.cleanup.command(principal.owner, projectId, body));
+      },
+    ],
     [["memory-source"], terrain.source],
     [["memory-terrain"], terrain.terrain],
     [["memory"], terrain.catalog],

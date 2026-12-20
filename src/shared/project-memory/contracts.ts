@@ -248,3 +248,48 @@ export interface MemoryImagePreview {
   base64: string;
   name: string;
 }
+
+export interface MemoryTopicPage {
+  path: { id: string; name: string }[];
+  total: number;
+  offset: number;
+  next: number | null;
+  previous: number | null;
+  topics: { id: string; name: string; count: number; recent: string; updatedAt?: number }[];
+  entries: MemoryEntry[];
+}
+
+export type MemoryCleanupKind = "archive" | "merge" | "replace" | "conflict";
+export interface MemoryCleanupItem {
+  kind: MemoryCleanupKind;
+  before: MemoryEntry[];
+  value: string;
+  reason: string;
+}
+export interface MemoryCleanupView {
+  background?: boolean;
+  smart?: boolean;
+  suggestions?: number;
+  automaticCount?: number;
+  pendingCount?: number;
+  failure?: "timeout" | "output" | "runtime";
+  resume?: boolean;
+  page?: number;
+  more?: boolean;
+  revision: number;
+  enabled: boolean;
+  available: boolean;
+  running: boolean;
+  failed: boolean;
+  checked?: number;
+  scanned: number;
+  pending?: { id: string; items: MemoryCleanupItem[] };
+  history: {
+    id: string;
+    at: number;
+    blocked: boolean;
+    automatic: boolean;
+    undone: boolean;
+    items: MemoryCleanupItem[];
+  }[];
+}

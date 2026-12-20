@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.28
+
+The new topic view loads one branch at a time. Open **Project → Memory → Topics → Organize memory** to enable automatic organization. Exact duplicates merge directly. A second model check reviews complementary facts before merging them. Conflicts and important changes stay available for review without blocking other work. Each applied batch preserves its sources and can be undone.
+
+Panda CLI 1.8.2 supports review, approval, undo and reindexing. Start with `panda memory cleanup status --project PROJECT --json`. Session list polling now follows the visible page, and the notification center checks less often when closed.
+
 ## v0.2.27
 
 New conversations load a compact memory.md view of key project facts. Codex can look up related topics and use the latest recorded status for follow-up questions. Administrator sessions can keep their host environment while reading project memory. Completed replies now clear the thinking indicator and show the recorded run time.

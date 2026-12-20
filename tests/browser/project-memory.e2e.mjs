@@ -81,10 +81,13 @@ try {
       await page.goto(app.base + route);
       const panel = page.locator(".project-memory-view");
       const mode = (id) => panel.locator(`[data-memory-mode="${id}"]`);
+      await panel.locator("[data-memory-topics] .memory-topic-trail").first().waitFor();
+      assert.equal(await mode("topics").getAttribute("aria-pressed"), "true");
+      await mode("terrain").click();
       await panel.locator(".memory-terrain-state").waitFor();
       const toolbar = panel.locator(".memory-toolbar");
       const toolbarButtons = toolbar.locator("button");
-      assert.equal(await toolbarButtons.count(), 5);
+      assert.equal(await toolbarButtons.count(), 4);
       assert.equal(await toolbar.locator("svg").count(), 5);
       await toolbar
         .locator(".memory-toolbar-label")
@@ -388,7 +391,7 @@ try {
         assert.equal(nextPlate.places[0].slot, 0);
       }
 
-      await page.goto(app.base + route);
+      await page.goto(app.base + route + "&memoryView=terrain");
       const map = panel.locator(".memory-terrain-scene");
       await map.waitFor();
       assert.equal(await panel.locator("[data-memory-topic]:visible").count(), 0);

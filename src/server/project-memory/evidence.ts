@@ -1,3 +1,4 @@
+import { ledgerKind, replay, type Batch } from "./consolidation-ledger.js";
 import type { RecordStore, RecordTransaction, StoredRecord } from "../storage-records/contracts.js";
 import { decode } from "./storage/values.js";
 import { applyMemoryResolutions, resolvedConflictKind, type MemoryResolution } from "./conflict-worker.js";
@@ -28,6 +29,11 @@ export class ProjectMemoryEvidence {
     private readonly validLegacy: (projectId: string, source: { id: string; cwd: string }) => Promise<boolean>,
   ) {}
 
+  async visible(owner: string, project: string, generations: Map<string, number | null>, reader: MemoryReader) {
+    for (const [id, g] of generations)
+      if ((await this.sourceGeneration(owner, project, id, reader)) !== g) return false;
+    return true;
+  }
   catalog(owner: string, projectId: string, history = false) {
     return this.metadata.transaction(async (tx) => {
       const { evidence, groups, dismissed } = await this.read(owner, projectId, tx);
@@ -74,6 +80,8 @@ export class ProjectMemoryEvidence {
     } = {},
   ) {
     const bucket = namespace(owner, projectId);
+    const batches = (await reader.list(ledgerKind, bucket)).map((r) => decode<Batch>(r)!);
+    const involved = new Set(batches.flatMap((b) => b.changes.flatMap((c) => c.ids)));
     const rows = options.rows ?? (await reader.list(evidenceKind, bucket));
     const at = options.at;
     const replacements = new Map(
@@ -98,7 +106,12 @@ export class ProjectMemoryEvidence {
           replacements.set(id, evidence);
       }
       if (evidence.episode && !options.includeEpisodes) continue;
-      if (options.select && !options.select(evidence) && !graphIds?.has(entryId(evidence.key, evidence.scope)))
+      if (
+        options.select &&
+        !options.select(evidence) &&
+        !involved.has(entryId(evidence.key, evidence.scope)) &&
+        !graphIds?.has(entryId(evidence.key, evidence.scope))
+      )
         continue;
       if (!evidence.conversationId) {
         if (evidence.legacy) {
@@ -124,6 +137,16 @@ export class ProjectMemoryEvidence {
           return [entry, resolution] as const;
         }),
     );
-    return { evidence: eligible, ...applyMemoryResolutions(groupMemoryEvidence(eligible, replacements), resolutions) };
+    const result = applyMemoryResolutions(groupMemoryEvidence(eligible, replacements), resolutions);
+    const effective = replay(result.groups, batches, at);
+    for (const batch of batches)
+      for (const [i, change] of batch.changes.entries()) {
+        if (effective.get(batch.id)?.[i]?.length)
+          for (const id of change.ids) if (!result.groups.has(id)) result.dismissed.add(id);
+      }
+    if (options.select)
+      for (const [id, group] of result.groups)
+        if (involved.has(id) && !group.some(options.select) && !graphIds?.has(id)) result.groups.delete(id);
+    return { evidence: eligible, ...result, effective, batches, generations, hasLegacy: legacyAccess.size > 0 };
   }
 }

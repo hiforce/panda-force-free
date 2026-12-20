@@ -104,7 +104,7 @@ export function cliLibraryCommands(options: {
     | undefined
   >;
   assets(owner: string, project: string): Pick<FileCreativeAssetReader, "list" | "describe">;
-  memory: Pick<ProjectMemory, "catalog" | "graphView" | "policies">;
+  memory: Pick<ProjectMemory, "catalog" | "graphView" | "policies" | "cleanup" | "indexes">;
   sessionMemory: {
     read(owner: string, id: string, project: string): Promise<unknown>;
     update(owner: string, id: string, project: string, input: MemorySourceConfiguration): Promise<unknown>;
@@ -121,6 +121,25 @@ export function cliLibraryCommands(options: {
       signal.throwIfAborted();
       return run(owner, project, args, signal);
     };
+  const cleanup = (action: string) =>
+    scoped(async (owner, project, args) => {
+      if (project === "personal") throw new CliError("notFound", 404);
+      const revision = args.revision;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0)
+        throw new CliError("invalidInput");
+      if (action === "reindex") {
+        if ((await options.memory.cleanup.view(owner, project)).revision !== revision)
+          throw new CliError("conflict", 409);
+        return { index: await options.memory.indexes.rebuild(owner, project) };
+      }
+      const { choices } = action === "apply" ? cliObject(args.payload, ["choices"]) : { choices: undefined };
+      const command =
+        action === "enable" || action === "disable"
+          ? { action: "schedule", enabled: action === "enable" }
+          : { action, id: args.id, choices };
+      const result = await options.memory.cleanup.command(owner, project, { revision, ...command });
+      return { revision: result.revision, enabled: result.enabled, running: result.running, failed: result.failed };
+    }, true);
   const sharedCatalog =
     (run: (owner: string, args: Record<string, unknown>) => Promise<unknown>): CliApplicationHandler =>
     async ({ owner }, args, signal) => {
@@ -379,6 +398,22 @@ export function cliLibraryCommands(options: {
         throw new CliError("conflict", 409);
       return { asset: publicAsset(value) };
     }),
+    "memory.cleanup.status": scoped(async (owner, project, args) => {
+      if (project === "personal") throw new CliError("notFound", 404);
+      const page = args.offset ?? 0;
+      if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 0) throw new CliError("invalidInput");
+      return options.memory.cleanup.view(owner, project, page);
+    }),
+    "memory.cleanup.scan": cleanup("scan"),
+    "memory.cleanup.all": cleanup("all"),
+    "memory.cleanup.resume": cleanup("resume"),
+    "memory.cleanup.stop": cleanup("stop"),
+    "memory.cleanup.enable": cleanup("enable"),
+    "memory.cleanup.disable": cleanup("disable"),
+    "memory.cleanup.apply": cleanup("apply"),
+    "memory.cleanup.dismiss": cleanup("dismiss"),
+    "memory.cleanup.undo": cleanup("undo"),
+    "memory.cleanup.reindex": cleanup("reindex"),
     "memory.graph": scoped(async (owner, project, args) => {
       if (project === "personal") throw new CliError("notFound", 404);
       const text = (key: string) => (args[key] === undefined ? undefined : cliText(args[key], 200));

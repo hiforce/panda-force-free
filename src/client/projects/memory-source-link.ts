@@ -6,7 +6,7 @@ export type MemoryMapLayout = (typeof memoryMapLayouts)[number];
 export const memoryMapLayout = (value: unknown) =>
   value === "network" ? "atlas" : memoryMapLayouts.find((layout) => layout === value);
 
-export type MemoryView = "terrain" | "evidence" | "records";
+export type MemoryView = "topics" | "terrain" | "evidence" | "records";
 export interface MemoryBrowse {
   mode: MemoryView;
   topic?: string;
@@ -23,7 +23,7 @@ export function memoryBrowse(params: URLSearchParams): MemoryBrowse {
     return value && /^[a-f0-9]{64}$/u.test(value) ? value : undefined;
   };
   return {
-    mode: mode === "evidence" || mode === "records" ? mode : "terrain",
+    mode: mode === "topics" || mode === "evidence" || mode === "records" ? mode : "terrain",
     topic: digest("topic"),
     plate: digest("plate"),
     place: digest("place"),

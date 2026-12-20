@@ -25,8 +25,15 @@ export class NotificationCenter {
   private navigating = false;
   private actionFailed = false;
   private readonly timer: ReturnType<typeof setInterval>;
+  private lastRefresh = 0;
+  private readonly background = () => {
+    if (Date.now() - this.lastRefresh >= (this.view.isOpen ? 14000 : 59000)) this.update();
+  };
   private readonly update = () => {
-    if (this.authorized() && !this.navigating && !document.hidden) this.feed.refresh();
+    if (this.authorized() && !this.navigating && !document.hidden) {
+      this.lastRefresh = Date.now();
+      this.feed.refresh();
+    }
   };
   private readonly leaving = () => {
     this.navigating = true;
@@ -66,12 +73,12 @@ export class NotificationCenter {
       },
       retry: () => this.retry(),
     });
-    window.addEventListener("focus", this.update);
+    window.addEventListener("focus", this.background);
     window.addEventListener("pagehide", this.leaving);
     window.addEventListener("pageshow", this.returned);
     window.addEventListener("panda-force:notifications-changed", this.update);
-    document.addEventListener("visibilitychange", this.update);
-    this.timer = setInterval(this.update, 15000);
+    document.addEventListener("visibilitychange", this.background);
+    this.timer = setInterval(this.background, 15000);
     this.render();
     this.update();
   }
@@ -197,11 +204,11 @@ export class NotificationCenter {
     this.abort.abort();
     this.feed.dispose();
     clearInterval(this.timer);
-    window.removeEventListener("focus", this.update);
+    window.removeEventListener("focus", this.background);
     window.removeEventListener("pagehide", this.leaving);
     window.removeEventListener("pageshow", this.returned);
     window.removeEventListener("panda-force:notifications-changed", this.update);
-    document.removeEventListener("visibilitychange", this.update);
+    document.removeEventListener("visibilitychange", this.background);
     this.view.dispose();
     this.actions.close();
   }

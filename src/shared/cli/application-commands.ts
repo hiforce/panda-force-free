@@ -471,6 +471,56 @@ export const CLI_APPLICATION_COMMANDS = [
     ["project", "id"],
   ),
   readCommand(
+    "memory.cleanup.status",
+    "Preview pending changes, batch history and the current revision.",
+    "project",
+    "memory:read",
+    ["project"],
+    ["offset"],
+  ),
+  writeCommand("memory.cleanup.scan", "Queue one model review batch.", "memory:organize", ["project", "revision"]),
+  writeCommand("memory.cleanup.all", "Review all eligible saved project facts in batches.", "memory:organize", [
+    "project",
+    "revision",
+  ]),
+  writeCommand("memory.cleanup.resume", "Resume an interrupted full review.", "memory:organize", [
+    "project",
+    "revision",
+  ]),
+  writeCommand(
+    "memory.cleanup.stop",
+    "Stop a running review without removing completed proposals.",
+    "memory:organize",
+    ["project", "revision"],
+  ),
+  writeCommand(
+    "memory.cleanup.enable",
+    "Enable scheduled duplicate consolidation and periodic review.",
+    "memory:organize",
+    ["project", "revision"],
+  ),
+  writeCommand("memory.cleanup.disable", "Pause scheduled cleanup.", "memory:organize", ["project", "revision"]),
+  writeCommand("memory.cleanup.apply", "Apply selected changes from the current proposal.", "memory:organize", [
+    "project",
+    "revision",
+    "id",
+    "payload",
+  ]),
+  writeCommand("memory.cleanup.dismiss", "Skip the current proposal.", "memory:organize", [
+    "project",
+    "revision",
+    "id",
+  ]),
+  writeCommand("memory.cleanup.undo", "Undo one effective batch and pause scheduled cleanup.", "memory:organize", [
+    "project",
+    "revision",
+    "id",
+  ]),
+  writeCommand("memory.cleanup.reindex", "Rebuild project memory search and association indexes.", "memory:organize", [
+    "project",
+    "revision",
+  ]),
+  readCommand(
     "memory.graph",
     "Read the saved evidence graph without scheduling memory work.",
     "project",
