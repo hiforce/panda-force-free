@@ -249,6 +249,7 @@ export type HarnessErrorCode =
   | "creationRequestConflict"
   | "creationAccountChanged"
   | "busy"
+  | "runtimeInstallFailed"
   | "unavailable"
   | "authentication"
   | "capabilityUnavailable"

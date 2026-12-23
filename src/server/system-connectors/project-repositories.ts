@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { repositoryKind as kind, repositoryKey as key, type LocalTrust } from "./project-key.js";
 import { join } from "node:path";
 import { lstat, realpath } from "node:fs/promises";
 import type {
@@ -11,14 +11,7 @@ import { ConnectorError } from "./errors.js";
 import { inspectGitWorkspace } from "./git-workspace-config.js";
 import { currentBranch } from "./project-pull.js";
 
-type Entry = Omit<ProjectRepository, "local" | "branch" | "status" | "error">;
-const kind = "system-project-repository";
-const key = (owner: string, project: string) =>
-  kind +
-  ":" +
-  createHash("sha256")
-    .update(JSON.stringify([owner, project]))
-    .digest("hex");
+type Entry = Omit<ProjectRepository, "local" | "branch" | "status" | "error"> & { localKey?: LocalTrust };
 function entries(raw?: string): Entry[] {
   return raw ? JSON.parse(raw) : [];
 }
@@ -50,6 +43,7 @@ export async function register(
     row = await tx.get(id),
     items = entries(row?.data);
   const prior = items.find((r) => r.directoryName === input.directoryName);
+  if (!prior && input.connectorId.startsWith("local-ssh:") && !input.localKey) throw new ConnectorError("forbidden");
   if (!prior && !input.operation) return;
   if (prior?.jobId) {
     const job = await tx.get(jobKey(prior.jobId));
@@ -103,7 +97,8 @@ export async function repositoryList(
   }
   const result: ProjectRepository[] = [];
   for (const item of items) {
-    const view = await inspect(item, root, allows);
+    const { localKey: _trust, ...visible } = item;
+    const view = await inspect(visible, root, allows);
     const row = item.jobId ? await store.read(jobKey(item.jobId)) : null;
     if (row?.owner === owner) {
       const job = JSON.parse(row.data) as ProjectGitCheckoutJob;

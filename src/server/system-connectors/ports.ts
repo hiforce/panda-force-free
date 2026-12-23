@@ -41,6 +41,7 @@ export interface GitWorkspaceConnectorProvider {
 
 /** Narrow capability port consumed by project Git checkout workflows without typeId coupling. */
 export interface ProjectGitConnectorProvider {
+  gitPublicKey?(principal: ConnectorPrincipal): Promise<{ fingerprint: string } | null>;
   listByCapability(principal: ConnectorPrincipal, capability: "project-git-checkout"): Promise<ConnectorView[]>;
   resolveByCapability(
     principal: ConnectorPrincipal,

@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 打开 [http://localhost:8900](http://localhost:8900)。
 
+## v0.2.30
+
+SSH 仓库默认复用本地密钥，不再自动创建额外凭证。Antigravity CLI 支持按需安装。
+
+更新 Codex CLI 至 0.180.0、Grok Build 至 1.0.116、ZCode CLI 至 0.18.4、MiniMax Code 至 0.9.2。Qwen Code 保持 0.30.0。使用 Compose 构建自用镜像时默认预装 Antigravity CLI 1.6.3。
+
 ## v0.2.29
 
 空闲会话降低刷新频率。切换到其他页面或将浏览器标签页放到后台时，暂停会话历史检查，返回后恢复同步。

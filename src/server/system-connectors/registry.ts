@@ -1,3 +1,4 @@
+import { readProjectKey } from "./project-key.js";
 import { agentCredentials } from "./git-agent.js";
 import type {
   ConnectorCapability,
@@ -145,11 +146,13 @@ export class SystemConnectorRegistry {
       secret.containerKeyFingerprint !== record.containerKeyFingerprint
     )
       throw new ConnectorError("credentialRequired");
+    return this.localCredentials(record.id, record.settings, record.containerKeyFingerprint);
+  }
+  private async localCredentials(id: string, settings: ConnectorSettings, fingerprint: string | undefined) {
     const pair = await containerKey(this.store, this.cipher, false, this.agentDirectory);
-    if (!pair || pair.view.fingerprint !== record.containerKeyFingerprint)
-      throw new ConnectorError("credentialRequired");
-    if ("socket" in pair) return agentCredentials(pair, record.id);
-    return this.type(record.typeId).adapter.normalizeCredentials(record.settings, { privateKey: pair.privateKey });
+    if (!pair || pair.view.fingerprint !== fingerprint) throw new ConnectorError("credentialRequired");
+    if ("socket" in pair) return agentCredentials(pair, id);
+    return this.type("git-repository").adapter.normalizeCredentials(settings, { privateKey: pair.privateKey });
   }
   async gitPublicKey(principal: ConnectorPrincipal, create = false) {
     admin(principal);
@@ -309,18 +312,6 @@ export class SystemConnectorRegistry {
       await tx.remove(previous.row.id, rev);
     });
   }
-  private typeSupportsCapability(type: InstalledConnectorType, capability: ConnectorCapability): boolean {
-    if (type.view.capabilities !== undefined) return type.view.capabilities.includes(capability);
-    if (!type.adapter.capabilities?.includes(capability)) return false;
-    if (capability === "project-git-checkout") return Boolean(type.view.actions?.includes("checkout-project-code"));
-    return true;
-  }
-  private ready(type: InstalledConnectorType, record: StoredConnector, capability: ConnectorCapability) {
-    return (
-      record.verification === "verified" ||
-      (record.verification === "unverified" && type.adapter.verifiesAtUse?.(record.settings, capability) === true)
-    );
-  }
   async listByCapability(principal: ConnectorPrincipal, capability: ConnectorCapability): Promise<ConnectorView[]> {
     admin(principal);
     return (await this.store.list(connectorRecordKind, owner))
@@ -328,10 +319,7 @@ export class SystemConnectorRegistry {
       .filter(({ record }) => {
         const type = this.types.get(record.typeId);
         return Boolean(
-          type &&
-          this.typeSupportsCapability(type, capability) &&
-          record.enabled &&
-          this.ready(type, record, capability),
+          type && typeSupportsCapability(type, capability) && record.enabled && ready(type, record, capability),
         );
       })
       .map(({ row, record }) => view(row, record));
@@ -344,12 +332,21 @@ export class SystemConnectorRegistry {
     expectedRevision?: number,
   ) {
     admin(principal);
+    if (capability === "project-git-checkout" && typeof value === "string" && value.startsWith("local-ssh:")) {
+      const type = this.type("git-repository");
+      if (!typeSupportsCapability(type, capability)) throw new ConnectorError("forbidden");
+      const configuration = await projectKeyView(this.store, type, value, expectedRevision);
+      return {
+        configuration,
+        credentials: await this.localCredentials(value, configuration.settings, configuration.containerKeyFingerprint),
+      };
+    }
     const { row, record } = await this.read(value);
     const type = this.types.get(record.typeId);
-    if (!type || !this.typeSupportsCapability(type, capability)) throw new ConnectorError("invalidInput");
+    if (!type || !typeSupportsCapability(type, capability)) throw new ConnectorError("invalidInput");
     if (expectedRevision !== undefined && row.revision !== expectedRevision) throw new ConnectorError("conflict");
     if (!record.enabled) throw new ConnectorError("disabled");
-    if (!this.ready(type, record, capability)) throw new ConnectorError("unverified");
+    if (!ready(type, record, capability)) throw new ConnectorError("unverified");
     type.adapter.normalizeSettings(record.settings);
     return {
       configuration: view(row, record),
@@ -370,4 +367,35 @@ export class SystemConnectorRegistry {
       credentials: await this.credentials(record),
     };
   }
+}
+
+async function projectKeyView(store: RecordStore, type: InstalledConnectorType, id: string, expectedRevision?: number) {
+  if (expectedRevision !== undefined && expectedRevision !== 1) throw new ConnectorError("conflict");
+  const { repository, hostKey, fingerprint, identityPin } = await readProjectKey(store, id);
+  const settings = type.adapter.normalizeSettings({ method: "ssh", repository, hostKey, fingerprint });
+  const configuration: ConnectorView = {
+    id,
+    name: repository,
+    typeId: "git-repository",
+    settings,
+    revision: 1,
+    enabled: true,
+    containerKeyFingerprint: identityPin,
+    hasCredential: true,
+    verification: "unverified",
+  };
+  return configuration;
+}
+
+function typeSupportsCapability(type: InstalledConnectorType, capability: ConnectorCapability): boolean {
+  if (type.view.capabilities !== undefined) return type.view.capabilities.includes(capability);
+  if (!type.adapter.capabilities?.includes(capability)) return false;
+  if (capability === "project-git-checkout") return Boolean(type.view.actions?.includes("checkout-project-code"));
+  return true;
+}
+function ready(type: InstalledConnectorType, record: StoredConnector, capability: ConnectorCapability) {
+  return (
+    record.verification === "verified" ||
+    (record.verification === "unverified" && type.adapter.verifiesAtUse?.(record.settings, capability) === true)
+  );
 }

@@ -144,6 +144,7 @@ try {
   const output = ".artifacts/project-git-connectors";
   await mkdir(output, { recursive: true });
   let ids = [];
+  const legacyId = randomUUID();
   for (const [engine, width, locale] of [
     [chromium, 1440, "en"],
     [webkit, 430, "zh-CN"],
@@ -300,6 +301,31 @@ try {
         for (const kind of ["model", "storage", "ssh", "personal"])
           await hub.locator("[data-credential-kind=" + kind + "]").click();
         await hub.locator("[data-credential-add]").waitFor();
+        if (locale === "en") {
+          const repository = "ssh://git@127.0.0.1:" + port + "/two.git";
+          const legacy = await api(path, {
+            id: legacyId,
+            revision: 0,
+            typeId: "git-repository",
+            enabled: true,
+            name: "SSH · " + repository,
+            settings: { method: "ssh", repository, hostKey: "ssh-rsa " + bytes.toString("base64"), fingerprint },
+            containerKeyFingerprint: (await api(path + "/container-ssh-key")).key.fingerprint,
+          });
+          assert.equal(
+            (await api(path + "/" + legacyId + "/test", { revision: legacy.revision })).verification,
+            "verified",
+          );
+        }
+        await hub.locator("[data-credential-kind=git]").click();
+        const group = hub.locator("details[data-local-bindings]");
+        await group.locator("summary").waitFor();
+        assert.equal(await group.evaluate((node) => node.open), false);
+        await group.locator("summary").click();
+        await group
+          .locator('[data-connector-id="' + legacyId + '"]')
+          .first()
+          .waitFor();
         await page.goto(app.base + "/project?id=" + project.id);
         await page.locator('a[href*="tab=code"]').first().click();
         const panel = page.locator("[data-repo-project]");
@@ -315,7 +341,7 @@ try {
         await page.goto(app.base + "/project?id=" + keyProject.id);
         await page.locator('a[href*="tab=code"]').first().click();
         await add.click();
-        await dialog.locator("[data-credential]").selectOption("container-ssh");
+        assert.equal(await dialog.locator("[data-credential]").inputValue(), "container-ssh");
         await dialog.locator("[data-url]").fill("ssh://git@127.0.0.1:" + port + "/one.git");
         const disclosure = dialog.locator("[data-container-key] summary");
         await disclosure.click();
@@ -333,8 +359,7 @@ try {
         await page.screenshot({ path: output + "/reuse-" + locale + ".png" });
         assert(await dialog.locator("[data-auto]").isChecked());
         await dialog.locator("[type=submit]").click();
-        if (locale === "en")
-          await page.locator(".confirmation-dialog").filter({ hasText: fingerprint }).locator("button.primary").click();
+        await page.locator(".confirmation-dialog").filter({ hasText: fingerprint }).locator("button.primary").click();
         await panel.locator("[data-repo-action=pull]:enabled").waitFor();
         await panel.locator("[data-repo-action=pull]").click();
         await panel.locator("[data-state=busy]").waitFor();
@@ -344,7 +369,18 @@ try {
         await add.waitFor();
         assert.equal(await dialog.count(), 0);
         await add.click();
-        await dialog.locator("[data-credential]").selectOption(stored.id);
+        const selector = dialog.locator("[data-credential]");
+        assert.equal(await selector.inputValue(), "container-ssh");
+        assert.equal(await dialog.locator("[data-url]").inputValue(), "");
+        const linked = (await api(path)).connections.filter((item) => item.containerKeyFingerprint);
+        assert.deepEqual(
+          linked.map((item) => item.id),
+          [legacyId],
+        );
+        assert.equal(await selector.locator('option[value="' + legacyId + '"]').count(), 0);
+        assert.equal(await selector.locator("option[value='container-ssh']").count(), 1);
+
+        await selector.selectOption(stored.id);
         await dialog.locator("[data-url]").fill("https://e.coding.net/team/project/example.git");
         const auto = dialog.locator("[data-auto]");
         assert(await auto.isChecked());

@@ -52,6 +52,7 @@ export const connectorApi = {
     input: {
       id: string;
       connectorId: string;
+      localKey?: { hostKey: string; fingerprint: string; identityPin: string };
       operation?: ProjectGitCheckoutJob["operation"];
       repository?: string;
       directoryName?: string;

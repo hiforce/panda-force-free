@@ -1,15 +1,15 @@
 {
-  "version": "4.0.0",
-  "cliVersion": "0.18.0",
+  "version": "4.2.1",
+  "cliVersion": "0.18.4",
   "platform": "linux/amd64",
   "archive": {
-    "url": "https://cdn-zcode.z.ai/zcode/electron/releases/4.0.0/linux-x64/ZCode-4.0.0-linux-x64.AppImage",
-    "sha256": "2cedc5fceee1ffcc74b00cca292bfa86522cf7201ba8bc93d0c5500b6fefcc47"
+    "url": "https://cdn-zcode.z.ai/zcode/electron/releases/4.2.1/linux-x64/ZCode-4.2.1-linux-x64.AppImage",
+    "sha256": "31ae2fe659bd2db4f37b675465b3593f854077613284d9f022c098c146d692cd"
   },
   "upstreamRevision": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
   "files": {
-    "zcode.cjs": "0de95ddd65d7712a3beeccc8ee6de53ea0ce96338eb427e52b2717ba2f3afe19",
-    "zcode-builtin.json": "2af7b0cac658e9507413f5b1f5f9754e17c18fd29745522592d8b6ae699030ab",
+    "zcode.cjs": "9241ffb15cec3daeea518936fe6ce9d64fb9963b51b9c6c9f006a3773eeb0f31",
+    "zcode-builtin.json": "a62f7b29069bf9911eff5c326ccbe603c1679f0be9358cb5cf9ad7cc8448326b",
     "THIRD-PARTY-NOTICES.md": "2b67f5e4994517ccd4fdaa81a7cb97367737c9b5e666ff6ab91428b168dffeda",
     "LICENSE": "606c36baf38b973227273df12a74930e4b4137280eea835c5cd623aa4553c13b",
     "NOTICE.md": "c946abfb46cf3920fefeb756c526620201a3ce29bf84953b540763605b33d9ea"

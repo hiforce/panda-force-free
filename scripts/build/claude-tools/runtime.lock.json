@@ -2,12 +2,12 @@
   "schema": 1,
   "platform": "linux/amd64",
   "claude": {
-    "version": "2.1.346",
-    "url": "https://downloads.claude.ai/claude-code-releases/2.1.346/linux-x64/claude",
-    "sha256": "b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06"
+    "version": "2.1.357",
+    "url": "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude",
+    "sha256": "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
   },
   "adapter": {
-    "version": "0.117.1",
-    "packageLockSha256": "247b05b4b28eafdab9e427e2e06ac9dae8dca6e98cfd6e4d6a3c1302207fe0bc"
+    "version": "0.119.2",
+    "packageLockSha256": "d64c5e386dc4e9bcb08033889599724867d961813b00fbb46d236886cedf573d"
   }
 }

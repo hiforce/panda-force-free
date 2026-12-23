@@ -86,6 +86,7 @@ export interface GitWorkspaceCatalog {
 
 /** Project code checkouts are independent from stored connector credentials. */
 export interface ProjectGitConnectorOption {
+  localKeyBinding?: true;
   group?: string;
   needsRepository?: boolean;
   id: string;

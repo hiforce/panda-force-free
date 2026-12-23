@@ -1734,6 +1734,7 @@ export interface MessageParameters {
   "connectors.keyMissing": {  };
   "connectors.keyRepoHint": {  };
   "connectors.loading": {  };
+  "connectors.localBindings": {  };
   "connectors.manageGit": {  };
   "connectors.modelKeys": {  };
   "connectors.name": {  };
@@ -3144,6 +3145,7 @@ export interface MessageParameters {
   "harness.errorInvalidProtocol": {  };
   "harness.errorLeaseLost": {  };
   "harness.errorNotFound": {  };
+  "harness.errorRuntimeInstallFailed": {  };
   "harness.errorSwitchWorkspaceUnavailable": { "path": string; "runtime": string };
   "harness.errorTimeout": {  };
   "harness.errorUnavailable": {  };
@@ -3189,6 +3191,7 @@ export interface MessageParameters {
   "harness.pingPassed": { "seconds": string };
   "harness.pingRecover": {  };
   "harness.pingUncertain": { "seconds": string };
+  "harness.preparingAgy": {  };
   "harness.probe": {  };
   "harness.profile": {  };
   "harness.ready": {  };

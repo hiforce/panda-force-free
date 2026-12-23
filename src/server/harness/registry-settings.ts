@@ -156,7 +156,7 @@ function configuredRuntime(
 
 interface RuntimeConfiguration {
   metadata: HarnessMetadata;
-  profiles: ReadonlyMap<string, HarnessProfileView>;
+  profiles: ReadonlyMap<string, HarnessProfileView & { prepareRuntime?(): Promise<void> }>;
   observe(id: string, revision: number): HarnessAgentInfo | undefined;
   supportsCreation?(profileId: string): boolean;
   connectorScope?(id: string, protocol: NonNullable<HarnessProfileView["modelConnectorProtocol"]>): Promise<string>;
@@ -181,6 +181,10 @@ export async function writeRuntimeSettings(
   const intent = request ? creationIntent(request, input) : undefined;
   let newBinding: string | undefined;
   const selected = profiles.get(input.profileId);
+  if (!input.id && selected?.prepareRuntime && (!intent || !(await metadata.read(intent.key)))) {
+    validateRuntimeSettings(input, id);
+    await selected.prepareRuntime();
+  }
   if (!input.id && selected?.modelConnectorProtocol && input.modelConnectorId && connectorScope) {
     // A replay must remain recoverable even if its connector was later revoked.
     if (!intent || !(await metadata.read(intent.key)))

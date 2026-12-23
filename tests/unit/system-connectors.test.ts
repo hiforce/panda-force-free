@@ -505,7 +505,7 @@ test("Git signing leases share no mutable host list and close on success or erro
   const dir = await mkdtemp(join(tmpdir(), "pf-sign-"));
   const socket = join(dir, "sign.sock");
   const a = randomUUID(),
-    b = randomUUID(),
+    b = "local-ssh:" + "a".repeat(64) + ":" + randomUUID(),
     denied = randomUUID();
   const requests: string[] = [];
   let closed = 0;
@@ -546,4 +546,80 @@ test("Git signing leases share no mutable host list and close on success or erro
     server.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("project registrations pin the installation key without adding connector records", async () => {
+  const { store } = await fixture();
+  const { gitConnectorAdapter } = await import("../../src/server/system-connectors/git-adapter.js");
+  const { modelConnectorAdapter } = await import("../../src/server/system-connectors/model-adapter.js");
+  const { GitWorkspaceBindings } = await import("../../src/server/system-connectors/git-workspace-bindings.js");
+  const { ProjectGitCheckouts } = await import("../../src/server/system-connectors/project-git-checkouts.js");
+  const { GitEndpointPolicy } = await import("../../src/server/system-connectors/git-settings.js");
+  const cipher = new CredentialCipher({ load: async () => ({ id: "fixture", bytes: Buffer.alloc(32, 7) }) });
+  const types = installedConnectorTypes(
+    new Map([
+      ["git-repository", () => gitConnectorAdapter({})],
+      ["model-provider", () => modelConnectorAdapter({})],
+    ]),
+  );
+  const registry = new SystemConnectorRegistry(store, cipher, types);
+  const bindings = new GitWorkspaceBindings(
+    store,
+    cipher,
+    registry,
+    () => true,
+    () => [],
+  );
+  const git = new ProjectGitCheckouts(
+    store,
+    registry,
+    bindings,
+    () => "checkout-only",
+    async () => undefined,
+    () => true,
+    new GitEndpointPolicy({}),
+  );
+  const key = (await registry.gitPublicKey(admin, true))!;
+  const localKey = { identityPin: key.fingerprint, fingerprint: key.fingerprint, hostKey: key.publicKey };
+  const input = {
+    id: randomUUID(),
+    connectorId: "container-ssh",
+    repository: "git@github.com:org/first.git",
+    access: "read",
+    operation: "register",
+    localKey,
+  };
+  await expect(git.start(member, "a", input)).rejects.toThrow("forbidden");
+  await expect(git.start(admin, "a", { ...input, localKey: { ...localKey, identityPin: "changed" } })).rejects.toThrow(
+    "credentialRequired",
+  );
+  await expect(
+    git.start(admin, "a", { ...input, localKey: { ...localKey, fingerprint: "changed" } }),
+  ).rejects.toThrow();
+  const first = await git.start(admin, "a", input);
+  expect(await git.start(admin, "a", input)).toEqual(first);
+  const second = await git.start(admin, "a", {
+    ...input,
+    id: randomUUID(),
+    repository: "git@github.com:org/second.git",
+  });
+  expect(first.connectorId).not.toBe(second.connectorId);
+  expect((await registry.catalog(admin)).connections).toHaveLength(0);
+  const catalog = await git.repositories(admin, "a");
+  expect(catalog.repositories).toHaveLength(2);
+  expect(JSON.stringify(catalog)).not.toContain(key.publicKey);
+  const read = (id: string) => registry.resolveByCapability(admin, id, "project-git-checkout");
+  expect((await read(first.connectorId)).configuration.settings.repository).toBe(input.repository);
+  await expect(
+    git.start(admin, "b", {
+      ...input,
+      id: randomUUID(),
+      connectorId: first.connectorId,
+      operation: "download",
+      localKey: undefined,
+    }),
+  ).rejects.toThrow("forbidden");
+  await git.forgetRepository(admin, "a", input.id);
+  await expect(read(first.connectorId)).rejects.toThrow("notFound");
+  expect((await read(second.connectorId)).configuration.containerKeyFingerprint).toBe(key.fingerprint);
 });

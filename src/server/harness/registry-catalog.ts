@@ -21,6 +21,7 @@ import type { RuntimeObservations } from "./registry-agents.js";
 import { runtimeCreationScope, type Defaults } from "./registry-settings.js";
 export interface HarnessProfile extends HarnessProfileView {
   factory: HarnessAgentFactory;
+  prepareRuntime?(): Promise<void>;
   /** Server-only active reviewed descriptor bound during profile assembly; never serialized to browsers. */
   descriptor?: HarnessProviderDescriptor;
   /** Server-only legacy application-audience compatibility flag; never serialized to browsers. */
@@ -75,6 +76,7 @@ export class HarnessRuntimeCatalog {
         ? [...this.profiles.values()].map(
             ({
               factory: _factory,
+              prepareRuntime: _prepareRuntime,
               descriptor: _descriptor,
               applicationCompatible: _applicationCompatible,
               conversationOnly: _scope,

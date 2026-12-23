@@ -1,5 +1,7 @@
+import { localTrust, projectKeyPrefix, type LocalTrust } from "./project-key.js";
 import { repositoryList, register, dropRegistration } from "./project-repositories.js";
 import { pullCheckout } from "./project-pull.js";
+import { isLocalKeyBinding } from "../../shared/connectors/git-access.js";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -14,7 +16,14 @@ import { isRecord } from "../../shared/records.js";
 import type { RecordStore, StoredRecord } from "../storage-records/contracts.js";
 import type { ConnectorPrincipal, ProjectGitConnectorProvider } from "./ports.js";
 import { GitWorkspaceBindings } from "./git-workspace-bindings.js";
-import { GitEndpointPolicy, projectGitLogin, gitGroup, gitTarget, parseGitEndpoint } from "./git-settings.js";
+import {
+  GitEndpointPolicy,
+  gitSettings,
+  projectGitLogin,
+  gitGroup,
+  gitTarget,
+  parseGitEndpoint,
+} from "./git-settings.js";
 import { withGitCredential } from "./git-adapter.js";
 import { inspectGitWorkspace } from "./git-workspace-config.js";
 import { ConnectorError, type ConnectorErrorCode } from "./errors.js";
@@ -177,7 +186,7 @@ function checkoutInput(projectId: string, input: unknown) {
   if (
     !isRecord(input) ||
     Object.keys(input).some(
-      (key) => !["id", "connectorId", "directoryName", "access", "repository", "operation"].includes(key),
+      (key) => !["id", "connectorId", "directoryName", "access", "repository", "operation", "localKey"].includes(key),
     ) ||
     (input.operation !== undefined &&
       (typeof input.operation !== "string" || !["download", "register", "pull"].includes(input.operation))) ||
@@ -197,10 +206,51 @@ function checkoutInput(projectId: string, input: unknown) {
     access,
     ...(input.repository !== undefined ? [input.repository] : []),
     ...(input.operation ? [input.operation] : []),
+    ...(input.localKey !== undefined ? [input.localKey] : []),
   ]);
   return { input, id, connectorId, access, requestDigest };
 }
-async function persistJob(store: RecordStore, owner: string, job: StoredJob) {
+async function checkoutSettings(
+  connectors: ProjectGitConnectorProvider,
+  policy: GitEndpointPolicy,
+  principal: ConnectorPrincipal,
+  projectId: string,
+  values: Record<string, unknown>,
+  requested: string,
+  id: string,
+  access: GitWorkspaceAccess,
+) {
+  const prefix = projectKeyPrefix(principal.owner, projectId);
+  const localKey = requested === "container-ssh" ? localTrust(values.localKey) : undefined;
+  if (localKey) {
+    if (
+      !["register", "download"].includes(String(values.operation)) ||
+      typeof values.repository !== "string" ||
+      access !== "read"
+    )
+      throw new ConnectorError("invalidInput");
+    if ((await connectors.gitPublicKey?.(principal))?.fingerprint !== localKey.identityPin)
+      throw new ConnectorError("credentialRequired");
+  } else if (
+    values.localKey !== undefined ||
+    (requested.startsWith("local-ssh:") &&
+      (!requested.startsWith(prefix) ||
+        access !== "read" ||
+        (values.operation !== "download" && values.operation !== "pull")))
+  )
+    throw new ConnectorError("forbidden");
+  const connectorId = localKey ? prefix + id : requested;
+  const settings = localKey
+    ? gitSettings(policy, {
+        method: "ssh",
+        repository: values.repository as string,
+        hostKey: localKey.hostKey,
+        fingerprint: localKey.fingerprint,
+      })
+    : (await connectors.resolveByCapability(principal, connectorId, "project-git-checkout")).configuration.settings;
+  return { connectorId, settings, localKey };
+}
+async function persistJob(store: RecordStore, owner: string, job: StoredJob, localKey?: LocalTrust) {
   const { id, repository, directoryName, connectorId, access, operation, projectId } = job;
   const row: StoredRecord = {
     id: storageId(id),
@@ -218,7 +268,7 @@ async function persistJob(store: RecordStore, owner: string, job: StoredJob) {
       tx,
       owner,
       projectId,
-      { id, repository, directoryName, connectorId, access, operation, jobId: id },
+      { id, repository, directoryName, connectorId, access, operation, jobId: id, ...(localKey ? { localKey } : {}) },
       storageId,
     );
     await tx.put(row, null);
@@ -279,6 +329,7 @@ export class ProjectGitCheckouts {
     const connectors = items.map((item) => ({
       id: item.id,
       name: item.name,
+      ...(isLocalKeyBinding(item) ? { localKeyBinding: true as const } : {}),
       repository: item.settings.repository ?? "",
       directoryName: projectGitLogin(item.settings) ? "" : defaultFolder(item.settings.repository!),
       ...(projectGitLogin(item.settings) ? { needsRepository: true } : {}),
@@ -331,7 +382,7 @@ export class ProjectGitCheckouts {
   }
   async start(principal: ConnectorPrincipal, projectId: string, input: unknown) {
     await this.checkProject(principal, projectId);
-    const { input: values, id, connectorId, access, requestDigest } = checkoutInput(projectId, input);
+    const { input: values, id, connectorId: requested, access, requestDigest } = checkoutInput(projectId, input);
     if (this.available() === "checkout-only" && access !== "read") throw new ConnectorError("forbidden");
     const existing = await this.store.read(storageId(id));
     if (existing) {
@@ -341,8 +392,16 @@ export class ProjectGitCheckouts {
       return publicJob(job);
     }
     if (!this.available() || this.closing || this.active.size >= 4) throw new ConnectorError("unavailable");
-    const connection = await this.connectors.resolveByCapability(principal, connectorId, "project-git-checkout");
-    const settings = connection.configuration.settings;
+    const { connectorId, settings, localKey } = await checkoutSettings(
+      this.connectors,
+      this.policy,
+      principal,
+      projectId,
+      values,
+      requested,
+      id,
+      access,
+    );
     const repository = gitTarget(
       settings,
       values.repository === undefined ? settings.repository : values.repository,
@@ -375,12 +434,12 @@ export class ProjectGitCheckouts {
       status: operation === "register" ? "complete" : "queued",
       operation,
       requestDigest,
-      connectorScope: digest(connection.configuration.settings),
+      connectorScope: digest(settings),
       repository,
     };
     let row: StoredRecord;
     try {
-      row = await persistJob(this.store, principal.owner, job);
+      row = await persistJob(this.store, principal.owner, job, localKey);
     } catch (error) {
       this.destinations.delete(targetKey);
       throw error;

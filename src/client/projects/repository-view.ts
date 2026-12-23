@@ -27,6 +27,7 @@ function jobMessage(row: ProjectRepository): MessageId {
 }
 function renderRow(row: ProjectRepository, catalog: ProjectGitCatalog, m: Label) {
   const credential = catalog.connectors.find((item) => item.id === row.connectorId);
+  const localKey = row.connectorId.startsWith("local-ssh:");
   const idle = !pending(row);
   const action = row.local === "ready" ? "pull" : "download";
   return `<article class="repo-row" data-repo-id="${e(row.id)}">
@@ -35,9 +36,9 @@ function renderRow(row: ProjectRepository, catalog: ProjectGitCatalog, m: Label)
  <div class="repo-url" data-i18n-ignore>${e(row.repository)}</div>
  <div class="repo-meta"><span data-i18n-ignore>${codexIcon("folderOpen")}code/${e(row.directoryName)}</span>
  ${row.branch ? `<span data-i18n-ignore>${codexIcon("gitBranch")}${e(row.branch)}</span>` : ""}
- <span>${codexIcon("link")}${credential ? `<span data-i18n-ignore>${e(credential.name)}</span>` : m("connectors.projectDisabled")}</span></div></div>
+ <span>${codexIcon("link")}${localKey || credential?.localKeyBinding ? m("connectors.useContainerKey") : credential ? `<span data-i18n-ignore>${e(credential.name)}</span>` : m("connectors.projectDisabled")}</span></div></div>
  <div role="status" class="repo-state" data-state="${!idle ? "busy" : row.error ? "failed" : row.local}">${m(jobMessage(row))}</div>
- <div class="repo-actions"><button type="button" class="wb-button" data-repo-action="${action}" ${!idle || !credential || row.local === "conflict" || !catalog.available ? "disabled" : ""}>${codexIcon(action === "pull" ? "refreshCw" : "download")}${m(action === "pull" ? "connectors.repoPull" : "connectors.projectDownload")}</button>
+ <div class="repo-actions"><button type="button" class="wb-button" data-repo-action="${action}" ${!idle || (!localKey && !credential) || row.local === "conflict" || !catalog.available ? "disabled" : ""}>${codexIcon(action === "pull" ? "refreshCw" : "download")}${m(action === "pull" ? "connectors.repoPull" : "connectors.projectDownload")}</button>
  <button type="button" class="wb-button" data-repo-action="remove" ${idle ? "" : "disabled"}>${m("connectors.repoRemove")}</button></div></article>`;
 }
 type Start = Parameters<typeof connectorApi.startProjectGit>[1];
@@ -50,7 +51,7 @@ function addDialog(catalog: ProjectGitCatalog, t: Translate, m: Label, save: (in
     `<header><h2 id="repo-title">${m("connectors.projectAddRepository")}</h2></header>
  <form class="wb-form"><div class="remote-editor-body">
  <label class="wb-field"><span>${m("connectors.repoAddress")}</span><input data-url required maxlength="2048" spellcheck="false" autocomplete="off"></label>
- <label class="wb-field"><span>${m("connectors.repoCredential")}</span><select data-credential required>${catalog.connectors.map((c) => `<option value="${e(c.id)}" data-i18n-ignore>${e(c.name)}</option>`).join("")}<option value="container-ssh">${m("connectors.useContainerKey")}</option></select></label>
+ <label class="wb-field"><span>${m("connectors.repoCredential")}</span><select data-credential required><option value="container-ssh" selected>${m("connectors.useContainerKey")}</option>${catalog.connectors.filter((c) => !c.localKeyBinding).map((c) => `<option value="${e(c.id)}" data-i18n-ignore>${e(c.name)}</option>`).join("")}</select></label>
  <div data-container-option hidden><div data-container-key></div><p class="wb-help">${m("connectors.keyRepoHint")}</p></div>
  <div><a href="/settings/credentials#git" target="_blank" rel="noopener">${m("connectors.manageGit")}</a></div>
  <label class="wb-choice"><input type="checkbox" data-auto checked><span>${m("connectors.repoAuto")}</span></label>
@@ -109,7 +110,7 @@ function addDialog(catalog: ProjectGitCatalog, t: Translate, m: Label, save: (in
   el.querySelector("form")!.onsubmit = async (ev) => {
     ev.preventDefault();
     if (submit.disabled) return;
-    const payload = {
+    const payload: Omit<Start, "id"> & { repository: string } = {
       connectorId: credential.value,
       repository: url.value.trim(),
       operation: (auto.checked ? "download" : "register") as RepositoryAction,
@@ -132,7 +133,7 @@ function addDialog(catalog: ProjectGitCatalog, t: Translate, m: Label, save: (in
           status.textContent = "";
           return;
         }
-        payload.connectorId = linked;
+        payload.localKey = linked;
       }
       await withGitApproval(payload.repository, lifetime.signal, () => save({ ...payload, id }));
       if (el.isConnected) close();

@@ -2,16 +2,16 @@
   "schema": 1,
   "platform": "linux/amd64",
   "channel": "stable",
-  "checkedAt": "2026-12-14T06:11:07.553Z",
+  "checkedAt": "2026-12-23T15:06:47.401Z",
   "codex": {
-    "version": "0.177.4",
-    "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.4.tgz",
-    "integrity": "sha512-lfogbYX9uDPAxBbIsVx1RbkYqwmi3Ir8EtY5O/yc3C2/lw0wFT91gNxh52Pv3jAymVjG67t5xByWEms3IX7rpw=="
+    "version": "0.180.0",
+    "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0.tgz",
+    "integrity": "sha512-zzTQhaseqFwVMeOSQmZEsNfdB/WfNwntpu2AQ9LBpolgdCPJswsdPSbjqT4e4jzrUjM/bcNyCtzoVEfk3UUNXA=="
   },
   "grok": {
-    "version": "1.0.112",
-    "url": "https://x.ai/cli/grok-1.0.112-linux-x86_64.gz",
-    "sha256": "ceafd11e39f97a608b7ff467bc7830a4f2102ae5ca2465445f032c12e2233145",
+    "version": "1.0.116",
+    "url": "https://x.ai/cli/grok-1.0.116-linux-x86_64.gz",
+    "sha256": "96b7d436d7405eb8b4da5ad5fd9f97c900b8d63175682aa41db119a5ec1c29c0",
     "license": {
       "url": "https://raw.githubusercontent.com/xai-org/grok-build/main/LICENSE",
       "sha256": "116f7778b9802e569b7fa3a532b17bd80eb13c67837def01eed093d4ea472f28"

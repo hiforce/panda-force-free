@@ -96,6 +96,7 @@ function availabilityFields(t: Translate, { runtime, value }: RuntimeEdit) {
 }
 
 export function runtimeForm(t: Translate, catalog: HarnessCatalog, edit: RuntimeEdit, busy: boolean, pending: boolean) {
+  const profile = catalog.profiles.find((item) => item.id === edit.value.profileId);
   const { runtime } = edit;
   return `<form class="wb-form harness-form" aria-busy="${busy}">
     <div class="harness-form-panel">
@@ -106,7 +107,7 @@ export function runtimeForm(t: Translate, catalog: HarnessCatalog, edit: Runtime
     </div>
     <div class="harness-form-footer">
       <div class="harness-form-footer-secondary">${runtime && !runtime.isDefault ? `<button class="wb-button danger harness-delete-button" type="button" data-harness-remove>${codexIcon("trash")}${e(t("harness.remove"))}</button>` : runtime?.isDefault ? `<p class="harness-field-hint">${e(t("harness.removeDefaultHint"))}</p>` : ""}</div>
-      <div class="harness-actions"><button type="button" class="wb-button" data-harness-cancel>${e(t(pending ? "harness.back" : "common.cancel"))}</button>${runtime ? `<button type="button" class="wb-button" data-harness-probe>${busy ? busyIndicator : codexIcon("plug")}${e(t(busy ? "harness.checking" : "harness.probe"))}</button>` : ""}<button class="wb-button primary" type="submit">${e(t(pending ? "harness.retryCreation" : "harness.save"))}</button></div>
+      <div class="harness-actions"><button type="button" class="wb-button" data-harness-cancel>${e(t(pending ? "harness.back" : "common.cancel"))}</button>${runtime ? `<button type="button" class="wb-button" data-harness-probe>${busy ? busyIndicator : codexIcon("plug")}${e(t(busy ? "harness.checking" : "harness.probe"))}</button>` : ""}<button class="wb-button primary" type="submit">${e(t(busy && !runtime && profile?.kind === "antigravity" && profile.connectionSource !== "host" ? "harness.preparingAgy" : pending ? "harness.retryCreation" : "harness.save"))}</button></div>
     </div>
   </form>`;
 }

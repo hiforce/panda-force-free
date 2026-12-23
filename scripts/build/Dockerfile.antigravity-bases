@@ -1,6 +1,6 @@
 # Add a reviewed Google CLI release to the matching Rocky dependency bases.
-ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:2507ff316675577176cd8e05c3b0bd4c5e9981b0be6494a851e14a4f5b8961f0
-ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:d1da35db9357e9cb884ac9b4b488ac03b01b0cc99689caa2849b7e7e847215d8
+ARG BUILD_BASE=hiforceai/panda-force-build-base@sha256:149187d2b47422b29012eb31f61c6de5d03591a57e521faf0395d1b8c14cf918
+ARG RUNTIME_BASE=hiforceai/panda-force-runtime-base@sha256:208b3ae70b0318fc2fdbb8b049743e68427dc54c4296b9d2d9975116e9c2b7d4
 FROM ${RUNTIME_BASE} AS antigravity
 USER root
 COPY antigravity-runtime.lock.json cli_linux_x64.tar.gz /tmp/antigravity-inputs/

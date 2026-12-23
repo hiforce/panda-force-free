@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { realpath } from "node:fs/promises";
+import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { HarnessError } from "../../shared/harness/contracts.js";
@@ -17,6 +20,15 @@ function antigravityProfiles(env: NodeJS.ProcessEnv): HarnessProfile[] {
     profiles.push({
       ...identity,
       kind: "antigravity",
+      async prepareRuntime() {
+        if (command !== "/usr/local/bin/agy") return;
+        try {
+          if ((await realpath(command)) === "/opt/panda-antigravity/launcher")
+            await promisify(execFile)(command, ["--panda-prefetch"], { timeout: 205_000 });
+        } catch {
+          throw new HarnessError("runtimeInstallFailed", 503);
+        }
+      },
       deployment,
       conversationOnly: true,
       applicationScopes: ["bots", "creation", "project-memory"],

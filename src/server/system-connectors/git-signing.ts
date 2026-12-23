@@ -1,10 +1,11 @@
+import { projectKeyPattern } from "./project-key.js";
 import { connect } from "node:net";
 import { join, dirname } from "node:path";
 import { ConnectorError } from "./errors.js";
 
-/** Only send the saved connector ID. The host chooses the login and pinned server key independently. */
+/** Send only the existing connector or repository reference. The host chooses the login and pinned server key independently. */
 export function openGitSigningLease(socket: string, id: string) {
-  if (!/^[a-f0-9-]{36}$/.test(id)) throw new ConnectorError("credentialRequired");
+  if (!/^[a-f0-9-]{36}$/.test(id) && !projectKeyPattern.test(id)) throw new ConnectorError("credentialRequired");
   return new Promise<{ socket: string; close: () => void }>((resolve, reject) => {
     const client = connect(socket);
     const close = () => client.destroy();

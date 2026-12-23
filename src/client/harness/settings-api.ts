@@ -38,7 +38,7 @@ export function harnessSettingsApi(t: Translate) {
         runtimeCreationPath,
         "POST",
         { ...mutation(draft), operationId, scope },
-        undefined,
+        AbortSignal.timeout(215_000),
         true,
       );
     },

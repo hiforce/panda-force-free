@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.30
+
+SSH repositories reuse the local key by default without creating extra credentials. Antigravity CLI installs on demand.
+
+Updated Codex CLI to 0.180.0, Grok Build to 1.0.116, ZCode CLI to 0.18.4 and MiniMax Code to 0.9.2. Qwen Code stays at 0.30.0. Personal Compose builds preinstall Antigravity CLI 1.6.3.
+
 ## v0.2.29
 
 Idle conversations refresh less often. History checks pause when you leave the conversation or hide the tab, then resume when you return.

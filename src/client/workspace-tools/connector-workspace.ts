@@ -1,3 +1,4 @@
+import { isLocalKeyBinding } from "../../shared/connectors/git-access.js";
 import type { ConnectorCatalog, ConnectorView } from "../../shared/connectors/contracts.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml } from "../../shared/html.js";
@@ -25,9 +26,8 @@ function renderConnections(list: HTMLElement, catalog: ConnectorCatalog, msg: (i
     '">' +
     msg(label) +
     "</button>";
-  setMessageHtml(
-    list,
-    catalog.connections
+  const rows = (items: ConnectorView[]) =>
+    items
       .map((item) => {
         const type = catalog.types.find((type) => type.id === item.typeId),
           summaryKey = type?.summaryField && Object.hasOwn(item.settings, type.summaryField) ? type.summaryField : "",
@@ -64,8 +64,13 @@ function renderConnections(list: HTMLElement, catalog: ConnectorCatalog, msg: (i
           "</div></li>"
         );
       })
-      .join(""),
-  );
+      .join("");
+  const bindings = catalog.connections.filter(isLocalKeyBinding);
+  const expanded = list.querySelector("details[open]") ? " open" : "";
+  const group = bindings.length
+    ? `<li><details data-local-bindings${expanded}><summary>${msg("connectors.localBindings")} (${bindings.length})</summary><ul class="remote-connection-list">${rows(bindings)}</ul></details></li>`
+    : "";
+  setMessageHtml(list, rows(catalog.connections.filter((item) => !isLocalKeyBinding(item))) + group);
 }
 export function createConnectorWorkspace(t: Translate, category?: "project-git-checkout" | "model-api") {
   let section: HTMLElement | undefined, lifetime: AbortController | undefined, closeEditor: (() => void) | undefined;
