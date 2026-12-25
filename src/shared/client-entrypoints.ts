@@ -11,6 +11,7 @@ export const CLIENT_ENTRYPOINTS = {
   "composition/app.js": "app.bundle.js",
   "file-preview/controller.ts": "file-preview.bundle.js",
   "workspace-tools/terminal-runtime.js": "terminal-runtime.bundle.js",
+  "bots/runtime.ts": "bots.bundle.js",
   "settings-pages/runtime.ts": "settings-pages.bundle.js",
   "database/maintenance.ts": "database-maintenance.bundle.js",
   "knowledge/runtime.ts": "knowledge.bundle.js",

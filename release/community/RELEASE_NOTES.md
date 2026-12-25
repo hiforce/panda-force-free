@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.32
+
+The assistant workspace loads independently of settings and automatically retries an interrupted first download.
+
+PandaForce fetches the assistant list while loading the page. A late response cannot reopen the page after you leave. If the second download fails, you can retry manually.
+
 ## v0.2.31
 
 Visual skills adapt to your chosen format. Generate an image, save an editable plan, or turn a storyboard into a video.

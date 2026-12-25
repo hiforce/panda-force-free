@@ -59,7 +59,7 @@ const operationErrors: Record<string, MessageId> = {
 };
 
 /** Home cards, private human chat and task operations have independent lifecycles. */
-export function createBotWorkspace(t: Translate) {
+export function createBotWorkspace(t: Translate, firstOverview?: Promise<BotWorkspaceOverview | undefined>) {
   let host: HTMLElement | null = null,
     controller = new AbortController(),
     epoch = 0,
@@ -174,7 +174,11 @@ export function createBotWorkspace(t: Translate) {
       const value = await context.api<BotQueueSnapshot>("/queue?" + tasks!.queryString());
       if (current === epoch) tasks!.render(target, value);
     } else {
-      const overview = await context.api<BotWorkspaceOverview>("/workspace");
+      const pending = firstOverview;
+      firstOverview = undefined;
+      const initial = pending && (await pending);
+      if (current !== epoch) return;
+      const overview = initial ?? (await context.api<BotWorkspaceOverview>("/workspace"));
       if (current !== epoch) return;
       for (const item of host!.querySelectorAll<HTMLElement>("[data-summary]"))
         item.textContent = String(overview.counts[item.dataset.summary as keyof typeof overview.counts]);

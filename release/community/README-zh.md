@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.31"><img src="https://img.shields.io/badge/Release-v0.2.31-2496ED" width="105" height="20" alt="发行版 v0.2.31" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.32"><img src="https://img.shields.io/badge/Release-v0.2.32-2496ED" width="105" height="20" alt="发行版 v0.2.32" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT 许可证" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="开发语言：TypeScript 和 JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub 镜像，支持 Linux amd64" /></a>
@@ -14,9 +14,9 @@
 
 PandaForce 是一个可自行部署的 AI 工作台。用可复用的技能把想法变成插画、幻灯片、网页和文档；在同一套界面下切换多个 AI 编程引擎；再通过持久可靠的 Bot API，把重复工作交给专属熊猫助理自动完成。
 
-**当前版本：** `v0.2.31` · [版本说明](./RELEASE_NOTES-zh.md)
+**当前版本：** `v0.2.32` · [版本说明](./RELEASE_NOTES-zh.md)
 
-视觉技能会跟随创作类型调整。选择图片直接出图，选择文档保存可编辑的策划方案，选择视频将分镜交给视频生成工具。
+助理页面独立加载，首次下载中断后会自动重试。
 
 新会话会自动回忆项目关键信息，Codex 可主动查询相关细节。回复完成后，“思考中”提示会及时消失。
 
@@ -98,7 +98,7 @@ _这是为本 README 生成的中文插画示例，点击可查看原始 PNG。�
 
 ## 快速开始
 
-从 **`main` 分支** 获取安装配置，运行 **`hiforceai/panda-force:0.2.31`** 镜像（**Linux amd64**，Rocky Linux 9）。镜像内置 **Codex CLI 0.180.0**、**Grok Build 1.0.116**、**ZCode CLI 0.18.4**、**MiniMax Code CLI 0.9.2**、**Qwen Code CLI 0.30.0**、**Miniforge3 / Conda 26.9.4**，以及 Bun、Node.js、Python、LibreOffice、PDF/OCR、字体、Chromium 和 FFmpeg。宿主机只需安装 Git 和 Docker（含 Compose）。
+从 **`main` 分支** 获取安装配置，运行 **`hiforceai/panda-force:0.2.32`** 镜像（**Linux amd64**，Rocky Linux 9）。镜像内置 **Codex CLI 0.180.0**、**Grok Build 1.0.116**、**ZCode CLI 0.18.4**、**MiniMax Code CLI 0.9.2**、**Qwen Code CLI 0.30.0**、**Miniforge3 / Conda 26.9.4**，以及 Bun、Node.js、Python、LibreOffice、PDF/OCR、字体、Chromium 和 FFmpeg。宿主机只需安装 Git 和 Docker（含 Compose）。
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git

@@ -92,6 +92,7 @@ const PUBLIC_ASSETS = new Set([
   "/database-maintenance.bundle.js",
   "/file-preview.bundle.js",
   "/terminal-runtime.bundle.js",
+  "/bots.bundle.js",
   "/settings-pages.bundle.js",
   "/knowledge.bundle.js",
   "/content-workspace.bundle.js",

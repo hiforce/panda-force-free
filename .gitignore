@@ -62,3 +62,5 @@ public/locales
 # Generated verification and browser assets.
 /public/http-client.js
 /.build-proof/
+public/bots.bundle.js
+public/settings-pages.bundle.js

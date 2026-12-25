@@ -43,6 +43,7 @@ try {
     bounds = await region.boundingBox();
   assert.ok(bounds.height <= 101);
   const last = page.locator("[data-bot-shortcut]").last();
+  await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
   await last.focus();
   await last.scrollIntoViewIfNeeded();
   assert.ok(await region.evaluate((n) => n.scrollTop > 0));

@@ -52,3 +52,5 @@ public/auth-bootstrap.js
 public/i18n.js
 public/panda-brand.js
 .build-proof
+public/bots.bundle.js
+public/settings-pages.bundle.js

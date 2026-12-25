@@ -2,8 +2,6 @@ import { createSecuritySettings } from "../security-center/settings.js";
 import { createHarnessSettings } from "../harness/settings.js";
 import { createStorageSettings } from "../original-storage/composed.js";
 import { createDatabaseSettings } from "../database/settings.js";
-import { createBotSettings } from "../bots/settings.js";
-import { createBotWorkspace } from "../bots/workspace.js";
 import { createCliSettings } from "../cli/settings.js";
 import { createSearchSettings } from "../search/settings.js";
 import { createEncryptionKeySettings } from "../encryption-keys/settings.js";
@@ -20,8 +18,6 @@ export const settingsPageFactories = {
   mediaExecutors: createExecutorSettings,
   containerKey: createContainerKeySettings,
   credentials: createCredentialSettings,
-  bots: createBotSettings,
-  botWorkspace: createBotWorkspace,
   clients: createCliSettings,
   memory: createProjectMemorySettings,
   search: createSearchSettings,
