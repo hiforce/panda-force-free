@@ -1,3 +1,4 @@
+import { modelPolicy } from "./model-capabilities.js";
 import type { HarnessCreationCapabilities } from "../../shared/creation/media-executors.js";
 import type {
   HarnessCreationDescriptor,
@@ -59,8 +60,17 @@ export async function harnessCreationCapabilities(
     runtime.creationSupported !== false &&
     runtime.status === "ready" &&
     runtime.protocol === entry.protocol;
-  const text = verified && entry.text && runtime.capabilities?.text === true;
-  const applicationTools = verified && entry.applicationTools && runtime.capabilities?.tools === true;
+  const selected = model || runtime.defaultModel || runtime.models.find((m) => m.isDefault)?.id;
+  const found = runtime.models.find((m) => m.id === selected);
+  const policy = modelPolicy(runtime.kind, selected ?? "");
+  const usable = verified && (!selected || !!found) && policy.text !== false;
+  const text = usable && entry.text && runtime.capabilities?.text === true;
+  const applicationTools =
+    usable &&
+    policy.tools !== false &&
+    found?.creationTools !== false &&
+    entry.applicationTools &&
+    runtime.capabilities?.tools === true;
   const image = entry.nativeImage;
   const catalogModel =
     image?.orchestratorModel === "runtime-catalog" &&
@@ -73,13 +83,15 @@ export async function harnessCreationCapabilities(
     text,
     applicationTools,
     imageUnderstanding:
-      verified &&
+      usable &&
+      policy.imageInput !== false &&
+      found?.imageInput !== false &&
       entry.imageUnderstanding &&
       runtime.creationImageUnderstanding !== false &&
       runtime.capabilities?.imageInput === true,
     imageEditing: nativeImage && image.editing,
     nativeImage,
     nativeImageStatus: nativeImage ? "available" : image ? "unverified" : "unsupported",
-    nativeVideo: verified && entry.nativeVideo,
+    nativeVideo: usable && entry.nativeVideo,
   };
 }

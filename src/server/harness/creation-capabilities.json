@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "version": 2,
-  "reviewedOn": "2026-12-08",
+  "version": 4,
+  "reviewedOn": "2026-12-25",
   "scope": "creation",
   "harnesses": {
     "codex": {
@@ -51,7 +51,13 @@
       "text": true,
       "applicationTools": true,
       "imageUnderstanding": true,
-      "nativeImage": null,
+      "nativeImage": {
+        "tool": "generate_image",
+        "version": "1.0.0",
+        "orchestratorModel": "runtime-catalog",
+        "editing": false,
+        "evidence": "Antigravity CLI stream tool discovery and isolated conversation raster receipt v1"
+      },
       "nativeVideo": false
     },
     "qwen-code": {
@@ -77,6 +83,29 @@
       "imageUnderstanding": false,
       "nativeImage": null,
       "nativeVideo": false
+    }
+  },
+  "models": {
+    "codex:gpt-5.4": {
+      "imageInput": true
+    },
+    "antigravity:gemini-4-neon": {
+      "imageInput": true
+    },
+    "antigravity:gemini-4-carbon": {
+      "imageInput": true
+    },
+    "antigravity:gemini-helium": {
+      "imageInput": true
+    },
+    "antigravity:gemini-4-hydrogen": {
+      "imageInput": true
+    },
+    "antigravity:claude-opus-5-5": {
+      "imageInput": true
+    },
+    "antigravity:claude-sonnet-5-5": {
+      "imageInput": true
     }
   }
 }

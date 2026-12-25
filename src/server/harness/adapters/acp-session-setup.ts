@@ -22,7 +22,7 @@ import type { AcpSteeringMode } from "./acp-steering.js";
 
 export type AcpLaunchOptions =
   | Pick<HarnessStdioOptions, "command" | "cwd" | "env">
-  | { socketPath: string; cwd: string }
+  | { socketPath: string; cwd: string; scopedAgent?: string }
   | HarnessRemoteAcpConnection;
 export interface AcpSessionOptions {
   args: readonly string[];
@@ -144,6 +144,9 @@ export class AcpSessionSetup {
       const result = record(
         await this.transport.request("initialize", {
           protocolVersion: 1,
+          ...("scopedAgent" in this.launch && this.launch.scopedAgent
+            ? { pandaHost: { agent: this.launch.scopedAgent, cwd: this.launch.cwd } }
+            : {}),
           clientInfo: { name: "PandaForce", version: "1" },
           clientCapabilities: {},
         }),

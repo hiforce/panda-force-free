@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 打开 [http://localhost:8900](http://localhost:8900)。
 
+## v0.2.31
+
+视觉技能会跟随创作类型调整。选择图片直接出图，选择文档保存可编辑的策划方案，选择视频将分镜交给视频生成工具。
+
+PandaForce 自动识别可用的生图工具，将生成的原图保存到「我的作品」。Antigravity 原生生图可用时默认使用，也可手动切换其他执行器。服务明确因繁忙拒绝请求时自动重试，含首次请求最多三次。
+
 ## v0.2.30
 
 SSH 仓库默认复用本地密钥，不再自动创建额外凭证。Antigravity CLI 支持按需安装。

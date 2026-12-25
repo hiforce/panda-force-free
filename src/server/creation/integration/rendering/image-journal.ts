@@ -12,7 +12,18 @@ import {
 } from "./image-contracts.js";
 import { decodedImage, imageDigest } from "./image-result.js";
 
-type Stage = "intent" | "binding" | "dispatch" | "result";
+export const imageAttempts = [
+  { dispatch: "dispatch", refusal: "capacity-1", delay: 0 },
+  { dispatch: "dispatch-2", refusal: "capacity-2", delay: 4000 },
+  { dispatch: "dispatch-3", refusal: "capacity-3", delay: 12000 },
+] as const;
+type Stage = "intent" | "binding" | "result" | (typeof imageAttempts)[number]["dispatch" | "refusal"];
+const stages = new Set<string>([
+  "intent",
+  "binding",
+  "result",
+  ...imageAttempts.flatMap((x) => [x.dispatch, x.refusal]),
+]);
 interface Entry {
   key: string;
   signature: string;
@@ -21,8 +32,7 @@ interface Entry {
 }
 function entry(value: unknown): Entry {
   const row = creationRecord(value, ["key", "signature", "stage", "data"]);
-  if (!["intent", "binding", "dispatch", "result"].includes(String(row.stage)))
-    throw new ImageRenderError("invalidInput");
+  if (typeof row.stage !== "string" || !stages.has(row.stage)) throw new ImageRenderError("invalidInput");
   return {
     key: creationDigest(row.key),
     signature: creationDigest(row.signature),
@@ -90,7 +100,10 @@ function result(value: unknown): ImageRenderReceipt {
     mime: row.mime as ImageRenderReceipt["mime"],
   };
   if (
-    (row.provider === "zcode" || row.provider === "grok-build" || row.provider === "media-executor") &&
+    (row.provider === "antigravity" ||
+      row.provider === "zcode" ||
+      row.provider === "grok-build" ||
+      row.provider === "media-executor") &&
     row.threadId === undefined &&
     row.turnId === undefined
   ) {

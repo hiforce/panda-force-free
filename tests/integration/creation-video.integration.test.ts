@@ -36,6 +36,7 @@ test("actual video synthesis saves playable H.264, completes its goal only after
     },
   });
   try {
+    const pack = (await f.files.call("/api/skill-packs/detail?id=panda-force.essentials&version=1.0.0")).body.package;
     const id = randomUUID();
     let callbackError: unknown;
     f.onRun(async (_input, callbacks, scope) => {
@@ -50,7 +51,11 @@ test("actual video synthesis saves playable H.264, completes its goal only after
             })
           ).success,
         ).toBe(true);
-        await call("panda_creation_context", {});
+        const context = JSON.parse((await call("panda_creation_context", {})).text);
+        expect(_input.instructions).toContain("timed storyboard and shot script");
+        expect(_input.instructions).toContain("panda_videos_render");
+        expect(context.latestSkillGuidance[0].instructions).toContain("accurate");
+        expect(context.latestSkillGuidance[0].instructions).not.toContain("Produce an editable document");
         const result = await call("panda_videos_render", {
           slot: 1,
           aspect: "portrait",
@@ -89,7 +94,15 @@ test("actual video synthesis saves playable H.264, completes its goal only after
           prompt: "请使用一个goal生成真实无配音动态图文视频",
           profileId: "codex",
           outputType: "video",
-          selections: [],
+          selections: [
+            {
+              packageId: pack.id,
+              version: pack.version,
+              digest: pack.digest,
+              id: "science-illustration",
+              parameters: {},
+            },
+          ],
         })
       ).status,
     ).toBe(202);

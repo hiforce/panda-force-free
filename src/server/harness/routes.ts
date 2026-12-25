@@ -44,6 +44,12 @@ export function harnessRoutes(options: {
   const root = "/api/personal/harness/conversations";
   const conversation = harnessConversationRequest(root, options.conversations, options.memoryAction);
   return [
+    route("/api/harness-runtimes/operations/preview", ["POST"], async (context, principal) => {
+      if (!principal.administrator) throw new HarnessError("forbidden", 403);
+      const body = await readJsonBody(context.req);
+      if (typeof body.profileId !== "string") throw new HarnessError("invalidInput");
+      return options.registry.preview(principal, body.profileId, options.defaultCwd);
+    }),
     {
       path: runtimeCreationPath,
       method: "POST",

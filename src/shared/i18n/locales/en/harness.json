@@ -1,4 +1,8 @@
 {
+  "modelVision": "Text and image input",
+  "modelText": "Text only. Image input is unavailable for this selection.",
+  "modelUnknown": "Image input depends on the selected model and runtime.",
+  "modelNoTools": "This model cannot use creation tools. Choose another model.",
   "creationOn": "Creation on",
   "creationOff": "Creation off",
   "sectionCapabilities": "Creation capabilities",

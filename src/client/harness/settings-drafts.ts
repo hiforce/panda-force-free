@@ -24,6 +24,9 @@ const newRuntime = Symbol("new runtime");
 type Selection = string | typeof newRuntime | null;
 
 export class RuntimeSettingsDrafts {
+  preview?: HarnessRuntimeView;
+  loading?: string;
+  failed?: string;
   private readonly values = new Map<Exclude<Selection, null>, RuntimeDraft>();
   selection: Selection = null;
 
@@ -63,7 +66,13 @@ export class RuntimeSettingsDrafts {
       };
       this.values.set(this.selection, value);
     }
-    return { runtime, value };
+    return {
+      runtime,
+      value,
+      preview: !runtime && this.preview?.profileId === value.profileId ? this.preview : undefined,
+      loading: this.loading === value.profileId,
+      failed: this.failed === value.profileId,
+    };
   }
 
   changeModel(runtime: HarnessRuntimeView, draft: RuntimeDraft) {

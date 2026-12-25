@@ -121,7 +121,7 @@ function validateDefaultModel(input: RuntimeSettings, models: HarnessRuntimeView
   if (input.defaultEffort && !input.defaultModel) throw new HarnessError("invalidInput");
 }
 
-function configuredRuntime(
+export function configuredRuntime(
   id: string,
   input: RuntimeSettings,
   profile: HarnessProfileView,

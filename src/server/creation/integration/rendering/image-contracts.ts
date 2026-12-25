@@ -1,5 +1,12 @@
+import { CreationError } from "../../contracts.js";
 import type { ApplicationImageProvider } from "../../../engines/application-tools/runtime-port.js";
 import type { CreationEngineProfile } from "../../../../shared/creation/contracts.js";
+
+export class ImageArgumentError extends CreationError {
+  constructor(readonly action: string) {
+    super("invalidInput");
+  }
+}
 
 export class ImageRenderError extends Error {
   constructor(readonly code: "invalidInput" | "conflict" | "unavailable" | "uncertain" | "invalidResult" | "busy") {

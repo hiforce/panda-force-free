@@ -9,6 +9,7 @@ import type { HarnessRuntimeView } from "../../../shared/harness/contracts.js";
 import type { HarnessCreationCapabilities } from "../../../shared/creation/media-executors.js";
 
 interface ScopedCreationRendering {
+  saveSingleImage?(): Promise<void>;
   definitions: readonly ApplicationToolDefinition[];
   call(call: ApplicationToolCall): Promise<ApplicationToolResult>;
 }
@@ -18,6 +19,7 @@ export interface CreationRenderContext {
   input: CreationInputSnapshot;
   signal: AbortSignal;
   readNativeFile?(filename: string): Promise<Buffer>;
+  imageCapacityExhausted?(): void;
   execution(call: ApplicationToolCall): CreationExecution;
   active(call: ApplicationToolCall): Promise<void>;
   assert(call: ApplicationToolCall): Promise<CreationExecution>;

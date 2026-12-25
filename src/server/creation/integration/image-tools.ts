@@ -1,13 +1,17 @@
 import { stableJson } from "../../../shared/stable-json.js";
-import type { ApplicationToolDefinition } from "../../../shared/engine/application-tools.js";
+import type { ApplicationToolCall, ApplicationToolDefinition } from "../../../shared/engine/application-tools.js";
 import type { CreationRendering } from "../runtime/rendering.js";
 import type { CreationOutputs } from "../outputs.js";
 import type { CreationOutputTasks } from "../ports.js";
 import { CreationError } from "../contracts.js";
 import { creationDigest, creationRecord } from "../validation.js";
 import { writeCreationArtifact, nativeArtifactKinds } from "./rendering/artifact-write.js";
-import { renderCreationImage, type ImageCommandPorts } from "./rendering/image-command.js";
-import type { ApplicationImageRenderer, ApplicationRuntimePort } from "../../engines/application-tools/runtime-port.js";
+import { imageFields, renderCreationImage, type ImageCommandPorts } from "./rendering/image-command.js";
+import {
+  ImageCapacityRejected,
+  type ApplicationImageRenderer,
+  type ApplicationRuntimePort,
+} from "../../engines/application-tools/runtime-port.js";
 import type { HarnessRuntimeView } from "../../../shared/harness/contracts.js";
 import { harnessCreationCapabilities } from "../../harness/creation-capabilities.js";
 import type { CreationGeneratedOriginals } from "./rendering/generated-originals.js";
@@ -51,13 +55,24 @@ const definitions: ApplicationToolDefinition[] = [
   {
     name: RENDER_IMAGE_TOOL,
     description:
-      "Generate or edit one finished raster image using this task's selected image source. Read all current context first. Use a detailed prompt covering the user's actual subject, labels, composition and style. slot is a stable choice from 1 to 8: retry the same slot and unchanged prompt to recover the same result without new inference; use a new slot only for a deliberate new candidate. Optional materialIds are images explicitly provided to this task, listed by panda_creation_context. No arbitrary files, paths or URLs. The returned handle belongs only to this task. Inspect the returned image, then save the chosen result with panda_artifacts_save; rendering alone does not complete this task.",
+      "Generate or edit one finished raster image using this task's selected image source. Read all current context first. Use a detailed prompt covering the user's actual subject, labels, composition and style. Omit slot for the first image. slot is a stable integer from 1 to 8: retry the same slot and unchanged prompt to recover the same result without new inference; use a new slot only for a deliberate new candidate. Optional materialIds are images explicitly provided to this task, listed by panda_creation_context. No arbitrary files, paths or URLs. The returned handle belongs only to this task. Inspect the returned image, then save the chosen result with panda_artifacts_save; rendering alone does not complete this task.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["slot", "prompt"],
+      required: ["prompt"],
       properties: {
-        slot: { type: "integer", minimum: 1, maximum: 8 },
+        slot: { type: "integer", minimum: 1, maximum: 8, default: 1 },
+        aspectRatio: {
+          type: "string",
+          pattern: "^[1-9][0-9]{0,3}:[1-9][0-9]{0,3}$",
+          description: "Requested composition, e.g. 16:9. Actual dimensions depend on the renderer.",
+        },
+        title: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Optional title for automatic saving. Prefer supplying it on panda_artifacts_save.",
+        },
         prompt: { type: "string", minLength: 1, maxLength: 65536 },
         materialIds: { type: "array", maxItems: 2, uniqueItems: true, items: { type: "string" } },
         previousImage: {
@@ -134,7 +149,7 @@ export function creationImageTools(
     const probe = async () => {
       if (runtime.id === "codex" && runtime.profileId === "codex") return options.available();
       const plugin = await options.applicationImages?.creationImage?.(owner, runtime.id);
-      return plugin?.version ? plugin.version() : false;
+      return plugin?.version ? plugin.version(model || runtime.defaultModel || undefined) : false;
     };
     return options.applicationImages?.creationCapabilities
       ? options.applicationImages.creationCapabilities(runtime, probe, model)
@@ -198,6 +213,15 @@ export function creationImageTools(
         external: Boolean(externalImage),
         explicitNative,
       });
+      if (task.kind === "image") {
+        const save = renderDefinitions.find((tool) => tool.name === SAVE_ARTIFACT_TOOL)!;
+        save.inputSchema.required = ["handle", "title"];
+        (save.inputSchema.properties as Record<string, unknown>).kind = {
+          type: "string",
+          const: "image",
+          default: "image",
+        };
+      }
       const generators = externalVideo
         ? [
             ...installedGenerators.filter((generator) => generator.kind !== "video"),
@@ -231,7 +255,26 @@ export function creationImageTools(
         },
         options.materials,
       );
+      // If the agent finishes without an explicit save, only a single unambiguous original can be promoted.
+      const originals = new Map<string, ApplicationToolCall>();
       return {
+        async saveSingleImage() {
+          if (originals.size !== 1) return;
+          const [handle, call] = [...originals][0]!;
+          const candidate = creationRecord(call.arguments, imageFields).title;
+          const title =
+            (typeof candidate === "string" && candidate.trim()) ||
+            Array.from(context.input.prompt.trim().replace(/\s+/gu, " ")).slice(0, 80).join("") ||
+            "Image";
+          await writeCreationArtifact(
+            context,
+            { ...call, name: SAVE_ARTIFACT_TOOL, arguments: { kind: "image", handle, title } },
+            context.execution(call).generation,
+            false,
+            { kinds, externalVideo: false, needsIllustrations: false },
+            options,
+          );
+        },
         definitions:
           task.kind === "document"
             ? context.input.previousAsset
@@ -298,7 +341,7 @@ export function creationImageTools(
                   options,
                 );
               if (call.name !== RENDER_IMAGE_TOOL) throw new CreationError("invalidInput");
-              return renderCreationImage(
+              const rendered = await renderCreationImage(
                 context,
                 call,
                 {
@@ -311,9 +354,21 @@ export function creationImageTools(
                 },
                 options,
               );
+              if (task.kind === "image" && explicitNative && applicationImage && rendered.success) {
+                originals.set(creationDigest(JSON.parse(rendered.text).handle), call);
+              }
+              return rendered;
             });
           } catch (error) {
+            if (error instanceof ImageCapacityRejected && task.kind === "image" && !originals.size)
+              context.imageCapacityExhausted?.();
             return creationToolFailure(error, {
+              imageTool:
+                call.name === RENDER_IMAGE_TOOL
+                  ? "render"
+                  : call.name === SAVE_ARTIFACT_TOOL && task.kind === "image"
+                    ? "save"
+                    : undefined,
               importing: call.name === IMPORT_ARTIFACT_TOOL,
               mediaJobId,
             });

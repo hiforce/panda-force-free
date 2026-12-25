@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.30"><img src="https://img.shields.io/badge/Release-v0.2.30-2496ED" width="105" height="20" alt="Release v0.2.30" /></a>
+  <a href="https://github.com/hiforce/panda-force-free/tree/v0.2.31"><img src="https://img.shields.io/badge/Release-v0.2.31-2496ED" width="105" height="20" alt="Release v0.2.31" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/hiforce/panda-force-free?label=License" alt="MIT license" /></a>
   <a href="./src"><img src="https://img.shields.io/badge/TypeScript%20%2B%20JS-3178C6?logo=typescript&amp;logoColor=white" alt="Languages: TypeScript and JavaScript" /></a>
   <a href="https://hub.docker.com/r/hiforceai/panda-force/tags"><img src="https://img.shields.io/badge/Docker-Linux%20amd64-2496ED?logo=docker&amp;logoColor=white" alt="Docker Hub image for Linux amd64" /></a>
@@ -14,9 +14,9 @@
 
 PandaForce is a self-hosted AI workspace with a friendly kung-fu panda at its heart. Create illustrations, slides, web pages and documents with reusable skills, run multiple AI coding engines side by side, and put repeatable work behind a durable Bot API.
 
-**Current release:** `v0.2.30` · [Release notes](./RELEASE_NOTES.md)
+**Current release:** `v0.2.31` · [Release notes](./RELEASE_NOTES.md)
 
-SSH repositories reuse the local key by default without creating extra credentials. Antigravity CLI installs on demand.
+Visual skills adapt to your chosen format. Generate an image, save an editable plan, or turn a storyboard into a video.
 
 New chats recall key project facts. Codex can look up related details, and the thinking indicator clears when a reply finishes.
 
@@ -98,7 +98,7 @@ Available outputs depend on your configured model and rendering tools. Video cur
 
 ## Quick start
 
-Clone the **`main` branch** for the installation files and run **`hiforceai/panda-force:0.2.30`** (**Linux amd64**, Rocky Linux 9). The published image bundles **Codex CLI 0.177.4**, **Grok Build 1.0.112**, **ZCode CLI 0.18.0**, **MiniMax Code CLI 0.8.8**, **Qwen Code CLI 0.30.0**, **Miniforge3 / Conda 26.9.4**, Bun, Node.js, Python, LibreOffice, PDF/OCR, fonts, Chromium and FFmpeg. You only need Git and Docker with Compose on the host.
+Clone the **`main` branch** for the installation files and run **`hiforceai/panda-force:0.2.31`** (**Linux amd64**, Rocky Linux 9). The published image bundles **Codex CLI 0.180.0**, **Grok Build 1.0.116**, **ZCode CLI 0.18.4**, **MiniMax Code CLI 0.9.2**, **Qwen Code CLI 0.30.0**, **Miniforge3 / Conda 26.9.4**, Bun, Node.js, Python, LibreOffice, PDF/OCR, fonts, Chromium and FFmpeg. You only need Git and Docker with Compose on the host.
 
 ```bash
 git clone --branch main --depth 1 https://github.com/hiforce/panda-force-free.git
@@ -138,10 +138,10 @@ Then open **Settings → Harness Runtimes**, verify the connection (or run the o
 
 | Engine | Included in image | Where to configure |
 | --- | --- | --- |
-| **Codex CLI** (`0.177.4`) | Yes | Built-in container login above, or [host shared mode](./panda-docs/docs/installation.md#use-codex-already-installed-on-the-host) |
-| **Grok Build** (`1.0.112`) | Yes | [Grok overlay & managed renewal](./panda-docs/docs/harness-runtimes.md#enable-grok-build-with-managed-account-renewal) |
-| **ZCode CLI** (`0.18.0`) | Yes | [Mount your provider JSON](./panda-docs/docs/harness-runtimes.md#zcode) |
-| **MiniMax Code** (`0.8.8`) | Yes | [MiniMax Compose setup](./panda-docs/docs/harness-runtimes.md#minimax-code) |
+| **Codex CLI** (`0.180.0`) | Yes | Built-in container login above, or [host shared mode](./panda-docs/docs/installation.md#use-codex-already-installed-on-the-host) |
+| **Grok Build** (`1.0.116`) | Yes | [Grok overlay & managed renewal](./panda-docs/docs/harness-runtimes.md#enable-grok-build-with-managed-account-renewal) |
+| **ZCode CLI** (`0.18.4`) | Yes | [Mount your provider JSON](./panda-docs/docs/harness-runtimes.md#zcode) |
+| **MiniMax Code** (`0.9.2`) | Yes | [MiniMax Compose setup](./panda-docs/docs/harness-runtimes.md#minimax-code) |
 | **Qwen Code** (`0.30.0`) | Yes | [Qwen setup](./deploy/harness/README.md#qwen-code) · [Local-model usage FAQ](./panda-docs/docs/harness-runtimes.md#qwen-local-model-usage-faq) |
 | **Claude Code / Antigravity** | Optional | [Host & container Harness guide](./panda-docs/docs/harness-runtimes.md#choose-host-or-container-mode) |
 

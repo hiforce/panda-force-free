@@ -148,7 +148,7 @@ export class RuntimeObservations {
     }
   }
 
-  verified(runtime: HarnessRuntime, token?: RuntimeObservationToken): void {
+  verified(runtime: Pick<HarnessRuntime, "id" | "revision">, token?: RuntimeObservationToken): void {
     this.update(runtime.id, runtime.revision, token, {
       lastVerifiedAt: this.now(),
       error: undefined,

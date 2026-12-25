@@ -39,13 +39,7 @@ export class AntigravityHarnessAgent extends AcpSessionAgent {
             allowApplicationTool: async (tool: Record<string, unknown>) => {
               if (scoped.application.nativeOutput && tool.kind === "edit" && tool.name === "write_file")
                 return allowsNativeOutputWrite(launch.cwd, acpRecord(tool.rawInput).Path);
-              const prefix = "mcp_" + scoped.application.mcpServer.name + "_";
-              return (
-                tool.kind === "other" &&
-                typeof tool.name === "string" &&
-                tool.title === "Run " + tool.name &&
-                (scoped.application.toolNames ?? []).some((name) => tool.name === prefix + name)
-              );
+              return allowsAntigravityTool(tool, scoped.application.mcpServer.name, scoped.application.toolNames ?? []);
             },
           }
         : {}),
@@ -54,7 +48,7 @@ export class AntigravityHarnessAgent extends AcpSessionAgent {
 }
 
 export async function antigravityApplicationAgent(
-  launch: Extract<AcpLaunchOptions, { command: string }>,
+  launch: Exclude<AcpLaunchOptions, { remoteEndpoint: unknown }>,
   application: HarnessApplicationPolicy,
 ) {
   const name = "panda-application-" + randomUUID();
@@ -79,5 +73,31 @@ export async function antigravityApplicationAgent(
   await writeFile(join(agents, name + ".md"), ["---", ...frontmatter, "---", application.instructions].join("\n"), {
     mode: 0o600,
   });
-  return new AntigravityHarnessAgent(launch, "ask", { name, application });
+  return new AntigravityHarnessAgent("socketPath" in launch ? { ...launch, scopedAgent: name } : launch, "ask", {
+    name,
+    application,
+  });
+}
+
+/** ACP 1.6 wraps MCP calls. Only authorize a single call to a tool leased for this run. */
+export function allowsAntigravityTool(tool: Record<string, unknown>, server: string, names: readonly string[]) {
+  if (tool.kind === "execute" && tool.name === "call_mcp_tool") {
+    const input = acpRecord(tool.rawInput),
+      args = acpRecord(tool.args);
+    return (
+      input.ServerName === server &&
+      args.ServerName === server &&
+      typeof input.ToolName === "string" &&
+      names.includes(input.ToolName) &&
+      args.ToolName === input.ToolName &&
+      tool.title === "MCP Tool " + input.ToolName
+    );
+  }
+  const prefix = "mcp_" + server + "_";
+  return (
+    tool.kind === "other" &&
+    typeof tool.name === "string" &&
+    tool.title === "Run " + tool.name &&
+    names.some((name) => tool.name === prefix + name)
+  );
 }

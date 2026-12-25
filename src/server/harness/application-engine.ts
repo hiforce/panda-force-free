@@ -67,6 +67,7 @@ async function runNativeApplication(
   const signal = AbortSignal.any([callbacks.signal, timeout]);
   let scope: ApplicationRunScope | null = null;
   let agent: HarnessAgent | undefined;
+  let allowImages = runtime.creationImageUnderstanding !== false;
   let toolCalls = 0;
   let resumeUpdates: (() => void) | undefined;
   let bridge: Awaited<ReturnType<typeof applicationMcp>> | undefined;
@@ -101,7 +102,8 @@ async function runNativeApplication(
           const resume = budget?.hold();
           toolCalls++;
           try {
-            return await callbacks.call(call);
+            const result = await callbacks.call(call);
+            return creation && !allowImages && result.images ? { ...result, images: [] } : result;
           } finally {
             budget?.refresh();
             resume?.();
@@ -110,6 +112,9 @@ async function runNativeApplication(
         },
       },
       () => scope,
+      runtime.kind === "antigravity" && registry.usesHostSocket(runtime.profileId)
+        ? cwd + "/.panda-mcp.sock"
+        : undefined,
     );
     signal.throwIfAborted();
     const principal = await options.principal(owner);
@@ -131,6 +136,12 @@ async function runNativeApplication(
     });
     signal.throwIfAborted();
     const { model, effort } = await request.resolve();
+    if (creation) {
+      const view = registry.view(runtime);
+      const selected = view.models.find((m) => m.id === model);
+      if (selected?.creationTools === false) throw new HarnessError("capabilityUnavailable", 409);
+      allowImages = allowImages && selected?.imageInput !== false && view.capabilities?.imageInput === true;
+    }
     signal.throwIfAborted();
     scope = { sessionId: "app-" + randomUUID(), runId: randomUUID() };
     await callbacks.session?.(scope.sessionId);

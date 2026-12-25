@@ -142,7 +142,23 @@ test("all installed host profile providers retain their native factory and restr
     expect(typeof profile.applicationEngine === "function").toBe(profile.kind === "codex");
     expect(profile.isolatedApplicationWorkspace === true).toBe(profile.kind === "claude-code");
   }
+  const scoped = {
+    id: "agy-scoped",
+    name: "Antigravity",
+    kind: "antigravity",
+    socketPath: "/fixture/agy.sock",
+    applicationSocketPath: "/fixture/app.sock",
+  };
+  const scopedProfiles = harnessProfiles("/fixture/state", driver, {
+    ...env,
+    PANDA_FORCE_HOST_HARNESS_PROFILES: JSON.stringify([scoped]),
+  });
+  expect(scopedProfiles.find((p) => p.id === scoped.id)).toMatchObject({
+    isolatedApplicationWorkspace: true,
+    applicationScopes: ["creation", "bots", "project-memory"],
+  });
   for (const bad of [
+    { ...scoped, applicationSocketPath: scoped.socketPath },
     { ...hostEntries[0], kind: "unregistered" },
     { ...hostEntries[0], socketPath: "relative.sock" },
     { id: "zcode-invalid", name: "Invalid ZCode", kind: "zcode", socketPath: "/fixture/zcode.sock" },
@@ -587,6 +603,32 @@ test("Antigravity profiles isolate account homes and resume approved ACP turns w
     code: "authentication",
   });
   await writeFile(join(primary, "signed-in"), "");
+  await expect(
+    registry.preview({ owner: "member", administrator: false }, "google-primary", directory),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  const before = await registry.catalog(administrator);
+  const preview = await registry.preview(administrator, "google-primary", directory);
+  expect(preview.models.some((m) => m.id === "gemini-fixture")).toBe(true);
+  expect((await registry.catalog(administrator)).runtimes.length).toBe(before.runtimes.length);
+  const draft = {
+    name: "Preview selection",
+    enabled: true,
+    access: "administrators" as const,
+    profileId: "google-primary",
+    defaultModel: "gemini-fixture",
+    defaultEffort: null,
+  };
+  await expect(
+    registry.create({ ...administrator, owner: "different" }, draft, crypto.randomUUID()),
+  ).rejects.toMatchObject({ code: "invalidInput" });
+  await expect(
+    registry.create(administrator, { ...draft, defaultModel: "not-listed" }, crypto.randomUUID()),
+  ).rejects.toMatchObject({ code: "invalidInput" });
+  const created = await registry.create(administrator, draft, crypto.randomUUID());
+  expect(created.catalog.runtimes.find((v) => v.id === created.receipt.runtimeId)).toMatchObject({
+    defaultModel: "gemini-fixture",
+    status: "ready",
+  });
   const ready = await registry.probe(administrator, "google-primary", directory);
   expect(ready.runtimes.find((runtime) => runtime.id === "google-primary")?.status).toBe("ready");
   await expect(registry.probe(administrator, "google-secondary", directory)).rejects.toMatchObject({
@@ -3507,3 +3549,29 @@ test("Qwen ACP steering uses the shared conversation receipt and original run, n
     "Applied: Additional context",
   ]);
 }, 20000);
+
+test("model policies are exact and cannot override native input restrictions", async () => {
+  const { parseModelPolicies, modelPolicy, describeModels } =
+    await import("../../src/server/harness/model-capabilities.js");
+  const rules = parseModelPolicies('{"antigravity:gemini-4-neon":{"imageInput":false,"tools":false}}');
+  expect(modelPolicy("antigravity", "gemini-4-neon", rules)).toMatchObject({ imageInput: false, tools: false });
+  expect(modelPolicy("antigravity", "gemini-4-neon-other", rules)).toEqual({});
+  expect(modelPolicy("custom", "gemini-4-neon", rules)).toEqual({});
+  expect(() => parseModelPolicies('{"antigravity:demo":{"text":"yes"}}')).toThrow();
+  expect(describeModels("codex", [{ id: "gpt-5.4", name: "GPT", efforts: [], imageInput: false }])[0]?.imageInput).toBe(
+    false,
+  );
+});
+
+test("Antigravity MCP permissions accept only matching leased names for both ACP formats", async () => {
+  const { allowsAntigravityTool: allows } = await import("../../src/server/harness/adapters/antigravity.js");
+  const args = { ServerName: "panda", ToolName: "sample", Arguments: {} };
+  const tool = { kind: "execute", name: "call_mcp_tool", title: "MCP Tool sample", args, rawInput: args };
+  expect(allows(tool, "panda", ["sample"])).toBe(true);
+  expect(allows({ ...tool, args: { ...args, ServerName: "other" } }, "panda", ["sample"])).toBe(false);
+  expect(allows({ ...tool, name: "run_command" }, "panda", ["sample"])).toBe(false);
+  expect(allows(tool, "panda", [])).toBe(false);
+  expect(allows({ kind: "other", name: "mcp_panda_sample", title: "Run mcp_panda_sample" }, "panda", ["sample"])).toBe(
+    true,
+  );
+});

@@ -63,6 +63,8 @@ export interface HarnessRuntime {
   updatedAt: number;
 }
 export interface HarnessModel {
+  imageInput?: boolean;
+  creationTools?: boolean;
   id: string;
   name: string;
   isDefault?: boolean;

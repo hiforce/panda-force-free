@@ -9,6 +9,9 @@ import type { RuntimeDraft } from "./settings-drafts.js";
 
 export interface RuntimeEdit {
   runtime?: HarnessRuntimeView;
+  preview?: HarnessRuntimeView;
+  loading?: boolean;
+  failed?: boolean;
   value: RuntimeDraft;
 }
 
@@ -61,19 +64,44 @@ function connectionFields(t: Translate, catalog: HarnessCatalog, edit: RuntimeEd
   ${connectorField(t, catalog, profile, edit)}<p class="harness-field-hint">${e(t("harness.inheritedWorkspace"))}</p></div>`;
 }
 
-function modelFields(t: Translate, { runtime, value }: RuntimeEdit) {
+function modelFields(t: Translate, { runtime, preview, loading, failed, value }: RuntimeEdit) {
+  runtime ??= preview;
   const models = runtime ? runtimeModels(runtime) : [];
   const hasModel = models.some((model) => model.id === value.model);
-  return `${field(t, "harness.model", `<select name="model">${option("", t("harness.automatic"), value.model)}${models.map((model) => option(model.id, model.label, value.model)).join("")}${value.model && !hasModel ? option(value.model, value.model, value.model) : ""}</select>`)}<div class="wb-field harness-effort-field"><input type="hidden" name="effort"><div data-runtime-effort-slider></div></div>`;
+  const status = loading
+    ? `<small role="status">${busyIndicator} ${e(t("harness.checking"))}</small>`
+    : failed
+      ? `<button type="button" class="wb-button" data-preview-retry>${e(t("harness.probe"))}</button>`
+      : "";
+  return `${status}${field(t, "harness.model", `<select name="model">${option("", t("harness.automatic"), value.model)}${models.map((model) => option(model.id, model.label, value.model)).join("")}${value.model && !hasModel ? option(value.model, value.model, value.model) : ""}</select>`)}<div class="wb-field harness-effort-field"><input type="hidden" name="effort"><div data-runtime-effort-slider></div></div>`;
 }
 
-function choice(t: Translate, name: keyof RuntimeDraft, label: MessageId, checked: boolean, hint?: MessageId) {
+function choice(
+  t: Translate,
+  name: keyof RuntimeDraft,
+  label: MessageId,
+  checked: boolean,
+  hint?: MessageId,
+  disabled = false,
+) {
   const switchControl = name === "creationEnabled" || name === "creationImageUnderstanding";
-  const input = `<input type="checkbox" ${switchControl ? 'role="switch"' : ""} name="${name}" ${checked ? "checked" : ""}>`;
+  const input = `<input type="checkbox" ${switchControl ? 'role="switch"' : ""} name="${name}" ${disabled ? "disabled" : ""} ${checked && !disabled ? "checked" : ""}>`;
   return `<label class="wb-choice harness-choice"><span><strong>${e(t(label))}</strong>${hint ? `<small>${e(t(hint))}</small>` : ""}</span>${switchControl ? `<span class="pf-switch-control">${input}<span class="pf-switch-track" aria-hidden="true"></span></span>` : input}</label>`;
 }
 
-function capabilityFields(t: Translate, catalog: HarnessCatalog, { runtime, value }: RuntimeEdit) {
+function capabilityFields(t: Translate, catalog: HarnessCatalog, { runtime, preview, value }: RuntimeEdit) {
+  const discovered = runtime ?? preview;
+  const model = discovered?.models.find((m) => (value.model ? m.id === value.model : m.isDefault));
+  const image =
+    model?.imageInput === false || discovered?.capabilities?.imageInput === false ? false : model?.imageInput;
+  const hint =
+    model?.creationTools === false
+      ? "harness.modelNoTools"
+      : image === false
+        ? "harness.modelText"
+        : image === true
+          ? "harness.modelVision"
+          : "harness.modelUnknown";
   const profile = catalog.profiles.find((entry) => entry.id === value.profileId);
   const supported = runtime?.creationSupported ?? profile?.creationSupported ?? false;
   const enabled = value.creationEnabled ?? runtime?.creationEnabled ?? profile?.creationDefaultEnabled ?? false;
@@ -85,8 +113,9 @@ function capabilityFields(t: Translate, catalog: HarnessCatalog, { runtime, valu
     <div class="harness-capability-heading"><strong>${e(t("harness.creationCapabilityTitle"))}</strong>${badge("harness.creationSupported", true)}</div>
     <div class="harness-choice-list">
       ${choice(t, "creationEnabled", "harness.creationEnabled", enabled, "harness.creationEnabledHint")}
-      ${choice(t, "creationImageUnderstanding", "harness.creationImageUnderstanding", value.creationImageUnderstanding !== false, "harness.creationImageUnderstandingHint")}
+      ${choice(t, "creationImageUnderstanding", "harness.creationImageUnderstanding", value.creationImageUnderstanding !== false, "harness.creationImageUnderstandingHint", image === false)}
     </div>
+    <p class="harness-field-hint" role="status">${e(t(hint))}</p>
     <div class="harness-capability-note">${codexIcon("info")}<span>${e(t("harness.creationMediaHint"))}</span></div>
   </div>`;
 }

@@ -1,15 +1,24 @@
 import sharp from "sharp";
 import { stableJson } from "../../../../shared/stable-json.js";
 import type { ApplicationToolCall, ApplicationToolResult } from "../../../../shared/engine/application-tools.js";
-import type { ApplicationImageRenderer } from "../../../engines/application-tools/runtime-port.js";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  ImageCapacityRejected,
+  type ApplicationImageRenderer,
+} from "../../../engines/application-tools/runtime-port.js";
 import { CreationError } from "../../contracts.js";
 import { creationPrompt } from "../../input-values.js";
 import { MediaExecutorError } from "../../media-executors/contracts.js";
 import type { CreationRenderContext } from "../../runtime/rendering.js";
-import { creationInteger, creationRecord } from "../../validation.js";
+import { creationText, creationRecord } from "../../validation.js";
 import type { CreationMediaJobs, MediaJobScope } from "../media-executors/jobs.js";
-import { ImageRenderError, type ImageRenderIntent, type ImageRenderRequest } from "./image-contracts.js";
-import { imageRenderIntent, type ImageRenderJournal } from "./image-journal.js";
+import {
+  ImageArgumentError,
+  ImageRenderError,
+  type ImageRenderIntent,
+  type ImageRenderRequest,
+} from "./image-contracts.js";
+import { imageAttempts, imageRenderIntent, type ImageRenderJournal } from "./image-journal.js";
 import { creationImageReferences } from "./image-references.js";
 import { decodedImage, imageDigest } from "./image-result.js";
 
@@ -46,24 +55,34 @@ async function renderApplicationImage(
   await journal.insert(intent, "intent", intent);
   const saved = await journal.receipt(intent);
   if (saved) return saved;
-  await authorize();
-  signal.throwIfAborted();
-  if (!(await journal.insert(intent, "dispatch", { provider: renderer.provider }))) {
-    const existing = await journal.receipt(intent);
-    if (existing) return existing;
-    throw new ImageRenderError("uncertain");
+  let output;
+  for (const attempt of imageAttempts) {
+    signal.throwIfAborted();
+    if ((await journal.read(intent, attempt.refusal)) === renderer.provider) continue;
+    if (attempt.delay) await delay(attempt.delay, undefined, { signal });
+    await authorize();
+    signal.throwIfAborted();
+    if (!(await journal.insert(intent, attempt.dispatch, { provider: renderer.provider }))) {
+      const existing = await journal.receipt(intent);
+      if (existing) return existing;
+      throw new ImageRenderError("uncertain");
+    }
+    await authorize();
+    signal.throwIfAborted();
+    try {
+      output = await renderer.render(
+        intent.prompt,
+        images.map((bytes, i) => ({ bytes, mime: intent.inputs[i]!.mime })),
+        signal,
+        intent.profile.model,
+      );
+      break;
+    } catch (error) {
+      if (!(error instanceof ImageCapacityRejected)) throw new ImageRenderError("unavailable");
+      await journal.insert(intent, attempt.refusal, renderer.provider);
+    }
   }
-  await authorize();
-  signal.throwIfAborted();
-  const output = await renderer
-    .render(
-      intent.prompt,
-      images.map((bytes, i) => ({ bytes, mime: intent.inputs[i]!.mime })),
-      signal,
-    )
-    .catch(() => {
-      throw new ImageRenderError("unavailable");
-    });
+  if (!output) throw new ImageCapacityRejected();
   await authorize();
   signal.throwIfAborted();
   return journal.save(intent, output.bytes, {
@@ -100,6 +119,43 @@ async function renderExecutorImage(
   });
 }
 
+export const imageFields = ["slot", "prompt", "aspectRatio", "title", "materialIds", "previousImage"] as const;
+
+// Normalize before journal identity is computed. Never allocate a new slot on a retry.
+export function imageArguments(value: unknown) {
+  let args;
+  try {
+    args = creationRecord(value, imageFields);
+  } catch {
+    throw new ImageArgumentError(
+      'Use {"slot":1,"prompt":"..."} with optional aspectRatio, title, materialIds or previousImage only. The application supplies the model and executor.',
+    );
+  }
+  const raw = args.slot === undefined ? 1 : args.slot;
+  const slot =
+    typeof raw === "string" ? Number(/^(?:[a-zA-Z0-9][a-zA-Z0-9_-]{0,125}[-_])?([1-8])$/.exec(raw.trim())?.[1]) : raw;
+  if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 8)
+    throw new ImageArgumentError("Use an integer slot from 1 to 8. Omit slot for the first image.");
+  if (args.title !== undefined) {
+    try {
+      creationText(args.title, 200);
+    } catch {
+      throw new ImageArgumentError("Omit title or use a single line of 1–200 characters.");
+    }
+  }
+  const ratio = args.aspectRatio;
+  if (ratio !== undefined && (typeof ratio !== "string" || !/^[1-9]\d{0,3}:[1-9]\d{0,3}$/.test(ratio)))
+    throw new ImageArgumentError('Use aspectRatio like "16:9" or omit it.');
+  try {
+    const prompt = creationPrompt(args.prompt);
+    return { ...args, slot, prompt: ratio ? creationPrompt(prompt + "\nAspect ratio: " + ratio + ".") : prompt };
+  } catch {
+    throw new ImageArgumentError(
+      "Provide a nonempty prompt, at most 65536 UTF-8 bytes including any aspect ratio instruction.",
+    );
+  }
+}
+
 /** Renders into the creation journal and returns an owned preview handle without publishing the original. */
 export async function renderCreationImage(
   context: CreationRenderContext,
@@ -121,7 +177,7 @@ export async function renderCreationImage(
     signal,
     input: { profile },
   } = context;
-  const args = creationRecord(call.arguments, ["slot", "prompt", "materialIds", "previousImage"]);
+  const args = imageArguments(call.arguments);
   const images = await creationImageReferences(
     context,
     args,
@@ -138,8 +194,8 @@ export async function renderCreationImage(
         goal: execution.goalVersion ?? null,
       }),
     ),
-    slot: creationInteger(args.slot),
-    prompt: creationPrompt(args.prompt),
+    slot: args.slot,
+    prompt: args.prompt,
     profile: source.primary && profile.media ? { id: "codex", engineId: "codex", ...profile.media } : profile,
     images,
   };

@@ -181,7 +181,38 @@ try {
       assert.equal(await capability.isChecked(), false);
       await root.locator("[data-harness-back]").click();
       await root.locator("[data-harness-add]").click();
+      await page.route("**/api/harness-runtimes/operations/preview", async (route) => {
+        const { profileId } = route.request().postDataJSON();
+        await route.fulfill({
+          json: {
+            profileId,
+            models: [
+              {
+                id: "vision",
+                name: "Vision",
+                imageInput: true,
+                efforts: [{ id: "high", name: "High" }],
+                defaultEffort: "high",
+              },
+              { id: "text", name: "Text", imageInput: false, efforts: [] },
+            ],
+            capabilities: { imageInput: true },
+          },
+        });
+      });
+      await form.locator('[name="profileId"]').selectOption("antigravity");
+      await form.locator('[name="runtimeName"]').fill("Antigravity");
+      await form.locator('[name="model"]').selectOption("vision");
+      assert.equal(await form.locator('[name="runtimeName"]').inputValue(), "Antigravity");
+      assert.equal(await form.locator('[name="model"]').inputValue(), "vision");
+      assert.equal(await form.locator('[name="creationEnabled"]').isChecked(), true);
+      const hint = form.locator('.harness-capability-card [role="status"]');
+      const visionHint = await hint.textContent();
+      await form.locator('[name="model"]').selectOption("text");
+      assert.notEqual(await hint.textContent(), visionHint);
+      await noOverflow();
       await form.locator('[name="profileId"]').selectOption("codex-api");
+      assert.equal(await form.locator('[name="model"]').inputValue(), "");
       const connector = form.locator('[name="modelConnectorId"]');
       await connector.waitFor();
       await connector.selectOption("fixture-model");

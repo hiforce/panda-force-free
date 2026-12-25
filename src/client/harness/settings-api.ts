@@ -21,6 +21,14 @@ export function harnessSettingsApi(t: Translate) {
     ping(id: string, requestId: string) {
       return request<HarnessPingResult>(`${runtimePath(id)}/ping`, "POST", { requestId }, AbortSignal.timeout(180_000));
     },
+    preview(profileId: string, signal: AbortSignal) {
+      return request<HarnessRuntimeView>(
+        "/api/harness-runtimes/operations/preview",
+        "POST",
+        { profileId },
+        AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+      );
+    },
     probe(runtime: HarnessRuntimeView) {
       return request<HarnessCatalog>(`${runtimePath(runtime.id)}/probe`, "POST", {});
     },

@@ -15,6 +15,7 @@ export async function applicationMcp(
   tools: readonly ApplicationToolDefinition[],
   callbacks: ApplicationRunCallbacks,
   scope: () => ApplicationRunScope | null,
+  unixPath?: string,
 ) {
   const token = randomBytes(32).toString("hex"),
     names = new Set(tools.map((tool) => tool.name)),
@@ -107,14 +108,15 @@ export async function applicationMcp(
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
+    if (unixPath) server.listen(unixPath, resolve);
+    else server.listen(0, "127.0.0.1", resolve);
   });
   const address = server.address();
-  if (!address || typeof address === "string") throw Error("Application endpoint unavailable");
+  if (!address || (typeof address === "string" && !unixPath)) throw Error("Application endpoint unavailable");
   const mcpServer: HarnessApplicationPolicy["mcpServer"] = {
     type: "http",
     name: "panda",
-    url: `http://127.0.0.1:${address.port}/mcp`,
+    url: `http://127.0.0.1:${typeof address === "string" ? 0 : address.port}/mcp`,
     headers: [{ name: "Authorization", value: `Bearer ${token}` }],
   };
   return {

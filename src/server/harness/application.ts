@@ -24,12 +24,12 @@ export function applicationRuntimes(
         provider: plugin.provider,
         maxReferences: plugin.maxReferences,
         maxReferenceBytes: plugin.maxReferenceBytes,
-        ...(plugin.version ? { version: () => plugin.version!() } : {}),
-        async render(prompt, references, signal) {
+        ...(plugin.version ? { version: (model?: string) => plugin.version!(model) } : {}),
+        async render(prompt, references, signal, model) {
           const active = await registry.require(await options.principal(owner), runtimeId, "application");
           if (active.profileId !== runtime.profileId || !registry.allowsApplication(active, "creation"))
             throw new HarnessError("capabilityUnavailable", 409);
-          const render = (s: AbortSignal) => plugin.render(prompt, references, s);
+          const render = (s: AbortSignal) => plugin.render(prompt, references, s, model);
           return gate ? gate.run(chargeTarget(owner, active), signal, render, { channel: "media" }) : render(signal);
         },
       };

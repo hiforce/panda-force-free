@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.31
+
+Visual skills adapt to your chosen format. Generate an image, save an editable plan, or turn a storyboard into a video.
+
+PandaForce discovers available image tools and saves generated originals in My Works. Antigravity can use its native image tool when available. You can also choose another executor. Confirmed capacity refusals are retried automatically, up to three attempts in total.
+
 ## v0.2.30
 
 SSH repositories reuse the local key by default without creating extra credentials. Antigravity CLI installs on demand.

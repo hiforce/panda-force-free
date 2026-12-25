@@ -36,7 +36,15 @@ type Selection = {
   reuseOutput?: boolean;
 };
 
-function resolveMedia(selection: Selection, catalog?: ExecutorCatalog) {
+function usesNative(selection: Selection) {
+  return (
+    creationMediaKind(selection.output) === "image" &&
+    selection.nativeImage === "available" &&
+    selection.media?.source !== "executor"
+  );
+}
+
+export function resolveMedia(selection: Selection, catalog?: ExecutorCatalog) {
   const kind = creationMediaKind(selection.output);
   const preferred = selection.media?.kind === kind ? selection.media : undefined;
   const native = kind === "image" && selection.nativeImage === "available";
@@ -177,12 +185,13 @@ export class CreationMediaControls {
 
   show(selection: Selection) {
     const kind = creationMediaKind(selection.output);
-    if (selection.output !== this.selection.output) this.submissionError = undefined;
+    if (selection.output !== this.selection.output || selection.nativeImage !== this.selection.nativeImage)
+      this.submissionError = undefined;
     if (creationMediaKind(this.selection.output) !== kind || (selection.disabled && !this.selection.disabled))
       this.directory.management++;
     this.selection = selection;
     if (selection.disabled) this.picker.close(false);
-    if (kind && !this.directory.failed) void this.load();
+    if (kind && !usesNative(selection) && !this.directory.failed) void this.load();
     this.render();
   }
 
@@ -195,7 +204,7 @@ export class CreationMediaControls {
 
   async submission(selection: Selection) {
     if (!creationMediaKind(selection.output)) return;
-    await this.load(this.directory.failed);
+    if (!usesNative(selection)) await this.load(this.directory.failed);
     const result = resolveMedia(selection, this.directory.catalog);
     if (needsMediaChoice(selection, result))
       throw new Error(this.t(mediaNotice(selection, this.directory, result) ?? "creation.mediaRequired"));

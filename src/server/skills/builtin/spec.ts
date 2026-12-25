@@ -6,6 +6,7 @@ export interface BuiltinSkillSpec {
   name: { en: string; "zh-CN": string };
   description: { en: string; "zh-CN": string };
   inputs: string;
+  visualMethod?: readonly string[];
   steps: readonly string[];
   sections: readonly string[];
   checks: readonly string[];

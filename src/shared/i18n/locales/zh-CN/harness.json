@@ -1,4 +1,8 @@
 {
+  "modelVision": "支持文字和图片输入",
+  "modelText": "当前选择不支持图片输入，仍可进行文字创作。",
+  "modelUnknown": "图片输入能力待确认，以模型和连接的实际能力为准。",
+  "modelNoTools": "此模型不支持创作工具，请选择其他模型。",
   "creationOn": "创作已启用",
   "creationOff": "创作未启用",
   "sectionCapabilities": "创作能力",

@@ -1815,6 +1815,7 @@ export interface MessageParameters {
   "creation.activityLoading": {  };
   "creation.activityRecent": {  };
   "creation.activityTitle": {  };
+  "creation.adaptivePlanLabel": {  };
   "creation.addSkill": {  };
   "creation.allCreations": {  };
   "creation.assistant": {  };
@@ -1933,6 +1934,7 @@ export interface MessageParameters {
   "creation.executorZhipu": {  };
   "creation.failed": {  };
   "creation.failedFileChanged": {  };
+  "creation.failedImageCapacity": {  };
   "creation.failedInactive": {  };
   "creation.failedInterrupted": {  };
   "creation.failedInvalidOutput": {  };
@@ -3161,6 +3163,10 @@ export interface MessageParameters {
   "harness.modelConnectorHint": {  };
   "harness.modelConnectorImmutable": {  };
   "harness.modelConnectorUnavailable": {  };
+  "harness.modelNoTools": {  };
+  "harness.modelText": {  };
+  "harness.modelUnknown": {  };
+  "harness.modelVision": {  };
   "harness.moreActions": {  };
   "harness.name": {  };
   "harness.permissionAcceptEditsDescription": {  };

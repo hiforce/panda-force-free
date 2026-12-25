@@ -29,7 +29,8 @@ function heading(t: Translate, catalog: HarnessCatalog | null, edit: RuntimeEdit
   const profile = catalog.profiles.find((item) => item.id === value.profileId);
   return `<button type="button" class="harness-back-button" data-harness-back>${codexIcon("arrowLeft")}${e(t("harness.back"))}</button><header class="settings-page-heading harness-page-heading harness-detail-heading"><div class="harness-detail-identity">${runtimeMark(runtime ?? profile)}<div><h1 tabindex="-1">${e(runtime?.name || t("harness.add"))}</h1><div class="harness-detail-meta">${runtime ? `<span>${e(t("harness.editRuntime"))}</span>` : ""}${profile ? `<span>${e(t(sourceLabel(connectionSource(profile))))}</span>` : ""}${runtimeDefault(t, runtime)}</div></div></div>${runtime ? runtimeStatus(t, runtime) : ""}</header>`;
 }
-function bindReasoningSlider(host: HTMLElement, t: Translate, { runtime, value }: RuntimeEdit, busy: boolean) {
+function bindReasoningSlider(host: HTMLElement, t: Translate, { runtime, preview, value }: RuntimeEdit, busy: boolean) {
+  runtime ??= preview;
   const efforts = runtime && runtimeModels(runtime).find((model) => model.id === value.model)?.efforts;
   const effort = host.querySelector<HTMLInputElement>('[name="effort"]')!;
   effort.value = value.effort;
@@ -92,6 +93,6 @@ export function captureRuntimeDraft(host: HTMLElement, draft: RuntimeDraft) {
   const creation = form.querySelector<HTMLInputElement>('[name="creationEnabled"]');
   const image = form.querySelector<HTMLInputElement>('[name="creationImageUnderstanding"]');
   draft.creationEnabled = creation && !creation.disabled ? creation.checked : undefined;
-  draft.creationImageUnderstanding = image && !image.disabled ? image.checked : undefined;
+  if (!image?.disabled) draft.creationImageUnderstanding = image?.checked;
   draft.makeDefault = form.querySelector<HTMLInputElement>('[name="makeDefault"]')!.checked;
 }

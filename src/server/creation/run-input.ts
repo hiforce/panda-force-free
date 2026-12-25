@@ -1,3 +1,4 @@
+import { creationSkillPolicy, creationSkillText } from "./skill-guidance.js";
 import { creationDeliveryInstructions } from "./delivery-instructions.js";
 import { stableJson } from "../../shared/stable-json.js";
 import type { CreationInputSnapshot } from "./input.js";
@@ -18,9 +19,11 @@ export function creationRunInput(
   fileDirectory = false,
 ) {
   const composition = input.skills.composition,
+    skillPolicy = creationSkillPolicy(input),
     instructions = [
       ...(input.dialogue ? [creationDialogueInstructions] : []),
       ...(input.outputType === undefined ? [] : [creationDeliveryInstructions(input.outputType)]),
+      ...(skillPolicy ? [skillPolicy] : []),
       ...(input.media?.kind === "image" && input.outputType === "slides"
         ? [
             "Use the task image generator to create original illustrations. Render an editable PowerPoint with at least one picture page using the returned image handle. Keep the essential text editable and inspect the saved result.",
@@ -78,7 +81,7 @@ export function creationRunInput(
               skill.packageId === "panda-force.document-creation" && skill.id === "writing"
                 ? `Application document workflow: ${skill.qualifiedId}@${skill.version}`
                 : `Selected skill ${index + 1}: ${skill.qualifiedId}@${skill.version} (${skill.role})`,
-              "Instructions:\n" + skill.instructions,
+              "Instructions:\n" + creationSkillText(input, skill),
               "Parameters: " + stableJson(skill.parameters),
               ...(skill.template === undefined ? [] : ["Template guidance:\n" + skill.template]),
             ].join("\n\n"),

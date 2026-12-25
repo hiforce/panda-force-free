@@ -11,17 +11,21 @@ export type ApplicationRuntimePurpose = "bots" | "bot-chat" | "creation" | "know
 export type ApplicationRuntimeScope = "bots" | "creation" | "project-memory";
 export type ApplicationCatalogScope = boolean | ApplicationRuntimeScope;
 
-export type ApplicationImageProvider = "zcode" | "grok-build";
+export type ApplicationImageProvider = "zcode" | "grok-build" | "antigravity";
+
+/** Only a provider-confirmed refusal with no accepted generation may trigger automatic replay. */
+export class ImageCapacityRejected extends Error {}
 
 export interface ApplicationImageRenderer {
   readonly provider: ApplicationImageProvider;
   readonly maxReferences: number;
   readonly maxReferenceBytes: number;
-  version?(): Promise<string>;
+  version?(model?: string): Promise<string>;
   render(
     prompt: string,
     references: readonly { bytes: Uint8Array; mime: string }[],
     signal: AbortSignal,
+    model?: string,
   ): Promise<{ bytes: Buffer; invocationId?: string }>;
 }
 

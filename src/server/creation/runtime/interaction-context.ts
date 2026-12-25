@@ -1,3 +1,4 @@
+import { creationSkillText } from "../skill-guidance.js";
 import type { CreationMaterial } from "../../../shared/creation/contracts.js";
 import type { ApplicationToolResult } from "../../../shared/engine/application-tools.js";
 import { reportDiagnostic } from "../../../shared/diagnostics.js";
@@ -57,7 +58,7 @@ function indexText(
     })),
     latestSkillGuidance: skills.map((skill) => ({
       id: skill.qualifiedId,
-      instructions: skill.instructions,
+      instructions: creationSkillText(input, skill),
       parameters: skill.parameters,
       template: skill.template,
     })),

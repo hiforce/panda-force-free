@@ -28,6 +28,54 @@ import { decodedImage } from "../../src/server/creation/integration/rendering/im
 import { harnessCreationCapabilities } from "../../src/server/harness/creation-capabilities.js";
 import type { HarnessRuntimeView } from "../../src/shared/harness/contracts.js";
 
+import { imageEvents, imageProtocol } from "../../src/server/harness/adapters/antigravity-image-cli.js";
+import { resolveMedia } from "../../src/client/creation/media-controls.js";
+
+test("Antigravity requires a completed image tool for the current conversation, even on CLI success", () => {
+  const id = randomUUID();
+  const init = { event: "init", conversation_id: id, init: { agent: "panda-image", tools: ["generate_image"] } };
+  const transcript = (state: string, conversation_id = id) =>
+    [
+      init,
+      { step_update: { state, conversation_id, tool_name: "generate_image" } },
+      { event: "result", result: { status: "SUCCESS", conversation_id: id } },
+    ]
+      .map((e) => JSON.stringify(e))
+      .join("\n");
+  expect(imageEvents(JSON.stringify(init), false)).toBe(id);
+  expect(imageEvents(transcript("DONE"), true)).toBe(id);
+  expect(() => imageEvents(transcript("ERROR"), true)).toThrow();
+  expect(() => imageEvents(transcript("DONE", randomUUID()), true)).toThrow();
+  expect(() => imageEvents(transcript("DONE").replaceAll("generate_image", "other"), true)).toThrow();
+});
+
+test("only explicit Antigravity tool capacity refusals are safe to replay", () => {
+  const id = randomUUID();
+  const init = { event: "init", conversation_id: id, init: { agent: "panda-image", tools: ["generate_image"] } };
+  const message =
+    "image failed to generate: transport error (Unavailable, HTTP 503): No capacity available for model sample";
+  const step = { conversation_id: id, step_index: 2, tool_name: "generate_image" };
+  const failure = { ...step, state: "ERROR", tool_info: { error: { type: "TOOL_ERROR", message } } };
+  const parse = (...steps: unknown[]) =>
+    imageEvents(
+      [
+        init,
+        ...steps.map((step_update) => ({ event: "step_update", step_update })),
+        { event: "result", result: { status: "SUCCESS", conversation_id: id, response: message } },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join("\n"),
+      true,
+    );
+  expect(() => parse({ ...step, state: "ACTIVE" }, failure)).toThrow("Provider rejected image generation");
+  expect(() => parse({ ...failure, tool_info: { error: { type: "TOOL_ERROR", message: "HTTP 503" } } })).toThrow(
+    "No successful image call",
+  );
+  expect(() => parse({ ...failure, conversation_id: randomUUID() })).toThrow("No successful image call");
+  expect(() => parse({ ...step, state: "ACTIVE", step_index: 3 }, failure)).toThrow("No successful image call");
+  expect(parse({ ...step, state: "DONE", step_index: 3 }, failure)).toBe(id);
+});
+
 test("native image capability requires the reviewed protocol, actual model and renderer version", async () => {
   const runtime: HarnessRuntimeView = {
     id: "grok-test",
@@ -57,6 +105,15 @@ test("native image capability requires the reviewed protocol, actual model and r
     },
     models: [{ id: "grok", name: "Grok", efforts: [] }],
   };
+  const agy = { ...runtime, kind: "antigravity", models: [{ id: "gemini-4-neon", name: "Gemini Neon", efforts: [] }] };
+  expect((await harnessCreationCapabilities(agy, async () => imageProtocol, "gemini-4-neon")).nativeImage).toBe(true);
+  expect(
+    (
+      await harnessCreationCapabilities(agy, async () => {
+        throw Error("offline");
+      })
+    ).nativeImage,
+  ).toBe(false);
   let probes = 0;
   const reviewed = async () => {
     probes++;
@@ -249,6 +306,11 @@ test("executor models are chosen from the provider's category and retained with 
     const restarted = new CreationMediaExecutors(root, {}, send);
     expect((await restarted.list("owner")).executors).toEqual([saved]);
     const selection = { kind: "image", source: "executor", executorId: id } as const;
+    const available = { output: "image", nativeImage: "available", disabled: false } as const;
+    const directory = { presets: [], executors: [saved] };
+    expect(resolveMedia(available, directory).choice).toEqual({ kind: "image", source: "harness" });
+    expect(resolveMedia({ ...available, media: selection }, directory).choice).toEqual(selection);
+    expect(resolveMedia({ ...available, nativeImage: "unverified" }, directory).choice).toEqual(selection);
     expect(await restarted.bind("owner", selection)).toMatchObject({ model });
     await expect(restarted.bind("owner", { ...selection, model: "gpt-image-2.5-sunburst" })).rejects.toMatchObject({
       code: "invalidInput",

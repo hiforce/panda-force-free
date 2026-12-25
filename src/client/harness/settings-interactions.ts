@@ -14,6 +14,7 @@ interface Interactions {
   capture(): RuntimeEdit | undefined;
   render(): void;
   save(): void;
+  discover(): void;
   drafts: RuntimeSettingsDrafts;
 }
 
@@ -43,7 +44,11 @@ export function bindHarnessSettingsInteractions(page: SettingsSurface, actions: 
         edit.value.creationImageUnderstanding = undefined;
         edit.value.model = "";
         edit.value.effort = "";
-      } else if (modelChanged && edit?.runtime) actions.drafts.changeModel(edit.runtime, edit.value);
+        actions.discover();
+      } else if (modelChanged && edit) {
+        const source = edit.runtime ?? edit.preview;
+        if (source) actions.drafts.changeModel(source, edit.value);
+      }
       actions.render();
     },
     { signal },

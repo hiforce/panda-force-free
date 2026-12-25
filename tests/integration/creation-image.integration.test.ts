@@ -1,3 +1,5 @@
+import { ImageCapacityRejected } from "../../src/server/engines/application-tools/runtime-port.js";
+import { CreationMediaExecutors } from "../../src/server/creation/integration/media-executors/service.js";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -99,6 +101,9 @@ test("automatic image creation fences website and document output, resumes a fai
       expect((await f.save(callbacks, scope)).success).toBe(false);
       expect((await call("panda_images_render", { slot: 1, prompt: request.prompt })).success).toBe(false);
       const context = JSON.parse((await call("panda_creation_context", {})).text);
+      expect(input.instructions).toContain("generate the finished image directly");
+      expect(context.latestSkillGuidance[0].instructions).toContain("accurate");
+      expect(context.latestSkillGuidance[0].instructions).not.toContain("Produce an editable document");
       expect(context.latestSkillGuidance[0].id).toBe("panda-force.essentials/science-illustration");
       expect((await f.save(callbacks, scope)).success).toBe(false);
       const rendered = await call("panda_images_render", { slot: 1, prompt: request.prompt });
@@ -178,7 +183,16 @@ test("automatic image creation fences website and document output, resumes a fai
     expect(renders).toBe(2);
     let documentRuns = 0;
     f.onRun(async (_input, callbacks, scope) => {
-      await callbacks.call({ ...scope, callId: randomUUID(), name: "panda_creation_context", arguments: {} });
+      const read = await callbacks.call({
+        ...scope,
+        callId: randomUUID(),
+        name: "panda_creation_context",
+        arguments: {},
+      });
+      if (!documentRuns) {
+        expect(_input.instructions).toContain("reusable drawing prompt");
+        expect(JSON.parse(read.text).latestSkillGuidance[0].instructions).toContain("What the image must explain");
+      }
       expect(_input.tools.some((tool) => tool.name === "panda_creation_original_read")).toBe(++documentRuns === 1);
       expect(_input.tools.some((tool) => tool.name === "panda_images_render")).toBe(false);
       if (documentRuns === 1) {
@@ -201,6 +215,7 @@ test("automatic image creation fences website and document output, resumes a fai
           id: documentId,
           prompt: "Now write an editable explanation of the illustration",
           outputType: "document",
+          selections: request.selections,
         })
       ).status,
     ).toBe(202);
@@ -377,9 +392,12 @@ test("cancelling an image task fences a late provider callback before any primar
   }
 }, 30000);
 
-test.each(["zcode", "grok-build"] as const)(
+test.each(["zcode", "grok-build", "antigravity", "busy"] as const)(
   "a selected %s runtime saves its own original and never sends the task to Codex",
-  async (provider) => {
+  async (scenario) => {
+    const busy = scenario === "busy",
+      provider = busy ? "antigravity" : scenario;
+    const expectedRenders = busy ? 4 : provider === "antigravity" ? 2 : 1;
     const bytes = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#26a2b7" } })
       .jpeg()
       .toBuffer();
@@ -397,6 +415,7 @@ test.each(["zcode", "grok-build"] as const)(
         profileId: "codex",
         runtimeId,
         outputType: "image",
+        ...(provider === "antigravity" ? { media: { kind: "image", source: "harness" } } : {}),
         selections: [],
       };
     let journal!: ImageRenderJournal,
@@ -415,23 +434,58 @@ test.each(["zcode", "grok-build"] as const)(
         journal = new ImageRenderJournal(join(root, "image-journal"));
         return {
           documents: creationFileDocuments(files.application()),
+          ...(provider === "antigravity" ? { media: new CreationMediaExecutors(root, {}) } : {}),
           image: {
             journal,
             available: async () => false,
             assets: async () => files.application().creations,
             applicationImages: {
+              async discover() {
+                return {
+                  id: runtimeId,
+                  name: provider,
+                  profileId: runtimeId,
+                  kind: provider,
+                  enabled: true,
+                  status: "ready",
+                  protocol: "acp/1",
+                  revision: 1,
+                  access: "administrators",
+                  createdAt: 0,
+                  updatedAt: 0,
+                  defaultModel: model,
+                  defaultEffort: null,
+                  deployment: "local",
+                  isDefault: false,
+                  capabilities: {
+                    text: true,
+                    imageInput: true,
+                    fileInput: false,
+                    tools: true,
+                    permissions: true,
+                    load: true,
+                    models: true,
+                    imageGeneration: "unknown",
+                  },
+                  models: [{ id: model, name: model, efforts: [] }],
+                };
+              },
               hasCreationImage: () => true,
               async creationImage(selectedOwner, selectedId) {
                 expect([selectedOwner, selectedId]).toEqual([owner, runtimeId]);
                 return {
                   provider,
+                  async version() {
+                    return "1.0.0";
+                  },
                   maxReferences: provider === "zcode" ? 1 : 0,
                   maxReferenceBytes: provider === "zcode" ? 10 * 1024 * 1024 : 0,
                   async render(selectedPrompt, references, signal) {
                     signal.throwIfAborted();
-                    expect(selectedPrompt).toBe(prompt);
+                    expect(selectedPrompt).toBe(provider === "antigravity" ? prompt + "\nAspect ratio: 16:9." : prompt);
                     expect(references).toEqual([]);
                     renders++;
+                    if (provider === "antigravity" && renders <= (busy ? 3 : 1)) throw new ImageCapacityRejected();
                     return { bytes, invocationId: provider + "-test-image" };
                   },
                 };
@@ -457,21 +511,62 @@ test.each(["zcode", "grok-build"] as const)(
         if (provider === "grok-build") {
           const unsupported = await call(RENDER_IMAGE_TOOL, { slot: 1, prompt, previousImage: true });
           expect(JSON.parse(unsupported.text).error).toBe("invalidInput");
-          expect(renders).toBe(0);
+          expect(renders).toBe(busy && renders ? 3 : 0);
         }
-        const rendered = await call(RENDER_IMAGE_TOOL, { slot: 1, prompt });
+        const requestArgs = provider === "antigravity" ? { prompt, aspectRatio: "16:9" } : { slot: 1, prompt };
+        if (provider === "antigravity") {
+          for (const [args, hint] of [
+            [{ slot: "us-history-9" }, "slot"],
+            [{ aspectRatio: "auto/invalid" }, "aspectRatio"],
+            [{ executorId: randomUUID() }, "executor"],
+          ] as const) {
+            const bad = await call(RENDER_IMAGE_TOOL, { prompt, ...args });
+            expect(bad.success).toBe(false);
+            expect(JSON.parse(bad.text).action).toContain(hint);
+          }
+          expect(renders).toBe(busy && renders ? 3 : 0);
+        }
+        const rendered = await call(RENDER_IMAGE_TOOL, requestArgs);
+        if (busy && renders === 3) return;
         expect(rendered.success).toBe(true);
         handle = JSON.parse(rendered.text).handle;
-        expect((await call(RENDER_IMAGE_TOOL, { slot: 1, prompt })).text).toBe(rendered.text);
+        expect((await call(RENDER_IMAGE_TOOL, { ...requestArgs, slot: 1 })).text).toBe(rendered.text);
+        if (provider === "antigravity") {
+          for (const slot of ["1", "us-history-comic-1"]) {
+            const retry = await call(RENDER_IMAGE_TOOL, { ...requestArgs, slot, title: "Ancient Greece" });
+            expect(retry.text).toBe(rendered.text);
+          }
+          expect(renders).toBe(expectedRenders);
+        }
+        if (provider === "antigravity") return; // A completed agent turn may omit the final save call.
+        if (provider === "grok-build") {
+          const wrong = await call("panda_artifacts_save", { kind: "slides", handle, title: "Wrong kind" });
+          expect(wrong.success).toBe(false);
+          expect(JSON.parse(wrong.text).action).toContain("panda_artifacts_save");
+          expect((await call("panda_artifacts_save", { handle, title: "Ancient Greece" })).success).toBe(true);
+          return;
+        }
         expect((await call("panda_artifacts_save", { kind: "image", handle, title: "Ancient Greece" })).success).toBe(
           true,
         );
       });
       expect((await f.files.call("/api/document-creations", "POST", request)).status).toBe(202);
-      const saved = await f.until(request.id, (result) => result.state === "succeeded" || !!result.failure);
+      let taskId = request.id;
+      if (busy) {
+        const failed = await f.until(taskId, (task) => !!task.failure || !!task.question);
+        expect(failed.failure).toBe("imageCapacity");
+        expect(renders).toBe(3);
+        taskId = randomUUID();
+        const retried = await f.files.call("/api/document-creations/retry", "POST", {
+          id: request.id,
+          operationId: taskId,
+        });
+        expect(retried.status).toBe(200);
+      }
+      const saved = await f.until(taskId, (result) => result.state === "succeeded" || !!result.failure);
       expect(saved.state).toBe("succeeded");
       expect(saved.runtimeId).toBe(runtimeId);
-      expect(renders).toBe(1);
+      expect(renders).toBe(expectedRenders);
       expect(codexCalls).toBe(0);
       const artifact = saved.artifact;
       if (artifact?.kind !== "image") throw Error("Expected a saved raster original");
@@ -481,14 +576,14 @@ test.each(["zcode", "grok-build"] as const)(
       );
       expect(download.status).toBe(200);
       expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array(bytes));
-      const resolution = await journal.resolve(owner, request.id, handle);
+      const resolution = await journal.resolve(owner, taskId, handle);
       expect(resolution.receipt).toMatchObject({ provider, invocationId: provider + "-test-image" });
       await expect(journal.resolve(owner, randomUUID(), handle)).rejects.toThrow();
       await f.restart();
-      expect((await f.task(request.id)).artifact).toEqual(artifact);
+      expect((await f.task(taskId)).artifact).toEqual(artifact);
     } finally {
       await f.close();
     }
   },
-  15000,
+  35000,
 );

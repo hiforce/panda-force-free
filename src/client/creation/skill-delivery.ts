@@ -2,6 +2,14 @@ import type { SkillDefinition } from "../../shared/skills/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 
+export function visualPlanningSkill(skill: SkillDefinition) {
+  return (
+    skill.outputTypes.length === 1 &&
+    skill.outputTypes[0] === "document" &&
+    (skill.category === "image" || skill.category === "video")
+  );
+}
+
 /** Planning packages supply guidance; the application's connected tools deliver the user's requested artifact. */
 export function creationSkillDelivery(t: Translate, skill: SkillDefinition) {
   if (skill.outputTypes.length !== 1 || skill.outputTypes[0] !== "document") return "";

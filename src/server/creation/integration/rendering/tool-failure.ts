@@ -1,18 +1,54 @@
 import type { ApplicationToolResult } from "../../../../shared/engine/application-tools.js";
 import { OfficePresentationError } from "../../../../shared/slides/contracts.js";
+import { ImageCapacityRejected } from "../../../engines/application-tools/runtime-port.js";
 import { stableJson } from "../../../../shared/stable-json.js";
 import { DocumentError } from "../../../documents/errors.js";
 import { CreationError } from "../../contracts.js";
 import { MediaExecutorError } from "../../media-executors/contracts.js";
 import { CreationCandidateChanged } from "./generated-originals.js";
-import { ImageRenderError } from "./image-contracts.js";
+import { ImageArgumentError, ImageRenderError } from "./image-contracts.js";
 import { CreationOriginalError } from "./original-source.js";
 import { RenderingBusyError } from "./slots.js";
 
 export function creationToolFailure(
   error: unknown,
-  { importing, mediaJobId }: { importing: boolean; mediaJobId?: string },
+  { importing, mediaJobId, imageTool }: { importing: boolean; mediaJobId?: string; imageTool?: "render" | "save" },
 ): ApplicationToolResult {
+  if (error instanceof ImageCapacityRejected)
+    return {
+      success: false,
+      text: stableJson({
+        error: "capacityUnavailable",
+        saved: false,
+        action:
+          "The image service rejected all three attempts due to insufficient capacity (HTTP 503). No image was produced. Report this temporary issue once. Do not ask repeated questions, switch providers or start another generation. Only on a later user retry use an unused slot with the same prompt.",
+      }),
+    };
+  if (imageTool === "render" && error instanceof ImageRenderError && error.code === "uncertain")
+    return {
+      success: false,
+      text: stableJson({
+        error: error.code,
+        saved: false,
+        action:
+          "No receipt is available. The same slot only checks for the original result. Do not loop or automatically generate again. If the user already explicitly requested a fresh generation after being told the outcome was uncertain, use an unused slot once.",
+      }),
+    };
+  if (error instanceof ImageArgumentError)
+    return { success: false, text: stableJson({ error: error.code, saved: false, action: error.action }) };
+  if (imageTool && (error instanceof CreationError || error instanceof ImageRenderError)) {
+    const action =
+      error.code === "invalidInput" || error.code === "invalidOutput"
+        ? imageTool === "save"
+          ? 'Retry panda_artifacts_save with the returned handle, kind "image" and a title of 1–200 characters. Do not generate again.'
+          : 'Use {"slot":1,"prompt":"..."}. Only include authorized materialIds or previousImage when this renderer supports references.'
+        : error instanceof ImageRenderError && error.code === "conflict"
+          ? "This slot already has different input. Keep the original arguments for retries. Only choose another slot for a new image."
+          : error.code === "unavailable" || error.code === "uncertain" || error.code === "invalidResult"
+            ? "Image operation did not confirm success. Keep the same slot and input for recovery. Do not switch providers or start another generation without confirmation."
+            : undefined;
+    if (action) return { success: false, text: stableJson({ error: error.code, saved: false, action }) };
+  }
   if (error instanceof MediaExecutorError)
     return {
       success: false,

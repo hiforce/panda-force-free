@@ -94,6 +94,10 @@ export class CreationRunOutcome {
       return;
     }
     if (signal.aborted && signal.reason instanceof CreationError && signal.reason.code === "leaseLost") return;
+    if (signal.aborted && signal.reason instanceof CreationWriteError && signal.reason.failure === "imageCapacity") {
+      await this.queue.fail(lease, "imageCapacity", this.now());
+      return;
+    }
     const abortFailure =
       signal.reason instanceof CreationError && signal.reason.code === "invalidOutput"
         ? "invalidOutput"

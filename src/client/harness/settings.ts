@@ -62,6 +62,7 @@ class HarnessSettings {
       capture: () => this.capture(page),
       render: () => this.render(page),
       save: () => this.save(page),
+      discover: () => this.discover(page),
       drafts: this.drafts,
     });
     this.localeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
@@ -130,6 +131,44 @@ class HarnessSettings {
     return edit;
   }
 
+  private discovery?: AbortController;
+  private discover(page: MountedSettings) {
+    this.discovery?.abort();
+    this.drafts.preview = undefined;
+    this.drafts.loading = this.drafts.failed = undefined;
+    const edit = this.drafts.edit(page.catalog);
+    if (!edit || edit.runtime || page.creation.pending) return;
+    const id = edit.value.profileId;
+    const profile = page.catalog?.profiles.find((p) => p.id === id);
+    if (!profile || profile.modelConnectorProtocol) return;
+    const controller = (this.discovery = new AbortController());
+    this.drafts.loading = id;
+    const signal = AbortSignal.any([controller.signal, page.lifetime.signal]);
+    void this.api
+      .preview(id, signal)
+      .then((result) => {
+        if (!signal.aborted && result.profileId === id) this.drafts.preview = result;
+      })
+      .catch(() => {
+        if (!signal.aborted) this.drafts.failed = id;
+      })
+      .finally(() => {
+        if (signal.aborted || page !== this.mounted) return;
+        this.drafts.loading = undefined;
+        if (!this.drafts.creating || page.busy || page.creation.pending) return;
+        const active = document.activeElement;
+        const name = active instanceof HTMLInputElement && active.name === "runtimeName" ? active : null;
+        const pos = name?.selectionStart;
+        this.capture(page);
+        this.render(page);
+        if (name) {
+          const field = page.host.querySelector<HTMLInputElement>('[name="runtimeName"]');
+          field?.focus({ preventScroll: true });
+          if (pos != null) field?.setSelectionRange(pos, pos);
+        }
+      });
+  }
+
   private click(page: MountedSettings, event: MouseEvent) {
     const button = closestElement("button", event.target);
     if (!button || button.disabled || page.busy) return;
@@ -147,8 +186,15 @@ class HarnessSettings {
     }
     if (runtimeId || runtimeEdit) return this.select(page, (runtimeId || runtimeEdit)!);
     if (harnessPing) return void this.ping(page, harnessPing);
+    if (button.matches("[data-preview-retry]")) {
+      this.capture(page);
+      this.discover(page);
+      this.render(page);
+      return;
+    }
     if (button.matches("[data-harness-add]")) {
       this.drafts.create(page.creation.pending?.draft);
+      this.discover(page);
       page.message = "";
       this.render(page);
       focusHarnessHeading(page.host);
@@ -180,9 +226,20 @@ class HarnessSettings {
   private select(page: MountedSettings, runtime: string | null) {
     this.capture(page);
     const previous = this.drafts.selection;
+    this.discovery?.abort();
+    this.drafts.loading = this.drafts.failed = undefined;
     this.drafts.selection = runtime;
     page.message = "";
     this.render(page);
+    const selected = this.drafts.runtime(page.catalog);
+    if (selected?.enabled && !selected.models.length && selected.status === "unknown") {
+      void this.operate(page, async () => {
+        const catalog = await this.api.probe(selected);
+        return () => {
+          page.catalog = catalog;
+        };
+      });
+    }
     if (runtime) focusHarnessHeading(page.host);
     else focusHarnessList(page.host, previous);
   }

@@ -1,3 +1,4 @@
+import { describeModels } from "./model-capabilities.js";
 import type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
 import type {
   ApplicationImageRenderer,
@@ -154,7 +155,7 @@ export class HarnessRuntimeCatalog {
       ...(observation?.lastFailedAt !== undefined ? { lastFailedAt: observation.lastFailedAt } : {}),
       capabilities: info?.capabilities ?? null,
       ...(info?.protocol ? { protocol: info.protocol } : {}),
-      models: info?.models ?? [],
+      models: describeModels(runtime.kind, info?.models ?? []),
       ...(error ? { error } : {}),
     };
   }

@@ -1,3 +1,4 @@
+import { describeModels } from "./model-capabilities.js";
 import type { Admission } from "../security/control/admission.js";
 import { guardedAgent } from "./guarded-agent.js";
 import { randomUUID } from "node:crypto";
@@ -17,10 +18,16 @@ import {
   resolveLegacyDefaultApplicationRuntimeId,
 } from "./legacy-codex-compat.js";
 import type { ModelConnectionResolver } from "./model-connections.js";
-import type { HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
+import type { HarnessAgentInfo, HarnessMetadata, HarnessApplicationPolicy } from "./ports.js";
 import { decode, save } from "./records.js";
 import { openRegistryAgent, RuntimeObservations } from "./registry-agents.js";
-import { runtimeKey, writeRuntimeSettings, type RuntimeSettings, type Defaults } from "./registry-settings.js";
+import {
+  configuredRuntime,
+  runtimeKey,
+  writeRuntimeSettings,
+  type RuntimeSettings,
+  type Defaults,
+} from "./registry-settings.js";
 import {
   HarnessRuntimeCatalog,
   runtimeAvailableTo,
@@ -137,6 +144,68 @@ export class HarnessRegistry {
   view(runtime: HarnessRuntime, defaultId?: string) {
     return this.runtimeCatalog.view(runtime, defaultId);
   }
+  private readonly previews = new Map<
+    string,
+    { until: number; info?: HarnessAgentInfo; pending?: Promise<HarnessRuntimeView> }
+  >();
+  async preview(principal: HarnessPrincipal, profileId: string, cwd: string) {
+    if (!principal.administrator) throw new HarnessError("forbidden", 403);
+    const profile = this.profiles.get(profileId);
+    if (!profile || profile.modelConnectorProtocol) throw new HarnessError("invalidInput");
+    const key = JSON.stringify([principal.owner, profileId]);
+    for (const [id, item] of this.previews) if (!item.pending && item.until <= this.now()) this.previews.delete(id);
+    const previous = this.previews.get(key);
+    if (previous?.pending) return previous.pending;
+    if (this.previews.size >= 128 && !previous) throw new HarnessError("unavailable", 503);
+    const runtime = configuredRuntime(
+      randomUUID(),
+      {
+        profileId,
+        name: profile.name,
+        enabled: true,
+        access: "administrators",
+        defaultModel: null,
+        defaultEffort: null,
+      },
+      profile,
+      null,
+    );
+    const view = (info: HarnessAgentInfo): HarnessRuntimeView => ({
+      ...this.view(runtime),
+      models: describeModels(runtime.kind, info.models),
+      capabilities: info.capabilities,
+      status: "ready",
+      protocol: info.protocol,
+    });
+    if (previous?.info) return view(previous.info);
+    const item: { until: number; info?: HarnessAgentInfo; pending?: Promise<HarnessRuntimeView> } = { until: 0 };
+    this.previews.set(key, item);
+    item.pending = (async () => {
+      const agent = await profile.factory.create(runtime, {
+        owner: principal.owner,
+        cwd,
+        scopeId: "probe-" + runtime.id,
+        permissionMode: "ask",
+      });
+      try {
+        const initial = await agent.initialize();
+        const info =
+          initial.catalogPhase === "initialize"
+            ? initial
+            : ((await agent.create(cwd, { discoverModels: true })).info ?? initial);
+        item.info = structuredClone(info);
+        item.until = this.now() + 300000;
+        return view(item.info);
+      } finally {
+        await agent.close();
+      }
+    })().finally(() => {
+      item.pending = undefined;
+      if (!item.info) this.previews.delete(key);
+    });
+    return item.pending;
+  }
+
   async configure(principal: HarnessPrincipal, input: RuntimeSettings) {
     await this.configureRuntime(principal, input);
     return this.catalog(principal);
@@ -158,7 +227,11 @@ export class HarnessRegistry {
       {
         metadata: this.metadata,
         profiles: this.profiles,
-        observe: (id, revision) => this.observations.read(id, revision)?.info,
+        observe: (id, revision) => {
+          if (input.id) return this.observations.read(id, revision)?.info;
+          const item = this.previews.get(JSON.stringify([principal.owner, input.profileId]));
+          return item && item.until > this.now() ? item.info : undefined;
+        },
         supportsCreation: (id) => this.supportsApplication(id, "creation"),
         connectorScope: this.modelConnections
           ? (id, protocol) => this.modelConnections!.binding(principal, id, protocol)
@@ -173,6 +246,7 @@ export class HarnessRegistry {
           ? previousObservation
           : committed.observation;
       this.observations.configured(committed.id, committed.revision, carried);
+      if (!input.id && carried) this.observations.verified({ id: committed.id, revision: committed.revision });
     }
     return committed.receipt;
   }

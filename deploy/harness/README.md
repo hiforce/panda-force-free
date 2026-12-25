@@ -1,12 +1,12 @@
 # Harness Runtime Deployment & Authentication Guide
 
-This guide covers operator deployment details for PandaForce `0.2.30` Harness Runtimes: Grok managed account renewal, named profiles, container overlays, Linux host bridges, and custom base layers.
+This guide covers operator deployment details for PandaForce `0.2.31` Harness Runtimes: Grok managed account renewal, named profiles, container overlays, Linux host bridges, and custom base layers.
 
 For end-user runtime selection and quick-start steps, see [panda-docs/docs/harness-runtimes.md](../../panda-docs/docs/harness-runtimes.md).
 
 ## Grok Build managed authentication
 
-Combine the standard Compose file with the Grok overlay (`0.2.30` application and helper services default to `hiforceai/panda-force:0.2.30`):
+Combine the standard Compose file with the Grok overlay (`0.2.31` application and helper services default to `hiforceai/panda-force:0.2.31`):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.grok.yml up -d
@@ -55,7 +55,7 @@ Expose operator profiles via the environment variables below, then register name
 
 ### Rebuild the Rocky base images with ZCode
 
-The `0.2.30` public Rocky `linux/amd64` bases already include ZCode (`/usr/local/bin/zcode` and `/opt/panda-zcode/zcode-builtin.json`). To rebuild the ZCode layer from the pinned archive in `scripts/build/zcode-runtime.lock.json`:
+The `0.2.31` public Rocky `linux/amd64` bases already include ZCode (`/usr/local/bin/zcode` and `/opt/panda-zcode/zcode-builtin.json`). To rebuild the ZCode layer from the pinned archive in `scripts/build/zcode-runtime.lock.json`:
 
 ```sh
 archive_url=$(node -p 'require("./scripts/build/zcode-runtime.lock.json").archive.url')
@@ -148,7 +148,7 @@ Run `node scripts/build/claude-runtime.mjs prepare /path/to/context/tools` (Node
 
 ### Docker Compose
 
-The `0.2.30` Linux amd64 image bundles **MiniMax Code CLI 0.9.2** (`mcode`). Start with the overlay and sign in (`--region cn` for mainland China, `--region global` for international accounts):
+The `0.2.31` Linux amd64 image bundles **MiniMax Code CLI 0.9.2** (`mcode`). Start with the overlay and sign in (`--region cn` for mainland China, `--region global` for international accounts):
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/harness/docker-compose.minimax-code.yml up -d
@@ -177,7 +177,7 @@ Add `{"id":"minimax-code","name":"MiniMax Code","kind":"minimax-code","socketPat
 
 ## Qwen Code
 
-The `0.2.30` image bundles **Qwen Code CLI 0.30.0** (`/usr/local/bin/qwen`) speaking native ACP (`qwen --acp`). Managed launches enable safe mode and disable auto-updates, telemetry, peer messaging and workflows.
+The `0.2.31` image bundles **Qwen Code CLI 0.30.0** (`/usr/local/bin/qwen`) speaking native ACP (`qwen --acp`). Managed launches enable safe mode and disable auto-updates, telemetry, peer messaging and workflows.
 
 1. Copy `deploy/harness/qwen-code-provider.example.json` to a private file and place the API key alone in a separate read-only file referenced via `QWEN_CODE_API_KEY` (never embed the key in the JSON).
 2. Set `baseUrl` (including `/v1`) to an OpenAI-compatible endpoint reachable from the **CLI process** (host `127.0.0.1` is not directly reachable inside a container).
@@ -260,3 +260,19 @@ Keep only the profiles you operate. When host engines run under a different Linu
 
 - **Model connectors:** Add and test a Codex Responses or Qwen Chat Completions provider in **Tools → Connectors**, then attach it when creating a compatible runtime instance. See `plugins/connectors/README.md` for approved model base URL rules.
 - **Git connectors:** Add a Git repository connector in **Tools → Connectors** (confirming observed SSH host fingerprints), then choose **Add → Add connector** in a project conversation to prepare a managed checkout under `code/<repository>` without mounting host SSH keys into the container.
+
+### Antigravity host applications and model configuration
+
+For creation, assistants and project memory, set `applicationSocketPath` on the Antigravity host profile in `PANDA_FORCE_HOST_HARNESS_PROFILES`. Keep the existing chat socket separate. Run a second per-connection listener as the signed-in host user with a mode 0600 Unix socket, systemd `Accept=yes`, `StandardInput=socket`, `StandardOutput=inherit` and stderr sent to the journal. Invoke `node /opt/panda/antigravity-host.mjs /absolute/path/to/agy /shared/workspace/root` with the script from this directory. Supply additional shared roots as separate arguments. Mount workspace roots at identical paths on the host and in PandaForce. The scoped listener uses the task agent and its temporary MCP socket. Keep the account directory on the host.
+
+Add the runtime under Settings → Harness Runtimes. Select a discovered model, enable creation and save. Ordinary conversation approvals apply from the next turn. Application tasks automatically grant only the tools supplied by their task handler. Adding another tool requires a matching definition and executor in that handler.
+
+Maintain exact model IDs in `src/server/harness/creation-capabilities.json`. To override individual fields, set `PANDA_FORCE_MODEL_CAPABILITIES` to JSON such as `{"antigravity:example-id":{"imageInput":false,"tools":true,"text":true}}` and restart PandaForce. Unknown IDs use negotiated runtime capabilities. An override cannot supply missing transport or rendering features. Check image understanding separately from native image generation and verify new aliases with the actual provider.
+
+See [Gemini vision](https://ai.google.dev/gemini-api/docs/image-understanding), [Gemini image generation](https://ai.google.dev/gemini-api/docs/image-generation), [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision) and [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4).
+
+### Native Antigravity images
+
+For the host listener, build the image helper beside the installed listener script with `bun build src/server/harness/adapters/antigravity-image-cli.ts --target=node --outfile=/opt/panda/image.mjs`. Set both scripts readable by the listener user. Local and container profiles use the same helper directly with their configured account home.
+
+PandaForce checks login and the CLI stream's actual tool list without requesting a picture. The registry version 1.0.0 identifies the image adapter protocol. Discovery is cached for up to five minutes per model. The adapter requires a successful generate_image event and one original file in the corresponding conversation directory. It supports text-to-image. Choose an external executor in the image menu to override native generation. A failed native request never triggers a second provider automatically.

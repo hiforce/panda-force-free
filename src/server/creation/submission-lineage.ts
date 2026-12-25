@@ -157,7 +157,7 @@ export async function resolveCreationLineage(
   const task = await find(request.previousTaskId);
   await ports.authority.authorize(owner, task.spec.projectId);
   const recovery = recoveryFrom?.taskId === task.spec.id && recoveryFrom.inputDigest === task.spec.inputDigest;
-  const continuing = !recovery && creationCanContinueFailedTask(task);
+  const continuing = (!recovery || task.failure === "imageCapacity") && creationCanContinueFailedTask(task);
   if (
     !recovery &&
     !continuing &&

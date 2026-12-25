@@ -1,7 +1,7 @@
 import type { CreationInputs } from "../input.js";
 import type { CreationQuestions } from "../questions/service.js";
 import type { CreationClaim, CreationEngines, CreationRunPermit, CreationRunTasks } from "./contracts.js";
-import { CreationError, type CreationLease } from "../contracts.js";
+import { CreationWriteError, CreationError, type CreationLease } from "../contracts.js";
 import { creationRunInput } from "../run-input.js";
 import type { CreationProgressStore } from "../ports.js";
 import { creationDialogue } from "./dialogue.js";
@@ -108,7 +108,9 @@ export class CreationWorker {
       initialGoal = await goals?.read(lease.owner, lease.taskId),
       engine = engines.select(input.profile, lease.owner),
       dialogue = creationDialogue(input.dialogue === true, () => controller.abort(new CreationError("invalidOutput"))),
-      scoped = await tooling.open(lease, claim.task.spec, input, signal, dialogue),
+      scoped = await tooling.open(lease, claim.task.spec, input, signal, dialogue, () =>
+        controller.abort(new CreationWriteError("imageCapacity", undefined)),
+      ),
       ask = async (scope: { sessionId: string; runId: string }, values: EngineQuestion[]) => {
         const bound = scoped.binding(scope);
         if (!waiting++) permit.suspend();
@@ -144,6 +146,7 @@ export class CreationWorker {
         question: ask,
       },
     );
+    if (result.status === "completed" && dialogue.delivering() && !signal.aborted) await scoped.saveSingleImage?.();
     const reply = dialogue.answer();
     return { status: result.status, reply: reply?.text, context: reply?.context };
   }

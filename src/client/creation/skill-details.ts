@@ -4,7 +4,7 @@ import { codexIcon } from "../core/codex-icons.js";
 import { setMessageHtml } from "../i18n/index.js";
 import { ModalDialog } from "../ui/modal-dialog.js";
 import { coverFailed } from "../templates/covers.js";
-import { creationSkillDeliveryNotice } from "./skill-delivery.js";
+import { creationSkillDeliveryNotice, visualPlanningSkill } from "./skill-delivery.js";
 import { creationSkillCover, creationSkillKey, skillText, type CreationSkillEntry } from "./skill-views.js";
 
 /** Read-only details preserve the creation dialog, search, selected versions and scroll position. */
@@ -16,7 +16,11 @@ export function openCreationSkillDetails(t: Translate, entry: CreationSkillEntry
     container = parent || trigger.closest<HTMLElement>("[data-creative-selected], .creation-skill-discovery");
   dialog.setAttribute("aria-labelledby", titleId);
   const summary = skillText(entry.definition.description).trim();
-  const readme = entry.definition.readme ? skillText(entry.definition.readme).trim() : "";
+  const adaptive =
+    entry.origin.kind === "builtin" &&
+    entry.reference.packageId === "panda-force.essentials" &&
+    visualPlanningSkill(entry.definition);
+  const readme = !adaptive && entry.definition.readme ? skillText(entry.definition.readme).trim() : "";
   const description = readme.includes(summary) ? readme : [summary, readme].filter(Boolean).join("\n\n");
   setMessageHtml(
     dialog,

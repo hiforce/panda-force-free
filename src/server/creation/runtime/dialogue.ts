@@ -14,6 +14,7 @@ export const creationDialogueInstructions =
   "For a question, a request for explanation, or feedback that does not clearly ask for a change, " +
   "answer directly with panda_creation_turn action reply. If the answer depends on a saved result, " +
   "read the relevant authorized context or original first. Preserve any previously saved result. " +
+  "Keep tool names, parameter names, internal numbers, status codes and raw errors out of questions, progress updates and replies. Describe what happened in the user’s language. Resolve tool arguments yourself. Only ask about decisions that change the requested result, cost or provider. Never ask again for a decision already made. " +
   "If an essential detail or the requested change is ambiguous, use action clarify with one focused question. " +
   chooseAfterClarification +
   " When the user clearly requests an artifact or revision and no clarification is needed, use action deliver and read current context before rendering or saving. " +

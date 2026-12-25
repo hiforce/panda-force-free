@@ -584,6 +584,35 @@ try {
           media: { kind: "image", source: "executor", executorId: executors[0].id },
         });
 
+      const nativeCatalog = async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        for (const runtime of json.runtimes ?? [json.runtime]) {
+          runtime.creationCapabilities = {
+            ...runtime.creationCapabilities,
+            nativeImage: true,
+            nativeImageStatus: "available",
+          };
+        }
+        await route.fulfill({ response, json });
+      };
+      await page.route(catalogPath, nativeCatalog);
+      await page.goto(app.base + "/create");
+      await page.locator("#prompt").fill(draft);
+      await output.selectOption("video");
+      await output.selectOption("image");
+      await expectExecutor(messages.mediaNativeLabel);
+      assert.equal(await executor.getAttribute("data-media-required"), null);
+      assert.equal(await feedback.textContent(), "");
+      await activate(executor);
+      await activate(firstChoice);
+      await expectExecutor(executors[0].name);
+      await activate(executor);
+      await activate(picker.locator('[data-media-choice="harness"]'));
+      await expectExecutor(messages.mediaNativeLabel);
+      if (locale === "en") await assertSubmission({ outputType: "image", media: { kind: "image", source: "harness" } });
+      await page.unroute(catalogPath, nativeCatalog);
+
       await page.goto(app.base + "/settings/credentials");
       const preferredRow = credentialSettings.locator(`[data-credential-row="${preferredCredential}"]`);
       await activate(preferredRow.locator("[data-credential-edit]"));

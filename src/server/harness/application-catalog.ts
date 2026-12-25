@@ -74,6 +74,9 @@ async function probeRuntime(
           },
         },
         () => null,
+        configured.kind === "antigravity" && registry.usesHostSocket(configured.profileId)
+          ? cwd + "/.panda-mcp.sock"
+          : undefined,
       );
     const principal = await currentPrincipal();
     await requireDiscoveryRevision(registry, principal, configured, scope);
@@ -223,6 +226,8 @@ export function createApplicationCatalog(options: HarnessApplicationCatalogOptio
       const model = selection.model || defaultRuntimeModel(runtime);
       const selected = runtimeModels(runtime).find((entry) => entry.id === model);
       if (!model || !selected) throw new HarnessError("invalidInput");
+      if (scope === "creation" && runtime.models.find((m) => m.id === model)?.creationTools === false)
+        throw new HarnessError("capabilityUnavailable", 409);
       const efforts = selected.efforts.map((entry) => entry.id);
       if (selection.effort && !efforts.includes(selection.effort)) throw new HarnessError("invalidInput");
       return { runtimeId: id, model, effort: supportedEffort(efforts, selection.effort, selected.defaultEffort) || "" };

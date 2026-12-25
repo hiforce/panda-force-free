@@ -108,8 +108,8 @@ export class CreationTaskCommands {
       const task = await this.authorized(owner, id, expectedProject);
       if (
         !task.artifact &&
-        task.failure === "targetChanged" &&
-        (task.spec.target.document || task.spec.previousTaskId)
+        (task.failure === "imageCapacity" ||
+          (task.failure === "targetChanged" && (task.spec.target.document || task.spec.previousTaskId)))
       ) {
         const recovered = await this.ports.submissions.recover(owner, id, operationId, expectedProject);
         const goal = await this.ports.goals?.read(owner, id);

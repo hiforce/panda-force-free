@@ -49,6 +49,7 @@ export class CodexSessionSetup {
         .filter((value) => typeof value.id === "string" && value.hidden !== true)
         .map((value) => ({
           id: text(value.model) || text(value.id),
+          ...(Array.isArray(value.inputModalities) ? { imageInput: value.inputModalities.includes("image") } : {}),
           name: text(value.displayName) || text(value.id),
           isDefault: value.isDefault === true,
           defaultEffort: text(value.defaultReasoningEffort) || null,

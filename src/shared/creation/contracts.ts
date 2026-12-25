@@ -58,7 +58,14 @@ export interface CreationAvailability {
 }
 export type CreationTaskState = "queued" | "running" | "committing" | "succeeded" | "replied" | "failed" | "cancelled";
 export type CreationFailure =
-  "interrupted" | "timedOut" | "inactive" | "invalidOutput" | "targetChanged" | "fileChanged" | "writeUnavailable";
+  | "interrupted"
+  | "timedOut"
+  | "imageCapacity"
+  | "inactive"
+  | "invalidOutput"
+  | "targetChanged"
+  | "fileChanged"
+  | "writeUnavailable";
 export interface CreationGoal {
   id: string;
   objective: string;

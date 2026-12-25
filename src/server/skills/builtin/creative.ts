@@ -79,6 +79,9 @@ export const creativeSkills: readonly BuiltinSkillSpec[] = [
       "zh-CN": "把知识点整理为准确的插图方案与可用的绘图提示词。",
     },
     inputs: "The concept, intended readers, teaching goal, required labels and intended placement or aspect ratio.",
+    visualMethod: [
+      "Focus on one relationship or mechanism. Make positions, scale, arrows and progression accurate. Keep explanatory simplifications distinct from facts. Specify exact labels, consistent subjects and visual exclusions.",
+    ],
     steps: [
       "Identify the single relationship or mechanism the illustration must explain. Verify scientific facts against the supplied sources and flag uncertainty.",
       "Choose a concrete composition: subjects, positions, scale relationships, sequence and arrows. Distinguish explanatory simplification from factual distortion.",
@@ -113,6 +116,9 @@ export const creativeSkills: readonly BuiltinSkillSpec[] = [
       "zh-CN": "把流程或数据组织为信息准确、层次清晰的信息图方案。",
     },
     inputs: "The message, target audience, source data, units, time period and intended display size.",
+    visualMethod: [
+      "Emphasize the main finding through comparison, sequence, hierarchy or proportions. Keep units, denominator, baseline, source and period visible. Distinguish missing data from zero. Use accessible contrast and concise annotations.",
+    ],
     steps: [
       "Choose the main finding and the minimum context a reader needs. Inventory the evidence and separate missing data from actual zero values.",
       "Select a layout suited to the relationship: sequence, comparison, hierarchy or part-to-whole. Explain why the layout fits.",
@@ -215,6 +221,9 @@ export const creativeSkills: readonly BuiltinSkillSpec[] = [
       "zh-CN": "把故事拆解为有节奏的镜头、连贯画面与清楚的制作说明。",
     },
     inputs: "The story or message, intended audience, target duration, aspect ratio and production constraints.",
+    visualMethod: [
+      "Build an emotional arc with a clear final takeaway. Compose each beat around its purpose and action. Maintain lighting, props and character continuity. Separate spoken words from on-screen text.",
+    ],
     steps: [
       "Define the emotional or informational arc and the final audience takeaway before choosing shots.",
       "Break the story into beats, then shots. For each shot state its purpose, composition, action, camera movement, dialogue or narration and approximate duration.",
@@ -250,6 +259,9 @@ export const creativeSkills: readonly BuiltinSkillSpec[] = [
     },
     inputs:
       "The product's verified capabilities, target audience, demonstration goal, duration and available recording environment.",
+    visualMethod: [
+      "Show one verified user task from initial state through exact interactions to the outcome. Pair each action with legible screen text. Use synthetic data, conceal credentials and never imply an unverified feature or real recording.",
+    ],
     steps: [
       "Choose one representative user task and define the before-and-after outcome. Avoid a feature tour without a purpose.",
       "Lay out the exact interaction sequence. Verify each claimed capability against the supplied product facts and mark unavailable steps.",

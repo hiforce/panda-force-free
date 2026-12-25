@@ -46,7 +46,11 @@ export class CreationSubmissions {
     if (!task || (expectedProject !== undefined && task.spec.projectId !== expectedProject))
       throw new CreationError("notFound");
     await this.authority.authorize(owner, task.spec.projectId);
-    if (task.artifact || task.failure !== "targetChanged" || !["failed", "committing"].includes(task.state))
+    if (
+      task.artifact ||
+      (task.failure !== "targetChanged" && task.failure !== "imageCapacity") ||
+      !["failed", "committing"].includes(task.state)
+    )
       throw new CreationError("conflict");
     const input = await this.inputs.read(task.spec);
     const updates = (await this.messages?.context(owner, id)) || [];

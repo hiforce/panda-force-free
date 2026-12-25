@@ -39,6 +39,7 @@ export function createCreationExecutionTools(options: {
       input: CreationInputSnapshot,
       signal: AbortSignal,
       dialogue: ReturnType<typeof creationDialogue>,
+      imageCapacityExhausted?: () => void,
     ) {
       let execution: CreationExecution | null = null;
       let nativeOutput: ((filename: string) => Promise<Buffer>) | undefined;
@@ -86,6 +87,7 @@ export function createCreationExecutionTools(options: {
               input,
               signal,
               execution: boundExecution,
+              imageCapacityExhausted,
               readNativeFile: async (filename) => {
                 if (!nativeOutput) throw new CreationError("unavailable");
                 return nativeOutput(filename);
@@ -113,6 +115,7 @@ export function createCreationExecutionTools(options: {
             });
       return {
         binding,
+        saveSingleImage: media?.saveSingleImage,
         definitions: [
           ...dialogue.definitions,
           ...tools.definitions,

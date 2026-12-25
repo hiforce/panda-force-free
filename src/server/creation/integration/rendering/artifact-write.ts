@@ -38,7 +38,8 @@ export async function writeCreationArtifact(
   const execution = await context.assert(call),
     args = creationRecord(call.arguments, ["kind", importing ? "filename" : "handle", "title"]),
     title = creationText(args.title, 200),
-    kind = args.kind as "image" | GeneratedKind;
+    kind = (args.kind === undefined && !importing && task.kind === "image" ? "image" : args.kind) as
+      "image" | GeneratedKind;
   if (task.kind !== "auto" && task.kind !== kind) throw new CreationError("invalidOutput");
   if (context.input.mediaPolicy && !context.input.media && (kind === "slides" || kind === "image"))
     return {

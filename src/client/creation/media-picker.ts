@@ -74,15 +74,15 @@ function modelPicker(t: Translate, view: PickerView) {
 }
 
 function pickerMarkup(t: Translate, view: PickerView) {
-  if (view.loading && !view.catalog) return `<p role="status">${e(t("creation.mediaLoading"))}</p>`;
-  if (view.failed)
-    return `<div role="status"><p>${e(t("creation.mediaLoadFailed"))}</p><button class="wb-button" type="button" data-media-reload>${e(t("common.retry"))}</button></div>`;
+  if (!view.native && view.loading && !view.catalog) return `<p role="status">${e(t("creation.mediaLoading"))}</p>`;
+  const failure = `<div role="status"><p>${e(t("creation.mediaLoadFailed"))}</p><button class="wb-button" type="button" data-media-reload>${e(t("common.retry"))}</button></div>`;
+  if (view.failed && !view.native) return failure;
   const { catalog, selected } = view;
   const kinds: readonly CreationMediaKind[] = view.kind ? [view.kind] : ["image", "video"];
   return (
     kinds
       .map((kind) => {
-        const options = catalog?.executors.filter((executor) => executor.kind === kind) ?? [];
+        const options = view.failed ? [] : (catalog?.executors.filter((executor) => executor.kind === kind) ?? []);
         const native = kind === "image" && view.native;
         const nativeSelected = selected?.source === "harness";
         const nativeRow = native
@@ -97,9 +97,9 @@ function pickerMarkup(t: Translate, view: PickerView) {
           .join("");
         return `<section class="creation-executor-group">
       ${view.kind ? "" : `<h3>${e(t(categoryLabels[kind]))}</h3>`}
-      ${nativeRow}${rows}
+      ${nativeRow}${view.failed ? failure : rows}
       ${!native && !rows ? `<p class="session-caption">${e(t(catalog?.configured === false ? "creation.mediaWorkerUnavailable" : "creation.mediaEmpty"))}</p>` : ""}
-      ${catalog?.configured !== false ? `<button class="wb-button" type="button" data-media-add="${kind}">${codexIcon("plus")}${e(t("creation.mediaConfigureExecutor"))}</button>` : ""}
+      ${!view.failed && catalog?.configured !== false ? `<button class="wb-button" type="button" data-media-add="${kind}">${codexIcon("plus")}${e(t("creation.mediaConfigureExecutor"))}</button>` : ""}
     </section>`;
       })
       .join("") +
