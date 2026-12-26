@@ -211,6 +211,8 @@ test("a slower folder read cannot overwrite the latest selection", async () => {
   const nativeFetch = globalThis.fetch,
     requests: { resolve: (response: Response) => void }[] = [];
   const dom = new JSDOM("");
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
   const nodes = new Map<string, any>();
   const $ = (key: string) => {
     if (!nodes.has(key)) nodes.set(key, Object.assign(dom.window.document.createElement("div"), { showModal() {} }));
@@ -232,6 +234,8 @@ test("a slower folder read cannot overwrite the latest selection", async () => {
     expect($("#folderSelection").textContent).toBe("/latest");
   } finally {
     globalThis.fetch = nativeFetch;
+    if (previous) Object.defineProperty(globalThis, "document", previous);
+    else Reflect.deleteProperty(globalThis, "document");
     dom.window.close();
   }
 });
