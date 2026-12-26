@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.33
+
+Assistant shortcuts now appear under Bots with aligned avatars and names, even when you open Create first. The assistant page keeps its heading and list layout while loading. Keyboard navigation and retry actions remain available.
+
 ## v0.2.32
 
 Project conversations can search shared memory across Harness runtimes, including Antigravity and Codex.

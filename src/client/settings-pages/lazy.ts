@@ -1,3 +1,4 @@
+import { botHomeHeading, botHomeLoading } from "../bots/home-shell.js";
 import { botRequest } from "../bots/api.js";
 import type { BotWorkspaceOverview } from "../../shared/bots/workspace.js";
 import type { Translate } from "../../shared/i18n/messages.js";
@@ -32,6 +33,7 @@ export function createLazySettingsPage(
   kind: keyof typeof settingsPageFactories | keyof typeof botPageFactories,
 ) {
   const isBot = kind === "botWorkspace" || kind === "bots";
+  const isHome = () => kind === "botWorkspace" && mountOptions?.route?.split("?")[0] === "/bots";
   let overviewController: AbortController | undefined;
   let epoch = 0,
     mountedHost: HTMLElement | null = null,
@@ -69,14 +71,13 @@ export function createLazySettingsPage(
   async function loadFactory(current: number) {
     if (kind !== "bots" && kind !== "botWorkspace") return (await runtime.load()).settingsPageFactories[kind];
     // Only the active assistant home needs the overview. Overlap its read with the cold module request.
-    const overview =
-      kind === "botWorkspace" && mountOptions?.route?.split("?")[0] === "/bots"
-        ? botRequest<BotWorkspaceOverview>(
-            "/workspace",
-            "GET",
-            (overviewController = new AbortController()).signal,
-          ).catch(() => undefined)
-        : undefined;
+    const overview = isHome()
+      ? botRequest<BotWorkspaceOverview>(
+          "/workspace",
+          "GET",
+          (overviewController = new AbortController()).signal,
+        ).catch(() => undefined)
+      : undefined;
     let module: Awaited<ReturnType<typeof botRuntime.load>>;
     try {
       module = await botRuntime.load();
@@ -101,7 +102,12 @@ export function createLazySettingsPage(
     if (fatal) return failure(host, false);
     const current = epoch;
     if (view) return mount(host);
-    setMessageHtml(host, `<p role="status">${escapeHtml(t(isBot ? "cli.botLoading" : "settings.pageLoading"))}</p>`);
+    setMessageHtml(
+      host,
+      isHome()
+        ? `<section class="bot-workspace" aria-busy="true">${botHomeHeading(t, true)}${botHomeLoading(t)}</section>`
+        : `<p role="status">${escapeHtml(t(isBot ? "cli.botLoading" : "settings.pageLoading"))}</p>`,
+    );
     void loadFactory(current).then(
       (create) => {
         if (current !== epoch || !create) return;

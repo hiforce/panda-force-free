@@ -907,62 +907,6 @@
 }
 
 /* Identity is shared by management rows, task ownership and the live character card. */
-.bot-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  overflow: hidden;
-  border-radius: var(--pf-radius);
-  background: var(--pf-soft);
-  color: var(--pf-accent);
-}
-.bot-avatar[data-avatar-tone="success"],
-.bot-tone[data-avatar-tone="success"] {
-  color: var(--pf-success);
-}
-.bot-avatar[data-avatar-tone="warning"],
-.bot-tone[data-avatar-tone="warning"] {
-  color: var(--pf-warning);
-}
-.bot-avatar > .icon-slot {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.bot-avatar > .icon-slot svg {
-  display: block;
-  width: 24px;
-  height: 24px;
-}
-.bot-avatar > .icon-slot .bot-animal-symbol {
-  --bot-animal-fur: currentColor;
-  --bot-animal-face: var(--pf-card);
-  --bot-animal-ink: var(--pf-ink);
-  --bot-animal-shade: color-mix(in srgb, currentColor 52%, var(--pf-card));
-  --bot-animal-blush: color-mix(in srgb, currentColor 30%, var(--pf-ink));
-  --bot-animal-detail: var(--pf-warning);
-  width: 88%;
-  height: 88%;
-  stroke: none;
-}
-/* Mascot geometry shares the brand mark; each color follows the active product palette. */
-.bot-panda-symbol {
-  --bot-panda-ink: currentColor;
-  --bot-panda-face: var(--pf-card);
-  --bot-panda-flame: var(--pf-ink);
-}
-.bot-avatar img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 .bot-task-agent {
   display: flex;
   align-items: center;
@@ -1259,6 +1203,52 @@
   text-decoration: none;
   border-radius: var(--pf-radius-sm);
 }
+/* Keep the initial rows aligned with the real assistant list at every breakpoint. */
+.bot-placeholders {
+  pointer-events: none;
+}
+.bot-placeholders i,
+.bot-placeholders .bot-avatar {
+  display: block;
+  background: color-mix(in srgb, var(--pf-muted) 16%, transparent);
+}
+.bot-placeholders i {
+  border-radius: var(--pf-radius-sm);
+  block-size: 0.65rem;
+}
+.bot-placeholder-label {
+  display: grid;
+  gap: var(--pf-space-2);
+  inline-size: min(65%, 15rem);
+}
+.bot-placeholder-label i:first-child {
+  inline-size: 55%;
+  block-size: 0.875rem;
+  background: color-mix(in srgb, var(--pf-muted) 24%, transparent);
+}
+.bot-placeholders .bot-manager-row:nth-of-type(2) .bot-placeholder-label {
+  inline-size: min(50%, 11rem);
+}
+.bot-placeholders .bot-manager-activity i {
+  inline-size: 4.5rem;
+}
+.bot-placeholders .bot-record-actions i {
+  inline-size: var(--pf-control-height);
+  block-size: var(--pf-control-height);
+}
+.bot-placeholders .bot-record-actions i:nth-child(-n + 2) {
+  inline-size: 5rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-placeholders .bot-manager-row {
+    animation: bot-row-pulse 1.8s ease-in-out infinite alternate;
+  }
+  @keyframes bot-row-pulse {
+    to {
+      opacity: 0.55;
+    }
+  }
+}
 .bot-manager-identity:hover h2 {
   color: var(--pf-accent);
 }
@@ -1288,57 +1278,6 @@
 }
 .bot-manager-activity strong {
   color: var(--pf-ink);
-}
-.bot-sidebar-list {
-  min-inline-size: 0;
-  margin-block-end: var(--pf-space-1);
-}
-.bot-sidebar-list > [role="list"] {
-  max-block-size: min(calc(var(--pf-sidebar-row-height) * 6), 20dvh);
-  overflow-y: auto;
-}
-.bot-sidebar-link {
-  display: flex;
-  align-items: center;
-  gap: var(--pf-space-2);
-  min-block-size: var(--pf-sidebar-row-height);
-  padding: var(--pf-space-1) var(--pf-space-3);
-  margin-inline-start: var(--pf-space-3);
-  border-radius: var(--pf-radius-sm);
-  color: var(--pf-muted);
-  font-size: var(--pf-text-nav);
-  text-decoration: none;
-}
-.bot-sidebar-link:hover {
-  background: var(--pf-soft);
-}
-.bot-sidebar-link.active {
-  background: var(--pf-soft);
-  color: var(--pf-ink);
-  font-weight: 600;
-}
-.bot-sidebar-link > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bot-sidebar-link .bot-avatar {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  border-radius: 50%;
-}
-.bot-sidebar-link .bot-avatar .icon-slot,
-.bot-sidebar-link .bot-avatar .icon-slot svg {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-}
-.bot-sidebar-link .bot-avatar img {
-  border-radius: 50%;
-}
-.bot-sidebar-retry {
-  margin-inline-start: var(--pf-space-3);
 }
 .bot-home-chat {
   max-inline-size: var(--workspace-session-width);
@@ -1763,6 +1702,10 @@
     grid-template-columns: repeat(2, minmax(var(--pf-touch-target), 1fr)) repeat(2, var(--pf-touch-target));
     gap: var(--pf-space-1);
   }
+  .bot-placeholders .bot-record-actions i:nth-child(n) {
+    inline-size: 100%;
+    block-size: var(--pf-touch-target);
+  }
   .bot-manager-row > .bot-record-actions > a {
     flex-wrap: wrap;
     justify-content: center;
@@ -1773,9 +1716,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .bot-sidebar-link {
-    min-block-size: 44px;
-  }
   .bot-chat-content-card > header {
     padding-inline: var(--pf-space-2);
   }
@@ -1783,8 +1723,7 @@
     padding: var(--pf-space-3);
   }
 }
-.bot-manager-identity:focus-visible,
-.bot-sidebar-link:focus-visible {
+.bot-manager-identity:focus-visible {
   outline: 2px solid var(--pf-accent);
   outline-offset: 2px;
 }

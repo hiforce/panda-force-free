@@ -542,6 +542,7 @@
   "src/client/bots/delete-assistant.ts",
   "src/client/bots/dialog.ts",
   "src/client/bots/editor.ts",
+  "src/client/bots/home-shell.ts",
   "src/client/bots/home-view.ts",
   "src/client/bots/human-chat-history-view.ts",
   "src/client/bots/human-chat-history.ts",

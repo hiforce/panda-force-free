@@ -11,6 +11,8 @@ try {
     [1440, 2],
   ]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "zh-CN" });
+    const code = Promise.withResolvers();
+    const data = Promise.withResolvers();
     try {
       await app.signIn(context);
       const page = await context.newPage();
@@ -36,18 +38,36 @@ try {
         if (path === "/api/bots/workspace") reads++;
       });
       const overview = page.waitForRequest("**/api/bots/workspace");
+      if (failures < 2)
+        await page.route("**/api/bots/workspace", async (route) => {
+          await data.promise;
+          await route.continue();
+        });
       await page.route("**/bots.bundle.js*", async (route) => {
         imports.push(new URL(route.request().url()).search);
         if (imports.length <= failures) return route.abort("failed");
         // The data request must start without waiting for this module.
         await overview;
+        if (failures < 2) await code.promise;
         return route.continue();
       });
       await page.goto(app.base + "/bots", { waitUntil: "domcontentloaded" });
       if (failures === 2) {
         await page.getByRole("button", { name: "重试", exact: true }).click();
+      } else {
+        const rows = page.locator(".bot-placeholders");
+        await rows.waitFor();
+        await page.locator(".bot-management-tools[inert]").waitFor();
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        const cold = await rows.boundingBox();
+        assert.ok(cold && cold.x + cold.width <= width);
+        code.resolve();
+        await page.locator(".bot-home .bot-placeholders").waitFor();
+        assert.deepEqual(await rows.boundingBox(), cold);
+        data.resolve();
       }
       await page.locator(".bot-home:not([aria-busy])").waitFor();
+      assert.equal(await page.locator(".bot-placeholders, .bot-management-tools[inert]").count(), 0);
       assert.deepEqual(unrelated, []);
       assert.equal(settings, 0);
       assert.equal(reads, failures === 2 ? 2 : 1);
@@ -59,6 +79,8 @@ try {
       );
       console.log({ width, failures, imports, reads, settings });
     } finally {
+      code.resolve();
+      data.resolve();
       await context.close();
     }
   }

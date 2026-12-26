@@ -23,6 +23,10 @@ docker compose up -d --no-build panda-force
 
 打开 [http://localhost:8900](http://localhost:8900)。
 
+## v0.2.33
+
+助理快捷入口现在缩进显示在「助理」下方，直接打开创作页也能看到对齐的头像和名称。 助理首页加载时保留页头和列表布局，支持键盘导航与失败重试。
+
 ## v0.2.32
 
 项目会话现在可以跨 Harness 检索记忆，Antigravity 和 Codex 等运行实例共用同一套查询规则。

@@ -72,22 +72,26 @@ export function botDecisionLabel(decision: string | null, t: Translate): string 
     ? t(legacyDecisionIds[decision as keyof typeof legacyDecisionIds])
     : (decision ?? t("cli.botResultPending"));
 }
-export function botUi(t: Translate) {
+export function botControls(t: Translate) {
   const h = (id: MessageId) => messageHtml(id, {}, t);
-  const reasonHtml = (value: string | null | undefined) => {
-    const id = botReasonId(value);
-    return id ? h(id) : value ? `<span data-i18n-ignore>${escapeHtml(value)}</span>` : h("cli.botUnknown");
-  };
   const attributes = (name: string, id: MessageId) => messageAttributes(name, id, {}, t);
-  const option = (value: string, id: MessageId) =>
-    `<option value="${escapeHtml(value)}" data-pf-message="${id}">${escapeHtml(t(id as never))}</option>`;
-  const optional = (value: string | null | undefined, id: MessageId) =>
-    value ? `<span data-i18n-ignore>${escapeHtml(value)}</span>` : h(id);
   const icon = (name: string) => `<span class="bot-icon" aria-hidden="true">${codexIcon(name)}</span>`;
   const button = (id: MessageId, attributes = "", primary = false, name = "") =>
     `<button type="button" class="wb-button${primary ? " primary" : ""}" ${attributes}>${name ? icon(name) : ""}${h(id)}</button>`;
   const iconButton = (id: MessageId, name: string, extra = "") =>
     `<button type="button" class="wb-button bot-icon-button" ${attributes("title", id)} ${attributes("aria-label", id)} ${extra}>${icon(name)}<span class="sr-only">${h(id)}</span></button>`;
+  return { h, attributes, icon, button, iconButton };
+}
+export function botUi(t: Translate) {
+  const { h, attributes, icon, button, iconButton } = botControls(t);
+  const reasonHtml = (value: string | null | undefined) => {
+    const id = botReasonId(value);
+    return id ? h(id) : value ? `<span data-i18n-ignore>${escapeHtml(value)}</span>` : h("cli.botUnknown");
+  };
+  const option = (value: string, id: MessageId) =>
+    `<option value="${escapeHtml(value)}" data-pf-message="${id}">${escapeHtml(t(id as never))}</option>`;
+  const optional = (value: string | null | undefined, id: MessageId) =>
+    value ? `<span data-i18n-ignore>${escapeHtml(value)}</span>` : h(id);
   const field = (id: MessageId, name: string, attributes = "", hint?: MessageId) =>
     `<label class="wb-field"><span>${h(id)}</span><input name="pf-bot-${name}" ${attributes}>${hint ? `<small>${h(hint)}</small>` : ""}</label>`;
   const badge = (task: Pick<BotTask, "status" | "failure"> | BotTask["status"]) => {

@@ -5,7 +5,7 @@ import type { BotWorkspaceOverview } from "../../shared/bots/workspace.js";
 import type { SettingsPageMount } from "../contracts/settings-page.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { botRequest } from "./api.js";
-import { busyStatus } from "../ui/busy-indicator.js";
+import { botHomeHeading, botHomeLoading } from "./home-shell.js";
 import { setMessageHtml } from "../i18n/index.js";
 import { botAvatarHtml } from "./avatar.js";
 import { openBotEditor } from "./editor.js";
@@ -14,7 +14,7 @@ import { createBotTaskList } from "./tasks.js";
 import { createBotWorkspace as createTaskWorkspace } from "./settings.js";
 import { createBotHumanChat, type BotChatDraft } from "./human-chat.js";
 import { createBotIntegrations } from "./integrations.js";
-import { botHomeHeading, botHomeList } from "./home-view.js";
+import { botHomeList } from "./home-view.js";
 import { botChatHeading, bindBotChatHeading } from "./chat-heading.js";
 
 export function botRoute(label: string, route: string, primary = false) {
@@ -268,7 +268,7 @@ export function createBotWorkspace(t: Translate, firstOverview?: Promise<BotWork
       setMessageHtml(
         host,
         `${heading}<p class="bot-notice" data-bot-notice role="status" hidden></p>
-        <div data-bot-content>${home ? `<p class="busy-status busy-status-panel" role="status" data-bot-loading>${busyStatus(t, "common.pageLoading")}</p>` : `<p role="status">${h("settings.pageLoading")}</p>`}</div>`,
+        <div data-bot-content>${home ? botHomeLoading(t) : `<p role="status">${h("settings.pageLoading")}</p>`}</div>`,
       );
       if (match?.[2] === "chat") chatHeading = bindBotChatHeading(host);
       host
