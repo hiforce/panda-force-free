@@ -1,3 +1,4 @@
+import { LEGACY_RUNTIME_ID } from "../../../shared/harness/descriptor.js";
 import { creationUpdateGeneration } from "../../../shared/creation/contracts.js";
 import type { SkillCapture } from "../../../shared/skills/registry.js";
 import type { CreationTask, CreationLease } from "../contracts.js";
@@ -76,7 +77,7 @@ export class CreationMessages {
       return prior;
     }
     if (replayOnly) return null;
-    if (request.runtimeId && request.runtimeId !== (source.profile.runtimeId ?? "codex"))
+    if (request.runtimeId && request.runtimeId !== (source.profile.runtimeId ?? LEGACY_RUNTIME_ID))
       throw new CreationError("conflict");
     if (request.media) throw new CreationError("conflict");
     if (request.outputType !== source.outputType) throw new CreationError("conflict");

@@ -171,19 +171,20 @@ for (const [engine, width, locale, hint] of [
     await openPermissions();
     assert(await permission("ask").isChecked());
     await page.screenshot({ path: join(output, `permissions-${locale}-${width}.png`), scale: "css" });
-    await savePermission("always-approve");
+    await savePermission("full-access");
+    await page.locator("#confirmFullAccess").click();
     const sendApproval = async () => {
       await prompt.fill("antigravity.approval");
       await button.click();
     };
     await sendApproval();
-    const automatic = page.getByText("Fixture native auto-approval active.", { exact: true });
+    const automatic = page.getByText("Fixture approval received.", { exact: true });
     await automatic.last().waitFor();
     assert.equal(await approve.count(), 0);
     await mode("send");
     await page.reload();
     await openPermissions();
-    assert(await permission("always-approve").isChecked());
+    assert(await permission("full-access").isChecked());
     await page.locator("#sessionSettingsDialog [data-settings-dismiss]").first().click();
     await sendApproval();
     await waitFor(async () => (await automatic.count()) === 2);
@@ -198,7 +199,7 @@ for (const [engine, width, locale, hint] of [
     await sendApproval();
     await approve.waitFor();
     await approve.click();
-    await page.getByText("Fixture approval received.", { exact: true }).waitFor();
+    await waitFor(async () => (await automatic.count()) === 3);
 
     const grok = await context.request.post(conversations, {
       headers: { Origin: app.base },

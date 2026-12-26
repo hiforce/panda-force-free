@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { save } from "../../src/server/harness/records.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 import { evidenceKind, namespace, policyKey, policyKind } from "../../src/server/project-memory/records.js";
 import { pendingConflictKind, resolvedConflictKind } from "../../src/server/project-memory/conflict-worker.js";
 import { memoryFixtureOrganizer, memoryFixturePolicy } from "../support/memory-organization.js";
@@ -21,14 +21,12 @@ test("existing conflicting memory stays hidden while the configured organizer re
   const pages: number[] = [];
   const history = new JsonlHarnessHistory(directory, () => now);
   const service = (resolveConflict = false) =>
-    new ProjectMemory(
+    createProjectMemory({
       metadata,
       history,
-      async () => {},
-      undefined,
-      () => now,
-      undefined,
-      {
+      authorize: async () => {},
+      now: () => now,
+      models: {
         ...memoryFixtureOrganizer,
         ...(resolveConflict
           ? {
@@ -45,10 +43,8 @@ test("existing conflicting memory stays hidden while the configured organizer re
             }
           : {}),
       },
-      undefined,
-      undefined,
-      async () => ({ projectId: project, checkpoint: null }),
-    );
+      legacyMembership: async () => ({ projectId: project, checkpoint: null }),
+    });
   const original = service();
   const updated = service(true);
   const waitFor = async (condition: () => Promise<boolean>) => {

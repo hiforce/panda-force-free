@@ -57,7 +57,8 @@ export async function receiveZCodeTurnEvent(
     if (payload.kind === "reasoning_delta" && text(payload.delta)) await turn.emit({ type: "activity" });
     else if (payload.kind === "text_delta" && typeof payload.delta === "string") {
       turn.emitted = true;
-      await turn.emit({ type: "text", text: payload.delta });
+      const messageId = text(payload.messageId);
+      await turn.emit({ type: "text", text: payload.delta, ...(messageId ? { messageId } : {}) });
     }
   } else if (params.type === "tool.updated") {
     await toolUpdate(turn, payload);

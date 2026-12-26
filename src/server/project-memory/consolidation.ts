@@ -1,3 +1,4 @@
+import { recover } from "../../shared/operation-diagnostics.js";
 import { appendMemoryVersions } from "./timeline.js";
 import { randomUUID } from "node:crypto";
 import { HarnessError } from "../../shared/harness/contracts.js";
@@ -134,27 +135,25 @@ function changeHistory(
     .reduce((n, b) => n + (effective.get(b.id)?.filter((items) => items.length).length ?? 0), 0);
   view.page = Math.min(page, Math.max(0, Math.ceil(batches.length / 8) - 1));
   view.more = (view.page + 1) * 8 < batches.length;
-  view.history = batches
-    .reverse()
-    .slice(view.page * 8, view.page * 8 + 8)
-    .map((b) => ({
-      id: b.id,
-      at: b.applied!,
-      automatic: !!b.automatic,
-      undone: !!b.undone,
-      blocked: batches
-        .slice(0, batches.indexOf(b))
-        .some((later) =>
-          later.changes.some(
-            (c, i) =>
-              effective.get(later.id)?.[i]?.length && c.ids.some((id) => b.changes.some((old) => old.ids.includes(id))),
-          ),
+  const newestFirst = [...batches].reverse();
+  view.history = newestFirst.slice(view.page * 8, view.page * 8 + 8).map((b) => ({
+    id: b.id,
+    at: b.applied!,
+    automatic: !!b.automatic,
+    undone: !!b.undone,
+    blocked: newestFirst
+      .slice(0, newestFirst.indexOf(b))
+      .some((later) =>
+        later.changes.some(
+          (c, i) =>
+            effective.get(later.id)?.[i]?.length && c.ids.some((id) => b.changes.some((old) => old.ids.includes(id))),
         ),
-      items: b.changes.flatMap((c, i) => {
-        const before = effective.get(b.id)?.[i];
-        return before?.length ? [{ kind: c.kind, before, value: c.value, reason: c.reason }] : [];
-      }),
-    }));
+      ),
+    items: b.changes.flatMap((c, i) => {
+      const before = effective.get(b.id)?.[i];
+      return before?.length ? [{ kind: c.kind, before, value: c.value, reason: c.reason }] : [];
+    }),
+  }));
 }
 function reviewResult(job: Job, changes: Change[], task: ReturnType<typeof planWork>, policy: number, created: number) {
   const automatic = !job.manual && job.enabled;
@@ -416,7 +415,7 @@ export class MemoryConsolidation {
   wake() {
     if (this.running || this.signal.aborted) return;
     this.running = this.tick()
-      .catch(() => {})
+      .catch(recover("project-memory/consolidation#417"))
       .finally(() => {
         this.running = undefined;
         if (this.more && !this.signal.aborted) {

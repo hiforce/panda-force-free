@@ -18,7 +18,7 @@ import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js
 import { MySQLHarnessMetadata } from "../../src/server/harness/storage/mysql.js";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { conversationKey, type MemoryConversation } from "../../src/server/project-memory/records.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 import { isolatedMySQLDatabase } from "../support/mysql-database.js";
 
 for (const backend of ["SQLite", "MySQL"] as const)
@@ -39,8 +39,20 @@ for (const backend of ["SQLite", "MySQL"] as const)
       const auth = async (source: MemoryConversation) => {
         if (!access.has(source.owner)) throw new HarnessError("notFound", 404);
       };
-      const memory = new ProjectMemory(store, history, auth, undefined, () => now, undefined, memoryFixtureOrganizer);
-      const peer = new ProjectMemory(peerStore, history, auth, undefined, () => now, undefined, memoryFixtureOrganizer);
+      const memory = createProjectMemory({
+        metadata: store,
+        history,
+        authorize: auth,
+        now: () => now,
+        models: memoryFixtureOrganizer,
+      });
+      const peer = createProjectMemory({
+        metadata: peerStore,
+        history,
+        authorize: auth,
+        now: () => now,
+        models: memoryFixtureOrganizer,
+      });
       const conversation = (owner: string, project = projectId): MemoryConversation => ({
         id: randomUUID(),
         owner,

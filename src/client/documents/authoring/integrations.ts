@@ -52,7 +52,7 @@ export interface AuthoringTemplateCatalog {
 
 export interface AuthoringIntegrations {
   projectFrame(project: string): AuthoringProjectFrame;
-  updateProjectHeading(host: HTMLElement, name: string): void;
+  updateProjectHeading(host: HTMLElement, project: { name: string; canManageMembers?: boolean }): void;
   assets: AuthoringAssetAccess;
   inlineAsset: {
     readInline(

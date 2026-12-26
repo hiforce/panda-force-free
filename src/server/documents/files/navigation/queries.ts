@@ -5,7 +5,7 @@ import { DocumentError } from "../../errors.js";
 import { editorInput } from "../commands.js";
 import { documentIdentity, type DocumentFileProjects } from "../projects.js";
 import { readFileNavigation, readFileTree } from "./read.js";
-import { readDocumentOwnership } from "../../../project-content/ownership-file.js";
+import { projectDocumentOwnershipFile, readDocumentOwnership } from "../../../project-content/ownership-file.js";
 
 function cursorInput(value: string, projectId: string) {
   try {
@@ -70,8 +70,11 @@ export class FileTreeQueries {
         const { space, state } = await readFileNavigation(view, projectId),
           { roots, counts } = trashGroups(state?.trash ?? []),
           visible: ProjectNavigationTrash[] = [];
+        const tracked = new Set(view.paths);
         for (const row of roots) {
-          const ownership = await readDocumentOwnership(view, row.documentId);
+          const ownership = tracked.has(projectDocumentOwnershipFile(row.documentId))
+            ? await readDocumentOwnership(view, row.documentId)
+            : null;
           if (ownership && ownership.kind !== "active") continue;
           if (ownership && ownership.to.projectId !== projectId) throw new DocumentError("conflict", 409);
           visible.push(row);

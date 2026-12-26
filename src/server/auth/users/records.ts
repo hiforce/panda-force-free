@@ -1,6 +1,6 @@
 import { isRecord } from "../../../shared/records.js";
 import { isStoredPassword } from "../security.js";
-import { AccountError, type LocalRole, type LocalUserRecord } from "./contracts.js";
+import { AccountError, type LocalRole, type LocalUserRecord, type LocalAccountSettings } from "./contracts.js";
 
 export function memberEmail(value: unknown) {
   if (typeof value !== "string") throw new AccountError("invalidEmail");
@@ -72,36 +72,51 @@ export function decodeMember(raw: string): LocalUserRecord {
         memberId(value.recoveryRequest.id) !== value.recoveryRequest.id)
     )
       throw Error();
-    if (value.invitation !== undefined) {
-      const invite = value.invitation;
-      if (
-        !isRecord(invite) ||
-        typeof invite.digest !== "string" ||
-        !/^[a-f0-9]{64}$/.test(invite.digest) ||
-        typeof invite.expiresAt !== "number" ||
-        !Number.isSafeInteger(invite.expiresAt) ||
-        typeof invite.operationId !== "string" ||
-        !isRecord(invite.delivery) ||
-        !["pending", "sending", "sent", "failed"].includes(String(invite.delivery.state))
-      )
-        throw Error();
-      if (invite.code !== undefined) {
-        if (
-          !isRecord(invite.code) ||
-          !isRecord(invite.code.envelope) ||
-          !Number.isSafeInteger(invite.requestedAt) ||
-          Number(invite.requestedAt) < 1 ||
-          !Number.isSafeInteger(invite.code.attempts) ||
-          Number(invite.code.attempts) < 0 ||
-          Number(invite.code.attempts) > 5 ||
-          (invite.code.verifiedAt !== undefined &&
-            (!Number.isSafeInteger(invite.code.verifiedAt) || typeof invite.code.verificationId !== "string"))
-        )
-          throw Error();
-      }
-    }
+    validateInvitation(value.invitation);
     return value as unknown as LocalUserRecord;
   } catch {
     throw new AccountError("unavailable", 503);
+  }
+}
+
+export function decodeAccountSettings(row?: { record: string; revision: unknown } | null): LocalAccountSettings {
+  if (!row) return { revision: 0 };
+  try {
+    const value = JSON.parse(row.record);
+    if (!Number.isSafeInteger(value?.revision) || value.revision < 0 || value.revision !== Number(row.revision))
+      throw Error();
+    return value;
+  } catch {
+    throw new AccountError("unavailable", 503);
+  }
+}
+
+function validateInvitation(invite: unknown) {
+  if (invite !== undefined) {
+    if (
+      !isRecord(invite) ||
+      typeof invite.digest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(invite.digest) ||
+      typeof invite.expiresAt !== "number" ||
+      !Number.isSafeInteger(invite.expiresAt) ||
+      typeof invite.operationId !== "string" ||
+      !isRecord(invite.delivery) ||
+      !["pending", "sending", "sent", "failed"].includes(String(invite.delivery.state))
+    )
+      throw Error();
+    if (invite.code !== undefined) {
+      if (
+        !isRecord(invite.code) ||
+        !isRecord(invite.code.envelope) ||
+        !Number.isSafeInteger(invite.requestedAt) ||
+        Number(invite.requestedAt) < 1 ||
+        !Number.isSafeInteger(invite.code.attempts) ||
+        Number(invite.code.attempts) < 0 ||
+        Number(invite.code.attempts) > 5 ||
+        (invite.code.verifiedAt !== undefined &&
+          (!Number.isSafeInteger(invite.code.verifiedAt) || typeof invite.code.verificationId !== "string"))
+      )
+        throw Error();
+    }
   }
 }

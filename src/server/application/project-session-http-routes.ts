@@ -44,7 +44,6 @@ export function projectSessionRoutes({
   visible?: (context: RouteContext, snapshot: ProjectSnapshot) => ProjectSnapshot | Promise<ProjectSnapshot>;
   changed(context: RouteContext, snapshot: ProjectSnapshot): Promise<void>;
 }): Route[] {
-  const candidates = new Map<string, SessionSummary>();
   return [
     {
       path: "/api/projects/directories",
@@ -88,13 +87,18 @@ export function projectSessionRoutes({
         )
           throw new ProjectError(400, "projects.errorSelectBetween1And100Sessions");
         const sessions: ProjectSessionBinding[] = [];
+        if (projectId === null && directoryPolicy.allowExternal) {
+          const nativeIds = sessionIds.filter((id) => !harnessId(id));
+          if (nativeIds.length && !(await directoryPolicy.permitsSessionIds(nativeIds)))
+            throw new ProjectError(404, "projects.errorSessionNotFoundRefreshTheSessionListAndTryAgain");
+        }
         for (const id of sessionIds) {
           try {
             const session = harnessId(id)
               ? await access.get(context, id)
               : projectId === null && directoryPolicy.allowExternal
                 ? { id }
-                : candidates.get(id) || (await getSession(id));
+                : await getSession(id);
             if (!harnessId(id) && !directoryPolicy.allowExternal && !directoryPolicy.remember(session))
               throw new Error("Session outside project root");
             sessions.push(assignmentBinding(session));
@@ -154,15 +158,6 @@ export function projectSessionRoutes({
             snapshot.assignments.filter(({ projectId }) => !permitted.has(projectId)).map(({ id }) => id),
           );
           result.sessions = result.sessions.filter(({ id }) => !hidden.has(id));
-        }
-        for (const session of result.sessions) {
-          candidates.delete(session.id);
-          candidates.set(session.id, session);
-          while (candidates.size > 10000) {
-            const oldest = candidates.keys().next();
-            if (oldest.done) break;
-            candidates.delete(oldest.value);
-          }
         }
         respondJson(res, 200, result);
       },

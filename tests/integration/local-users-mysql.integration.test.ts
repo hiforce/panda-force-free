@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { isolatedMySQLDatabase } from "../support/mysql-database.js";
+import { isolatedMySQLDatabase, settlesBefore, whileHolding } from "../support/mysql-database.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlIdentityModule } from "../../src/server/database/modules/identity.js";
@@ -65,6 +65,40 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         second = new MySQLLocalUsers(f.sql);
       expect(await repository.list()).toEqual(source.list());
       expect(await repository.settings()).toEqual(source.settings());
+      for (const store of [source, repository]) {
+        const testUser = {
+          id: randomUUID(),
+          username: "parallel@example.com",
+          role: "member" as const,
+          enabled: false,
+          password: administrator.password,
+          createdAt: 1,
+          updatedAt: 1,
+          revision: 1,
+        };
+        const results = await Promise.allSettled(
+          [1, 2].map(() => Promise.resolve().then(() => store.create(testUser))),
+        );
+        expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+        expect(results.find((x) => x.status === "rejected")?.reason).toMatchObject({ code: "conflict" });
+        if (store === repository) {
+          await whileHolding(
+            (hold) =>
+              f.sql.begin(async (tx) => {
+                await tx`SELECT id FROM panda_force_identity_credentials WHERE id='administrator' FOR UPDATE`;
+                await hold();
+              }),
+            async () => {
+              const created = repository.create({ ...testUser, id: randomUUID(), username: "independent@example.com" });
+              expect(await settlesBefore(created, 1500)).not.toBe("waiting");
+            },
+          );
+        }
+        const saved = await store.settings();
+        await expect(Promise.resolve().then(() => store.saveSettings(saved, saved.revision + 1))).rejects.toMatchObject(
+          { code: "conflict" },
+        );
+      }
       const auth = await createMySQLAuthState(
         new MySQLIdentityCredentials(f.sql),
         { environmentPassword: null, accessToken: null, managedPasswordDisabled: false },

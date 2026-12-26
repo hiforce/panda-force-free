@@ -22,7 +22,7 @@ import {
   type MemoryEvidence,
   type MemoryRecall,
 } from "../../src/server/project-memory/records.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 import { isolatedMySQLDatabase } from "../support/mysql-database.js";
 
 for (const backend of ["SQLite", "MySQL"] as const)
@@ -40,23 +40,21 @@ for (const backend of ["SQLite", "MySQL"] as const)
       const sourceChecks = new Set<string>();
       const grantChecks: string[] = [];
       let brokenAuthor: string | undefined;
-      const memory = new ProjectMemory(
-        store,
-        new JsonlHarnessHistory(join(root, "history")),
-        async (source, access) => {
+      const memory = createProjectMemory({
+        metadata: store,
+        history: new JsonlHarnessHistory(join(root, "history")),
+        authorize: async (source, access) => {
           if (access === "contribute") {
             grantChecks.push(source.id);
             if (source.id === brokenAuthor) throw new Error("Temporary contributor authorization failure");
           }
         },
-        undefined,
-        undefined,
-        async (id) => {
+        assignment: async (id) => {
           sourceChecks.add(id);
           const projectId = assignments.get(id);
           return projectId ? { projectId, checkpoint: null } : null;
         },
-      );
+      });
       const conversation = (owner: string, projectId = project): MemoryConversation => {
         const id = randomUUID();
         assignments.set(id, projectId);

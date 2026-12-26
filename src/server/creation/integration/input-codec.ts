@@ -12,7 +12,7 @@ import {
   creationText,
   creationUuid,
 } from "../validation.js";
-import { creationRunInput } from "../run-input.js";
+import { creationRunInput } from "./skill-guidance.js";
 import { richDocumentInput } from "../../documents/rich-codec.js";
 
 import { mediaBinding, requestedMedia } from "../media-executors/selection.js";

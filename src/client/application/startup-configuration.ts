@@ -34,6 +34,7 @@ export function createWorkspaceStartup({
     let configured = false;
     try {
       mutations.set("config", await takeStartupRead("config", readWorkspaceConfiguration));
+      if (state.config.initialChoiceRequired === false) document.documentElement.dataset.databaseConfigured = "true";
       configureAttachmentUrls(state.config.attachmentUrlPrefix);
       if (
         repositoriesPort.cachedSidebar?.home &&

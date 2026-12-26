@@ -1,3 +1,4 @@
+import { releaseViews } from "../core/view-life.js";
 import { createLifecycle } from "../core/lifecycle.js";
 import type { ApplicationPorts } from "./ports.js";
 import type { createStartupSessionReads } from "./startup-session-reads.js";
@@ -29,6 +30,7 @@ export function assembleStartup({
     sessionReads.invalidateInitialLoad();
     stopSynchronization();
     disposeViews();
+    releaseViews();
   }
   function bind() {
     bindRetries();

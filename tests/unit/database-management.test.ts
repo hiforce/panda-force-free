@@ -1,3 +1,4 @@
+import { retryLockConflict } from "../../src/server/database/retry-transaction.js";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SQL } from "bun";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -796,10 +797,14 @@ describe("private expired plan retention", () => {
     await f.service.migrate("administrator", pending);
     await Promise.all([orphan, failedPlan, pendingPlan].map((plan) => expire(plan.id)));
     await f.service.overview(true);
+    expect(await f.state.read("plans", orphan.id)).not.toBeNull();
+    await f.state.pruneExpiredPlans();
     expect(await f.state.read("plans", orphan.id)).toBeNull();
     for (const id of [live.id, failedPlan.id, pendingPlan.id]) expect(await f.state.read("plans", id)).not.toBeNull();
     await f.service.cancel(pending.requestId, pending.statusToken);
     await f.service.overview(true);
+    expect(await f.state.read("plans", pendingPlan.id)).not.toBeNull();
+    await f.state.pruneExpiredPlans();
     expect(await f.state.read("plans", pendingPlan.id)).toBeNull();
     expect((await f.service.retry(failed.requestId, failed.statusToken)).status).toBe("waiting-restart");
     expect((await f.state.read<StoredDatabasePlan>("plans", failedPlan.id))?.config.mysql.password).toBe(
@@ -876,4 +881,31 @@ describe("private expired plan retention", () => {
     await expect(f.state.pruneExpiredPlans()).rejects.toMatchObject({ code: "databaseUnavailable", status: 503 });
     expect(await readdir(external)).toHaveLength(0);
   });
+});
+
+test("replayable operations retry deadlocks with a bound and propagate other errors", async () => {
+  let calls = 0;
+  const deadlock = { errno: 1213 };
+  expect(
+    await retryLockConflict(async () => {
+      if (++calls === 1) throw deadlock;
+      return calls;
+    }),
+  ).toBe(2);
+  calls = 0;
+  await expect(
+    retryLockConflict(async () => {
+      calls++;
+      throw deadlock;
+    }),
+  ).rejects.toBe(deadlock);
+  expect(calls).toBe(3);
+  const permanent = { errno: 1062 };
+  await expect(
+    retryLockConflict(async () => {
+      calls++;
+      throw permanent;
+    }),
+  ).rejects.toBe(permanent);
+  expect(calls).toBe(4);
 });

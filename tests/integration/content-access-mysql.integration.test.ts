@@ -64,6 +64,11 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
           },
           {},
         );
+      for (const target of [old, store]) {
+        await expect(
+          Promise.resolve().then(() => target.set(admin, p.id, alice, "reader", 1, NaN)),
+        ).rejects.toMatchObject({ code: "invalidInput" });
+      }
       expect(await store.grants(p.id)).toEqual(old.grants(p.id));
       await expect(feature.require(alice, p.id)).resolves.toBeUndefined();
       await expect(feature.require(alice, p.id, "contribute")).rejects.toMatchObject({ code: "notFound" });

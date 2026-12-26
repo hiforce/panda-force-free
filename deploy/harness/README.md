@@ -110,7 +110,7 @@ docker compose -f docker-compose.yml -f deploy/harness/docker-compose.antigravit
   up -d --no-build --pull never panda-force
 ```
 
-In **Settings → Harness Runtimes**, add the Antigravity CLI profile and verify the connection. New conversations start with **Ask for approval**; choose **Conversation settings → Permissions → Auto-approve tool requests** to apply the native ACP approval override on the next turn. See [Antigravity ACP permissions](https://antigravity.google/docs/ide/extensions/acp#permissions).
+In **Settings → Harness Runtimes**, add the Antigravity CLI profile and verify the connection. New conversations start with **Ask for approval**; choose **Conversation settings → Permissions → Full access** and confirm to approve one-time ACP tool requests during active turns of that conversation. Host and local connections keep the operating system permissions of the running account. Returning to **Ask for approval** restores prompts on the next turn. Assistant, creation and memory sessions keep their own tool restrictions. See [Antigravity ACP permissions](https://antigravity.google/docs/ide/extensions/acp#permissions).
 
 ## Claude Code for a personal instance
 

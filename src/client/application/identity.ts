@@ -4,7 +4,7 @@ import type { DeliveryPort, IdentityPort } from "../contracts/features.js";
 import type { StateReader } from "../contracts/ownership.js";
 import type { FeatureOptions } from "./ports.js";
 import { composerInputKey } from "../../shared/engine/composer-input.js";
-import { agentMessageText } from "../conversation-presentation/markdown.js";
+import { agentMessageText } from "../conversation-presentation/markdown-core.js";
 import { closestElement, findElement, findElements, requireElement } from "../core/dom.js";
 
 type Item = DataView<EngineItem>;

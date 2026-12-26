@@ -1,3 +1,6 @@
+import { TurnMemoryBridge } from "../../src/server/harness/memory-bridge.js";
+import { callMemoryTool, memoryResults } from "../../src/server/harness/memory-tool.js";
+import { promptWithMemory } from "../../src/server/harness/memory-continuation.js";
 import { memorySessionOperations } from "../../src/server/project-memory/session-operations.js";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, symlink, link, rename, stat } from "node:fs/promises";
@@ -28,7 +31,7 @@ import { applicationRuntimes } from "../../src/server/harness/application.js";
 import { attachmentInstructions } from "../../src/server/workspace/attachment-workspace.js";
 import { createHarnessWorkspace } from "../../src/server/harness/workspaces.js";
 import { allowsNativeOutputWrite, nativeOutputReader } from "../../src/server/engines/native-output-files.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 import {
   memoryFixtureOrganizer,
   memoryFixturePolicy,
@@ -154,6 +157,7 @@ test("all installed host profile providers retain their native factory and restr
     PANDA_FORCE_HOST_HARNESS_PROFILES: JSON.stringify([scoped]),
   });
   expect(scopedProfiles.find((p) => p.id === scoped.id)).toMatchObject({
+    applicationMcpTransport: "workspace-socket",
     isolatedApplicationWorkspace: true,
     applicationScopes: ["creation", "bots", "project-memory"],
   });
@@ -311,6 +315,40 @@ test("host Harness sockets run and resume native sessions with the credentials o
     const view = (await registry.catalog(administrator)).profiles.find((profile) => profile.id === id);
     expect(view).toBeDefined();
     expect(view).not.toHaveProperty("hostSocket");
+    if (id === "antigravity-host") {
+      const full = await registry.agent(administrator, id, "conversation", directory, {
+        permissionMode: "full-access",
+      });
+      try {
+        expect((await full.agent.initialize()).capabilities.permissionModes).toEqual(["ask", "full-access"]);
+        const session = await full.agent.create(directory, { permissionMode: "full-access" });
+        const events: HarnessAgentEvent[] = [];
+        await full.agent.prompt(
+          session,
+          { text: "antigravity.approval", attachments: [], model: null, effort: null, operationId: "full-host" },
+          async (event) => {
+            events.push(event);
+            if (event.type === "permission") await full.agent.respondPermission(event.id, null);
+          },
+        );
+        expect(events).toContainEqual({ type: "text", text: "Fixture approval received." });
+        expect(events.some((event) => event.type === "permission")).toBe(false);
+        for (const reason of ["wrong-session", "persistent-only"]) {
+          const denied: HarnessAgentEvent[] = [];
+          await full.agent.prompt(
+            session,
+            { text: "antigravity.approval " + reason, attachments: [], model: null, effort: null, operationId: reason },
+            async (event) => {
+              denied.push(event);
+              if (event.type === "permission") await full.agent.respondPermission(event.id, null);
+            },
+          );
+          expect(denied).toContainEqual({ type: "text", text: "Fixture approval cancelled." });
+        }
+      } finally {
+        await full.agent.close();
+      }
+    }
     const first = await registry.agent(administrator, id, "conversation", directory);
     let session: Awaited<ReturnType<typeof first.agent.create>>;
     try {
@@ -812,15 +850,14 @@ async function fixture(
   );
   await registry.initialize();
   const history = new JsonlHarnessHistory(join(directory, "history"));
-  const memory = new ProjectMemory(
+  const memory = createProjectMemory({
     metadata,
     history,
-    async () => {},
-    undefined,
-    options.memoryClock,
-    options.projectBinding,
-    options.modelReview ?? memoryFixtureOrganizer,
-  );
+    authorize: async () => {},
+    now: options.memoryClock,
+    assignment: options.projectBinding,
+    models: options.modelReview ?? memoryFixtureOrganizer,
+  });
   const conversations = new HarnessConversations({
     metadata,
     history,
@@ -1362,6 +1399,7 @@ test("withdrawal after dispatch staging prevents native delivery of recalled evi
     await eventually(async () => staged !== undefined);
     const input = staged!;
     expect(input.text).toContain("24 hours");
+    expect(JSON.parse(await input.memoryLookup!("release cache ttl")).evidence[0].value).toBe("24 hours");
     expect(typeof input.beforeDispatch).toBe("function");
     expect((await f.conversations.snapshot(administrator, target)).run?.status).toBe("dispatching");
     expect((await f.sessionMemory.details(administrator, target)).recalls).toMatchObject([
@@ -1369,6 +1407,7 @@ test("withdrawal after dispatch staging prevents native delivery of recalled evi
     ]);
     const impact = await f.sessionMemory.removalImpact(administrator, source);
     await f.sessionMemory.configure(administrator, source, { revision: 0, revoke: true, impactToken: impact.token });
+    await expect(input.memoryLookup!("release cache ttl")).rejects.toMatchObject({ code: "conflict" });
   } finally {
     pause = false;
     resume.resolve();
@@ -1868,18 +1907,17 @@ test("project memory resumes failed jobs with an expiring claim and bounded retr
   let available = false;
   let reads = 0;
   const history = new JsonlHarnessHistory(join(f.directory, "history"));
-  const memory = new ProjectMemory(
-    f.metadata,
+  const memory = createProjectMemory({
+    metadata: f.metadata,
     history,
-    async () => {
+    authorize: async () => {
       reads++;
       if (!available) throw Error("test transient failure");
     },
-    () => true,
-    () => now,
-    undefined,
-    memoryFixtureOrganizer,
-  );
+    pathAllowed: () => true,
+    now: () => now,
+    models: memoryFixtureOrganizer,
+  });
   const project = "retry-project";
   const opened = await f.conversations.create(administrator, { projectId: project });
   const id = opened.conversation.id;
@@ -1940,17 +1978,16 @@ test("project memory resumes failed jobs with an expiring claim and bounded retr
     tx.put({ ...queued, updatedAt: now + 30_000, revision: queued.revision + 1 }, queued.revision),
   );
   // A restarted worker waits for the abandoned claim to expire.
-  const restarted = new ProjectMemory(
-    f.metadata,
+  const restarted = createProjectMemory({
+    metadata: f.metadata,
     history,
-    async () => {
+    authorize: async () => {
       reads++;
     },
-    () => true,
-    () => now,
-    undefined,
-    memoryFixtureOrganizer,
-  );
+    pathAllowed: () => true,
+    now: () => now,
+    models: memoryFixtureOrganizer,
+  });
   await restarted.organization.processPending();
   expect((await restarted.organization.contributions(source)).pending).toBe(1);
   now += 31_000;
@@ -2454,6 +2491,62 @@ describe("Harness runtime ownership, transactions and portable context", () => {
       }
     });
     expect((await f.conversations.snapshot(administrator, id)).conversation.activeRunId).toBeNull();
+  });
+  test("pending history writes do not block committed reads or hold the metadata write lock", async () => {
+    const path = join(await temporary(), "metadata.sqlite");
+    const store = new SQLiteHarnessMetadata(path),
+      peer = new SQLiteHarnessMetadata(path);
+    const { Database } = await import("bun:sqlite");
+    const observer = new Database(path);
+    cleanups.push(async () => {
+      observer.close();
+      await peer.close();
+      await store.close();
+    });
+    const row = { id: "a", kind: "test", owner: "one", revision: 1, updatedAt: 2, data: "{}" };
+    await store.transaction((tx) => tx.put(row, null));
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const writer = store.transaction(async (tx) => {
+      await tx.put({ ...row, revision: 2 }, 1);
+      await tx.put({ ...row, id: "b", updatedAt: 3 }, null);
+      expect((await tx.list("test", "one", { limit: 1 }))[0].id).toBe("b");
+      await tx.remove("b", 1);
+      expect((await tx.list("test")).map((r) => r.id)).toEqual(["a"]);
+      entered.resolve();
+      await release.promise;
+    });
+    try {
+      await Promise.race([entered.promise, writer]);
+      expect(await Promise.race([store.read("a"), Bun.sleep(250).then(() => null)])).toEqual(row);
+      expect(await store.list("test")).toEqual([row]);
+      observer.exec("BEGIN IMMEDIATE; ROLLBACK;");
+      let competing = false;
+      const second = peer.transaction(async (tx) => {
+        competing = true;
+        return (await tx.get("a"))?.revision;
+      });
+      await Bun.sleep(20);
+      expect(competing).toBe(false);
+      release.resolve();
+      expect(await second).toBe(2);
+    } finally {
+      release.resolve();
+      await writer;
+    }
+    const expired = await store.transaction(async (tx) => tx);
+    await expect(
+      store.transaction(async (tx) => {
+        await tx.put({ ...row, revision: 3 }, 2);
+        observer.exec("UPDATE harness_records SET revision=4 WHERE id='a'");
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await store.transaction(async (tx) => {
+      await expect(expired.remove("a", 4)).rejects.toThrow();
+      expect((await tx.get("a"))?.revision).toBe(4);
+      await tx.put({ ...row, revision: 5 }, 4);
+    });
+    expect((await peer.read("a"))?.revision).toBe(5);
   });
   test("metadata rolls back across await and hides uncommitted state", async () => {
     const directory = await temporary(),
@@ -3574,4 +3667,281 @@ test("Antigravity MCP permissions accept only matching leased names for both ACP
   expect(allows({ kind: "other", name: "mcp_panda_sample", title: "Run mcp_panda_sample" }, "panda", ["sample"])).toBe(
     true,
   );
+});
+
+test("ACP tool kinds survive title-free status updates and replay without exposing raw input", async () => {
+  const { AcpTurnEvents } = await import("../../src/server/harness/adapters/acp.js");
+  const { harnessPresentation } = await import("../../src/shared/harness/presentation.js");
+  const { summarizeActivity } = await import("../../src/shared/engine/codex-activity.js");
+  const events = new AcpTurnEvents();
+  const f = await fixture({
+    reply: async (emit) => {
+      for (const kind of ["read", "search", "execute", "edit", "other"]) {
+        await events.update(
+          {
+            sessionUpdate: "tool_call",
+            toolCallId: kind,
+            kind,
+            title: "Visible title",
+            rawInput: { command: "hidden-input" },
+            status: "in_progress",
+          },
+          emit,
+        );
+        await events.update({ sessionUpdate: "tool_call_update", toolCallId: kind, status: "completed" }, emit);
+      }
+      await emit({ type: "text", text: "Done" });
+    },
+  });
+  const id = (await f.conversations.create(administrator, {})).conversation.id;
+  const snapshot = () => f.conversations.snapshot(administrator, id);
+  await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Show tools" });
+  await eventually(async () => (await snapshot()).run?.status === "complete");
+  const items = harnessPresentation(await snapshot()).turns[0]!.items.filter((item) => item.type === "mcpToolCall");
+  expect(JSON.stringify(items)).not.toContain("hidden-input");
+  expect(items.map((item) => summarizeActivity(item).labelKey)).toEqual([
+    "common.read",
+    "common.searched",
+    "common.ranCommand",
+    "common.editedFiles",
+    "sessions.completed",
+  ]);
+  expect(items.map((item) => summarizeActivity({ ...item, status: "inProgress" }).labelKey)).toEqual([
+    "common.reading",
+    "common.searching",
+    "common.runningCommand",
+    "common.editingFiles",
+    "common.working",
+  ]);
+});
+
+test("standard plans, tool snapshots and public message boundaries survive streaming and replay", async () => {
+  const { AcpTurnEvents } = await import("../../src/server/harness/adapters/acp.js");
+  const { CodexProgress } = await import("../../src/server/harness/adapters/codex-progress.js");
+  const { harnessPresentation } = await import("../../src/shared/harness/presentation.js");
+  const acp = new AcpTurnEvents();
+  const started = Promise.withResolvers<(event: HarnessAgentEvent) => Promise<void>>();
+  const end = Promise.withResolvers<void>();
+  const f = await fixture({
+    reply: async (emit) => {
+      started.resolve(emit);
+      await end.promise;
+    },
+  });
+  const id = (await f.conversations.create(administrator, {})).conversation.id;
+  const snapshot = () => f.conversations.snapshot(administrator, id);
+  await f.conversations.submit(administrator, id, { requestId: randomUUID(), text: "Audit" });
+  const emit = await started.promise;
+  const send = (messageId: string, text: string) =>
+    acp.update({ sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } }, emit);
+  let liveId: string | undefined;
+  try {
+    await acp.update({ sessionUpdate: "plan", entries: [{ content: "Audit", status: "in_progress" }] }, emit);
+    await send("step-62", "Start");
+    await send("step-62", " here");
+    await acp.update(
+      { sessionUpdate: "tool_call", toolCallId: "file", kind: "read", title: "Read", status: "completed" },
+      emit,
+    );
+    const live = harnessPresentation(await snapshot()).turns[0]!.items.find((x) => x.type === "agentMessage");
+    expect(live).toMatchObject({ text: "Start here", phase: "commentary" });
+    liveId = live!.id;
+    await send("step-69", "Next");
+    await send("step-71", "Done checking");
+    for (const status of ["in_progress", "done"]) {
+      await acp.update(
+        {
+          sessionUpdate: "tool_call",
+          toolCallId: status,
+          name: "update_steps",
+          rawInput: { steps: [{ title: "Audit", status, extra: "private-field" }], other: "private-field" },
+        },
+        emit,
+      );
+      await acp.update({ sessionUpdate: "tool_call_update", toolCallId: status, status: "completed" }, emit);
+    }
+    await send("step-95", "Final");
+    await send("step-95", " only");
+  } finally {
+    end.resolve();
+  }
+  await eventually(async () => (await snapshot()).run?.status === "complete");
+  const value = await snapshot();
+  const items = harnessPresentation(value).turns[0]!.items.filter((item) => item.type !== "reasoning");
+  expect(items.map((item) => item.type)).toEqual([
+    "userMessage",
+    "plan",
+    "agentMessage",
+    "mcpToolCall",
+    "agentMessage",
+    "agentMessage",
+    "plan",
+    "agentMessage",
+  ]);
+  expect(items[2]?.id).toBe(liveId);
+  expect(items.filter((item) => item.type === "agentMessage").map((item) => [item.phase, item.text])).toEqual([
+    ["commentary", "Start here"],
+    ["commentary", "Next"],
+    ["commentary", "Done checking"],
+    ["final_answer", "Final only"],
+  ]);
+  expect(value.messages.filter((m) => m.role === "assistant").map((m) => m.text)).toEqual(["Final only"]);
+  expect(JSON.stringify(value)).not.toContain("private-field");
+  expect(JSON.stringify(value)).not.toContain("step-95");
+  expect(
+    new CodexProgress().read("turn/plan/updated", { plan: [{ step: "Audit", status: "completed" }] }),
+  ).toMatchObject({ type: "progress", activity: { kind: "plan", steps: items[6]?.plan } });
+});
+
+for (const transport of ["http", "acp"]) {
+  test("Antigravity conversation reads current turn memory via " + transport, async () => {
+    const directory = await temporary();
+    for (const name of ["signed-in", "memory-session", "memory-" + transport])
+      await writeFile(join(directory, name), "");
+    const agent = new AntigravityHarnessAgent({
+      command: join(import.meta.dir, "../support/antigravity-acp-fixture.mjs"),
+      cwd: directory,
+      env: { HOME: directory, PATH: process.env.PATH },
+    });
+    const bridge = new TurnMemoryBridge(() => false);
+    cleanups.push(
+      () => bridge.close(),
+      () => agent.close(),
+    );
+    const session = await agent.create(directory, { memoryTools: bridge });
+    expect(session.memoryChannel).toBe(transport);
+    let reads = 0;
+    bridge.activate(session.id, "run", async (q) => q + " " + ++reads);
+    for (let index = 1; index <= 2; index++) {
+      const received: string[] = [];
+      await agent.prompt(
+        session,
+        { text: "memory-session", attachments: [], model: null, effort: null, operationId: String(index) },
+        async (event) => {
+          if (event.type === "text") received.push(event.text);
+        },
+      );
+      expect(received.join("")).toBe("atlas " + index);
+    }
+  });
+}
+test("a memory request cannot select another project or reuse an expired bridge", async () => {
+  const lookup = async () => "private";
+  for (const args of [
+    { query: "a", projectId: "other" },
+    { query: "a", view: "get" },
+    { query: "a", view: "write" },
+    { query: " " },
+  ])
+    expect(() => callMemoryTool(lookup, args)).toThrow();
+  const bridge = new TurnMemoryBridge(() => false);
+  const request = { method: "tools/call", params: { name: "panda_memory_search", arguments: { query: "atlas" } } };
+  expect(await bridge.message(request)).toMatchObject({ result: { isError: true } });
+  bridge.activate("a", "b", lookup);
+  expect(await bridge.message(request)).toMatchObject({ result: { content: [{ text: "private" }] } });
+  await bridge.close();
+  await expect(bridge.message(request)).rejects.toThrow();
+});
+test("host fallback consumes only the current nonce, accounts for both prompts and keeps replies streamed", async () => {
+  const prompts: HarnessPrompt[] = [];
+  const events: HarnessAgentEvent[] = [];
+  const agent: HarnessAgent = {
+    initialize: async () => info,
+    create: async (cwd) => ({ cwd, id: "s" }),
+    load: async (id, cwd) => ({ id, cwd }),
+    cancel: async () => {},
+    respondPermission: async () => {},
+    close: async () => {},
+    prompt: async (session, input, emit) => {
+      prompts.push(input);
+      for (const text of input.continuation ? ["reply", " done"] : ["PF", "MEM_turn:", '{"query":"atlas"}'])
+        await emit({ type: "text", text });
+      return { stopReason: "complete", usage: { totalTokens: 10 } };
+    },
+  };
+  const result = await promptWithMemory(
+    agent,
+    [
+      { id: "s", cwd: "/" },
+      {
+        operationId: "one",
+        text: "question",
+        attachments: [],
+        model: null,
+        effort: null,
+        memoryLookup: async (q) => q + " evidence",
+      },
+      async (e) => {
+        events.push(e);
+      },
+    ],
+    "PFMEM_turn:",
+    () => false,
+  );
+  expect(result.usage?.totalTokens).toBe(20);
+  expect(prompts[1]?.text).toContain("atlas evidence");
+  expect(prompts[1]?.operationId).not.toBe("one");
+  expect(events.map((e) => (e.type === "text" ? e.text : e.type))).toEqual(["tool", "tool", "reply", " done"]);
+});
+test("a scoped host lookup resumes the same session and registers evidence even when initial recall misses", async () => {
+  let marker = "";
+  const { conversations, memory, prompts, settleMemory, sessionMemory } = await fixture({
+    memory: true,
+    beforeDispatch: async (input) => {
+      marker = input.text.match(/PFMEM_[a-f0-9-]+:/)?.[0] ?? "";
+    },
+    reply: async (emit) => {
+      await emit({
+        type: "text",
+        text:
+          marker && prompts.at(-1)?.text.includes("host lookup") ? marker + '{"query":"release cache ttl"}' : "done",
+      });
+    },
+  });
+  const projectId = "atlas";
+  await memory.policies.configure(administrator.owner, projectId, {
+    revision: 0,
+    write: true,
+    recall: true,
+    model: memoryFixturePolicy,
+  });
+  const send = async (runtimeId: string, text: string) => {
+    const {
+      conversation: { id },
+    } = await conversations.create(administrator, { runtimeId, projectId });
+    await conversations.submit(administrator, id, { requestId: randomUUID(), text });
+    await eventually(async () => (await conversations.snapshot(administrator, id)).run?.status === "complete");
+    await settleMemory();
+    return id;
+  };
+  await send("codex", "Project convention [release]: cache ttl = 24 hours");
+  await eventually(async () => (await memory.catalog(administrator.owner, projectId)).length === 1);
+  const id = await send("grok-build", "host lookup");
+  expect(prompts.at(-2)?.text).toContain("# PandaForce memory");
+  expect(prompts.at(-2)?.text).not.toContain("24 hours");
+  expect(prompts.at(-1)?.session).toBe(prompts.at(-2)?.session);
+  expect(prompts.at(-1)?.text).toContain("24 hours");
+  expect((await sessionMemory.details(administrator, id)).recalls).toMatchObject([{ status: "sent" }]);
+});
+
+test("memory views preserve core matches without exposing details in the topic index or other IDs", () => {
+  const record = {
+    id: "release",
+    title: "Procedure",
+    key: "ttl",
+    core: true,
+    state: "active" as const,
+    scope: "project",
+    value: "24 hours",
+    version: "1",
+    sources: [{ conversationId: "a", messageId: "b" }],
+  };
+  const view = (name: string, id?: string) => JSON.parse(memoryResults([record], name, id).text).evidence;
+  expect(view("search")[0].value).toBe("24 hours");
+  expect(view("get", "other")).toEqual([]);
+  expect(view("get", "release")[0].value).toBe("24 hours");
+  expect(view("related", "release")).toEqual([]);
+  expect(view("sources", "release")[0].sources).toEqual(record.sources);
+  expect(view("sources", "release")[0].value).toBeUndefined();
+  expect(view("topics")[0].value).toBeUndefined();
 });

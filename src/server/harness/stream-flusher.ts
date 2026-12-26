@@ -48,6 +48,12 @@ export class HarnessTurnStream {
       return;
     }
     if (event.type === "text") {
+      if (!event.text) return;
+      // Preserve contiguous provider message boundaries across timer and byte-based flushes.
+      if (event.messageId && execution.replyPart?.key !== event.messageId) {
+        await this.flush(execution);
+        execution.replyPart = { key: event.messageId, id: randomUUID() };
+      }
       execution.pending += event.text;
       if (Buffer.byteLength(execution.pending) >= 16384) await this.flush(execution);
       else if (!execution.timer)
@@ -104,6 +110,7 @@ export class HarnessTurnStream {
               runtimeId: execution.run.runtimeId,
               model: execution.run.model,
               role: "tool",
+              ...(event.toolKind ? { toolKind: event.toolKind } : {}),
               text: event.name + (event.text ? `\n${event.text}` : ""),
               attachments: [],
               status: event.status === "running" ? "running" : event.status,
@@ -117,6 +124,7 @@ export class HarnessTurnStream {
   }
   flush(execution: Execution) {
     const body = execution.pending;
+    const replyPart = execution.replyPart?.id;
     execution.pending = "";
     if (!body) return execution.flush;
     execution.thinking = false;
@@ -127,7 +135,13 @@ export class HarnessTurnStream {
         if (current.thinking) current.thinking = false;
         await save(tx, runKey(current.id), "run", current.owner, current);
         await this.records.write(tx, conversation, [
-          { type: "text", seq: ++conversation.lastSeq, messageId: current.assistantMessageId, text: body },
+          {
+            type: "text",
+            seq: ++conversation.lastSeq,
+            messageId: current.assistantMessageId,
+            text: body,
+            ...(replyPart ? { replyPart } : {}),
+          },
         ]);
       }),
     );

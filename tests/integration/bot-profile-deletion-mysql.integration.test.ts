@@ -5,6 +5,7 @@ import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlBotModule } from "../../src/server/database/modules/bots.js";
 import { MySQLBotStore } from "../../src/server/bots/mysql-store.js";
+import { BotStore } from "../../src/server/bots/store.js";
 const file = process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE;
 test.skipIf(!file)(
   "MySQL assistant deletion fences stale writers, revokes only its grants and serializes submission",
@@ -21,6 +22,18 @@ test.skipIf(!file)(
       const bot = await store.createBot(owner, { code: "first", name: "First" }),
         other = await store.createBot(owner, { code: "other", name: "Other" }),
         key = await store.issue(owner, { name: "Shared", botIds: [bot.id, other.id], days: 1 });
+      const local = new BotStore(":memory:");
+      try {
+        await local.createBot(owner, { code: "first", name: "First" });
+        await local.createBot(owner, { code: "other", name: "Other" });
+        for (const backend of [local, store]) {
+          const bots = await backend.bots(owner);
+          expect(bots).toHaveLength(2);
+          expect(bots).toEqual([...bots].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)));
+        }
+      } finally {
+        local.close();
+      }
       const item = {
         kind: "chat" as const,
         id: randomUUID(),

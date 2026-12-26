@@ -1,5 +1,5 @@
 import { mountComposerMemoryMode } from "../composer/memory-mode.js";
-import type { EnvironmentPort, TransportPort } from "../contracts/features.js";
+import type { EnvironmentPort, TransportPort } from "../contracts/runtime-ports.js";
 import { createHarnessController } from "../harness/controller.js";
 import { creationSessionRoute } from "../navigation/creation-session-route.js";
 

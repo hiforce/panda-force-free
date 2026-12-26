@@ -2,7 +2,7 @@ import type { DataView } from "../../shared/data-view.js";
 import type { SessionSummary } from "../../shared/engine/types.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { isRecord } from "../../shared/records.js";
-import type { SessionRuntime, SessionStatusProjection } from "../contracts/features.js";
+import type { SessionRuntime, SessionStatusProjection } from "../contracts/conversation-ports.js";
 
 type Session = DataView<SessionSummary>;
 type RuntimeProjection = Pick<SessionRuntime, "get" | "activeTurnId" | "latestStatus">;

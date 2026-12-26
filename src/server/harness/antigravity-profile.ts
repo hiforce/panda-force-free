@@ -88,6 +88,7 @@ export const antigravityProfileProvider: HarnessProfileProvider = {
       return {
         ...(scoped
           ? {
+              applicationMcpTransport: "workspace-socket" as const,
               creationImage: antigravityImageRenderer({ socketPath: scoped }),
               applicationScopes: ["creation", "bots", "project-memory"] as const,
               isolatedApplicationWorkspace: true,

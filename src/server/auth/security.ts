@@ -96,6 +96,8 @@ const PUBLIC_ASSETS = new Set([
   "/settings-pages.bundle.js",
   "/knowledge.bundle.js",
   "/content-workspace.bundle.js",
+  "/workbench-documents.bundle.js",
+  "/conversation-math.bundle.js",
   "/creative-assets.bundle.js",
   "/template-details.bundle.js",
   "/template-settings.bundle.js",

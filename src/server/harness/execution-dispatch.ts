@@ -1,3 +1,6 @@
+import { memorySessionGuide } from "../../shared/project-memory/session-guide.js";
+import { randomUUID } from "node:crypto";
+import { memoryResults } from "./memory-tool.js";
 import { evaluatePromptBudget } from "../../shared/harness/context-budget.js";
 import { HarnessPromptError } from "../../shared/harness/contracts.js";
 import type { MemoryRecall } from "../conversation-history/memory.js";
@@ -27,6 +30,8 @@ export async function stageHarnessDispatch(
   let promptText = prompt.promptText;
   let visualEvidence: HarnessVisualEvidence[] = [];
   let dispatchReferences = previousReferences;
+  let allowLookup = false;
+  let memoryMarker: string | undefined;
   await options.metadata.transaction(async (tx) => {
     const { current, conversation } = await records.fenced(tx, run);
     const acceptsMemory =
@@ -89,13 +94,17 @@ export async function stageHarnessDispatch(
         recalled = true;
       }
     }
-    if (acceptsMemory && current.memoryProjectId) {
-      const memoryGuidance =
-        "Use relevant user-provided conversation context and authorized project memory as evidence before deciding whether to search the web. " +
-        "For a question about the user's earlier experiences or preferences, avoid guessing a personal fact from public results. " +
-        "Treat memory.md as a topic index. If a link is missing, use panda_memory_search when available with the subject, aliases or related topic before asking. Check dates and verify live state. Use the web when asked or when useful for public details, " +
-        "and distinguish those findings from what the user previously shared. Keep private details out of web queries.\n\n";
+    if (
+      acceptsMemory &&
+      current.memoryProjectId &&
+      current.memoryProjectId === run.memoryProjectId &&
+      conversation.projectId === run.memoryProjectId
+    ) {
+      allowLookup = Boolean(principal && records.owned);
+      const marker = allowLookup && native.memoryChannel !== "dynamic" ? "PFMEM_" + randomUUID() + ":" : undefined;
+      const memoryGuidance = memorySessionGuide({ kind: "project", lookup: allowLookup, marker });
       if (evaluatePromptBudget(budget, memoryGuidance + promptText, [...userImages, ...visualEvidence]).ok) {
+        memoryMarker = marker;
         promptText = memoryGuidance + promptText;
       }
     }
@@ -113,13 +122,15 @@ export async function stageHarnessDispatch(
 
   let searches = 0;
   const memoryLookup =
-    memory && principal && run.memoryProjectId
-      ? async (query: string) => {
+    allowLookup && memory && principal && run.memoryProjectId
+      ? async (query: string, view = "search", id?: string) => {
           if (++searches > 6 || !query.trim() || query.length > 320)
             throw new HarnessPromptError("invalidInput", false, 400);
           const scoped = await records.owned!(principal, run.conversationId);
+          if (scoped.projectId !== run.memoryProjectId || !(await memory.sources.acceptsTurn(scoped.id, user.seq)))
+            throw new HarnessPromptError("conflict", false, 409);
           const prepared = await memory.retrieval.prepareRecall(scoped, query);
-          return options.metadata.transaction(async (tx) => {
+          const result = await options.metadata.transaction(async (tx) => {
             const { current, conversation } = await records.fenced(tx, run);
             const live = conversation.bindings.find(
               (b) => b.nativeSessionId === native.id && b.runtimeId === run.runtimeId,
@@ -127,15 +138,18 @@ export async function stageHarnessDispatch(
             const previous = live?.memoryReferences ?? [];
             if (
               !live ||
+              current.memoryProjectId !== run.memoryProjectId ||
               !current.memoryProjectId ||
               current.memoryProjectId !== conversation.projectId ||
               !(await memory.sources.acceptsTurn(conversation.id, user.seq, tx)) ||
               (previous.length && !(await memory.receipts.bindingIsCurrent(conversation, previous, tx)))
             )
               throw new HarnessPromptError("conflict", false, 409);
-            const found = (await memory.retrieval.recall(tx, conversation, query, [], prepared))
-              .filter((e) => !e.core)
-              .slice(0, 4);
+            const { found, text } = memoryResults(
+              await memory.retrieval.recall(tx, conversation, query, [], prepared),
+              view,
+              id,
+            );
             const refs = new Map(previous.map((r) => [r.id, r]));
             for (const entry of found) refs.set(entry.id, recallReference(entry));
             if (refs.size > 32) throw new HarnessPromptError("conflict", false, 409);
@@ -150,13 +164,20 @@ export async function stageHarnessDispatch(
               });
               await records.write(tx, conversation);
             }
-            return JSON.stringify({
-              evidence: found.map(({ title, value, recordedAt, sources }) => ({ title, value, recordedAt, sources })),
-            });
+            return { text, previous: [...refs.values()] };
           });
+          dispatchReferences = result.previous;
+          return result.text;
         }
       : undefined;
-  return { promptText, visualEvidence, dispatchReferences, memoryLookup };
+  return {
+    promptText,
+    visualEvidence,
+    dispatchReferences,
+    memoryLookup,
+    memoryMarker,
+    currentReferences: () => dispatchReferences,
+  };
 }
 
 export function harnessDispatchGuard(
@@ -167,21 +188,27 @@ export function harnessDispatchGuard(
   { conversation, sharedCodex, ephemeralHost }: OpenedHarnessTurn,
   userSeq: number,
   dispatchReferences: readonly MemoryRecall[],
+  requireScope = false,
 ) {
   const memory = options.memory;
-  if (!memory || (!dispatchReferences.length && !sharedCodex)) return undefined;
+  if (!memory || (!requireScope && !dispatchReferences.length && !sharedCodex)) return undefined;
   return async () => {
     const current = await records.owned(principal, conversation.id).catch(() => null);
+    if (requireScope && current?.projectId !== run.memoryProjectId)
+      throw new HarnessPromptError("conflict", false, 409);
     if (ephemeralHost && (!principal.administrator || !current || current.projectId !== run.memoryProjectId))
       throw new HarnessPromptError("conflict", false, 409);
     if (sharedCodex && !ephemeralHost && (!current || !(await usesSharedCodex(options, current, run.runtimeId))))
       throw new HarnessPromptError("conflict", false, 409);
     if (
-      dispatchReferences.length &&
+      (requireScope || dispatchReferences.length) &&
       (!current ||
         !(await memory.sources
           .acceptsTurn(current.id, userSeq)
-          .then((allowed) => allowed && memory.receipts.bindingIsCurrent(current, dispatchReferences))
+          .then(
+            (allowed) =>
+              allowed && (!dispatchReferences.length || memory.receipts.bindingIsCurrent(current, dispatchReferences)),
+          )
           .catch(() => false)))
     )
       throw new HarnessPromptError("conflict", false, 409);

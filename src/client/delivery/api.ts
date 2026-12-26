@@ -10,13 +10,18 @@ export class DeliveryApiError extends Error {
     super("Publication request failed");
   }
 }
-const json = <T>(path: string, method = "GET", body?: unknown) =>
-  requestJson<T>(path, { method, body, error: (status, payload) => new DeliveryApiError(payload, status) });
+const json = <T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal) =>
+  requestJson<T>(path, { method, body, signal, error: (status, payload) => new DeliveryApiError(payload, status) });
 const query = (name: string, value: string) => "?" + new URLSearchParams({ [name]: value });
 export const deliveryApi = {
   roots: () => json<{ roots: PublicationRoot[] }>("/api/publication-connections/roots"),
-  connections: (project: string) =>
-    json<{ connections: PublicationConnection[] }>("/api/publication-connections" + query("project", project)),
+  connections: (project: string, signal?: AbortSignal) =>
+    json<{ connections: PublicationConnection[] }>(
+      "/api/publication-connections" + query("project", project),
+      "GET",
+      undefined,
+      signal,
+    ),
   connection: (id: string) =>
     json<{ connection: PublicationConnection }>("/api/publication-connections/detail" + query("id", id)),
   createConnection: (input: ConnectionInput) =>
@@ -39,10 +44,13 @@ export const deliveryApi = {
       version,
       credential,
     }),
-  list: (space: string, projectId?: string) =>
+  list: (space: string, projectId?: string, signal?: AbortSignal) =>
     json<{ publications: SitePublication[] }>(
       "/api/site-publications?" +
         new URLSearchParams({ space, ...(projectId === undefined ? {} : { project: projectId }) }),
+      "GET",
+      undefined,
+      signal,
     ),
   prepare: (input: SitePublicationRequest) =>
     json<{ publication: SitePublication }>("/api/site-publications", "POST", input),

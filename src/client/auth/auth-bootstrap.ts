@@ -1,6 +1,6 @@
 import { showEmailOnboarding } from "../users/onboarding.js";
 import { initializeDatabaseSetup } from "../database/bootstrap.js";
-import { prepareInterfaceStyles } from "../startup/interface-styles.js";
+import { activateRouteStyles, prepareInterfaceStyles } from "../startup/interface-styles.js";
 import { errorMessage } from "../../shared/errors.js";
 import { findElement, requireElement } from "../core/dom.js";
 import { bindMessages, getBrowserI18n, localizeText, setOpaqueText } from "../i18n/index.js";
@@ -14,6 +14,7 @@ import { storageBrowserId } from "../../shared/workspace-tools/storage-browser.j
 import { PasswordGate } from "./password-gate.js";
 import { browserSessionReady, readBrowserAuthStatus, type BrowserAuthStatus } from "./status.js";
 
+activateRouteStyles(location.pathname.split("/")[1] || "workspace");
 applyThemePreference();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyThemePreference());
 
@@ -37,16 +38,6 @@ function showAuthFailure(message: string) {
   const retry = $("#authRetryButton");
   retry.hidden = false;
   retry.onclick = () => location.reload();
-}
-
-function loadWorkspaceStyles() {
-  for (const href of ["/vendor/katex/katex.min.css", "/vendor/xterm/xterm.css"]) {
-    if (findElement(`link[href="${href}"]`)) continue;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = href;
-    document.head.append(link);
-  }
 }
 
 async function mountSpecializedWorkspace(terminalId: string | null, browserId: string | null) {
@@ -84,7 +75,6 @@ async function mountWorkspace() {
     preparation.begin();
     startStartupReads();
   }
-  if (!browserId) loadWorkspaceStyles();
   try {
     await prepareInterfaceStyles();
     dismissStartupScreen();

@@ -1,3 +1,5 @@
+import { changedTurns, equalSnapshot } from "../conversation-history/changes.js";
+import { reportFailure } from "../../shared/operation-diagnostics.js";
 import { conversationVisible } from "../core/conversation-visible.js";
 import { harnessId } from "../../shared/engine/session-reference.js";
 import type { DataView } from "../../shared/data-view.js";
@@ -10,8 +12,9 @@ import { findElements } from "../core/dom.js";
 export const ACTIVE_THREAD_SYNC_IDLE_MS = 30000;
 export function historyRefreshDelay(active: boolean, managed: boolean, unchanged: boolean, streaming: boolean) {
   if (!active) return unchanged ? 60000 : ACTIVE_THREAD_SYNC_IDLE_MS;
-  if (streaming) return 10000;
-  return managed ? 1500 : 3500;
+  // Managed notifications are synthesized from snapshots and do not imply a live push channel.
+  if (managed) return 1500;
+  return streaming ? 10000 : 3500;
 }
 
 function recoverVisibleConversation(current: () => boolean, resync: () => Promise<boolean>) {
@@ -41,7 +44,7 @@ export function createActiveConversationSync({
   composerPort,
   viewportPort,
 }: ActiveConversationSyncOptions) {
-  let activeThreadSyncSignature = "";
+  let lastLiveTurn: DataView<EngineTurn> | undefined;
   let lastStream = 0,
     lastRead = 0,
     failures = 0,
@@ -85,7 +88,7 @@ export function createActiveConversationSync({
     activeThreadPoller.reset();
     lastStream = lastRead = failures = 0;
     requested = false;
-    activeThreadSyncSignature = "";
+    lastLiveTurn = undefined;
   }
   async function latestThreadTurn(threadId: string) {
     try {
@@ -104,30 +107,25 @@ export function createActiveConversationSync({
   function syncTurnSnapshot(turn: DataView<EngineTurn> | undefined, threadId = state.active?.id) {
     const active = state.active;
     if (!turn || !active || threadId !== active.id) return false;
-    const root = $("#conversation"),
-      turns = [...(active.turns || [])],
+    const turns = [...(active.turns || [])],
       index = turns.findIndex((existing) => existing.id === turn.id);
     if (index < 0) turns.push(turn);
     else turns[index] = turn;
     sessions.setTurns(turns);
-    timingPort.recordTurnTiming(turn.id, turn);
-    findElements(".conversation-loading", root).forEach((node) => node.remove());
-    timelinePort.renderTurn(turn, root);
+    paintTurns([turn]);
     composerPort.syncTurnRuntime(turn);
-    statusPort.updateThreadListActivity(active.id, {
-      status: { type: turn.status === "inProgress" ? "active" : "idle" },
-      turnId: turn.id,
-      turnStatus: turn.status,
-      completed: turn.status !== "inProgress",
-      timestamp:
-        typeof turn.completedAt === "number" && Number.isFinite(turn.completedAt)
-          ? turn.completedAt
-          : typeof turn.startedAt === "number" && Number.isFinite(turn.startedAt)
-            ? turn.startedAt
-            : undefined,
-    });
-    viewportPort.scrollBottom();
+    updateActivity(statusPort, active.id, turn);
     return true;
+  }
+  function paintTurns(turns: readonly DataView<EngineTurn>[]) {
+    if (!turns.length) return;
+    const root = $("#conversation");
+    findElements(".conversation-loading", root).forEach((node) => node.remove());
+    for (const turn of turns) {
+      timingPort.recordTurnTiming(turn.id, turn);
+      timelinePort.renderTurn(turn, root);
+    }
+    viewportPort.scrollBottom();
   }
   async function syncActiveThreadRead(current: () => boolean) {
     const previous = state.active;
@@ -167,10 +165,9 @@ export function createActiveConversationSync({
         if (thread.history?.reset || thread.history?.removedItems) {
           viewUpdates.request("conversation", { thread: thread, loadMore: 0 });
         } else if (!thread.history?.unchanged) {
-          for (const turn of thread.turns) {
-            const old = previous.turns.find((item) => item.id === turn.id);
-            if (JSON.stringify(old) !== JSON.stringify(turn)) syncTurnSnapshot(turn, threadId);
-          }
+          const changes = changedTurns(previous.turns, thread.turns);
+          paintTurns(changes);
+          if (latest && changes.includes(latest)) updateActivity(statusPort, threadId, latest);
         }
         return nextDelay;
       }
@@ -178,14 +175,15 @@ export function createActiveConversationSync({
       if (!current() || threadId !== state.active?.id) return;
       failures = 0;
       if (turn) {
-        const signature = JSON.stringify(turn);
-        nextDelay = activeDelay(threadId, turn.status === "inProgress", signature === activeThreadSyncSignature);
-        if (signature !== activeThreadSyncSignature) {
-          activeThreadSyncSignature = signature;
+        const unchanged = equalSnapshot(lastLiveTurn, turn);
+        nextDelay = activeDelay(threadId, turn.status === "inProgress", unchanged);
+        if (!unchanged) {
+          lastLiveTurn = turn;
           syncTurnSnapshot(turn, threadId);
         }
       }
-    } catch {
+    } catch (error) {
+      reportFailure("conversation.sync", error);
       if (!current() || threadId !== state.active?.id) return;
       failures++;
       nextDelay = Math.min(60000, 3000 * 2 ** Math.min(5, failures - 1));
@@ -215,4 +213,23 @@ export function createActiveConversationSync({
       else void activeThreadPoller.run();
     },
   };
+}
+
+function updateActivity(
+  statusPort: ActiveConversationSyncOptions["statusPort"],
+  threadId: string,
+  turn: DataView<EngineTurn>,
+) {
+  statusPort.updateThreadListActivity(threadId, {
+    status: { type: turn.status === "inProgress" ? "active" : "idle" },
+    turnId: turn.id,
+    turnStatus: turn.status,
+    completed: turn.status !== "inProgress",
+    timestamp:
+      typeof turn.completedAt === "number" && Number.isFinite(turn.completedAt)
+        ? turn.completedAt
+        : typeof turn.startedAt === "number" && Number.isFinite(turn.startedAt)
+          ? turn.startedAt
+          : undefined,
+  });
 }

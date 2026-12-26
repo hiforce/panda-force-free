@@ -1,4 +1,4 @@
-import type { CommandsPort } from "../contracts/features.js";
+import type { CommandsPort } from "../contracts/composer-ports.js";
 import { parseSlashCommand } from "./command-catalog.js";
 import type { FeatureOptions } from "./ports.js";
 

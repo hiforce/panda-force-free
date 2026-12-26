@@ -2,7 +2,7 @@ import { isMessageId } from "../i18n/index.js";
 import { closestElement, requireElement } from "../core/dom.js";
 import { workbenchLinkPath } from "../navigation/workbench-route.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import type {
   ProjectActions,
   WorkbenchRoutes,
@@ -19,7 +19,7 @@ interface WorkbenchEventsOptions {
   projects: ProjectActions;
   sessions: Pick<WorkbenchSessionList, "openSessionMenu" | "toggleProjectPinned">;
   shell: Pick<WorkbenchShellActions, "chooseFolder" | "openFiles">;
-  catalog: Pick<BusinessProjects, "get">;
+  catalog: Pick<BusinessProjects, "get" | "load">;
   dialogs: { readonly open: boolean; close(): void; openSearch(): void; showActionError(error: unknown): void };
   introduction: { hasSession(): boolean; dismiss(): void };
   refresh(): void;
@@ -53,7 +53,19 @@ function projectWorkbenchCommands({
       },
     ],
     ["create-project", () => projects.edit()],
-    ["project-edit", ({ dataset }) => projects.edit(catalog.get(dataset.projectId || ""))],
+    [
+      "project-edit",
+      async ({ dataset }) => {
+        const id = dataset.projectId;
+        if (!id) return;
+        const page = location.href;
+        if (!catalog.get(id)) await catalog.load();
+        if (page !== location.href) return;
+        const project = catalog.get(id);
+        if (!project) throw new Error("projects.errorProjectNotFound");
+        return projects.edit(project);
+      },
+    ],
     ["project-link", ({ dataset }) => projects.associate(dataset.projectId || null)],
     [
       "session-project",

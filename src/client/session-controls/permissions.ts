@@ -1,6 +1,6 @@
 import type { PermissionProfile } from "../../shared/engine/types.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { NoticesPort } from "../contracts/features.js";
+import type { NoticesPort } from "../contracts/shell-ports.js";
 import type { StateReader, StateWriter } from "../contracts/ownership.js";
 import { localizeAttribute, localizeText, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import { codexIcon } from "../core/codex-icons.js";

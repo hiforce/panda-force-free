@@ -1,6 +1,6 @@
 import { localizeText, setMessageHtml } from "../i18n/index.js";
 import { errorMessage } from "../../shared/errors.js";
-import type { HistoryPort } from "../contracts/features.js";
+import type { HistoryPort } from "../contracts/conversation-ports.js";
 import type { FeatureOptions } from "./ports.js";
 import { findElement } from "../core/dom.js";
 

@@ -1,3 +1,4 @@
+import { requireVendorStyle } from "../core/vendor-style.js";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Translate } from "../../shared/i18n/messages.js";
@@ -119,6 +120,7 @@ export function createTerminalPanel({
       return;
     }
     if (terminalState.loading) return terminalState.loading;
+    requireVendorStyle("/vendor/xterm/xterm.css");
     terminalState.loading = import("/terminal-runtime.bundle.js")
       .then(({ Terminal, FitAddon }) => {
         if (disposed || !terminalIsVisible(terminalState)) return;

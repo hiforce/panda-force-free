@@ -1,4 +1,4 @@
-import { decodeMember } from "./records.js";
+import { decodeAccountSettings, decodeMember } from "./records.js";
 import type { SQL } from "bun";
 import {
   AccountError,
@@ -32,8 +32,8 @@ export class MySQLLocalUsers implements LocalUserRepository {
   }
   async create(record: LocalUserRecord) {
     await this.sql.begin(async (tx) => {
-      // The immutable installation administrator serializes bounded catalog creation.
-      await tx`SELECT id FROM panda_force_identity_credentials WHERE id='administrator' FOR UPDATE`;
+      // Serialize the capacity check even on installations without an administrator credential.
+      await tx`INSERT INTO panda_force_identity_settings(id,record,revision) VALUES(1,'{"revision":0}',0) ON DUPLICATE KEY UPDATE id=id`;
       const count = (await tx`SELECT COUNT(*) n FROM panda_force_identity_users`)[0].n;
       if (Number(count) >= LOCAL_MEMBER_CAPACITY) throw new AccountError("limit", 409);
       try {
@@ -45,14 +45,14 @@ export class MySQLLocalUsers implements LocalUserRepository {
     });
   }
   async settings(): Promise<LocalAccountSettings> {
-    const row = (await this.sql`SELECT record FROM panda_force_identity_settings WHERE id=1`)[0];
-    return row ? JSON.parse(row.record) : { revision: 0 };
+    const row = (await this.sql`SELECT record,revision FROM panda_force_identity_settings WHERE id=1`)[0];
+    return decodeAccountSettings(row);
   }
   async saveSettings(record: LocalAccountSettings, revision: number) {
     await this.sql.begin(async (tx) => {
       await tx`INSERT INTO panda_force_identity_settings(id,record,revision) VALUES(1,'{"revision":0}',0) ON DUPLICATE KEY UPDATE id=id`;
-      const current = (await tx`SELECT revision FROM panda_force_identity_settings WHERE id=1 FOR UPDATE`)[0];
-      if (Number(current.revision) !== revision) throw new AccountError("conflict", 409);
+      const current = (await tx`SELECT record,revision FROM panda_force_identity_settings WHERE id=1 FOR UPDATE`)[0];
+      if (decodeAccountSettings(current).revision !== revision) throw new AccountError("conflict", 409);
       await tx`UPDATE panda_force_identity_settings SET record=${JSON.stringify(record)},revision=${record.revision} WHERE id=1`;
     });
   }

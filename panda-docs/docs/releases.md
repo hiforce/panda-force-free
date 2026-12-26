@@ -43,6 +43,8 @@ Three-way application preserves independent public changes and stops on conflict
 
 Use Git tag `v0.2.32` and image `hiforceai/panda-force:0.2.32` on Linux amd64. [Install](installation.md) or [upgrade](updates.md).
 
+Project conversations can search shared memory across Harness runtimes, including Antigravity and Codex. Search by topic or alias and check sources without setting up a separate CLI key. Sessions can request a scoped lookup through PandaForce when a native tool is unavailable. Independent assistants do not inherit project access. This release also improves workbench loading, session titles, mobile progress, multi-replica delivery and Antigravity permission controls.
+
 The assistant workspace loads independently of settings and automatically retries an interrupted first download.
 
 ## 0.2.31

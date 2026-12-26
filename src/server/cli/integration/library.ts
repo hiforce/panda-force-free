@@ -110,36 +110,7 @@ export function cliLibraryCommands(options: {
     update(owner: string, id: string, project: string, input: MemorySourceConfiguration): Promise<unknown>;
   };
 }): NonNullable<CliContentCommands["application"]> {
-  const scoped =
-    (
-      run: (owner: string, project: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>,
-      write = false,
-    ): CliApplicationHandler =>
-    async ({ owner }, args, signal) => {
-      const project = cliId(args.project);
-      await options.authorize(owner, project, write);
-      signal.throwIfAborted();
-      return run(owner, project, args, signal);
-    };
-  const cleanup = (action: string) =>
-    scoped(async (owner, project, args) => {
-      if (project === "personal") throw new CliError("notFound", 404);
-      const revision = args.revision;
-      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0)
-        throw new CliError("invalidInput");
-      if (action === "reindex") {
-        if ((await options.memory.cleanup.view(owner, project)).revision !== revision)
-          throw new CliError("conflict", 409);
-        return { index: await options.memory.indexes.rebuild(owner, project) };
-      }
-      const { choices } = action === "apply" ? cliObject(args.payload, ["choices"]) : { choices: undefined };
-      const command =
-        action === "enable" || action === "disable"
-          ? { action: "schedule", enabled: action === "enable" }
-          : { action, id: args.id, choices };
-      const result = await options.memory.cleanup.command(owner, project, { revision, ...command });
-      return { revision: result.revision, enabled: result.enabled, running: result.running, failed: result.failed };
-    }, true);
+  const scoped = projectScope(options);
   const sharedCatalog =
     (run: (owner: string, args: Record<string, unknown>) => Promise<unknown>): CliApplicationHandler =>
     async ({ owner }, args, signal) => {
@@ -398,6 +369,43 @@ export function cliLibraryCommands(options: {
         throw new CliError("conflict", 409);
       return { asset: publicAsset(value) };
     }),
+    ...memoryCommands(options, scoped),
+  };
+}
+
+function projectScope(options: Parameters<typeof cliLibraryCommands>[0]) {
+  return (
+      run: (owner: string, project: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>,
+      write = false,
+    ): CliApplicationHandler =>
+    async ({ owner }, args, signal) => {
+      const project = cliId(args.project);
+      await options.authorize(owner, project, write);
+      signal.throwIfAborted();
+      return run(owner, project, args, signal);
+    };
+}
+function memoryCommands(options: Parameters<typeof cliLibraryCommands>[0], scoped: ReturnType<typeof projectScope>) {
+  const cleanup = (action: string) =>
+    scoped(async (owner, project, args) => {
+      if (project === "personal") throw new CliError("notFound", 404);
+      const revision = args.revision;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0)
+        throw new CliError("invalidInput");
+      if (action === "reindex") {
+        if ((await options.memory.cleanup.view(owner, project)).revision !== revision)
+          throw new CliError("conflict", 409);
+        return { index: await options.memory.indexes.rebuild(owner, project) };
+      }
+      const { choices } = action === "apply" ? cliObject(args.payload, ["choices"]) : { choices: undefined };
+      const command =
+        action === "enable" || action === "disable"
+          ? { action: "schedule", enabled: action === "enable" }
+          : { action, id: args.id, choices };
+      const result = await options.memory.cleanup.command(owner, project, { revision, ...command });
+      return { revision: result.revision, enabled: result.enabled, running: result.running, failed: result.failed };
+    }, true);
+  return {
     "memory.cleanup.status": scoped(async (owner, project, args) => {
       if (project === "personal") throw new CliError("notFound", 404);
       const page = args.offset ?? 0;

@@ -1,3 +1,4 @@
+import { SkillRegistryError } from "../errors.js";
 import { parseJson, type Route, type RouteContext } from "../../http/router.js";
 import { respondJson } from "../../http/respond.js";
 import type { SkillCatalog } from "../catalog/service.js";
@@ -13,8 +14,33 @@ export function skillManagementRoutes(catalog: SkillCatalog, owner: (context: Ro
     {
       path: "/api/skill-packs/detail",
       method: "GET",
-      handler: async ({ res, url }) =>
-        respondJson(res, 200, await catalog.detail(url.searchParams.get("id"), url.searchParams.get("version"))),
+      handler: async ({ res, url }) => {
+        const refs = url.searchParams.getAll("pack");
+        if (!refs.length)
+          return respondJson(
+            res,
+            200,
+            await catalog.detail(url.searchParams.get("id"), url.searchParams.get("version")),
+          );
+        if (refs.length > 8) throw new SkillRegistryError("invalidInput");
+        const packages: import("../../../shared/skills/registry.js").InstalledSkillPack[] = [];
+        for (const ref of new Set(refs)) {
+          let input: unknown;
+          try {
+            input = JSON.parse(ref);
+          } catch {
+            throw new SkillRegistryError("invalidInput");
+          }
+          if (!Array.isArray(input) || input.length !== 2 || !input.every((value) => typeof value === "string"))
+            throw new SkillRegistryError("invalidInput");
+          try {
+            packages.push((await catalog.detail(input[0], input[1])).package);
+          } catch (error) {
+            if (!(error instanceof SkillRegistryError && error.code === "notFound")) throw error;
+          }
+        }
+        respondJson(res, 200, { packages });
+      },
     },
     {
       path: "/api/skill-packs/export",

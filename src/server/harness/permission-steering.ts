@@ -1,3 +1,4 @@
+import { validateTurnAttachments } from "./turn-capabilities.js";
 import { randomUUID } from "node:crypto";
 import { needsAttachmentWorkspace, stripAttachmentWorkspaceContext } from "../../shared/attachment-workspace.js";
 import { HarnessError, HarnessPromptError } from "../../shared/harness/contracts.js";
@@ -55,6 +56,7 @@ export async function steerHarnessTurn(
         throw new HarnessError("busy", 409);
       if (!execution.agent?.steering) throw new HarnessError("capabilityUnavailable", 409);
       if (!canSteerHarnessTurn(execution, ports.stopped)) throw new HarnessError("busy", 409);
+      validateTurnAttachments(execution.turnCapabilities, attachments);
       await ports.records.fenced(tx, execution.run);
     },
     send: async () => {

@@ -1,3 +1,4 @@
+import { requireVendorStyle } from "../core/vendor-style.js";
 import {
   REMOTE_TERMINAL_SOCKET,
   REMOTE_TOOL_PATH,
@@ -123,6 +124,7 @@ export function mountRemoteConsole(root: HTMLElement, id: string, t: Translate) 
     attempt = request;
     try {
       const connection = await remoteApi.detail(id, request.signal);
+      requireVendorStyle("/vendor/xterm/xterm.css");
       const runtime = terminal ? null : await import("/terminal-runtime.bundle.js");
       if (request.signal.aborted) return;
       const profile = connection.connection;

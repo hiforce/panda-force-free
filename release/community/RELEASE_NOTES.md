@@ -25,6 +25,10 @@ Open [http://localhost:8900](http://localhost:8900).
 
 ## v0.2.32
 
+Project conversations can search shared memory across Harness runtimes, including Antigravity and Codex.
+
+Search by topic or alias and check sources without setting up a separate CLI key. Sessions can request a scoped lookup through PandaForce when a native tool is unavailable. Independent assistants do not inherit project access. This release also improves workbench loading, session titles, mobile progress, multi-replica delivery and Antigravity permission controls.
+
 The assistant workspace loads independently of settings and automatically retries an interrupted first download.
 
 PandaForce fetches the assistant list while loading the page. A late response cannot reopen the page after you leave. If the second download fails, you can retry manually.

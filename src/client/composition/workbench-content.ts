@@ -20,7 +20,7 @@ import { createLazySettingsPage } from "../settings-pages/lazy.js";
 import { createLazyTemplateManager } from "../templates/lazy-settings.js";
 import { createExecutorWorkspace } from "../workspace-tools/executor-workspace.js";
 import { createWorkspaceToolNavigation } from "../workspace-tools/navigation.js";
-import { createWorkbenchDocuments } from "./workbench-documents.js";
+import { lazySurface } from "./lazy-surface.js";
 import { registerWorkbenchSurfaces } from "./workbench-registry.js";
 
 import type { BusinessProjects, EnvironmentPort, NavigationPort } from "../contracts/features.js";
@@ -34,6 +34,7 @@ type WorkbenchContentOptions = {
   identityKey: string;
   i18n: EnvironmentPort["i18n"];
   catalog: BusinessProjects;
+  recent: { ready(): boolean; load(): Promise<void> };
   startTask: NavigationPort["startNewTask"];
   creationBridge: ReturnType<typeof createCreationBridge>;
   mountCreation: ReturnType<typeof createCreationSessionHost>["mount"];
@@ -47,6 +48,7 @@ export function createWorkbenchContent({
   creationProject,
   isInSession,
   catalog,
+  recent,
   startTask,
   creationBridge,
   mountCreation,
@@ -58,12 +60,11 @@ export function createWorkbenchContent({
   };
 
   const documents: WorkbenchSurfaces["documents"] = (onDocumentFocusChanged) => {
-    return createWorkbenchDocuments({
+    return lazySurface(
       t,
-      identityKey,
-      catalog,
-      onDocumentFocusChanged,
-    });
+      (entry) => (entry ? import("/workbench-documents.bundle.js?retry=1") : import("/workbench-documents.bundle.js")),
+      (runtime) => runtime.createWorkbenchDocuments({ t, identityKey, catalog, onDocumentFocusChanged }),
+    );
   };
 
   const navigation: WorkbenchSurfaces["navigation"] = ({ navigate, mountComposer, updateCreation }) => {
@@ -152,6 +153,8 @@ export function createWorkbenchContent({
       creations: createActivityHost(identityKey, () => allProjects().map(({ id, name }) => ({ id, name })), navigate),
       openSession,
       ready: () => catalog.ready,
+      loadProjects: () => catalog.load(),
+      recent,
       sessions: visibleThreads,
       projects: allProjects,
       projectForSession: (id) => catalog.projectForSession(id) ?? null,

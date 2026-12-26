@@ -1,58 +1,16 @@
 {
   "structure": {
-    "[\"client/application/bindings.js\",[\"FunctionDeclaration\",\"assembleBindings\",1]]": {
-      "lines": 130,
-      "complexity": 1,
-      "totalComplexity": 42,
-      "nesting": 0,
-      "parameters": 15
-    },
-    "[\"client/application/workspace-services.js\",[\"FunctionDeclaration\",\"assembleSidebar\",1]]": {
-      "lines": 102,
-      "complexity": 1,
-      "totalComplexity": 1,
-      "nesting": 0,
-      "parameters": 21
-    },
-    "[\"client/conversation-renderers/index.js\",[\"FunctionDeclaration\",\"createBuiltinConversationRenderers\",1]]": {
-      "lines": 33,
-      "complexity": 1,
-      "totalComplexity": 1,
-      "nesting": 0,
-      "parameters": 13
-    },
-    "[\"client/creation/activity.ts\",[\"class\",\"CreationActivity\",1]]": {
-      "lines": 468,
-      "methods": 10,
-      "dependencies": 6,
-      "fields": 17,
-      "complexity": 40
-    },
-    "[\"client/creation/skills.ts\",[\"class\",\"CreationSkills\",1]]": {
-      "lines": 291,
-      "methods": 15,
-      "dependencies": 7,
-      "fields": 10,
-      "complexity": 26
-    },
-    "[\"client/creative/assets-panel.ts\",[\"class\",\"CreativeAssetsPanel\",1]]": {
-      "lines": 346,
-      "methods": 12,
-      "dependencies": 4,
-      "fields": 5,
-      "complexity": 26
-    },
     "[\"client/creative/publish.ts\",[\"FunctionDeclaration\",\"createPublishWorkspace\",1]]": {
-      "lines": 176,
+      "lines": 175,
       "complexity": 1,
-      "totalComplexity": 63,
+      "totalComplexity": 61,
       "nesting": 0,
       "parameters": 4
     },
     "[\"client/delivery/controller.ts\",[\"FunctionDeclaration\",\"createDeliveryWorkspace\",1]]": {
-      "lines": 231,
+      "lines": 228,
       "complexity": 1,
-      "totalComplexity": 62,
+      "totalComplexity": 61,
       "nesting": 0,
       "parameters": 1
     },
@@ -64,16 +22,16 @@
       "parameters": 1
     },
     "[\"client/documents/authoring/asset-directory.ts\",[\"class\",\"AuthoringAssetDirectory\",1]]": {
-      "lines": 212,
+      "lines": 210,
       "methods": 10,
       "dependencies": 5,
       "fields": 15,
       "complexity": 31
     },
     "[\"client/documents/controller.ts\",[\"FunctionDeclaration\",\"createDocumentWorkspace\",1]]": {
-      "lines": 271,
+      "lines": 269,
       "complexity": 1,
-      "totalComplexity": 68,
+      "totalComplexity": 64,
       "nesting": 0,
       "parameters": 6
     },
@@ -98,13 +56,6 @@
       "nesting": 1,
       "parameters": 14
     },
-    "[\"server/application/database/management/state.ts\",[\"class\",\"DatabaseManagementState\",1],[\"MethodDeclaration\",\"pruneExpiredPlans\",1],[\"ArrowFunction\",\"this.exclusive argument 1\",1]]": {
-      "lines": 77,
-      "complexity": 45,
-      "totalComplexity": 45,
-      "nesting": 3,
-      "parameters": 0
-    },
     "[\"server/auth/users/invitations.ts\",[\"class\",\"MemberInvitations\",1]]": {
       "lines": 365,
       "methods": 10,
@@ -112,26 +63,12 @@
       "fields": 1,
       "complexity": 37
     },
-    "[\"server/auth/users/records.ts\",[\"FunctionDeclaration\",\"decodeMember\",1]]": {
-      "lines": 63,
-      "complexity": 45,
-      "totalComplexity": 45,
-      "nesting": 3,
-      "parameters": 1
-    },
     "[\"server/bots/integrations/outbox.ts\",[\"class\",\"BotIntegrationOutbox\",1],[\"MethodDeclaration\",\"dispatch\",1]]": {
       "lines": 131,
       "complexity": 58,
       "totalComplexity": 58,
       "nesting": 4,
       "parameters": 2
-    },
-    "[\"server/bots/integrations/worker.ts\",[\"class\",\"BotIntegrationWorker\",1]]": {
-      "lines": 267,
-      "methods": 9,
-      "dependencies": 5,
-      "fields": 9,
-      "complexity": 29
     },
     "[\"server/bots/workspace/chat-service.ts\",[\"class\",\"BotChatService\",1]]": {
       "lines": 296,
@@ -183,18 +120,11 @@
       "parameters": 4
     },
     "[\"server/cli/integration/library.ts\",[\"FunctionDeclaration\",\"cliLibraryCommands\",1]]": {
-      "lines": 356,
+      "lines": 289,
       "complexity": 1,
-      "totalComplexity": 69,
+      "totalComplexity": 43,
       "nesting": 0,
       "parameters": 1
-    },
-    "[\"server/creation/integration/rendering/native-image.ts\",[\"class\",\"NativeImageRenderer\",1]]": {
-      "lines": 292,
-      "methods": 5,
-      "dependencies": 3,
-      "fields": 3,
-      "complexity": 60
     },
     "[\"server/creation/integration/workspace-output.ts\",[\"class\",\"CreationWorkspaceOutput\",1]]": {
       "lines": 205,
@@ -231,47 +161,12 @@
       "nesting": 1,
       "parameters": 1
     },
-    "[\"server/harness/adapters/grok.ts\",[\"class\",\"GrokHarnessAgent\",1]]": {
-      "lines": 315,
-      "methods": 13,
-      "dependencies": 1,
-      "fields": 15,
-      "complexity": 21
-    },
-    "[\"server/harness/adapters/stdio.ts\",[\"class\",\"HarnessStdioTransport\",1]]": {
-      "lines": 297,
-      "methods": 11,
-      "dependencies": 1,
-      "fields": 12,
-      "complexity": 26
-    },
-    "[\"server/harness/storage/history.ts\",[\"class\",\"JsonlHarnessHistory\",1]]": {
-      "lines": 292,
-      "methods": 9,
-      "dependencies": 2,
-      "fields": 0,
-      "complexity": 28
-    },
-    "[\"server/harness/storage/history.ts\",[\"FunctionDeclaration\",\"queryHarnessHistoryFile\",1]]": {
-      "lines": 94,
-      "complexity": 41,
-      "totalComplexity": 41,
-      "nesting": 4,
-      "parameters": 3
-    },
     "[\"server/materials/office.ts\",[\"FunctionDeclaration\",\"workbookMaterialText\",1]]": {
       "lines": 76,
       "complexity": 36,
       "totalComplexity": 39,
       "nesting": 7,
       "parameters": 1
-    },
-    "[\"server/object-storage/originals.ts\",[\"class\",\"OriginalObjectStorage\",1]]": {
-      "lines": 332,
-      "methods": 19,
-      "dependencies": 3,
-      "fields": 2,
-      "complexity": 29
     },
     "[\"server/packages/ingestion/service.ts\",[\"class\",\"PackageSourceIngestion\",1]]": {
       "lines": 267,
@@ -315,27 +210,6 @@
       "fields": 3,
       "complexity": 22
     },
-    "[\"server/project-memory/retrieval.ts\",[\"class\",\"ProjectMemoryRetrieval\",1]]": {
-      "lines": 221,
-      "methods": 5,
-      "dependencies": 8,
-      "fields": 1,
-      "complexity": 31
-    },
-    "[\"server/project-memory/search-index.ts\",[\"class\",\"ProjectMemorySearch\",1]]": {
-      "lines": 361,
-      "methods": 18,
-      "dependencies": 5,
-      "fields": 3,
-      "complexity": 24
-    },
-    "[\"server/project-memory/service.ts\",[\"class\",\"ProjectMemory\",1]]": {
-      "lines": 151,
-      "methods": 7,
-      "dependencies": 12,
-      "fields": 14,
-      "complexity": 1
-    },
     "[\"server/search/audit/check.ts\",[\"FunctionDeclaration\",\"checkSearchGeneration\",1]]": {
       "lines": 104,
       "complexity": 50,
@@ -348,13 +222,6 @@
       "complexity": 43,
       "totalComplexity": 43,
       "nesting": 3,
-      "parameters": 5
-    },
-    "[\"server/search/service.ts\",[\"class\",\"ContentSearch\",1],[\"MethodDeclaration\",\"read\",1]]": {
-      "lines": 148,
-      "complexity": 60,
-      "totalComplexity": 60,
-      "nesting": 2,
       "parameters": 5
     },
     "[\"server/skill-workspace/service.ts\",[\"class\",\"SkillWorkspaceService\",1],[\"MethodDeclaration\",\"change\",1]]": {

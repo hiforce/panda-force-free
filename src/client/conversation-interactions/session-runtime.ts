@@ -1,7 +1,7 @@
 import type { SessionActivity } from "../../shared/data-contracts.js";
 import type { DataView } from "../../shared/data-view.js";
 import type { EngineTurn } from "../../shared/engine/types.js";
-import type { SessionRuntime } from "../contracts/features.js";
+import type { SessionRuntime } from "../contracts/conversation-ports.js";
 
 type RuntimeTurn = Pick<EngineTurn, "id" | "status"> & { historyTailId?: string };
 type RuntimeSession = { id: string; turns?: readonly DataView<RuntimeTurn>[] };

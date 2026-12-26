@@ -78,20 +78,24 @@ export function creationRoutes(
       handler: async ({ url, res }, actor) => {
         if (
           !service.rounds ||
-          [...url.searchParams.keys()].some((key) => !["id", "cursor"].includes(key)) ||
+          (url.searchParams.has("include") && url.searchParams.get("include") !== "details") ||
+          [...url.searchParams.keys()].some((key) => !["id", "cursor", "include"].includes(key)) ||
           url.searchParams.getAll("id").length !== 1 ||
           url.searchParams.getAll("cursor").length > 1
         )
           throw new CreationError("invalidInput");
-        respondJson(
-          res,
-          200,
-          await service.rounds(
-            actor,
-            creationText(url.searchParams.get("id")),
-            url.searchParams.has("cursor") ? creationText(url.searchParams.get("cursor"), 128) : undefined,
-          ),
+        const page = await service.rounds(
+          actor,
+          creationText(url.searchParams.get("id")),
+          url.searchParams.has("cursor") ? creationText(url.searchParams.get("cursor"), 128) : undefined,
         );
+        if (url.searchParams.has("include")) {
+          const details: import("../../../shared/creation/contracts.js").CreationTaskDetail[] = [];
+          for (let i = 0; i < page.ids.length; i += 3)
+            details.push(...(await Promise.all(page.ids.slice(i, i + 3).map((id) => service.detail(actor, id, true)))));
+          return respondJson(res, 200, { ...page, details });
+        }
+        respondJson(res, 200, page);
       },
     },
     {

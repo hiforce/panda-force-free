@@ -67,17 +67,14 @@ export function workspaceRoutes({
         const page = await threadHub.readComposerHistoryPage({
           cursor: url.searchParams.get("cursor") ?? undefined,
           limit,
-          ...(directoryPolicy.allowExternal
-            ? {}
-            : {
-                includeSession: async (id) => {
-                  try {
-                    return directoryPolicy.remember(await threadHub.getThreadMetadata(id));
-                  } catch {
-                    return false;
-                  }
-                },
-              }),
+          includeSession: async (id) => {
+            try {
+              if (directoryPolicy.allowExternal) return await directoryPolicy.permitsSessionIds([id]);
+              return await directoryPolicy.admit(await threadHub.getThreadMetadata(id));
+            } catch {
+              return false;
+            }
+          },
         });
         res.setHeader("Server-Timing", `input-history;dur=${(performance.now() - started).toFixed(2)}`);
         respondReadJson(req, res, 200, page);
@@ -112,10 +109,10 @@ export function workspaceRoutes({
       path: "/api/workspace/tree",
       method: "GET",
       onError: respondBadRequest,
-      handler: ({ res, url }) => {
+      handler: async ({ res, url }) => {
         const cwd = url.searchParams.get("cwd") || defaultCwd;
         const path = url.searchParams.get("path") || "";
-        const result = listWorkspaceEntries(cwd, path, { allowedRoots: fileRoots });
+        const result = await listWorkspaceEntries(cwd, path, { allowedRoots: fileRoots });
         respondJson(res, 200, result);
       },
     },
@@ -123,18 +120,18 @@ export function workspaceRoutes({
       path: ["/api/git/status", "/api/git/diff", "/api/git/history"],
       method: "GET",
       onError: respondBadRequest,
-      handler: ({ res, url }) => {
+      handler: async ({ res, url }) => {
         const cwd = url.searchParams.get("cwd") || defaultCwd;
         let result;
-        if (url.pathname === "/api/git/status") result = readGitStatus(cwd, fileRoots);
+        if (url.pathname === "/api/git/status") result = await readGitStatus(cwd, fileRoots);
         else if (url.pathname === "/api/git/diff")
-          result = readGitDiff(cwd, url.searchParams.get("path"), {
+          result = await readGitDiff(cwd, url.searchParams.get("path"), {
             allowedRoots: fileRoots,
             scope: url.searchParams.get("scope") || "head",
             commit: url.searchParams.get("commit") || "",
           });
         else
-          result = readGitHistory(cwd, url.searchParams.get("path"), {
+          result = await readGitHistory(cwd, url.searchParams.get("path"), {
             allowedRoots: fileRoots,
             limit: Number(url.searchParams.get("limit") || 50),
           });
@@ -237,14 +234,14 @@ export function workspaceRoutes({
     {
       path: "/api/folders",
       onError: respondBadRequest,
-      handler: ({ res, url }) => {
-        const path = resolveBrowsePath(
+      handler: async ({ res, url }) => {
+        const path = await resolveBrowsePath(
           url.searchParams.get("path") || (directoryPolicy.allowExternal ? "~" : defaultCwd),
           browseRoots,
           homeDir,
         );
-        if (!isDirectory(path)) throw new Error("Directory not found");
-        respondJson(res, 200, listFolders(path, browseRoots));
+        if (!(await isDirectory(path))) throw new Error("Directory not found");
+        respondJson(res, 200, await listFolders(path, browseRoots));
       },
     },
   ];

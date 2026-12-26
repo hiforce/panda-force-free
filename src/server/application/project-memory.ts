@@ -24,7 +24,7 @@ import type { MemoryArchiveAuthorize } from "../project-memory/portability.js";
 import { nativeMemoryKind } from "../project-memory/records.js";
 import { projectMemoryRoutes } from "../project-memory/integration/routes.js";
 import type { MemorySearchProviders } from "../project-memory/search-index.js";
-import { ProjectMemory } from "../project-memory/service.js";
+import { createProjectMemory } from "../project-memory/service.js";
 
 export interface ProjectMemoryFeatureOptions {
   metadata: RecordStore;
@@ -45,30 +45,31 @@ export interface ProjectMemoryFeatureOptions {
 
 export function createProjectMemoryFeature(options: ProjectMemoryFeatureOptions) {
   const { metadata, history, principal } = options;
-  const memory = new ProjectMemory(
+  const memory = createProjectMemory({
     metadata,
     history,
-    async (source, access) => {
+    authorize: async (source, access) => {
       if (!source.projectId) throw new HarnessError("notFound", 404);
       await options.authorizeProject(source.owner, source.projectId, access);
     },
-    (cwd) => options.directoryPolicy.allowsPath(cwd),
-    Date.now,
-    (id) => options.sessionMembership(harnessConversationId(id)),
-    options.memoryModels,
-    options.memorySearch,
-    options.memorySearch && options.memoryMaterials
-      ? new ProjectMemoryMaterialSearch(
-          metadata,
-          options.memorySearch.local,
-          { store: options.memoryMaterials, text: memoryMaterialText() },
-          options.authorizeProject,
-        )
-      : undefined,
-    options.sessionMembership,
-    options.authorizeProject,
-    options.preview,
-  );
+    pathAllowed: (cwd) => options.directoryPolicy.allowsPath(cwd),
+    now: Date.now,
+    assignment: (id) => options.sessionMembership(harnessConversationId(id)),
+    models: options.memoryModels,
+    searchProviders: options.memorySearch,
+    materialSearch:
+      options.memorySearch && options.memoryMaterials
+        ? new ProjectMemoryMaterialSearch(
+            metadata,
+            options.memorySearch.local,
+            { store: options.memoryMaterials, text: memoryMaterialText() },
+            options.authorizeProject,
+          )
+        : undefined,
+    legacyMembership: options.sessionMembership,
+    authorizeProject: options.authorizeProject,
+    captureImage: options.preview,
+  });
   const nativeMemory = new NativeMemoryJournal(metadata, history, memory);
   const remotePackages = options.memoryPackageStorage
     ? new RemoteMemoryPackages(metadata, options.memoryPackageStorage, options.authorizeProject)

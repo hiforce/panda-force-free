@@ -1,4 +1,4 @@
-import { decodeMember } from "./records.js";
+import { decodeAccountSettings, decodeMember } from "./records.js";
 import { Database } from "bun:sqlite";
 import { mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
@@ -48,14 +48,16 @@ export class SQLiteLocalUsers implements LocalUserRepository {
       .transaction(() => {
         if (this.db.query<{ n: number }, []>("SELECT COUNT(*) n FROM users").get()!.n >= LOCAL_MEMBER_CAPACITY)
           throw new AccountError("limit", 409);
-        if (this.find(record.username)) throw new AccountError("conflict", 409);
+        if (this.find(record.username) || this.get(record.id)) throw new AccountError("conflict", 409);
         this.db.query("INSERT INTO users VALUES(?,?,?)").run(record.id, record.username, JSON.stringify(record));
       })
       .immediate();
   }
   settings(): LocalAccountSettings {
-    const row = this.db.query<{ record: string }, []>("SELECT record FROM settings WHERE id=1").get();
-    return row ? JSON.parse(row.record) : { revision: 0 };
+    const row = this.db
+      .query<{ record: string; revision: number }, []>("SELECT record,revision FROM settings WHERE id=1")
+      .get();
+    return decodeAccountSettings(row);
   }
   saveSettings(record: LocalAccountSettings, revision: number) {
     this.db

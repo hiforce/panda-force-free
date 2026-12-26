@@ -7,7 +7,7 @@ import { codexIcon } from "../core/codex-icons.js";
 import { storage } from "../core/storage.js";
 import type { ActivityRenderer, IdentityPort, TimingPort, TurnFramesPort } from "../contracts/features.js";
 import type { StateScope } from "../contracts/ownership.js";
-import { activityIconName, completedActivity, type ActivityItem } from "./activity-presentation.js";
+import { activityIconName, completedActivity, isToolActivity, type ActivityItem } from "./activity-presentation.js";
 import { createActivityRowRenderer } from "./activity-rows.js";
 
 type ActivityOptions = StateScope<"activity"> & {
@@ -57,6 +57,7 @@ export function createActivityRenderer({
   function setActivityGroupOpen(activity: HTMLElement, open: boolean, persist = false) {
     const button = requireElement(".activity-summary", activity),
       items = requireElement(".activity-items", activity);
+    button.setAttribute("aria-expanded", String(open));
     button.classList.toggle("open", open);
     items.classList.toggle("open", open);
     if (persist && !activity.classList.contains("single")) {
@@ -130,6 +131,8 @@ export function createActivityRenderer({
     if (!turnId || !summary) return;
     activity.hidden = items.length === 0;
     activity.classList.toggle("single", items.length === 1);
+    const toolsOnly = items.every(isToolActivity);
+    activity.classList.toggle("tool-group", toolsOnly);
     const activeItem =
         items.findLast?.((item) => summarizeActivity(item).active) ||
         [...items].reverse().find((item) => summarizeActivity(item).active),
@@ -140,7 +143,7 @@ export function createActivityRenderer({
       localizeText(summary, data.labelKey);
       summary.classList.add("loading-shimmer");
       activity.classList.add("active");
-      setActivityGroupOpen(activity, items.length === 1 || (savedOpen ?? true));
+      setActivityGroupOpen(activity, items.length === 1 || (savedOpen ?? !toolsOnly));
     } else {
       const { primary, label } = completedActivity(items, t, (parts) => i18n.format.list(parts));
       setActivitySummaryIcon(activity, primary);

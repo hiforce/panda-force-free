@@ -1,3 +1,5 @@
+import { activateRouteStyles } from "../startup/interface-styles.js";
+import { listen } from "../core/view-life.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { closestElement, findElement, findElements, requireElement } from "../core/dom.js";
 import { applyThemePreference } from "../core/theme.js";
@@ -98,8 +100,8 @@ class SettingsShell {
       if (button?.dataset.preferencesResult) this.setPage();
       this.navigation.jump(section);
     });
-    addEventListener("resize", () => this.syncResponsiveLayout());
-    addEventListener("popstate", () => {
+    listen(window, "resize", () => this.syncResponsiveLayout());
+    listen(window, "popstate", () => {
       const page = settingsRoutePage();
       if (page) this.show(page, { updateRoute: false });
       else this.hide();
@@ -199,6 +201,7 @@ class SettingsShell {
   }
 
   show(page: string = defaultSettingsPage, { updateRoute = true } = {}) {
+    activateRouteStyles("settings");
     const redirect = settingsRedirect(page);
     if (redirect) {
       this.hide();

@@ -2,7 +2,7 @@
 
 import { setConversationContent } from "../conversation-presentation/content.js";
 import { requireElement } from "../core/dom.js";
-import { renderItemImages } from "../conversation-presentation/markdown.js";
+import { renderItemImages } from "../conversation-presentation/markdown-core.js";
 
 // Owns this element type; identity, transactions and lifecycle belong to the caller.
 /** @param {Pick<import("./types.js").ConversationRendererServices, "turnFramesPort" | "identityPort">} services */

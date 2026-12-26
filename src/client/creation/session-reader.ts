@@ -55,7 +55,9 @@ export class CreationSessionReader {
           : null;
       if (!current()) return;
       if (page) this.state.historyCheckedAt = Date.now();
-      const { task } = await api.detail(page?.latestTaskId || this.state.task?.id || id, signal);
+      const task =
+        page?.details?.find((item) => item.id === page.latestTaskId) ??
+        (await api.detail(page?.latestTaskId || this.state.task?.id || id, signal)).task;
       if (!current()) return;
       task.creation = page?.creation || this.state.task?.creation || this.state.conversation.page?.creation;
       if (this.state.task && this.state.task.state !== task.state) this.state.historyCheckedAt = 0;
@@ -88,10 +90,13 @@ export class CreationSessionReader {
       if (epoch === this.state.epoch) {
         this.state.reading = false;
         this.port.paintEarlier();
-        this.state.timer = setTimeout(
-          () => void this.refresh(),
-          this.port.hidden() ? 10000 : this.running ? 1500 : 10000,
-        );
+        if (!this.port.hidden() && (this.running || this.confirmedEpoch !== epoch))
+          this.state.timer = setTimeout(
+            () => {
+              if (!this.port.hidden()) void this.refresh();
+            },
+            this.running ? 1500 : 10000,
+          );
       }
     }
   }

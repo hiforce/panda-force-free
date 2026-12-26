@@ -6,6 +6,10 @@ import type { Translate } from "../../shared/i18n/messages.js";
 export type ActivityItem = DataView<EngineItem>;
 const exploration = (category: string | undefined) => ["read", "search", "list"].includes(category ?? "");
 
+export function isToolActivity(item: Pick<ActivityItem, "type">) {
+  return item.type === "commandExecution" || item.type === "mcpToolCall" || item.type === "dynamicToolCall";
+}
+
 export function isCommandExploration(item: Pick<ActivityItem, "type">, data: { category?: string }) {
   return item.type === "commandExecution" && exploration(data.category);
 }
@@ -17,9 +21,7 @@ export function completedActivity(items: readonly ActivityItem[], t: Translate, 
   const edits = successful
     .filter(({ item }) => item.type === "fileChange")
     .reduce((count, { item }) => count + Math.max(1, item.changes?.length || 0), 0);
-  const commands = descriptions.filter(
-    ({ item, data }) => item.type === "commandExecution" && data.category === "command",
-  ).length;
+  const commands = descriptions.filter(({ data }) => data.category === "command").length;
   const edited = successful.find(({ item }) => item.type === "fileChange");
   const read = successful.find(({ data }) => exploration(data.category));
   const command = successful.find(({ data }) => data.category === "command");
@@ -29,6 +31,7 @@ export function completedActivity(items: readonly ActivityItem[], t: Translate, 
   const parts: string[] = [];
   const position = () => (parts.length ? "other" : "first");
   if (edits) parts.push(t("common.editedCount", { count: edits, position: position() }));
+  if (successful.some(({ data }) => data.category === "edit")) parts.push(t("common.editedFiles"));
   if (read) parts.push(t("common.summaryRead", { position: position() }));
   if (commands) parts.push(t("common.ranCount", { count: commands, position: position() }));
   if (web) parts.push(t("common.summaryWeb", { position: position() }));
@@ -45,7 +48,8 @@ export function activityIconName(
 ) {
   if (item.type === "reasoning") return null;
   if (data.tone === "error") return "triangleAlert";
-  if (item.type === "fileChange") return "fileDiff";
+  if (item.type === "fileChange" || data.category === "edit") return "fileDiff";
+  if (data.category === "plan") return "listChecks";
   if (data.category === "image") return "image";
   if (data.category === "read") return "file";
   if (data.category === "search" || item.type === "webSearch") return "search";

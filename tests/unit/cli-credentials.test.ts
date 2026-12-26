@@ -15,6 +15,26 @@ const input = {
   expiresInDays: 1,
 };
 describe("registered CLI credentials", () => {
+  test("SQLite rejects mismatched grants and reports database errors consistently", async () => {
+    const db = openCliCredentialStore(":memory:");
+    try {
+      const service = new CliCredentials(db.store);
+      await service.issue("owner-a", "https://panda.example", input, async () => {});
+      const [{ client, key }] = await db.store.list("owner-a");
+      await expect(
+        Promise.resolve().then(() => db.store.issue({ ...client, id: crypto.randomUUID() }, key)),
+      ).rejects.toMatchObject({ code: "invalidInput" });
+      await expect(
+        Promise.resolve().then(() => db.store.issue(client, { ...key, owner: "other" })),
+      ).rejects.toMatchObject({ code: "invalidInput" });
+      await expect(Promise.resolve().then(() => db.store.issue(client, key))).rejects.toMatchObject({
+        code: "unavailable",
+        status: 503,
+      });
+    } finally {
+      db.close();
+    }
+  });
   test("corrupt stored scope data cannot become a partially valid grant", async () => {
     const root = await mkdtemp(join(tmpdir(), "panda-cli-corrupt-")),
       path = join(root, "auth.sqlite");

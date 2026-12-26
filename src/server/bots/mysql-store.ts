@@ -168,6 +168,19 @@ export class MySQLBotStore implements BotRepository {
       return rows.length;
     });
   }
+  async refreshSessions(ids: string[]) {
+    const missing = [...new Set(ids.filter((id) => !this.sessions.has(id)))];
+    for (let i = 0; i < missing.length; i += 500) {
+      const batch = missing.slice(i, i + 500);
+      const rows = await this.context.operation(() =>
+        this.context.pool.unsafe(
+          "SELECT id FROM panda_force_bot_sessions WHERE id IN (" + batch.map(() => "?").join(",") + ")",
+          batch,
+        ),
+      );
+      for (const row of rows) this.sessions.add(row.id);
+    }
+  }
   hasSession = (...args: Parameters<MySQLBotProfiles["hasSession"]>) => this.profiles.hasSession(...args);
   prepareSession = (...args: Parameters<MySQLBotProfiles["prepareSession"]>) => this.profiles.prepareSession(...args);
   setSession = (...args: Parameters<MySQLBotProfiles["setSession"]>) => this.profiles.setSession(...args);

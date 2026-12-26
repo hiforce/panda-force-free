@@ -64,3 +64,6 @@ public/locales
 /.build-proof/
 public/bots.bundle.js
 public/settings-pages.bundle.js
+/public/bots.bundle.js
+/public/workbench-documents.bundle.js
+/public/conversation-math.bundle.js

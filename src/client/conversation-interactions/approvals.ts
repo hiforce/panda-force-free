@@ -1,3 +1,5 @@
+import { needsSessions } from "../core/route-demand.js";
+import { onVisible, onRelease, attach } from "../core/view-life.js";
 import { errorMessage, isTransportSwitch } from "../../shared/errors.js";
 import type { ApprovalModel } from "../../shared/data-contracts.js";
 import type { DataView } from "../../shared/data-view.js";
@@ -133,7 +135,7 @@ function createApprovalInbox(t: Translate) {
   notice.className = "pending-approval-notice";
   notice.hidden = true;
   notice.setAttribute("aria-live", "polite");
-  document.body.append(notice);
+  attach(notice);
   const modal = new ModalDialog("workbench-dialog approval-inbox", { id: "approvalInboxDialog" });
   const inbox = modal.element;
   setMessageHtml(
@@ -160,11 +162,13 @@ function bindApprovalInbox(
     callbacks.onPendingChange();
     if (!pending.size) modal.close();
   }
-  i18n?.subscribe(() => {
-    pendingChanged();
-    localizeText(findElement("header h2", inbox), "approvals.requestsRequiringYourAttention", undefined, t);
-    localizeText(findElement("header button", inbox), "common.close", undefined, t);
-  });
+  onRelease(
+    i18n?.subscribe(() => {
+      pendingChanged();
+      localizeText(findElement("header h2", inbox), "approvals.requestsRequiringYourAttention", undefined, t);
+      localizeText(findElement("header button", inbox), "common.close", undefined, t);
+    }),
+  );
   notice.onclick = () => {
     modal.show({ returnFocus: notice });
     for (const request of pending.values()) void callbacks.receive(request, { container: list });
@@ -282,9 +286,10 @@ export function createApprovals({
       restorePendingApprovals();
     },
   });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void recovery.refresh();
-  });
+  watchApprovals(
+    () => pendingApprovals.size,
+    () => void recovery.refresh(),
+  );
   function resolveServerRequest(requestId: RequestId) {
     recovery.observe(requestId);
     const req = pendingApprovals.get(requestId),
@@ -442,4 +447,10 @@ export function createApprovals({
     hasPendingApproval: (id) => [...pendingApprovals.values()].some((req) => req.params?.threadId === id),
     refreshPendingApprovals: recovery.refresh,
   };
+}
+
+function watchApprovals(count: () => number, refresh: () => void) {
+  onVisible(() => {
+    if (needsSessions() || count()) refresh();
+  }, 8000);
 }

@@ -1,22 +1,22 @@
+import { readSkillParameters, skillParameters } from "./skill-parameters.js";
 import { creationSkillEntries } from "./skill-entries.js";
 import { CreationSkillBrowser } from "./skill-browser.js";
 import { openCreationSkillDetails } from "./skill-details.js";
 import { coverFailed } from "../templates/covers.js";
 import {
   creationSkillKey as key,
-  skillText,
   selectedCreationSkill,
   composerCreationSkill,
   type CreationSkillEntry,
 } from "./skill-views.js";
 import type { CreationSkillSelection } from "../../shared/creation/contracts.js";
 import type { InstalledSkillPack } from "../../shared/skills/registry.js";
-import type { SkillCapability, SkillDefinition } from "../../shared/skills/contracts.js";
+import type { SkillCapability } from "../../shared/skills/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { setMessageHtml } from "../i18n/index.js";
 import { codexIcon } from "../core/codex-icons.js";
-import { creationApi } from "./api.js";
+import { creationApi, selectedPacks } from "./api.js";
 import { canonicalData } from "../../shared/read-model.js";
 
 export class CreationSkills {
@@ -28,7 +28,10 @@ export class CreationSkills {
   private selected: CreationSkillSelection[];
   private cursor: string | null = null;
   private loading = false;
-  private live = true;
+  private readonly reads = new AbortController();
+  private get live() {
+    return !this.reads.signal.aborted;
+  }
   private locked = false;
   constructor(
     private readonly host: HTMLElement,
@@ -56,7 +59,7 @@ export class CreationSkills {
       if (button && !button.disabled) this.action(button);
     };
     const changedParameters = () => {
-      this.readParameters();
+      readSkillParameters(this.host, this.selected, (value) => this.definition(value));
       this.changed();
     };
     host.oninput = changedParameters;
@@ -108,52 +111,19 @@ export class CreationSkills {
     }
     this.render();
     this.changed();
-    const next = Math.max(
-      0,
-      Math.min(this.selected.length - 1, index + (action === "up" ? -1 : action === "down" ? 1 : 0)),
-    );
-    const focus =
-      action === "add"
-        ? this.host.querySelector<HTMLElement>(
-            `[data-selected-skill] [data-skill-action="remove"][data-index="${this.selected.length - 1}"]`,
-          )
-        : this.host.querySelector<HTMLElement>(
-            `[data-selected-skill] [data-skill-action="remove"][data-index="${next}"]`,
-          );
-    if (!this.browser.open)
-      (
-        focus ||
-        this.host.querySelector<HTMLElement>("[data-skill-browser-open]") ||
-        (this.presentation === "composer"
-          ? this.host
-              .closest("form")
-              ?.querySelector<HTMLElement>(
-                '[data-composer-control="add"], [data-composer-skill-trigger], [data-creative-skill]',
-              )
-          : null)
-      )?.focus({
-        preventScroll: true,
-      });
+    if (!this.browser.open) focusSkillAction(this.host, index, action, this.selected.length, this.presentation);
   }
   private definition(value: CreationSkillSelection) {
     return this.entries.find((entry) => key(entry.reference) === key(value))?.definition;
-  }
-  private label(text: Readonly<Record<string, string>>, fallback = "") {
-    return skillText(text) || fallback;
   }
   private async initialize() {
     // Catalog discovery must not wait for recovered selections to resolve.
     const catalog = this.load();
     try {
-      const distinct = new Map(this.selected.map((value) => [JSON.stringify([value.packageId, value.version]), value]));
-      const packs = await Promise.allSettled(
-        [...distinct.values()].map((value) => creationApi.skill(value.packageId, value.version)),
-      );
+      const packs = await selectedPacks(this.selected, this.reads.signal);
       if (!this.live) return;
-      for (const result of packs) {
-        if (result.status === "fulfilled") this.collect(result.value.package);
-        else this.error(result.reason);
-      }
+      for (const pack of packs.values()) this.collect(pack);
+      if (this.selected.some((value) => !this.definition(value))) this.error(new Error("Missing skill"));
       this.render();
     } catch (reason) {
       if (this.live) this.error(reason);
@@ -168,7 +138,7 @@ export class CreationSkills {
     this.failed = false;
     this.render();
     try {
-      const page = await creationApi.skills(this.cursor || undefined);
+      const page = await creationApi.skills(this.cursor || undefined, this.reads.signal);
       if (!this.live) return;
       for (const pack of page.packages) this.collect(pack);
       this.cursor = page.nextCursor;
@@ -183,47 +153,8 @@ export class CreationSkills {
     for (const entry of creationSkillEntries(pack, this.capabilities))
       if (!this.entries.some((existing) => key(existing.reference) === key(entry.reference))) this.entries.push(entry);
   }
-  private readParameters() {
-    for (const node of this.host.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-skill-parameter]")) {
-      const index = Number(node.dataset.skillIndex),
-        id = node.dataset.skillParameter!,
-        selected = this.selected[index],
-        parameter = selected && this.definition(selected)?.parameters.find((value) => value.id === id);
-      if (!selected || !parameter) continue;
-      const values = { ...selected.parameters };
-      if (parameter.type === "boolean") values[id] = (node as HTMLInputElement).checked;
-      else if (!node.value) delete values[id];
-      else values[id] = parameter.type === "number" ? Number(node.value) : node.value;
-      this.selected[index] = { ...selected, parameters: values };
-    }
-  }
-  private parameters(definition: SkillDefinition | undefined, selected: CreationSkillSelection, index: number) {
-    return (definition?.parameters ?? [])
-      .map((parameter) => {
-        const attributes = `data-skill-index="${index}" data-skill-parameter="${e(parameter.id)}"`,
-          value = selected.parameters[parameter.id],
-          label = e(this.label(parameter.label));
-        if (parameter.type === "boolean")
-          return `<label class="wb-choice"><input type="checkbox" ${attributes} ${value === true ? "checked" : ""}>${label}</label>`;
-        const required = parameter.required ? "required" : "",
-          control =
-            parameter.type === "choice"
-              ? `<select ${attributes} ${required}><option value=""></option>${parameter.options.map((option) => `<option value="${e(option.value)}" ${value === option.value ? "selected" : ""}>${e(this.label(option.label))}</option>`).join("")}</select>`
-              : `<input ${attributes} type="${parameter.type === "number" ? "number" : "text"}" value="${e(value === undefined ? "" : String(value))}" ${required} ${parameter.type === "text" ? `maxlength="${parameter.maxLength ?? 8000}"` : `step="any" ${parameter.minimum === undefined ? "" : `min="${parameter.minimum}"`} ${parameter.maximum === undefined ? "" : `max="${parameter.maximum}"`}`}>`;
-        return `<label class="wb-field"><span>${label}</span>${control}</label>`;
-      })
-      .join("");
-  }
   private render() {
-    const expanded = [...this.host.querySelectorAll<HTMLDetailsElement>("details[open]")].map(
-      (node) => node.dataset.skillKey ?? "library",
-    );
-    const focused = this.host.contains(document.activeElement) ? (document.activeElement as HTMLInputElement) : null;
-    const focusKey = focused?.dataset.skillParameter
-      ? [focused.dataset.skillIndex, focused.dataset.skillParameter]
-      : null;
-    const selection =
-      focused?.tagName === "INPUT" && focused.type === "text" ? [focused.selectionStart, focused.selectionEnd] : null;
+    const restore = rememberSkillFocus(this.host);
     const t = this.t;
     setMessageHtml(
       this.host,
@@ -250,7 +181,7 @@ export class CreationSkills {
                       index,
                       this.selected.length,
                       entry,
-                      this.parameters(entry?.definition, selection, index),
+                      skillParameters(entry?.definition, selection, index),
                       this.loadingSelected,
                     );
                   })
@@ -258,16 +189,7 @@ export class CreationSkills {
               : `<p class="creation-skill-empty">${codexIcon("sparkles")}<span>${e(t("creation.noSelectedSkills"))}</span></p>`
           }</div><button type="button" class="wb-button creation-skill-add" data-skill-browser-open>${codexIcon("plus")}<span>${e(t("creation.addSkill"))}</span>${codexIcon("arrowUpRight")}</button>`,
     );
-    for (const node of this.host.querySelectorAll<HTMLDetailsElement>("details"))
-      node.open = expanded.includes(node.dataset.skillKey ?? "library");
-    if (focusKey && !this.locked) {
-      const next = [...this.host.querySelectorAll<HTMLInputElement>("[data-skill-parameter]")].find(
-        (node) => node.dataset.skillIndex === focusKey[0] && node.dataset.skillParameter === focusKey[1],
-      );
-      next?.focus({ preventScroll: true });
-      if (next?.tagName === "INPUT" && next.type === "text" && selection)
-        next.setSelectionRange(selection[0] ?? 0, selection[1] ?? 0);
-    }
+    restore(this.locked);
     this.browser.update({
       entries: this.entries,
       selected: this.selected,
@@ -297,11 +219,11 @@ export class CreationSkills {
     }
   }
   read() {
-    this.readParameters();
+    readSkillParameters(this.host, this.selected, (value) => this.definition(value));
     return structuredClone(this.selected);
   }
   close() {
-    this.live = false;
+    this.reads.abort();
     this.browser.dispose();
     this.hideDetails();
     this.host.removeEventListener("error", coverFailed, true);
@@ -309,4 +231,56 @@ export class CreationSkills {
     this.host.oninput = null;
     this.host.onchange = null;
   }
+}
+
+function rememberSkillFocus(host: HTMLElement) {
+  const expanded = [...host.querySelectorAll<HTMLDetailsElement>("details[open]")].map(
+    (node) => node.dataset.skillKey ?? "library",
+  );
+  const focused = host.contains(document.activeElement) ? (document.activeElement as HTMLInputElement) : null;
+  const focusKey = focused?.dataset.skillParameter
+    ? [focused.dataset.skillIndex, focused.dataset.skillParameter]
+    : null;
+  const selection =
+    focused?.tagName === "INPUT" && focused.type === "text" ? [focused.selectionStart, focused.selectionEnd] : null;
+  return (locked: boolean) => {
+    for (const node of host.querySelectorAll<HTMLDetailsElement>("details"))
+      node.open = expanded.includes(node.dataset.skillKey ?? "library");
+    if (focusKey && !locked) {
+      const next = [...host.querySelectorAll<HTMLInputElement>("[data-skill-parameter]")].find(
+        (node) => node.dataset.skillIndex === focusKey[0] && node.dataset.skillParameter === focusKey[1],
+      );
+      next?.focus({ preventScroll: true });
+      if (next?.tagName === "INPUT" && next.type === "text" && selection)
+        next.setSelectionRange(selection[0] ?? 0, selection[1] ?? 0);
+    }
+  };
+}
+
+function focusSkillAction(
+  host: HTMLElement,
+  index: number,
+  action: string | undefined,
+  count: number,
+  presentation: "form" | "composer",
+) {
+  const next = Math.max(0, Math.min(count - 1, index + (action === "up" ? -1 : action === "down" ? 1 : 0)));
+  const focus =
+    action === "add"
+      ? host.querySelector<HTMLElement>(`[data-selected-skill] [data-skill-action="remove"][data-index="${count - 1}"]`)
+      : host.querySelector<HTMLElement>(`[data-selected-skill] [data-skill-action="remove"][data-index="${next}"]`);
+
+  (
+    focus ||
+    host.querySelector<HTMLElement>("[data-skill-browser-open]") ||
+    (presentation === "composer"
+      ? host
+          .closest("form")
+          ?.querySelector<HTMLElement>(
+            '[data-composer-control="add"], [data-composer-skill-trigger], [data-creative-skill]',
+          )
+      : null)
+  )?.focus({
+    preventScroll: true,
+  });
 }

@@ -1,3 +1,4 @@
+import { readJsonBody } from "../http/body.js";
 import { fetchProfileAvatar, resolveAccountIdentity, toPublicAccountIdentity } from "../misc/profile.js";
 import { threadFromResult } from "../protocol/native.js";
 import { applyReviewPatch } from "../review/apply.js";
@@ -60,41 +61,30 @@ export function accountRoutes({
     {
       path: "/api/review/patch",
       method: "POST",
-      handler: ({ req, res }) => {
-        let body = "";
-        req.setEncoding("utf8");
-        req.on("data", (chunk) => {
-          body += chunk;
-          if (body.length > 2_000_000) req.destroy(new Error("Review patch payload too large"));
-        });
-        req.on("end", async () => {
-          let requestPayload: ReturnType<typeof parseReviewPatchRequest> | null = null;
-          let operationStarted = false;
-          let success = false;
-          try {
-            const payload = JSON.parse(body || "{}");
-            requestPayload = parseReviewPatchRequest(payload);
-            const stored = reviewDiffs.begin(requestPayload.threadId, requestPayload.turnId, requestPayload.action);
-            operationStarted = true;
-            const threadResult =
-              appServerConnection.mode === "shared"
-                ? { thread: await threadHub.getThreadMetadata(requestPayload.threadId) }
-                : await request("thread/read", { threadId: requestPayload.threadId, includeTurns: false });
-            const cwd = threadFromResult(threadResult)?.cwd;
-            if (typeof cwd !== "string" || !cwd) throw new Error("Thread working directory is unavailable");
-            const result = await applyReviewPatch(
-              { cwd, diff: stored.diff, action: requestPayload.action },
-              reviewRoots,
-            );
-            success = true;
-            respondJson(res, 200, result);
-          } catch (error) {
-            respondError(res, 400, error);
-          } finally {
-            if (operationStarted && requestPayload)
-              reviewDiffs.finish(requestPayload.threadId, requestPayload.turnId, requestPayload.action, success);
-          }
-        });
+      handler: async ({ req, res }) => {
+        let requestPayload: ReturnType<typeof parseReviewPatchRequest> | null = null;
+        let operationStarted = false;
+        let success = false;
+        try {
+          const payload = await readJsonBody(req, 2_000_000);
+          requestPayload = parseReviewPatchRequest(payload);
+          const stored = reviewDiffs.begin(requestPayload.threadId, requestPayload.turnId, requestPayload.action);
+          operationStarted = true;
+          const threadResult =
+            appServerConnection.mode === "shared"
+              ? { thread: await threadHub.getThreadMetadata(requestPayload.threadId) }
+              : await request("thread/read", { threadId: requestPayload.threadId, includeTurns: false });
+          const cwd = threadFromResult(threadResult)?.cwd;
+          if (typeof cwd !== "string" || !cwd) throw new Error("Thread working directory is unavailable");
+          const result = await applyReviewPatch({ cwd, diff: stored.diff, action: requestPayload.action }, reviewRoots);
+          success = true;
+          respondJson(res, 200, result);
+        } catch (error) {
+          respondError(res, 400, error);
+        } finally {
+          if (operationStarted && requestPayload)
+            reviewDiffs.finish(requestPayload.threadId, requestPayload.turnId, requestPayload.action, success);
+        }
       },
     },
   ];

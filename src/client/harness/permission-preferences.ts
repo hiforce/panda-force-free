@@ -1,3 +1,5 @@
+import { defaultPermissionMessages } from "../../shared/harness/permission-messages.js";
+import { offeredPermissionModes } from "../../shared/harness/capabilities.js";
 import {
   HARNESS_PERMISSION_MODES,
   type HarnessPermissionMode,
@@ -9,15 +11,6 @@ import {
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { SessionControlView } from "../contracts/session-workspace.js";
 import { LEGACY_CODEX_RUNTIME_ID } from "./legacy-codex-adapter.js";
-
-const defaultPermissionMessages = {
-  ask: ["harness.permissionAsk", "harness.permissionAskDescription"],
-  "accept-edits": ["harness.permissionClaudeEdit", "harness.permissionAcceptEditsDescription"],
-  plan: ["harness.permissionClaudePlan", "harness.permissionClaudePlanDescription"],
-  "always-approve": ["harness.permissionAlways", "harness.permissionAlwaysDescription"],
-  "deny-unapproved": ["harness.permissionClaudeDeny", "harness.permissionClaudeDenyDescription"],
-  "full-access": ["common.fullAccess", "common.unrestrictedAccessToTheInternetAndAnyFileOnYour"],
-} as const;
 
 interface PermissionSelection {
   id: string | null;
@@ -53,7 +46,7 @@ export class HarnessPermissionPreferences {
     const selection = this.session.capture();
     if (!selection.managed) return { ...view, sessionId: selection.sessionId, runtimeId: LEGACY_CODEX_RUNTIME_ID };
     const { runtime, conversation, sessionId } = selection;
-    const available = runtime?.capabilities?.permissionModes ?? [];
+    const available = offeredPermissionModes(runtime?.capabilities);
     const presentation = runtime?.presentation?.permissions;
     const showUnavailable = presentation?.showUnavailableModes === true;
     const allowed = view.permissions.some((item) => item.id === "full-access" && item.allowed);
@@ -106,7 +99,7 @@ export class HarnessPermissionPreferences {
     const selection = this.session.capture();
     if (!selection.managed) return false;
     if (sessionId !== selection.sessionId) throw Error(this.t("sessionview.sessionChanged"));
-    const permission = selection.runtime?.capabilities?.permissionModes?.find((value) => value === mode);
+    const permission = offeredPermissionModes(selection.runtime?.capabilities).find((value) => value === mode);
     if (!permission) throw Error(this.t("harness.errorCapabilityUnavailable"));
     const key = permissionKey(selection);
     if (this.saving.has(key)) return true;

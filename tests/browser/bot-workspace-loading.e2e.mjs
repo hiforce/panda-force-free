@@ -16,10 +16,22 @@ try {
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       const imports = [];
+      const unrelated = [];
+      page.on("websocket", () => unrelated.push("websocket"));
       let settings = 0,
         reads = 0;
       page.on("request", (request) => {
         const path = new URL(request.url()).pathname;
+        if (
+          [
+            "/api/account",
+            "/api/system/database",
+            "/api/harness-runtimes",
+            "/api/workspace/context",
+            "/api/rpc",
+          ].includes(path)
+        )
+          unrelated.push(path);
         if (path === "/settings-pages.bundle.js") settings++;
         if (path === "/api/bots/workspace") reads++;
       });
@@ -36,6 +48,7 @@ try {
         await page.getByRole("button", { name: "重试", exact: true }).click();
       }
       await page.locator(".bot-home:not([aria-busy])").waitFor();
+      assert.deepEqual(unrelated, []);
       assert.equal(settings, 0);
       assert.equal(reads, failures === 2 ? 2 : 1);
       assert.deepEqual(imports, ["", "?retry=1", "?retry=2"].slice(0, failures + 1));

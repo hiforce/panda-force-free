@@ -1,3 +1,4 @@
+import { recover } from "../../shared/operation-diagnostics.js";
 import type { ApplicationToolEngine } from "../../shared/engine/application-tools.js";
 import type { ChargeTarget } from "../security/control/admission.js";
 import type { HarnessRuntime } from "../../shared/harness/contracts.js";
@@ -82,7 +83,7 @@ export function guardedAgent(
         undefined,
         async (signal) => {
           const cancel = () => {
-            void agent.cancel(session).catch(() => undefined);
+            void agent.cancel(session).catch(recover("harness/guarded-agent#85", undefined));
           };
           signal.addEventListener("abort", cancel, { once: true });
           try {

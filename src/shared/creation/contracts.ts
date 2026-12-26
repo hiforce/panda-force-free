@@ -125,6 +125,7 @@ export interface CreationIdentity {
   rounds: number;
 }
 export interface CreationConversationPage {
+  details?: CreationTaskDetail[];
   creation: CreationIdentity;
   latestTaskId: string;
   ids: string[];

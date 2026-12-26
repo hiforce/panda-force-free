@@ -1,6 +1,7 @@
 import type { ImageEvidence } from "../conversation-history/ports.js";
 import type {
   HarnessAttachment,
+  HarnessToolKind,
   HarnessCapabilities,
   HarnessModel,
   HarnessRuntime,
@@ -39,6 +40,7 @@ export interface HarnessAgentInfo {
   contextPolicy?: HarnessContextPolicy;
 }
 export interface HarnessNativeSession {
+  memoryChannel?: "dynamic" | "acp" | "http";
   id: string;
   cwd: string;
   /** Authenticated session discovery can supersede the startup catalog. */
@@ -56,11 +58,18 @@ export type HarnessAgentEvent =
       delta?: string;
       finalText?: string;
     }
-  | { type: "text"; text: string }
-  | { type: "tool"; id: string; name: string; status: "running" | "complete" | "error"; text?: string }
+  | { type: "text"; text: string; messageId?: string }
+  | {
+      type: "tool";
+      toolKind?: HarnessToolKind;
+      id: string;
+      name: string;
+      status: "running" | "complete" | "error";
+      text?: string;
+    }
   | { type: "permission"; id: string; title: string; options: Array<{ id: string; name: string; kind: string }> };
 export interface HarnessPrompt {
-  memoryLookup?: (query: string) => Promise<string>;
+  memoryLookup?: (query: string, view?: string, id?: string) => Promise<string>;
   projectId?: string;
   text: string;
   attachments: Array<HarnessAttachment & { path: string }>;
@@ -73,7 +82,12 @@ export interface HarnessPrompt {
   continuation?: true;
 }
 export type { ImageEvidence as HarnessVisualEvidence } from "../conversation-history/ports.js";
+export interface ConversationMemoryTools {
+  http(): Promise<HarnessApplicationPolicy["mcpServer"] | undefined>;
+  message(params: Record<string, unknown>): Promise<unknown>;
+}
 export interface HarnessOpenOptions {
+  memoryTools?: ConversationMemoryTools;
   memoryLookup?: boolean;
   permissionMode?: HarnessPermissionMode;
   model?: string | null;

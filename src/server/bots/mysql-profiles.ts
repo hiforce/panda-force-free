@@ -1,3 +1,4 @@
+import { profileDeleted } from "./mysql-context.js";
 import { duplicateBotRecord as duplicate } from "./mysql-context.js";
 import { SQL } from "bun";
 import { BotError, type BotConfig } from "../../shared/bots/contracts.js";
@@ -37,8 +38,7 @@ export class MySQLBotProfiles {
     return rows[0].bytes;
   }
   async put(sql: SQL, bot: BotConfig) {
-    if ((await sql`SELECT name FROM panda_force_bot_control WHERE name=${"deleted-profile:" + bot.id}`).length)
-      throw new BotError("notFound", 404);
+    if (await profileDeleted(sql, bot.owner, bot.id)) throw new BotError("notFound", 404);
     if (bot.avatar?.type === "image") await this.avatar(sql, bot.owner, bot.avatar.id);
     const prior = await sql`SELECT owner,code FROM panda_force_bots WHERE id=${bot.id} FOR UPDATE`;
     if (prior.length) {
@@ -107,7 +107,7 @@ export class MySQLBotProfiles {
       if (runtimeId) current.sessionRuntimeId = runtimeId;
       return this.put(sql, current);
     });
-    this.sessions.add(sessionId);
+    if (result.sessionId) this.sessions.add(result.sessionId);
     return result;
   }
 }

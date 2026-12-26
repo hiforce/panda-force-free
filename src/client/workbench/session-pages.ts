@@ -3,7 +3,7 @@ import type { SessionSummary } from "../../shared/engine/types.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import type { WorkbenchRoute } from "../../shared/workbench-routes.js";
 import { escapeHtml as escape } from "../../shared/html.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import { createSessionListHistory, SESSION_PAGE_SIZE } from "../conversation-history/discovery.js";
 import { threadLastActivityAt } from "../conversation-history/policy.js";
 import { formatActivityAge } from "../conversation-presentation/activity-age.js";

@@ -42,12 +42,21 @@ export function createWorkbenchRefresh({
       const next = JSON.stringify([
         route,
         state.connected,
-        state.threads.map((x) => [x.id, x.name, x.preview, x.cwd, x.status, x.turns?.at(-1)?.status, status(x)]),
         showsSessionList
           ? [
               locale(),
               Math.floor(Date.now() / 60_000),
-              state.threads.map((x) => [threadLastActivityAt(x), x.threadSettings?.model || x.model]),
+              state.threads.map((x) => [
+                x.id,
+                x.name,
+                x.preview,
+                x.cwd,
+                x.status,
+                x.turns?.at(-1)?.status,
+                status(x),
+                threadLastActivityAt(x),
+                x.threadSettings?.model || x.model,
+              ]),
             ]
           : null,
         [catalog.revision, sessionProject()],

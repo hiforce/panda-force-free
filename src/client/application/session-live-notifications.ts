@@ -1,4 +1,4 @@
-import type { MessagesPort } from "../contracts/features.js";
+import type { MessagesPort } from "../contracts/conversation-ports.js";
 import type { FeatureOptions } from "./ports.js";
 import { createActivityNotificationHandler } from "./activity-notifications.js";
 import type { NativeSessionEvent } from "./session-notification-data.js";

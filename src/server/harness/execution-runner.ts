@@ -1,4 +1,7 @@
-import { HarnessError, HarnessPromptError, type HarnessRun } from "../../shared/harness/contracts.js";
+import { TurnMemoryBridge } from "./memory-bridge.js";
+import { promptWithMemory } from "./memory-continuation.js";
+import { reportFailure } from "../../shared/operation-diagnostics.js";
+import { harnessPromptFailure, type HarnessRun } from "../../shared/harness/contracts.js";
 import type { ContextOccupancyObservation } from "../../shared/harness/context-budget.js";
 import type { TokenCount } from "../../shared/engine/types.js";
 import { runKey, type Execution, type StoredRun, type HarnessConversationOptions } from "./conversation-state.js";
@@ -67,14 +70,24 @@ export async function runHarnessTurn(
 ) {
   const run = execution.run;
   renewHarnessLease(options, records, execution);
+  const stopped = () => Boolean(execution.cancelled || execution.finishing || lifecycle.stopped());
+  const bridge = options.memory && run.memoryProjectId ? new TurnMemoryBridge(stopped) : undefined;
   try {
-    const opened = await openHarnessTurn(options, records, principal, execution, attachments, lifecycle.stopped);
+    const opened = await openHarnessTurn(
+      options,
+      records,
+      principal,
+      execution,
+      attachments,
+      lifecycle.stopped,
+      bridge,
+    );
     if (!opened) {
       await lifecycle.finish(run, "cancelled");
       return;
     }
     const prepared = await prepareHarnessPrompt(options, principal, run, opened);
-    const { promptText, visualEvidence, dispatchReferences, memoryLookup } = await stageHarnessDispatch(
+    const { promptText, visualEvidence, currentReferences, memoryLookup, memoryMarker } = await stageHarnessDispatch(
       options,
       records,
       run,
@@ -86,29 +99,43 @@ export async function runHarnessTurn(
       await lifecycle.finish(run, "cancelled");
       return;
     }
-    const beforeDispatch = harnessDispatchGuard(
-      options,
-      records,
-      principal,
-      run,
-      opened,
-      prepared.user.seq,
-      dispatchReferences,
-    );
-    const result = await opened.agent.prompt(
-      opened.native,
-      {
-        text: promptText,
-        ...(memoryLookup ? { memoryLookup } : {}),
-        projectId: opened.conversation.projectId ?? undefined,
-        attachments,
-        ...(visualEvidence.length ? { visualEvidence } : {}),
-        ...(beforeDispatch ? { beforeDispatch } : {}),
-        model: run.model,
-        effort: run.effort,
-        operationId: run.id,
-      },
-      (event) => stream.event(execution, event),
+    let active = false;
+    const beforeDispatch = async () => {
+      await harnessDispatchGuard(
+        options,
+        records,
+        principal,
+        run,
+        opened,
+        prepared.user.seq,
+        currentReferences(),
+        Boolean(memoryLookup),
+      )?.();
+      if (stopped()) throw new Error("Turn stopped");
+      if (memoryLookup && !active) {
+        bridge?.activate(opened.native.id, run.id, memoryLookup);
+        active = true;
+      }
+    };
+    const result = await promptWithMemory(
+      opened.agent,
+      [
+        opened.native,
+        {
+          text: promptText,
+          ...(memoryLookup ? { memoryLookup } : {}),
+          projectId: opened.conversation.projectId ?? undefined,
+          attachments,
+          ...(visualEvidence.length ? { visualEvidence } : {}),
+          beforeDispatch,
+          model: run.model,
+          effort: run.effort,
+          operationId: run.id,
+        },
+        (event) => stream.event(execution, event),
+      ],
+      memoryMarker,
+      stopped,
     );
     execution.finishing = true;
     await execution.steering?.catch(() => {});
@@ -131,13 +158,10 @@ export async function runHarnessTurn(
       await stream.flush(execution);
     } catch {}
     const budget = error instanceof ControlFailure && error.code === "budget";
-    const code = budget ? "budget" : error instanceof HarnessError ? error.code : "unavailable";
     const current = decode<HarnessRun>(await options.metadata.read(runKey(run.id)));
-    const uncertain = budget
-      ? false
-      : error instanceof HarnessPromptError
-        ? error.dispatched
-        : current?.status === "dispatching" || current?.status === "running";
+    const { uncertain, code } = budget
+      ? { uncertain: false, code: "budget" as const }
+      : harnessPromptFailure(error, current?.status === "dispatching" || current?.status === "running");
     await lifecycle
       .finish(
         run,
@@ -146,6 +170,7 @@ export async function runHarnessTurn(
       )
       .catch(() => {});
   } finally {
+    await bridge?.close().catch((error) => reportFailure("harness.memory.close", error));
     if (execution.heartbeat) clearInterval(execution.heartbeat);
     if (execution.timer) clearTimeout(execution.timer);
     await execution.agent?.close().catch(() => {});

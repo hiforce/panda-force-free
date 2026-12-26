@@ -1,3 +1,4 @@
+import type { HarnessOpenOptions } from "../ports.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { HarnessError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
@@ -93,7 +94,12 @@ export class ZCodeSessionSetup {
     }));
   }
 
-  async open(cwd: string, id?: string, permissionMode: HarnessPermissionMode = "ask") {
+  async open(
+    cwd: string,
+    id?: string,
+    permissionMode: HarnessPermissionMode = "ask",
+    memory?: HarnessOpenOptions["memoryTools"],
+  ) {
     const application = this.options.application;
     if (
       permissionMode !== "ask" &&
@@ -107,6 +113,7 @@ export class ZCodeSessionSetup {
     const workspace = { workspacePath: cwd, workspaceKey: cwd };
     const model = this.selection();
     const tools = application?.toolNames?.map((name) => `mcp__${application.mcpServer.name}__${name}`) ?? [];
+    const server = !id && !application && "command" in this.options ? await memory?.http() : undefined;
     if (application?.nativeOutput) tools.push("Write");
     const result = record(
       await (id
@@ -117,6 +124,7 @@ export class ZCodeSessionSetup {
             mode: "build",
             persistence: this.guideEnabled ? "deferred" : "immediate",
             titleGenerationEnabled: false,
+            ...(server ? { mcpServers: [{ ...server, alwaysLoad: true }] } : {}),
             ...(application
               ? {
                   mcpServers:
@@ -141,7 +149,7 @@ export class ZCodeSessionSetup {
         throw new HarnessError("capabilityUnavailable", 409);
     }
     await this.transport.request("session/subscribe", { sessionId, deliveryKind: "desktop-continuous" });
-    this.native = { id: sessionId, cwd, info: this.info };
+    this.native = { id: sessionId, cwd, info: this.info, ...(server ? { memoryChannel: "http" as const } : {}) };
     return this.native;
   }
 }

@@ -1,6 +1,6 @@
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { isRecord } from "../../shared/records.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import type { MessageValues } from "../i18n/bindings.js";
 import { escapeHtml as escape } from "../../shared/html.js";
 import { codexIcon } from "../core/codex-icons.js";
@@ -19,10 +19,37 @@ interface DirectoryOptions {
 
 type ProjectItem = ReturnType<BusinessProjects["projects"]>[number];
 
+function directoryLoad(catalog: BusinessProjects, renderResults: () => void) {
+  let loading = false;
+  let failed = false;
+  async function loadDirectory() {
+    if (catalog.ready || loading || failed) return;
+    loading = true;
+    try {
+      await catalog.load();
+    } catch {
+      failed = !catalog.ready;
+      if (failed) renderResults();
+    } finally {
+      loading = false;
+    }
+  }
+  return {
+    loadDirectory,
+    get failed() {
+      return failed;
+    },
+    retry() {
+      failed = false;
+    },
+  };
+}
+
 /** Owns project browsing preferences and compact card/list presentation. */
 export function createProjectDirectory({ root, t, catalog, isProjectPinned, identityKey }: DirectoryOptions) {
   const preferenceKey = STORAGE_KEYS.projectDirectoryFor(identityKey);
   let ready = false;
+  const request = directoryLoad(catalog, renderResults);
   let layout: "cards" | "list" = "list";
   let sort: ProjectDirectorySort = "updated";
   let query = "";
@@ -77,6 +104,14 @@ export function createProjectDirectory({ root, t, catalog, isProjectPinned, iden
   function renderResults() {
     const results = findElement("#wbProjectResults", root);
     if (!results) return;
+    results.setAttribute("aria-busy", String(!catalog.ready && !request.failed));
+    if (request.failed && !catalog.ready) {
+      setMessageHtml(
+        results,
+        `<div class="project-directory-empty" role="alert"><p>${message("errors.couldNotLoadProjects")}</p><button class="wb-button" type="button" data-project-action="retry">${message("common.retry")}</button></div>`,
+      );
+      return;
+    }
     const selected = selection();
     page = selected.page;
     const hasCatalog = selected.total > 0;
@@ -109,6 +144,7 @@ export function createProjectDirectory({ root, t, catalog, isProjectPinned, iden
   }
   function render() {
     restorePreferences();
+    void request.loadDirectory();
     const viewport = root.closest(".workbench-view");
     const focused = root.contains(document.activeElement) ? document.activeElement?.id : "";
     const selected = selection();
@@ -181,7 +217,8 @@ export function createProjectDirectory({ root, t, catalog, isProjectPinned, iden
     const control = event.target instanceof Element ? event.target.closest("[data-project-action]") : null;
     if (!control || !root.contains(control)) return;
     const action = control.getAttribute("data-project-action");
-    if (action === "layout") layout = control.getAttribute("data-value") === "cards" ? "cards" : "list";
+    if (action === "retry") request.retry();
+    else if (action === "layout") layout = control.getAttribute("data-value") === "cards" ? "cards" : "list";
     else if (action === "filter") {
       filter = control.getAttribute("data-value") === "pinned" ? "pinned" : "all";
       page = 1;

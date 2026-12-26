@@ -3,7 +3,7 @@ import type { DataView } from "../../shared/data-view.js";
 import { isMessageId } from "../../shared/i18n/message-id.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { isRecord } from "../../shared/records.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import { escapeHtml as escape } from "../../shared/html.js";
 import { findElement, requireElement } from "../core/dom.js";
 import { hasJsonErrorStatus } from "../core/http-json.js";

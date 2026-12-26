@@ -65,3 +65,36 @@ export function storedCliKey(row: Record<string, unknown>): CliKeyRecord {
 
 export const serializeCliProjects = ({ projectScope, projects }: CliKeyRecord) =>
   JSON.stringify(projectScope === "allAccessible" ? "allAccessible" : projects);
+
+type Pair = { client: CliClientRecord; key: CliKeyRecord };
+export function credentialPair(row: Record<string, unknown>, integer: (value: unknown) => number): Pair {
+  if (row.cOwner !== row.owner || row.cId !== row.clientId) throw new CliError("unavailable", 503);
+  const nullableTime = (value: unknown) => (value === null ? null : integer(value));
+  const client = storedCliClient({
+    id: String(row.cId),
+    owner: String(row.cOwner),
+    name: String(row.cName),
+    kind: row.cKind as CliClientRecord["kind"],
+    createdAt: integer(row.cCreatedAt),
+    revokedAt: nullableTime(row.cRevokedAt),
+  });
+  return {
+    client,
+    key: storedCliKey({
+      ...row,
+      createdAt: integer(row.createdAt),
+      expiresAt: integer(row.expiresAt),
+      revokedAt: nullableTime(row.revokedAt),
+      lastUsedAt: nullableTime(row.lastUsedAt),
+    }),
+  };
+}
+export function checkGrantOwner(client: CliClientRecord, key: CliKeyRecord) {
+  if (client.owner !== key.owner || client.id !== key.clientId) throw new CliError("invalidInput");
+}
+export function credentialError(error: unknown) {
+  if (error instanceof CliError) return error;
+  const failure = new CliError("unavailable", 503);
+  failure.cause = error;
+  return failure;
+}

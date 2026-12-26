@@ -1,3 +1,4 @@
+import { recover } from "../../../shared/operation-diagnostics.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SecuritySnapshot, StopTarget } from "../../../shared/security-center.js";
 import { ControlFailure } from "./validation.js";
@@ -86,7 +87,7 @@ export class Admission {
     }));
   }
   private async check() {
-    const snapshot = await this.policy.snapshot().catch(() => null);
+    const snapshot = await this.policy.snapshot().catch(recover("security/control/admission#89", null));
     for (const flight of this.active) {
       if (!snapshot) {
         flight.controller.abort();

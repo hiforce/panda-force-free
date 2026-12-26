@@ -32,30 +32,32 @@ export function assembleProjects({ viewUpdates, state }) {
     businessProjects,
   };
 }
-/** @param {import("./ports.js").FeatureOptions<"viewUpdates" | "mutations" | "state" | "mutations" | "sessions" | "$" | "t" | "escapeHtml" | "shortPath" | "titleOf" | "workspacePreparation", "projects" | "repositories" | "navigation" | "workspace" | "sidebarLayout" | "status" | "commands" | "notices" | "synchronization", "sidebar"> & {associateProject: import("../contracts/workbench.js").ProjectActions["associateSession"], deleteSession: (id: string) => Promise<unknown>}} options */
-export function assembleSidebar({
-  deleteSession,
-  viewUpdates,
-  mutations,
-  sessions,
-  $,
-  t,
-  escapeHtml,
-  shortPath,
-  titleOf,
-  workspacePreparation,
-  projectsPort,
-  repositoriesPort,
-  navigationPort,
-  associateProject,
-  workspacePort,
-  sidebarLayoutPort,
-  statusPort,
-  commandsPort,
-  noticesPort,
-  synchronizationPort,
-  state,
-}) {
+/** @param {import("./ports.js").SidebarOptions} options */
+export function assembleSidebar(options) {
+  const {
+    deleteSession,
+    viewUpdates,
+    mutations,
+    sessions,
+    $,
+    t,
+    escapeHtml,
+    shortPath,
+    titleOf,
+    workspacePreparation,
+    projectsPort,
+    repositoriesPort,
+    navigationPort,
+    associateProject,
+    workspacePort,
+    sidebarLayoutPort,
+    statusPort,
+    commandsPort,
+    noticesPort,
+    synchronizationPort,
+    state,
+  } = options;
+
   const sidebar = createThreadSidebar({
     sessions,
     t,

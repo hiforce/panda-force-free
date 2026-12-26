@@ -25,10 +25,13 @@ export function createModelCatalogLoader({
   let pending: Promise<boolean> | null = null,
     pendingContext = "",
     generation = 0,
+    expires = 0,
     activeController: AbortController | null = null;
-  return function loadModels({ timeoutMs = 8000, attempts = 3, retryDelayMs = 500 } = {}) {
+  return function loadModels({ timeoutMs = 8000, attempts = 3, retryDelayMs = 500, force = false } = {}) {
     const scope = context();
     if (pending && pendingContext === scope) return pending;
+    if (!force && scope === pendingContext && Date.now() < expires) return Promise.resolve(true);
+    expires = 0;
     if (scope !== pendingContext) contextChanged();
     activeController?.abort();
     const current = ++generation;
@@ -54,6 +57,7 @@ export function createModelCatalogLoader({
           const models = filterAppModels(isRecord(message.result) ? message.result.data : []);
           if (!models.length) throw new Error("No models available");
           accept(models);
+          expires = Date.now() + 5000;
           return true;
         } catch (error) {
           if (current !== generation || context() !== scope) return false;

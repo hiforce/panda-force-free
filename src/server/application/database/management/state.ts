@@ -111,39 +111,44 @@ export class DatabaseManagementState {
     await this.syncDirectory("");
   }
   /** Delete a bounded number of expired credentials, retaining every unfinished operation's plan. */
+  private async retainedPlans(operations: string) {
+    const pending = await this.read<{ operationId: string }>("", "pending");
+    if (pending && !databaseIdentifier(pending.operationId)) return null;
+    const retained = new Set<string>();
+    let pendingFound = !pending;
+    for (const file of await readdir(operations)) {
+      const id = file.endsWith(".json") ? file.slice(0, -5) : "";
+      if (!databaseIdentifier(id)) continue;
+      let operation: StoredDatabaseOperation | null;
+      try {
+        operation = await this.read<StoredDatabaseOperation>("operations", id);
+      } catch {
+        return null;
+      }
+      // Unreadable or unrecognised receipts must never cause credentials to be discarded.
+      if (
+        !operation ||
+        operation.schema !== 1 ||
+        operation.public?.id !== id ||
+        !databaseIdentifier(operation.planId) ||
+        !["waiting-restart", "running", "failed", "complete", "canceled"].includes(operation.public.status)
+      )
+        return null;
+      if (pending?.operationId === id) pendingFound = true;
+      if (pending?.operationId === id || !["complete", "canceled"].includes(operation.public.status))
+        retained.add(operation.planId);
+    }
+    if (!pendingFound) return null;
+    return retained;
+  }
   async pruneExpiredPlans(now = Date.now(), limit = 16): Promise<number> {
     if (!Number.isSafeInteger(now) || !Number.isSafeInteger(limit) || limit < 1 || limit > 64)
       throw new DatabaseManagementError("invalidDatabaseConfiguration");
     return this.exclusive(async () => {
       const plans = await this.directory("plans"),
         operations = await this.directory("operations");
-      const pending = await this.read<{ operationId: string }>("", "pending");
-      if (pending && !databaseIdentifier(pending.operationId)) return 0;
-      const retained = new Set<string>();
-      let pendingFound = !pending;
-      for (const file of await readdir(operations)) {
-        const id = file.endsWith(".json") ? file.slice(0, -5) : "";
-        if (!databaseIdentifier(id)) continue;
-        let operation: StoredDatabaseOperation | null;
-        try {
-          operation = await this.read<StoredDatabaseOperation>("operations", id);
-        } catch {
-          return 0;
-        }
-        // Unreadable or unrecognised receipts must never cause credentials to be discarded.
-        if (
-          !operation ||
-          operation.schema !== 1 ||
-          operation.public?.id !== id ||
-          !databaseIdentifier(operation.planId) ||
-          !["waiting-restart", "running", "failed", "complete", "canceled"].includes(operation.public.status)
-        )
-          return 0;
-        if (pending?.operationId === id) pendingFound = true;
-        if (pending?.operationId === id || !["complete", "canceled"].includes(operation.public.status))
-          retained.add(operation.planId);
-      }
-      if (!pendingFound) return 0;
+      const retained = await this.retainedPlans(operations);
+      if (!retained) return 0;
       let removed = 0;
       for (const file of await readdir(plans)) {
         if (removed === limit) break;

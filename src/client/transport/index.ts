@@ -228,7 +228,11 @@ function createTransportRequests({
         code: "bridge_timeout",
         operation: method,
       });
-    if (state.transport === "sse" || requestsFullAccess(params)) {
+    if (
+      state.transport === "sse" ||
+      requestsFullAccess(params) ||
+      (method === "thread/list" && state.ws?.readyState !== WebSocket.OPEN)
+    ) {
       const controller = new AbortController(),
         timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
       const request = async () => {

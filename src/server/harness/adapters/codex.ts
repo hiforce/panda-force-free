@@ -1,3 +1,4 @@
+import { memoryTool, callMemoryTool } from "../memory-tool.js";
 import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
 import type { ContextOccupancyObservation } from "../../../shared/harness/context-budget.js";
 import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
@@ -114,6 +115,55 @@ export class CodexHarnessAgent implements HarnessAgent {
   load(id: string, cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
     return this.setup.load(id, cwd, options);
   }
+  private approval(
+    event: Extract<EngineEvent, { kind: "approval" }>,
+    emit: (event: HarnessAgentEvent) => Promise<void>,
+  ) {
+    const envelope = event.envelope,
+      params = envelope.params ?? {};
+    this.progress.flush();
+    if (
+      envelope.method === "item/tool/call" &&
+      params.tool === memoryTool.name &&
+      this.lookup &&
+      params.namespace == null
+    ) {
+      const reply = (success: boolean, value: string) =>
+        this.setup.driver.respond(event.envelope.id, { success, contentItems: [{ type: "inputText", text: value }] });
+      const lookup = this.lookup;
+      this.notifications = this.notifications.then(async () => {
+        try {
+          if (this.cancelled) throw new Error();
+          const result = await callMemoryTool(lookup, params.arguments);
+          reply(true, result);
+        } catch {
+          reply(false, "Memory lookup unavailable");
+        }
+      });
+      return;
+    }
+    const id = String(event.envelope.id),
+      model = event.envelope.surface?.kind === "approval" ? event.envelope.surface.model : null;
+    if (!model) {
+      this.setup.driver.respond(event.envelope.id, undefined, { code: -32601, message: "Interaction unavailable" });
+      return;
+    }
+    this.permissions.add(id);
+    this.notifications = this.notifications.then(() =>
+      emit({
+        type: "permission",
+        id,
+        title: model.title,
+        options: (["primary", "deny", "leading", "scoped"] as const)
+          .filter((key) => !!model[key])
+          .map((key) => ({
+            id: key,
+            name: model[key]!.label,
+            kind: key === "deny" ? "reject_once" : key === "primary" ? "allow_once" : "allow_always",
+          })),
+      }),
+    );
+  }
   private event(event: EngineEvent) {
     if (event.kind === "disconnected") {
       this.progress.flush();
@@ -126,49 +176,7 @@ export class CodexHarnessAgent implements HarnessAgent {
     if (!this.emitter || !this.setup.session || params.threadId !== this.setup.session.id) return;
     const emit = this.emitter;
     if (event.kind === "approval") {
-      this.progress.flush();
-      if (
-        envelope.method === "item/tool/call" &&
-        params.tool === "panda_memory_search" &&
-        this.lookup &&
-        params.namespace == null
-      ) {
-        const query = record(params.arguments).query;
-        const reply = (success: boolean, value: string) =>
-          this.setup.driver.respond(event.envelope.id, { success, contentItems: [{ type: "inputText", text: value }] });
-        const lookup = this.lookup;
-        this.notifications = this.notifications.then(async () => {
-          try {
-            if (typeof query !== "string" || !query.trim() || query.length > 320 || this.cancelled) throw new Error();
-            const result = await lookup(query);
-            reply(true, result);
-          } catch {
-            reply(false, "Memory lookup unavailable");
-          }
-        });
-        return;
-      }
-      const id = String(event.envelope.id),
-        model = event.envelope.surface?.kind === "approval" ? event.envelope.surface.model : null;
-      if (!model) {
-        this.setup.driver.respond(event.envelope.id, undefined, { code: -32601, message: "Interaction unavailable" });
-        return;
-      }
-      this.permissions.add(id);
-      this.notifications = this.notifications.then(() =>
-        emit({
-          type: "permission",
-          id,
-          title: model.title,
-          options: (["primary", "deny", "leading", "scoped"] as const)
-            .filter((key) => !!model[key])
-            .map((key) => ({
-              id: key,
-              name: model[key]!.label,
-              kind: key === "deny" ? "reject_once" : key === "primary" ? "allow_once" : "allow_always",
-            })),
-        }),
-      );
+      return this.approval(event, emit);
     } else if (observeCodexContextEvent(envelope.method, params, this.turnContext)) {
       return;
     } else if (envelope.method === "turn/started") {

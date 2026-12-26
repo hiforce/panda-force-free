@@ -18,6 +18,7 @@ export function applicationRuntimeRoutes(
       if (!port.creationCapabilities) throw new HarnessError("capabilityUnavailable", 409);
       return port.creationCapabilities(runtime);
     });
+  const previews = capabilitySnapshots(resolveCapabilities);
   return [
     {
       path: "/api/model-catalog",
@@ -34,7 +35,7 @@ export function applicationRuntimeRoutes(
           catalogScope === "creation"
             ? {
                 ...runtime,
-                creationCapabilities: await resolveCapabilities(actor, runtime),
+                creationCapabilities: await previews(actor, runtime, !!id),
               }
             : runtime;
         if (id) {
@@ -49,4 +50,39 @@ export function applicationRuntimeRoutes(
       },
     },
   ];
+}
+
+function capabilitySnapshots(
+  resolve: (actor: string, runtime: HarnessRuntimeView) => Promise<HarnessCreationCapabilities>,
+) {
+  const cache = new Map<
+    string,
+    { until: number; value?: HarnessCreationCapabilities; reading?: Promise<HarnessCreationCapabilities> }
+  >();
+  return async (actor: string, runtime: HarnessRuntimeView, fresh: boolean) => {
+    const key = JSON.stringify([actor, runtime]);
+    let item = cache.get(key);
+    if (!item) {
+      if (cache.size >= 128) cache.delete(cache.keys().next().value!);
+      item = { until: 0 };
+      cache.set(key, item);
+    }
+    const entry = item;
+    if (!entry.reading && (fresh || entry.until <= Date.now())) {
+      entry.reading = resolve(actor, runtime)
+        .then((value) => {
+          entry.value = value;
+          entry.until = Date.now() + 15000;
+          return value;
+        })
+        .finally(() => {
+          entry.reading = undefined;
+        });
+      if (!fresh && entry.value)
+        void entry.reading.catch(() => {
+          entry.until = Date.now() + 3000;
+        });
+    }
+    return fresh || !entry.value ? entry.reading! : entry.value;
+  };
 }

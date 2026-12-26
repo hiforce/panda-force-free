@@ -10,6 +10,7 @@ import { createRouter } from "../../src/server/http/router.js";
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlBotModule } from "../../src/server/database/modules/bots.js";
+import { deletedProfileKey, profileDeleted } from "../../src/server/bots/mysql-context.js";
 import { MySQLBotStore } from "../../src/server/bots/mysql-store.js";
 import { BotWorker } from "../../src/server/bots/worker.js";
 import { botQueueQuery } from "../../src/server/bots/queue-query.js";
@@ -27,6 +28,15 @@ test.skipIf(!configFile)(
     let first: MySQLBotStore | undefined, second: MySQLBotStore | undefined, worker: BotWorker | undefined;
     try {
       await new DatabaseRegistry().register(mysqlBotModule).upgrade(new MySQLSchemaConnection(sql));
+      for (const key of ["deleted-profile:" + owner, deletedProfileKey(owner, owner)]) {
+        await sql`INSERT INTO panda_force_bot_control(name,value) VALUES(${key},${owner})`;
+        try {
+          expect(await profileDeleted(sql, owner, owner)).toBe(true);
+          expect(await profileDeleted(sql, "another", owner)).toBe(false);
+        } finally {
+          await sql`DELETE FROM panda_force_bot_control WHERE name=${key}`;
+        }
+      }
       first = await MySQLBotStore.open(sql);
       second = await MySQLBotStore.open(sql);
       const store = first,
@@ -89,6 +99,15 @@ test.skipIf(!configFile)(
       await store.setRetention(owner, 7);
       expect(await peer.retention(owner)).toEqual({ days: 7 });
       await store.setSession(owner, bot.id, "mysql-session-" + owner);
+      await peer.refreshSessions(["mysql-session-" + owner, "not-a-bot-session"]);
+      expect(peer.hasSession("mysql-session-" + owner)).toBe(true);
+      expect(peer.hasSession("not-a-bot-session")).toBe(false);
+      const switched = await store.createBot(owner, { code: "runtime-test", name: "Runtime test", runtimeId: "codex" });
+      await store.setSession(owner, switched.id, "rejected-" + owner, "wrong-runtime");
+      expect(store.hasSession("rejected-" + owner)).toBe(false);
+      await peer.refreshSessions(["rejected-" + owner]);
+      expect(peer.hasSession("rejected-" + owner)).toBe(false);
+
       const reopened = await MySQLBotStore.open(sql);
       expect(reopened.hasSession("mysql-session-" + owner)).toBe(true);
       reopened.close();

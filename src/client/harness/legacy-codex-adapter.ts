@@ -1,10 +1,11 @@
+import { LEGACY_RUNTIME_ID } from "../../shared/harness/descriptor.js";
 import { harnessId } from "../../shared/engine/session-reference.js";
 import type { HarnessCatalog, HarnessRuntimeView } from "../../shared/harness/contracts.js";
 import type { MemoryPolicy } from "../../shared/project-memory/contracts.js";
 import type { runtimeRequest } from "../runtime-access/request.js";
 import type { HarnessSnapshotReads } from "./api.js";
 
-export const LEGACY_CODEX_RUNTIME_ID = "codex";
+export const LEGACY_CODEX_RUNTIME_ID = LEGACY_RUNTIME_ID;
 
 export interface LegacySelectionInput {
   activeThreadId: string | undefined;

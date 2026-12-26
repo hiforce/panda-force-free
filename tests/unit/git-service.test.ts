@@ -29,47 +29,47 @@ afterAll(() => {
 });
 
 describe("readGitStatus", () => {
-  test("reports modified and untracked entries", () => {
-    const status = readGitStatus(repo, [root]);
+  test("reports modified and untracked entries", async () => {
+    const status = await readGitStatus(repo, [root]);
     const byPath = Object.fromEntries(status.entries.map((entry: any) => [entry.path, entry]));
     expect(byPath["tracked.txt"].worktreeStatus).toBe("M");
     expect(byPath["untracked.txt"].status).toBe("??");
   });
 
-  test("rejects workspaces outside the allowed roots", () => {
-    expect(() => readGitStatus(repo, [outside])).toThrow("outside allowed roots");
-    expect(() => readGitStatus(outside, [outside])).toThrow(); // not a repository
+  test("rejects workspaces outside the allowed roots", async () => {
+    await expect(readGitStatus(repo, [outside])).rejects.toThrow("outside allowed roots");
+    await expect(readGitStatus(outside, [outside])).rejects.toThrow(); // not a repository
   });
 });
 
 describe("readGitDiff", () => {
-  test("produces a head diff for a modified file", () => {
-    const diff = readGitDiff(repo, "tracked.txt", { allowedRoots: [root], scope: "head" });
+  test("produces a head diff for a modified file", async () => {
+    const diff = await readGitDiff(repo, "tracked.txt", { allowedRoots: [root], scope: "head" });
     expect(diff.diff).toContain("+two");
     expect(diff.path).toBe("tracked.txt");
   });
 
-  test("synthesizes a diff for untracked files", () => {
-    const diff = readGitDiff(repo, "untracked.txt", { allowedRoots: [root], scope: "working" });
+  test("synthesizes a diff for untracked files", async () => {
+    const diff = await readGitDiff(repo, "untracked.txt", { allowedRoots: [root], scope: "working" });
     expect(diff.diff).toContain("+new");
   });
 
-  test("validates path and scope and commit inputs", () => {
-    expect(() => readGitDiff(repo, "../escape.txt", { allowedRoots: [root] })).toThrow("Invalid Git path");
-    expect(() => readGitDiff(repo, "/etc/passwd", { allowedRoots: [root] })).toThrow("Invalid Git path");
-    expect(() => readGitDiff(repo, ".git/config", { allowedRoots: [root] })).toThrow("Invalid Git path");
-    expect(() => readGitDiff(repo, "tracked.txt", { allowedRoots: [root], scope: "bogus" })).toThrow(
+  test("validates path and scope and commit inputs", async () => {
+    await expect(readGitDiff(repo, "../escape.txt", { allowedRoots: [root] })).rejects.toThrow("Invalid Git path");
+    await expect(readGitDiff(repo, "/etc/passwd", { allowedRoots: [root] })).rejects.toThrow("Invalid Git path");
+    await expect(readGitDiff(repo, ".git/config", { allowedRoots: [root] })).rejects.toThrow("Invalid Git path");
+    await expect(readGitDiff(repo, "tracked.txt", { allowedRoots: [root], scope: "bogus" })).rejects.toThrow(
       "Invalid Git diff scope",
     );
-    expect(() => readGitDiff(repo, "tracked.txt", { allowedRoots: [root], scope: "commit", commit: "xyz" })).toThrow(
-      "Invalid Git commit",
-    );
+    await expect(
+      readGitDiff(repo, "tracked.txt", { allowedRoots: [root], scope: "commit", commit: "xyz" }),
+    ).rejects.toThrow("Invalid Git commit");
   });
 });
 
 describe("readGitHistory", () => {
-  test("lists commits for a tracked file with clamped limits", () => {
-    const history = readGitHistory(repo, "tracked.txt", { allowedRoots: [root], limit: 10 });
+  test("lists commits for a tracked file with clamped limits", async () => {
+    const history = await readGitHistory(repo, "tracked.txt", { allowedRoots: [root], limit: 10 });
     expect(history.items.length).toBe(1);
     expect(history.items[0].subject).toBe("initial commit");
     expect(history.items[0].author).toBe("Test");

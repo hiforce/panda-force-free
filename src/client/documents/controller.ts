@@ -1,3 +1,4 @@
+import { listen } from "../core/view-life.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentRecord, DocumentSpace } from "../../shared/documents/contracts.js";
 import { setMessageHtml, messageHtml, errorText } from "../i18n/index.js";
@@ -52,6 +53,8 @@ export function createDocumentWorkspace({
     spaces: DocumentSpace[] = [],
     spaceId = "",
     records: DocumentRecord[] = [];
+  let viewRead = new AbortController(),
+    listRead = new AbortController();
   let epoch = 0,
     listEpoch = 0,
     offset: number | null = null,
@@ -61,32 +64,25 @@ export function createDocumentWorkspace({
   function currentSpace() {
     return spaces.find((s) => s.id === spaceId);
   }
-  function notice(text: string, error = false) {
-    const el = root.querySelector<HTMLElement>("#documentNotice");
-    if (!el) return;
-    el.textContent = text;
-    el.hidden = !text;
-    el.dataset.error = String(error);
-  }
+  const notice = documentNotice(root);
   function report(error: unknown) {
     notice(errorText(error instanceof DocumentApiError ? error.payload : null, t, "documents.unavailable"), true);
   }
   function renderTree() {
     const tree = root.querySelector<HTMLElement>("#documentTree");
-    if (!tree) return;
-    setMessageHtml(tree, directory(t, records, editor.id, offset !== null, collapsed));
-    tree.querySelectorAll<HTMLDetailsElement>("details").forEach((details) =>
-      details.addEventListener("toggle", () => {
-        if (!details.isConnected || !tree.contains(details)) return;
-        if (details.open) collapsed.delete(details.dataset.directory!);
-        else collapsed.add(details.dataset.directory!);
-      }),
-    );
+    if (tree) renderDirectory(tree, directory(t, records, editor.id, offset !== null, collapsed), collapsed);
   }
   async function list(append = false) {
     const generation = ++listEpoch,
       view = epoch;
-    const page = await documentApi.list(spaceId, query, append ? offset || 0 : 0);
+    listRead.abort();
+    listRead = new AbortController();
+    const page = await documentApi.list(
+      spaceId,
+      query,
+      append ? offset || 0 : 0,
+      AbortSignal.any([listRead.signal, viewRead.signal]),
+    );
     if (generation !== listEpoch || view !== epoch) return;
     records = append ? [...records, ...page.documents] : page.documents;
     offset = page.nextOffset;
@@ -148,6 +144,8 @@ export function createDocumentWorkspace({
     await list();
   }
   async function load(project: string) {
+    viewRead.abort();
+    viewRead = new AbortController();
     const generation = ++epoch;
     listEpoch++;
     projectId = project;
@@ -159,7 +157,7 @@ export function createDocumentWorkspace({
     packages?.close();
     setMessageHtml(root, empty(t, "documents.loading"));
     try {
-      const result = await documentApi.spaces(project);
+      const result = await documentApi.spaces(project, viewRead.signal);
       if (generation !== epoch) return;
       spaces = result.spaces;
       spaceId = spaces[0]?.id || "";
@@ -264,7 +262,7 @@ export function createDocumentWorkspace({
         trigger.disabled = false;
       });
   });
-  window.addEventListener("pagehide", () => editor.flush());
+  listen(window, "pagehide", () => editor.flush());
   return {
     show(host: HTMLElement, project: string) {
       if (root.parentElement === host && projectId === project) return;
@@ -272,6 +270,7 @@ export function createDocumentWorkspace({
       void load(project);
     },
     hide() {
+      viewRead.abort();
       epoch++;
       listEpoch++;
       clearTimeout(searching);
@@ -283,5 +282,26 @@ export function createDocumentWorkspace({
       packages?.close();
       root.remove();
     },
+  };
+}
+
+function renderDirectory(tree: HTMLElement, html: string, collapsed: Set<string>) {
+  setMessageHtml(tree, html);
+  tree.querySelectorAll<HTMLDetailsElement>("details").forEach((details) =>
+    details.addEventListener("toggle", () => {
+      if (!details.isConnected || !tree.contains(details)) return;
+      if (details.open) collapsed.delete(details.dataset.directory!);
+      else collapsed.add(details.dataset.directory!);
+    }),
+  );
+}
+
+function documentNotice(root: HTMLElement) {
+  return function notice(text: string, error = false) {
+    const el = root.querySelector<HTMLElement>("#documentNotice");
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+    el.dataset.error = String(error);
   };
 }

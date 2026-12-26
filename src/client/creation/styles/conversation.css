@@ -643,3 +643,22 @@
     gap: var(--pf-space-1);
   }
 }
+
+@media (max-width: 480px) {
+  .creation-record-shell .creation-record-footer {
+    flex-wrap: wrap;
+    gap: var(--pf-space-1) var(--pf-space-2);
+  }
+  .creation-record-shell .creation-record-state {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .creation-record-shell .creation-record-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}

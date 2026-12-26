@@ -21,6 +21,7 @@ import { FileCreationQuestions } from "./question-files.js";
 import { FileCreationDocumentOutput } from "./document-output.js";
 import { CreationOutputs } from "../outputs.js";
 import { CreationSubmissions } from "../submissions.js";
+import { creationGuidance } from "./skill-guidance.js";
 import { CreationWorker } from "../runtime/worker.js";
 import { CreationRunOutcome } from "../runtime/run-outcome.js";
 import { createCreationExecutionTools } from "../runtime/execution-tools.js";
@@ -72,7 +73,10 @@ function readOwnedArtifactOriginal(
   };
 }
 
-type CreationWorkerAssembly = Omit<Parameters<typeof createCreationExecutionTools>[0], "now" | "diagnostic"> & {
+type CreationWorkerAssembly = Omit<
+  Parameters<typeof createCreationExecutionTools>[0],
+  "guidance" | "now" | "diagnostic"
+> & {
   queue: Pick<CreationScheduling, "release" | "fail" | "reply">;
   inputs: FileCreationInputs;
   questions: CreationQuestions;
@@ -87,7 +91,7 @@ function assembleCreationWorker({ queue, inputs, questions, engines, workspaces,
     tasks: tools.tasks,
     outcome: new CreationRunOutcome(tools.tasks, queue, tools.authorize, now),
     inputs,
-    tooling: createCreationExecutionTools({ ...tools, now, diagnostic }),
+    tooling: createCreationExecutionTools({ ...tools, guidance: creationGuidance, now, diagnostic }),
     questions,
     engines,
     authorize: tools.authorize,

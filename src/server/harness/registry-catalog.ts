@@ -1,4 +1,4 @@
-import { describeModels } from "./model-capabilities.js";
+import { discoveredCapabilities } from "./turn-capabilities.js";
 import type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
 import type {
   ApplicationImageRenderer,
@@ -38,6 +38,7 @@ export interface HarnessProfile extends HarnessProfileView {
     purpose: ApplicationRuntimePurpose,
   ): ApplicationToolEngine;
   hostSocket?: boolean;
+  applicationMcpTransport?: "workspace-socket";
   creationImage?: ApplicationImageRenderer;
 }
 export type { ConversationPrincipal as HarnessPrincipal } from "../conversation-history/memory.js";
@@ -58,11 +59,33 @@ export function runtimeAvailableTo(
 }
 
 /** Policy and public catalog projection share the same runtime capability rules. */
+function connectionSource(profile: HarnessProfile) {
+  return profile.hostSocket
+    ? "host"
+    : (profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process"));
+}
+
+// Explicit projection keeps future transport and adapter settings private by default.
+function publicProfile(profile: HarnessProfile, creationSupported: boolean): HarnessProfileView {
+  const { id, name, kind, deployment, presentation, modelConnectorProtocol } = profile;
+  return {
+    id,
+    name,
+    kind,
+    deployment,
+    ...(presentation ? { presentation } : {}),
+    ...(modelConnectorProtocol ? { modelConnectorProtocol } : {}),
+    creationSupported,
+    creationDefaultEnabled: creationSupported && !profile.creationRequiresOptIn,
+    connectionSource: connectionSource(profile),
+  };
+}
+
 export class HarnessRuntimeCatalog {
   constructor(
     private readonly metadata: HarnessMetadata,
     private readonly profiles: ReadonlyMap<string, HarnessProfile>,
-    private readonly observations: RuntimeObservations,
+    readonly observations: RuntimeObservations,
     private readonly modelConnections?: ModelConnectionResolver,
   ) {}
   async catalog(principal: HarnessPrincipal, audience: RuntimeAudience = "conversation"): Promise<HarnessCatalog> {
@@ -74,28 +97,8 @@ export class HarnessRuntimeCatalog {
       canManage: principal.administrator,
       ...(principal.administrator ? { creationScope: runtimeCreationScope(principal.owner) } : {}),
       profiles: principal.administrator
-        ? [...this.profiles.values()].map(
-            ({
-              factory: _factory,
-              prepareRuntime: _prepareRuntime,
-              descriptor: _descriptor,
-              applicationCompatible: _applicationCompatible,
-              conversationOnly: _scope,
-              creationRequiresOptIn: optIn,
-              applicationScopes: _applicationScopes,
-              isolatedApplicationWorkspace: _isolated,
-              applicationEngine: _applicationEngine,
-              hostSocket: socket,
-              creationImage: _creationImage,
-              ...view
-            }) => ({
-              ...view,
-              creationSupported: this.supportsApplication(view.id, "creation"),
-              creationDefaultEnabled: this.supportsApplication(view.id, "creation") && !optIn,
-              connectionSource: socket
-                ? "host"
-                : (view.connectionSource ?? (view.deployment === "remote" ? "remote" : "process")),
-            }),
+        ? [...this.profiles.values()].map((profile) =>
+            publicProfile(profile, this.supportsApplication(profile.id, "creation")),
           )
         : [],
       ...(principal.administrator && this.modelConnections
@@ -141,21 +144,14 @@ export class HarnessRuntimeCatalog {
       creationSupported: this.supportsApplication(runtime.profileId, "creation"),
       creationEnabled: this.allowsApplication(runtime, "creation"),
       deployment: profile?.deployment ?? "local",
-      ...(profile
-        ? ({
-            connectionSource: profile.hostSocket
-              ? "host"
-              : (profile.connectionSource ?? (profile.deployment === "remote" ? "remote" : "process")),
-          } as const)
-        : {}),
+      ...(profile ? { connectionSource: connectionSource(profile) } : {}),
       ...(profile?.presentation ? { presentation: profile.presentation } : {}),
       isDefault: runtime.id === defaultId,
       status: this.observations.status(observation, !!profile),
       ...(observation?.lastVerifiedAt !== undefined ? { lastVerifiedAt: observation.lastVerifiedAt } : {}),
       ...(observation?.lastFailedAt !== undefined ? { lastFailedAt: observation.lastFailedAt } : {}),
-      capabilities: info?.capabilities ?? null,
+      ...(info ? discoveredCapabilities(runtime.kind, info) : { capabilities: null, models: [] }),
       ...(info?.protocol ? { protocol: info.protocol } : {}),
-      models: describeModels(runtime.kind, info?.models ?? []),
       ...(error ? { error } : {}),
     };
   }

@@ -874,13 +874,14 @@ test("B1-01 / B1-02 / B1-N1: real HTTP /api/model-catalog?scope=creation uses bo
     }),
   ]);
 
-  const makeAgent = (imageInput: boolean): HarnessAgent => {
+  const makeAgent = (imageInput: boolean, application: boolean): HarnessAgent => {
     const info: HarnessAgentInfo = {
       catalogPhase: "initialize",
       protocol: "acp/1",
       capabilities: {
         text: true,
         imageInput,
+        permissionModes: application ? ["ask"] : ["ask", "full-access"],
         fileInput: false,
         tools: true,
         permissions: true,
@@ -914,7 +915,10 @@ test("B1-01 / B1-02 / B1-N1: real HTTP /api/model-catalog?scope=creation uses bo
           deployment: "local",
           connectionSource: "process",
           applicationScopes: ["creation"],
-          factory: { create: async () => makeAgent(imageInput) },
+          factory: {
+            create: async (_runtime, scope) =>
+              makeAgent(scope.application ? imageInput : !imageInput, !!scope.application),
+          },
         },
       ],
     }),
@@ -934,15 +938,23 @@ test("B1-01 / B1-02 / B1-N1: real HTTP /api/model-catalog?scope=creation uses bo
   cleanups.push(() => metadata.close());
   const registry = new HarnessRegistry(metadata, profiles);
   await registry.initialize();
-  for (const id of ["acme-review", "qwen-code", "acme-no-image", "constructor"]) {
-    await registry.probe(admin, id, root);
-  }
-
   const appCatalog = createApplicationCatalog({
     registry,
     principal: async () => admin,
     scratchRoot: join(root, "scratch"),
   });
+  for (const id of ["acme-review", "qwen-code", "acme-no-image", "constructor"]) {
+    if (id === "qwen-code") await appCatalog.discover(admin.owner, id, "creation");
+    const conversation = await appCatalog.discover(admin.owner, id, true);
+    const application = await appCatalog.discover(admin.owner, id, "creation");
+    expect(application.capabilities?.imageInput).toBe(id !== "acme-no-image");
+    expect(application.capabilities?.permissionModes).toEqual(["ask"]);
+    expect(conversation.capabilities?.permissionModes).toEqual(["ask", "full-access"]);
+    expect(conversation.capabilities?.imageInput).toBe(!application.capabilities?.imageInput);
+    expect((await appCatalog.catalog(admin.owner, true)).runtimes.find((r) => r.id === id)?.capabilities).toEqual(
+      conversation.capabilities,
+    );
+  }
   const port = {
     ...appCatalog,
     engine: () => {

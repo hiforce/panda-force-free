@@ -1,5 +1,7 @@
+import { recover } from "../../shared/operation-diagnostics.js";
+import { whenSessions } from "../core/route-demand.js";
 import { conversationVisible } from "../core/conversation-visible.js";
-import { runtimeModelCatalog as loadRuntimeCatalog } from "../runtime-models/model-catalog.js";
+import { invalidateCreationRead, runtimeModelCatalog as loadRuntimeCatalog } from "../runtime-models/model-catalog.js";
 import type { ComposerMemoryMode, HarnessBrowserBoundary, HarnessCreationWorkspace } from "../contracts/harness.js";
 import { runtimeModelCatalog as projectRuntimeCatalog } from "../../shared/harness/runtime-selection.js";
 import { harnessId } from "../../shared/engine/session-reference.js";
@@ -41,6 +43,7 @@ export function createHarnessController(options: {
   navigation: NavigationPort;
   models: ModelsPort;
   notices: NoticesPort;
+  wakeConversation(): void;
   emit(message: unknown): void;
 }) {
   const { t, state } = options;
@@ -49,9 +52,11 @@ export function createHarnessController(options: {
   const snapshots = createHarnessSnapshotReads(api, t);
   const turns = new HarnessTurnCommands(t, api);
   const interactions = new HarnessInteractionView(t, {
-    recover: (id) => api(`${conversationsPath}/${id}/recover`, "POST", {}),
+    recover: (id) => api(`${conversationsPath}/${id}/recover`, "POST", {}).finally(() => foreground.invalidate(id)),
     respond: (id, request, option) =>
-      api(`${conversationsPath}/${id}/permissions`, "POST", { id: request, optionId: option }),
+      api(`${conversationsPath}/${id}/permissions`, "POST", { id: request, optionId: option }).finally(() =>
+        foreground.invalidate(id),
+      ),
     report: (error) => options.notices.addPersistentError(error),
   });
   const catalogs = new HarnessRuntimeCatalogs(
@@ -141,7 +146,8 @@ export function createHarnessController(options: {
   });
   function syncRoute() {
     picker.sync();
-    if (options.creationKey() && !catalogs.read("creation")) void catalogs.load("creation").catch(() => {});
+    if (options.creationKey() && !catalogs.read("creation"))
+      void catalogs.load("creation").catch(recover("harness/controller"));
     options.memoryMode.sync(!!catalogs.read("conversation"));
   }
   function sync() {
@@ -156,7 +162,8 @@ export function createHarnessController(options: {
         previous = modelsContext;
       if (next !== previous) {
         modelsContext = next;
-        if (managedSync || previous) void options.models.loadModels({ attempts: 1 }).catch(() => {});
+        if (managedSync || previous)
+          void options.models.loadModels({ attempts: 1 }).catch(recover("harness/controller"));
       }
     }
     syncRoute();
@@ -168,7 +175,7 @@ export function createHarnessController(options: {
     sync();
   }
   const pageReadSignal = () => AbortSignal.any([lifecycle.signal, AbortSignal.timeout(30000)]);
-  const foreground = foregroundSnapshots(snapshots, pageReadSignal);
+  const foreground = foregroundSnapshots(snapshots, pageReadSignal, Date.now, options.wakeConversation);
   const observation = createHarnessObservation({
     currentId: current,
     visible: conversationVisible,
@@ -180,6 +187,7 @@ export function createHarnessController(options: {
     report: (error) => options.notices.addPersistentError(error, { key: "harness-read" }),
     recovered: () => options.notices.removePersistentError("harness-read"),
   });
+  foreground.observe(observation.accept);
   const boundary: HarnessBrowserBoundary = {
     syncRoute,
     managed,
@@ -218,7 +226,11 @@ export function createHarnessController(options: {
       memoryMode: options.memoryMode,
       present: presentation,
       readSignal: pageReadSignal,
-      runtime,
+      runtime: async () => {
+        if (!catalogs.read("conversation") && (!state.active?.id || current()))
+          await catalogs.load("conversation").catch(recover("harness/controller"));
+        return runtime();
+      },
       modelCatalog: async ({ id }) => projectRuntimeCatalog(await catalogs.discover("conversation", id)),
       canStart: () => !options.creationKey(),
       startRuntime: () => defaultConversationRuntimeId(selected, catalogs.read("conversation")),
@@ -250,18 +262,7 @@ export function createHarnessController(options: {
         interactions.activate(current());
       }
     });
-    window.addEventListener(
-      "panda-force:harness-runtimes-updated",
-      () => {
-        catalogs.invalidate("creation");
-        catalogs.invalidate("conversation", true);
-        picker.refreshCreation();
-        void catalogs.load("conversation").catch(() => {});
-      },
-      { signal: lifecycle.signal },
-    );
-    void catalogs.load("conversation").catch(() => {});
-    void observation.start();
+    bindRuntimeDiscovery(t, lifecycle.signal, catalogs, () => picker.refreshCreation());
   }
   return {
     boundary,
@@ -285,4 +286,26 @@ export function createHarnessController(options: {
       interactions.dispose();
     },
   };
+}
+
+function bindRuntimeDiscovery(
+  t: Translate,
+  signal: AbortSignal,
+  catalogs: HarnessRuntimeCatalogs,
+  refreshCreation: () => void,
+) {
+  window.addEventListener(
+    "panda-force:harness-runtimes-updated",
+    () => {
+      invalidateCreationRead(t);
+      catalogs.invalidate("creation");
+      catalogs.invalidate("conversation", true);
+      refreshCreation();
+      void catalogs.load("conversation").catch(recover("harness/controller"));
+    },
+    { signal },
+  );
+  whenSessions(signal, () => {
+    void catalogs.load("conversation").catch(recover("harness/controller"));
+  });
 }

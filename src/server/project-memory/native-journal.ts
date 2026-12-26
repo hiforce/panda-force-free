@@ -14,6 +14,13 @@ import {
 } from "./records.js";
 import { visibleNativeMemoryText } from "./rules.js";
 import type { ProjectMemory } from "./service.js";
+type JournalMemory = {
+  sources: Pick<ProjectMemory["sources"], "authorize" | "scope" | "source">;
+  policies: Pick<ProjectMemory["policies"], "policy">;
+  organization: Pick<ProjectMemory["organization"], "contributions" | "organizationBoundary" | "queue">;
+  sourceChanges: Pick<ProjectMemory["sourceChanges"], "configureSource">;
+  wake(): void;
+};
 import type { ScopedConversation } from "./source-access.js";
 
 type Item = { id: string; role: "user" | "assistant"; text: string };
@@ -141,7 +148,7 @@ export class NativeMemoryJournal {
   constructor(
     private readonly metadata: RecordStore,
     private readonly history: ConversationHistory,
-    private readonly memory: ProjectMemory,
+    private readonly memory: JournalMemory,
     private readonly now: () => number = Date.now,
     private readonly report?: (event: NativeMemoryJournalEvent) => void,
   ) {}

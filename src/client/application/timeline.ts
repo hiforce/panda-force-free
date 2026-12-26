@@ -10,7 +10,7 @@ import { creationSessionRoute } from "../navigation/creation-session-route.js";
 
 import type { DataView } from "../../shared/data-view.js";
 import type { EngineTurn, SessionSummary } from "../../shared/engine/types.js";
-import type { TimelinePort } from "../contracts/features.js";
+import type { TimelinePort } from "../contracts/conversation-ports.js";
 import type { FeatureOptions } from "./ports.js";
 
 type TimelineOptions = FeatureOptions<

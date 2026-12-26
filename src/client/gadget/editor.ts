@@ -1,3 +1,4 @@
+import { attach } from "../core/view-life.js";
 import { captureRenderFocus, restoreRenderFocus } from "../ui/render-focus.js";
 import type { GadgetInstance, GadgetLayout, GadgetManifest } from "../../shared/gadget/contracts.js";
 import { collides, settleGadgetLayout, validateGadgetConfig } from "../../shared/gadget/layout.js";
@@ -26,7 +27,7 @@ export class GadgetEditor {
   readonly dialog = document.createElement("dialog");
   constructor(private host: GadgetEditorHost) {
     this.dialog.className = "gadget-editor-dialog";
-    document.body.append(this.dialog);
+    attach(this.dialog);
     this.dialog.addEventListener("close", () => {
       this.open = false;
     });

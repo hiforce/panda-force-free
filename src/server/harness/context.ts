@@ -150,8 +150,13 @@ export function handoffContext(
         };
         messages.set(event.messageId, message);
       }
-      if (message && event.type === "text") message.text += event.text;
-      else if (message && event.type === "status") {
+      if (message && event.type === "text") {
+        if (event.replyPart && event.replyPart !== message.replyPart) {
+          message.text = "";
+          message.replyPart = event.replyPart;
+        }
+        message.text += event.text;
+      } else if (message && event.type === "status") {
         message.status = event.status;
         if (event.activity) message.activity = event.activity;
       }

@@ -30,7 +30,7 @@ try {
   await page.route("**/api/config", (route) => {
     configuration = route;
   });
-  await page.goto(base, { waitUntil: "domcontentloaded" });
+  await page.goto(base + "/tasks", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.connected === true);
   assert.ok(configuration, "Connection starts before config returns");
   await configuration.continue();

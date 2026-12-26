@@ -46,6 +46,16 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       const target = openMySQLCliCredentialStore(sql),
         service = new CliCredentials(target.store, () => now),
         peer = new CliCredentials(openMySQLCliCredentialStore(sql).store, () => now);
+      for (const store of [source.store, target.store]) {
+        const [{ client, key }] = await store.list("owner");
+        const issue = (overrides: Partial<typeof key>) =>
+          Promise.resolve().then(() => store.issue(client, { ...key, ...overrides }));
+        await expect(issue({ owner: "other" })).rejects.toMatchObject({ code: "invalidInput" });
+        await expect(issue({ clientId: "mismatch" })).rejects.toMatchObject({ code: "invalidInput" });
+        await expect(issue({})).rejects.toMatchObject({ code: "unavailable", status: 503 });
+        expect(await store.list("other")).toEqual([]);
+        expect(await store.find(key.keyId)).toEqual({ client, key });
+      }
       expect(await service.authenticate(issued.registration.clientId, issued.apiKey)).toMatchObject({
         owner: "owner",
         projects: input.projects,

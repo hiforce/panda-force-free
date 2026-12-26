@@ -16,6 +16,10 @@ export class ProjectMemoryGraphView {
     private readonly evidence: ProjectMemoryEvidence,
   ) {}
 
+  catalog(owner: string, projectId: string, history = false) {
+    return this.evidence.catalog(owner, projectId, history);
+  }
+
   read(owner: string, projectId: string, topic?: string, plate?: string, options?: MemoryGraphViewOptions) {
     return this.metadata.transaction(async (tx) => {
       const { groups } = await this.evidence.read(owner, projectId, tx, {

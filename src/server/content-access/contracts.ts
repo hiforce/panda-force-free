@@ -30,3 +30,23 @@ export function contentAccessProject(value: unknown): string {
 }
 
 export type LegacyProjectOwnership = { actor: string; allowUnverified: boolean };
+
+export function validateGrantChange(
+  actor: string,
+  owner: string,
+  project: string,
+  role: ContentAccessRole | null,
+  revision: number,
+  now: number,
+) {
+  contentAccessOwner(actor);
+  contentAccessOwner(owner);
+  contentAccessProject(project);
+  if (
+    project === "personal" ||
+    ![null, "reader", "contributor", "blocked"].includes(role) ||
+    !Number.isSafeInteger(revision) ||
+    !Number.isSafeInteger(now)
+  )
+    throw new ContentAccessError("invalidInput");
+}

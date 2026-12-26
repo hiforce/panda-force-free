@@ -1,7 +1,7 @@
 import type { DataView } from "../../shared/data-view.js";
 import type { EngineModel } from "../../shared/engine/types.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import type { EnvironmentPort } from "../contracts/features.js";
+import type { EnvironmentPort } from "../contracts/runtime-ports.js";
 import type { StateReader } from "../contracts/ownership.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { findElement, requireElement } from "../core/dom.js";

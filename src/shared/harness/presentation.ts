@@ -19,6 +19,8 @@ function activityItem(message: HarnessMessage): EngineItem {
   const status = message.status === "running" ? "inProgress" : message.status === "complete" ? "completed" : "failed";
   const item = { id: message.id, historyOrder: message.seq, status };
   switch (activity.kind) {
+    case "plan":
+      return { ...item, type: "plan", plan: activity.steps };
     case "reasoning":
       return { ...item, type: "reasoning", summary: message.text };
     case "commentary":
@@ -100,11 +102,11 @@ export function harnessPresentation(
       if (snapshot.run?.id === turn.id) assistantOrder = message.seq;
       if (message.text)
         turn.items.push({
-          id: message.id,
+          id: message.replyPart ?? message.id,
           type: "agentMessage",
           historyOrder: message.replySeq ?? message.seq,
           text: message.text,
-          phase: "final_answer",
+          phase: message.replyPart && message.status !== "complete" ? "commentary" : "final_answer",
           model: message.model ?? undefined,
         });
     } else if (message.activity) turn.items.push(activityItem(message));
@@ -114,6 +116,7 @@ export function harnessPresentation(
         type: "mcpToolCall",
         historyOrder: message.seq,
         tool: message.text,
+        ...(message.toolKind ? { kind: message.toolKind } : {}),
         status: message.status === "running" ? "inProgress" : message.status === "complete" ? "completed" : "failed",
       });
   }

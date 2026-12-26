@@ -1,4 +1,4 @@
-import type { TransportPort } from "../contracts/features.js";
+import type { TransportPort } from "../contracts/runtime-ports.js";
 import type { TransportHandlers } from "../contracts/rpc.js";
 import type { FeatureOptions } from "./ports.js";
 import { createHarnessBrowserBoundary } from "../harness/boundary.js";

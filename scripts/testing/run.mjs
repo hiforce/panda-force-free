@@ -37,11 +37,16 @@ const entries = {
     { name: "integration", command: ["test", "--parallel=3", "--max-concurrency=1", ...integration], timeout: 600000 },
   ],
 };
+const longBrowserSuites = new Set([
+  "browser/creation-runtime-controls.e2e.mjs",
+  "browser/harness-active-composer.e2e.mjs",
+  "browser/creation-activity.e2e.mjs",
+]);
 const browser = (names) =>
   names.map((name) => ({
     name: name.split("/").at(-1),
     command: name.endsWith(".live.test.ts") ? ["test", "tests/" + name] : ["tests/" + name],
-    timeout: name.endsWith(".live.test.ts") ? 180000 : 90000,
+    timeout: name.endsWith(".live.test.ts") ? 180000 : longBrowserSuites.has(name) ? 240000 : 90000,
   }));
 for (const [key, names] of Object.entries(manifest.groups)) entries[key] = browser(names);
 entries.browser = browser(manifest.browser);

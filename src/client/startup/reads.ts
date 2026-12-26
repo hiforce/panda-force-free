@@ -1,3 +1,4 @@
+import { needsSessions } from "../core/route-demand.js";
 import type { ProjectVisibility, WorkspaceConfiguration } from "../../shared/engine/types.js";
 import type { RpcResults } from "../contracts/rpc.js";
 import { readJsonResponse } from "../core/http-json.js";
@@ -25,7 +26,7 @@ export function startStartupReads({ fetchImpl = globalThis.fetch, timeoutMs = 80
     }
   }
   const config = read<StartupReadResults["config"]>("/api/config");
-  if (globalThis.__pandaForceIdentity?.role === "member") {
+  if (!needsSessions() || globalThis.__pandaForceIdentity?.role === "member") {
     globalThis.__pandaForceStartupReads = { config };
     return;
   }

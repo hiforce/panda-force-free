@@ -118,6 +118,7 @@ type ActivityItem = Pick<
   | "changes"
   | "receiverThreadIds"
   | "tool"
+  | "plan"
   | "prompt"
   | "kind"
   | "agentPath"
@@ -152,6 +153,67 @@ export function summarizeActivity(item: Partial<ActivityItem>): ActivitySummary 
   const status = item.status || "completed";
   const active = status === "inProgress" || status === "running" || status === "pendingInit";
   const failed = ["failed", "declined", "errored", "interrupted", "cancelled", "canceled"].includes(status);
+  if (item.type === "plan" && item.plan?.length) {
+    const current =
+      item.plan.find((row) => row.status === "inProgress") ?? item.plan.find((row) => row.status === "pending");
+    const count = item.plan.filter((row) => row.status === "completed").length;
+    return {
+      label: "Plan",
+      labelKey: "common.plan",
+      category: "plan",
+      animation: "local-context",
+      detail: [count + "/" + item.plan.length, current?.step].filter(Boolean).join(" · "),
+      active,
+      tone: failed ? "error" : active ? "active" : "success",
+    };
+  }
+  if (item.type === "mcpToolCall" && !failed) {
+    // ACP titles describe the action. Never treat a display title as a shell command or a file path.
+    const detail = item.tool === item.kind ? "" : item.tool || "";
+    const tone = active ? "active" : "success";
+    switch (item.kind) {
+      case "read":
+        return {
+          label: active ? "Reading" : "Read",
+          labelKey: active ? "common.reading" : "common.read",
+          category: "read",
+          animation: "local-context",
+          detail,
+          active,
+          tone,
+        };
+      case "search":
+        return {
+          label: active ? "Searching" : "Searched",
+          labelKey: active ? "common.searching" : "common.searched",
+          category: "search",
+          animation: "searching",
+          detail,
+          active,
+          tone,
+        };
+      case "execute":
+        return {
+          label: active ? "Running command" : "Ran command",
+          labelKey: active ? "common.runningCommand" : "common.ranCommand",
+          category: "command",
+          animation: "run-command",
+          detail,
+          active,
+          tone,
+        };
+      case "edit":
+        return {
+          label: active ? "Editing files" : "Edited files",
+          labelKey: active ? "common.editingFiles" : "common.editedFiles",
+          category: "edit",
+          animation: "edit-files",
+          detail,
+          active,
+          tone,
+        };
+    }
+  }
   if (item.type === "imageView") {
     const paths = item.imagePaths || [];
     const count = paths.length;

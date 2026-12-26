@@ -47,6 +47,7 @@ export function storeCreationSessionSnapshot(
   rounds: CreationTaskDetail[],
   conversation: HistorySnapshot,
 ) {
+  if (route?.id) updateReadAccess(identity, route, task, true);
   const snapshot: SessionSnapshot = {
     at: Date.now(),
     task: redactAnswers(task),
@@ -80,7 +81,7 @@ export function readCreationActivityCache(identity: string): ActivitySnapshot | 
   return {
     at: typeof cached.at === "number" ? cached.at : 0,
     before: typeof cached.before === "number" && Number.isSafeInteger(cached.before) ? cached.before : 0,
-    tasks,
+    tasks: readableActivity(identity, tasks),
   };
 }
 
@@ -91,11 +92,20 @@ export function readCreationSessionSnapshot(
   | { kind: "conversation"; task: CreationTaskDetail; rounds: CreationTaskDetail[]; conversation: HistorySnapshot }
   | { kind: "activity"; task: CreationTaskDetail; rounds: CreationTaskDetail[] }
   | undefined {
+  const denied = deniedKeys(identity);
+  if (route?.id && denied.has(accessKey(route.scope, route.id))) return;
   const cached = storage.getSessionJson(conversationKey(identity, route), null);
   const saved =
     isRecord(cached) && isRecord(cached.task) && isRecord(cached.conversation)
       ? (cached as unknown as SessionSnapshot)
       : null;
+  if (
+    saved &&
+    route &&
+    (denied.has(accessKey(route.scope, saved.task.id)) ||
+      (saved.task.creation && denied.has(accessKey(route.scope, saved.task.creation.id))))
+  )
+    return;
   if (
     saved &&
     Date.now() - saved.at < snapshotLifetime &&
@@ -118,4 +128,49 @@ export function removeCreationSessionSnapshot(identity: string, route: Route) {
 
 export function removeCreationActivitySnapshot(identity: string) {
   storage.removeSession(STORAGE_KEYS.creationSnapshotFor(identity, "list"));
+}
+
+// A list response, even a later one, cannot authorize a denied detail. Only
+// a successful detail read can restore that task within this tab.
+export const creationAccessChanged = "panda-force:creation-access-changed";
+const accessKey = (scope: ActivityTask["scope"], id: string) => scope + ":" + id;
+const deniedStorage = (identity: string) => STORAGE_KEYS.creationSnapshotFor(identity, "denied");
+function deniedKeys(identity: string) {
+  const values = storage.getSessionJson(deniedStorage(identity), []);
+  return new Set<string>(Array.isArray(values) ? values.filter((value) => typeof value === "string") : []);
+}
+export function readableActivity(identity: string, rows: ActivityTask[]) {
+  const denied = deniedKeys(identity);
+  return denied.size
+    ? rows.filter(
+        ({ scope, task }) =>
+          !denied.has(accessKey(scope, task.id)) && !(task.creation && denied.has(accessKey(scope, task.creation.id))),
+      )
+    : rows;
+}
+function updateReadAccess(
+  identity: string,
+  route: NonNullable<Route>,
+  task: CreationTaskDetail | undefined,
+  allowed: boolean,
+) {
+  const denied = deniedKeys(identity);
+  const previous = denied.size;
+  for (const id of [route.id, task?.id, task?.creation?.id]) {
+    if (!id) continue;
+    const key = accessKey(route.scope, id);
+    if (allowed) denied.delete(key);
+    else denied.add(key);
+  }
+  if (previous === denied.size) return;
+  if (denied.size) storage.setSessionJson(deniedStorage(identity), [...denied]);
+  else storage.removeSession(deniedStorage(identity));
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent(creationAccessChanged, { detail: { identity, allowed } }));
+}
+
+export function revokeCreationSnapshot(identity: string, route: Route, task?: CreationTaskDetail) {
+  removeCreationSessionSnapshot(identity, route);
+  removeCreationActivitySnapshot(identity);
+  if (route?.id) updateReadAccess(identity, route, task, false);
 }

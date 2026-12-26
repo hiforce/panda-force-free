@@ -1,3 +1,4 @@
+import { profileDeleted } from "../mysql-context.js";
 import type { SQL } from "bun";
 import { MySQLBotContext } from "../mysql-context.js";
 import {
@@ -54,8 +55,7 @@ export class MySQLBotWorkspaceStorage implements BotWorkspaceStorage {
       for (const id of [
         ...new Set((value.puts ?? []).map((item) => item.botId).filter((id) => id !== "connections")),
       ].sort()) {
-        if ((await sql`SELECT name FROM panda_force_bot_control WHERE name=${"deleted-profile:" + id}`).length)
-          return false;
+        if (await profileDeleted(sql, owner, id)) return false;
       }
       for (const id of value.activeBots ?? []) {
         const rows = await sql`SELECT data FROM panda_force_bots WHERE owner=${owner} AND id=${id} FOR UPDATE`;

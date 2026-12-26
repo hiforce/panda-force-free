@@ -21,8 +21,10 @@ export class BotIntegrationLease {
     readonly owner: string,
     readonly id: string,
     readonly lease: string,
+    private readonly signal?: AbortSignal,
   ) {}
   async current(): Promise<BotIntegrationLeaseContext | null> {
+    if (this.signal?.aborted) return null;
     const run = await this.storage.get<BotIntegrationRunRecord>(this.owner, { kind: "run", id: this.id });
     if (
       !run ||
@@ -35,7 +37,8 @@ export class BotIntegrationLease {
       kind: "integration",
       id: run.data.view.integrationId,
     });
-    return config &&
+    return !this.signal?.aborted &&
+      config &&
       config.botId === run.botId &&
       config.data.generation === run.data.generation &&
       config.data.pendingRun === run.id

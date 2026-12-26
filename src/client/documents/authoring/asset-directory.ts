@@ -1,3 +1,4 @@
+import { onRelease } from "../../core/view-life.js";
 import type { Translate } from "../../../shared/i18n/messages.js";
 import type { CreativeAsset } from "../../../shared/creative/assets.js";
 import { creativeFileExtension, creativeKindIcons, creativeKindMessages } from "../../../shared/creative/file-types.js";
@@ -34,9 +35,7 @@ export class AuthoringAssetDirectory {
     this.element.className = "authoring-files";
     this.element.hidden = true;
     const { reader } = access;
-    getBrowserI18n().subscribe(() => {
-      if (this.category && this.element.isConnected) this.render();
-    });
+    onRelease(getBrowserI18n().subscribe(() => this.element.isConnected && this.category && this.render()));
     this.element.addEventListener("click", (event) => {
       const trigger = (event.target as Element).closest<HTMLButtonElement>("[data-file-action]");
       if (!trigger || trigger.disabled) return;

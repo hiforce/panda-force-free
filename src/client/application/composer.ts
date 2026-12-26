@@ -11,7 +11,7 @@ import { creationSessionRoute } from "../navigation/creation-session-route.js";
 import { selectCreationSkill } from "../creation-drafts/store.js";
 import { busyIndicator } from "../ui/busy-indicator.js";
 import type { CreationSkillSelection } from "../../shared/creation/contracts.js";
-import type { ComposerPort } from "../contracts/features.js";
+import type { ComposerPort } from "../contracts/composer-ports.js";
 import type { ActiveCreationSession } from "../contracts/session-workspace.js";
 import { createComposerDraftSession } from "./composer-draft-session.js";
 import type { FeatureOptions } from "./ports.js";

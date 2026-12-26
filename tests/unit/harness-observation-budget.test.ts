@@ -1,3 +1,6 @@
+import { resolveTurnInfo, validateTurnAttachments } from "../../src/server/harness/turn-capabilities.js";
+import { offeredPermissionModes } from "../../src/shared/harness/capabilities.js";
+import { BUILTIN_HARNESS_KINDS, harnessPromptFailure } from "../../src/shared/harness/contracts.js";
 import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1625,4 +1628,43 @@ test("B5-R2-01: smaller provenance-matched native session window tightens larger
     expect(isolated.occupancyKnown).toBe(false);
     expect(isolated.sessionUsedTokens).toBe(0);
   }
+});
+
+test("session permissions and model input limits apply to initial and steering attachments across providers", () => {
+  const image = {
+    id: "ref",
+    kind: "image" as const,
+    name: "ref.png",
+    mimeType: "image/png",
+    bytes: 32,
+    path: "ref.png",
+  };
+  const textOnly = { ...sampleInfo, models: sampleInfo.models.map((m) => ({ ...m, imageInput: false })) };
+  for (const kind of [...BUILTIN_HARNESS_KINDS, "example-provider"]) {
+    const turn = resolveTurnInfo(kind, textOnly, {}, "ask");
+    expect(() => validateTurnAttachments(turn.capabilities, [image])).toThrow("capabilityUnavailable");
+    expect(() =>
+      validateTurnAttachments(resolveTurnInfo(kind, sampleInfo, {}, "ask").capabilities, [image]),
+    ).not.toThrow();
+    expect(() => resolveTurnInfo(kind, sampleInfo, {}, "full-access")).toThrow("capabilityUnavailable");
+    expect(() => resolveTurnInfo(kind, sampleInfo, { effort: "unavailable" }, "ask")).toThrow("invalidInput");
+  }
+  expect(offeredPermissionModes({ permissionModes: ["ask", "ask", "plan"] })).toEqual(["ask", "plan"]);
+  expect(sampleInfo.capabilities.imageInput).toBe(true);
+});
+
+test("adapter failures preserve uncertain delivery and suppress native details", () => {
+  const dispatched = new HarnessPromptError("timeout", true, 504);
+  expect(HarnessPromptError.beforeDispatch(dispatched)).toBe(dispatched);
+  expect(harnessPromptFailure(dispatched, false)).toEqual({ uncertain: true, code: "timeout" });
+  expect(harnessPromptFailure(Error("private"), true)).toEqual({ uncertain: true, code: "deliveryUncertain" });
+  expect(harnessPromptFailure(HarnessPromptError.beforeDispatch(Error("private")), true)).toEqual({
+    uncertain: false,
+    code: "unavailable",
+  });
+  expect(HarnessPromptError.beforeDispatch(new HarnessError("authentication", 401))).toMatchObject({
+    dispatched: false,
+    status: 401,
+    code: "authentication",
+  });
 });

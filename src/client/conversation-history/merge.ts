@@ -90,10 +90,15 @@ export function mergeConversationHistory(
   const preserveLoadedHistory = containsOlderPage(previous, history);
   if (history.mode !== "snapshot" || preserveLoadedHistory)
     for (const turn of previous?.turns || [])
-      turns.set(turn.id, {
-        ...turn,
-        items: (turn.items || []).filter((item) => !removed.has(`${turn.id}:${item.id}`)),
-      });
+      turns.set(
+        turn.id,
+        removed.size
+          ? {
+              ...turn,
+              items: (turn.items || []).filter((item) => !removed.has(`${turn.id}:${item.id}`)),
+            }
+          : turn,
+      );
   applyHistoryUpdates(turns, history.turns || []);
   addQuestionSupplements(turns, history.questionTurns || []);
   const keepPageBoundary = preserveLoadedHistory || history.preserveOlderPages;

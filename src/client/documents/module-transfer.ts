@@ -1,19 +1,19 @@
-import { request } from "../core/http-client.js";
-
-/** Fetch warming avoids poisoning the browser's module map when a download fails before evaluation. */
+/** The module map shares a single transfer with import(), without evaluating during warmup. */
 export async function prepareDocumentModule(url: string): Promise<void> {
-  const response = await request(url, {
-    credentials: "same-origin",
-    cache: new URL(url, location.href).origin === location.origin ? "no-cache" : "force-cache",
-    signal: AbortSignal.timeout(30000),
+  const link = document.createElement("link");
+  if (!link.relList.supports("modulepreload")) return;
+  link.rel = "modulepreload";
+  link.href = url;
+  await new Promise<void>((resolve, reject) => {
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      link.remove();
+      if (error) reject(error);
+      else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error("Runtime transfer timed out")), 30000);
+    link.onload = () => finish();
+    link.onerror = () => finish(new Error("Runtime transfer failed"));
+    document.head.append(link);
   });
-  const mime = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  if (
-    !response.ok ||
-    !["text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript"].includes(mime || "")
-  ) {
-    await response.body?.cancel();
-    throw new Error("Runtime transfer failed");
-  }
-  if (!(await response.arrayBuffer()).byteLength) throw new Error("Runtime transfer was empty");
 }

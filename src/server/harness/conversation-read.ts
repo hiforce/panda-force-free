@@ -57,7 +57,27 @@ export function projectHarnessHistory(
       }
       if (!message) throw new HarnessError("historyCorrupt", 503);
       if (event.type === "text") {
-        if (message.role === "assistant" && !message.text) message.replySeq = event.seq;
+        if (message.role === "assistant") {
+          if (event.replyPart && message.replyPart !== event.replyPart) {
+            if (message.text) {
+              // Keep the run receipt on the final answer and give earlier public messages stable timeline IDs.
+              const id = message.replyPart ?? message.id + ":initial";
+              messages.set(id, {
+                ...message,
+                id,
+                seq: message.replySeq ?? message.seq,
+                role: "tool",
+                activity: { kind: "commentary" },
+                status: "complete",
+                attachments: [],
+                replyPart: undefined,
+              });
+              message.text = "";
+            }
+            message.replyPart = event.replyPart;
+          }
+          if (!message.text) message.replySeq = event.seq;
+        }
         message.text += event.text;
       } else {
         message.status = event.status;
@@ -116,8 +136,7 @@ export async function readHarnessSnapshot(
       ? `source:${Buffer.from(JSON.stringify({ cursor: source.cursor, beforeSeq: start })).toString("base64url")}`
       : null;
   }
-  if (!page.sourceCursor)
-    messages = withHarnessOutputReferences(messages, conversation.cwd, conversation.id, lastRun);
+  if (!page.sourceCursor) messages = withHarnessOutputReferences(messages, conversation.cwd, conversation.id, lastRun);
   const catalog = await options.registry.catalog(principal);
   const execution = live.executionFor(id);
   const { permissions, tokenUsage } = conversation;

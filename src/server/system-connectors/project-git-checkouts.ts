@@ -1,3 +1,4 @@
+import { recover } from "../../shared/operation-diagnostics.js";
 import { localTrust, projectKeyPrefix, type LocalTrust } from "./project-key.js";
 import { repositoryList, register, dropRegistration } from "./project-repositories.js";
 import { pullCheckout } from "./project-pull.js";
@@ -538,7 +539,7 @@ export class ProjectGitCheckouts {
       await this.change(row, job, "complete", undefined, binding);
     } catch (error) {
       const code: ConnectorErrorCode = error instanceof ConnectorError ? error.code : "unavailable";
-      await this.change(row, job, "failed", code).catch(() => {});
+      await this.change(row, job, "failed", code).catch(recover("system-connectors/project-git-checkouts#541"));
     } finally {
       // Only our unique staging directory is disposable, never a user checkout.
       if (stage) await rm(stage, { recursive: true, force: true }).catch(() => {});

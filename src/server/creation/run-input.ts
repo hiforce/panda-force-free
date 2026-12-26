@@ -1,4 +1,8 @@
-import { creationSkillPolicy, creationSkillText } from "./skill-guidance.js";
+import type { FrozenSkillSelection } from "../../shared/skills/composition.js";
+export interface CreationGuidance {
+  policy(input: CreationInputSnapshot): string;
+  text(input: CreationInputSnapshot, skill: FrozenSkillSelection): string;
+}
 import { creationDeliveryInstructions } from "./delivery-instructions.js";
 import { stableJson } from "../../shared/stable-json.js";
 import type { CreationInputSnapshot } from "./input.js";
@@ -13,13 +17,14 @@ export const creationPreviousPaged = (input: CreationInputSnapshot) =>
 
 /** Frozen skill text guides writing; it cannot select tools, operational paths, owners or a publication action. */
 export function creationRunInput(
+  guidance: CreationGuidance,
   input: CreationInputSnapshot,
   history: readonly CreationClarification[] = [],
   archive = false,
   fileDirectory = false,
 ) {
   const composition = input.skills.composition,
-    skillPolicy = creationSkillPolicy(input),
+    skillPolicy = guidance.policy(input),
     instructions = [
       ...(input.dialogue ? [creationDialogueInstructions] : []),
       ...(input.outputType === undefined ? [] : [creationDeliveryInstructions(input.outputType)]),
@@ -81,7 +86,7 @@ export function creationRunInput(
               skill.packageId === "panda-force.document-creation" && skill.id === "writing"
                 ? `Application document workflow: ${skill.qualifiedId}@${skill.version}`
                 : `Selected skill ${index + 1}: ${skill.qualifiedId}@${skill.version} (${skill.role})`,
-              "Instructions:\n" + creationSkillText(input, skill),
+              "Instructions:\n" + guidance.text(input, skill),
               "Parameters: " + stableJson(skill.parameters),
               ...(skill.template === undefined ? [] : ["Template guidance:\n" + skill.template]),
             ].join("\n\n"),

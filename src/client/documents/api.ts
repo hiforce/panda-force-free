@@ -54,8 +54,13 @@ export const documentApi = {
     ),
   setTheme: (id: string, version: number, theme: string) =>
     json<{ space: DocumentSpace }>("/api/document-spaces/theme", "PUT", { id, version, theme }),
-  spaces: (project: string) =>
-    json<{ spaces: DocumentSpace[] }>("/api/document-spaces?" + new URLSearchParams({ project })),
+  spaces: (project: string, signal?: AbortSignal) =>
+    json<{ spaces: DocumentSpace[] }>(
+      "/api/document-spaces?" + new URLSearchParams({ project }),
+      "GET",
+      undefined,
+      signal,
+    ),
   createSpace: (input: DocumentSpaceInput) => json<{ space: DocumentSpace }>("/api/document-spaces", "POST", input),
   inspect: (path: string) => json<SourceInspection>("/api/document-spaces/inspect", "POST", { path }),
   importImages: (id: string, revision: number) =>
@@ -65,8 +70,13 @@ export const documentApi = {
       { id, revision },
     ),
   scan: (spaceId: string) => json<ImportResult>("/api/document-spaces/import", "POST", { spaceId }),
-  list: (space: string, search = "", offset = 0) =>
-    json<DocumentPage>("/api/documents?" + new URLSearchParams({ space, search, offset: String(offset) })),
+  list: (space: string, search = "", offset = 0, signal?: AbortSignal) =>
+    json<DocumentPage>(
+      "/api/documents?" + new URLSearchParams({ space, search, offset: String(offset) }),
+      "GET",
+      undefined,
+      signal,
+    ),
   detail: (id: string) => json<DocumentDetail>("/api/documents/detail?" + new URLSearchParams({ id })),
   create: (input: { spaceId: string; path: string; title: string; locale: string; content: string }) =>
     json<DocumentDetail>("/api/documents", "POST", input),

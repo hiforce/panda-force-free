@@ -1,3 +1,4 @@
+import { recover, reportFailure } from "../../shared/operation-diagnostics.js";
 import { organizationCandidates } from "./association.js";
 import type { MemoryOrganizationBoundary } from "../conversation-history/memory.js";
 import { randomUUID } from "node:crypto";
@@ -180,7 +181,8 @@ export class MemoryOrganizations {
     try {
       const selection = await this.scope(work, reader);
       await finish(selection ? await this.page(work, selection, signal) : undefined);
-    } catch {
+    } catch (error) {
+      reportFailure("project-memory/organization-worker#183", error);
       await finish(undefined, true);
     }
   }
@@ -230,6 +232,7 @@ async function finalReplies(
     nextBytes: number;
   },
 ) {
+  const replyParts = new Map<string, string>();
   const assistantText = new Map([...accepted.values()].map(({ run }) => [run.assistantMessageId, ""]));
   // Only final text from a completed, in-scope turn may become summary evidence.
   const visible = await input.history.window(input.owner, input.conversationId, input.throughBytes, {
@@ -238,6 +241,10 @@ async function finalReplies(
   });
   for (const event of visible.events) {
     if (event.type !== "text" || event.activity || !assistantText.has(event.messageId)) continue;
+    if (event.replyPart && event.replyPart !== replyParts.get(event.messageId)) {
+      replyParts.set(event.messageId, event.replyPart);
+      assistantText.set(event.messageId, "");
+    }
     const previous = assistantText.get(event.messageId)!;
     if (previous.length < 65_537)
       assistantText.set(event.messageId, previous + event.text.slice(0, 65_537 - previous.length));
@@ -262,7 +269,9 @@ async function approvedImages(
     if (!source || (input.eligible && !(await input.eligible()))) continue;
     for (const image of source.images) {
       input.signal?.throwIfAborted();
-      const preview = await input.captureImage(image).catch(() => undefined);
+      const preview = await input
+        .captureImage(image)
+        .catch(recover("project-memory/organization-worker#270", undefined));
       if (!preview) continue;
       const { title, value, annotations, sourceRange } = proposal;
       if (!sourceRange) continue;

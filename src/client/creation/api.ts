@@ -65,7 +65,7 @@ export function creationApiFor(project = "") {
       }),
     rounds: (id: string, cursor?: string, signal?: AbortSignal) =>
       requestCreation<import("../../shared/creation/contracts.js").CreationConversationPage>(
-        prefix + "/rounds?" + new URLSearchParams({ id, ...(cursor ? { cursor } : {}) }),
+        prefix + "/rounds?" + new URLSearchParams({ id, include: "details", ...(cursor ? { cursor } : {}) }),
         { signal },
       ),
     detail: (id: string, signal?: AbortSignal) =>
@@ -97,10 +97,24 @@ export function creationApiFor(project = "") {
       requestCreation<{ package: import("../../shared/skills/registry.js").InstalledSkillPack }>(
         "/api/skill-packs/detail?" + new URLSearchParams({ id, version }),
       ),
-    skills: (cursor?: string) =>
+    skills: (cursor?: string, signal?: AbortSignal) =>
       requestCreation<SkillRegistryPage>(
         "/api/skill-packs?" + new URLSearchParams({ view: "available", limit: "50", ...(cursor ? { cursor } : {}) }),
+        { signal },
       ),
   };
 }
 export const creationApi = creationApiFor();
+
+type Pack = import("../../shared/skills/registry.js").InstalledSkillPack;
+export async function selectedPacks(values: readonly { packageId: string; version: string }[], signal?: AbortSignal) {
+  const found = new Map<string, Pack>();
+  const refs = [...new Set(values.map((value) => JSON.stringify([value.packageId, value.version])))];
+  for (let i = 0; i < refs.length; i += 8) {
+    const query = new URLSearchParams();
+    for (const key of refs.slice(i, i + 8)) query.append("pack", key);
+    const { packages } = await requestCreation<{ packages: Pack[] }>("/api/skill-packs/detail?" + query, { signal });
+    for (const pack of packages) found.set(JSON.stringify([pack.id, pack.version]), pack);
+  }
+  return found;
+}

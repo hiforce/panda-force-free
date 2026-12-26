@@ -1,3 +1,5 @@
+import { onRelease } from "../core/view-life.js";
+import { needsSessions, whenSessions } from "../core/route-demand.js";
 import {
   localizeAttribute,
   localizeText,
@@ -291,6 +293,7 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
 
   const refreshComposerPlaceholder = () => refreshWorkspaceComposerPlaceholder(options);
 
+  const deferredContext = deferredWorkspaceContext(syncWorkspaceContext, () => state.workspaceContext?.cwd);
   function setWorkspace(path: string, refreshProfiles = true) {
     const name = path.split("/").filter(Boolean).at(-1) || path,
       resolved = path.replace(/^~/, state.config.home);
@@ -303,7 +306,7 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
     syncProjectControl();
     if (!state.active) timelinePort.showEmpty();
     if (!$("#summaryPanel").hidden) viewUpdates.request("details");
-    syncWorkspaceContext(resolved);
+    deferredContext(resolved);
     if (state.connected && refreshProfiles) modelsPort.loadPermissionProfiles();
   }
   function setProjectless(refreshProfiles = true) {
@@ -362,7 +365,7 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
       setOpaqueText($("#threadPath"), "");
     } else {
       setOpaqueText($("#threadPath"), shortPath(t.cwd));
-      setWorkspace(t.cwd || state.config.home);
+      if (state.workspaceContext?.cwd !== (t.cwd || state.config.home)) setWorkspace(t.cwd || state.config.home);
     }
     syncProjectControl();
     refreshComposerPlaceholder();
@@ -388,5 +391,18 @@ export function assembleWorkspace(options: WorkspaceOptions): WorkspacePort {
     get folderBrowse() {
       return folderPicker.folderBrowse;
     },
+  };
+}
+
+function deferredWorkspaceContext(load: (cwd: string) => void, current: () => string | undefined) {
+  let pending: AbortController | undefined;
+  onRelease(() => pending?.abort());
+  return (cwd: string) => {
+    pending?.abort();
+    if (needsSessions()) return load(cwd);
+    pending = new AbortController();
+    whenSessions(pending.signal, () => {
+      if (current() === cwd) load(cwd);
+    });
   };
 }

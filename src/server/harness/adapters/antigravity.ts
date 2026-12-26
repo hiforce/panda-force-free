@@ -13,10 +13,11 @@ export class AntigravityHarnessAgent extends AcpSessionAgent {
     permissionMode: HarnessPermissionMode = "ask",
     scoped?: { name: string; application: HarnessApplicationPolicy },
   ) {
-    if (permissionMode !== "ask" && permissionMode !== "always-approve")
+    if (permissionMode !== "ask" && permissionMode !== "always-approve" && permissionMode !== "full-access")
       throw new HarnessError("capabilityUnavailable", 409);
-    const host = "socketPath" in launch;
-    if (host && permissionMode !== "ask") throw new HarnessError("capabilityUnavailable", 409);
+    // Preserve existing local auto-approve sessions. Host sockets must never change their launch flags.
+    if ((scoped && permissionMode !== "ask") || ("socketPath" in launch && permissionMode === "always-approve"))
+      throw new HarnessError("capabilityUnavailable", 409);
     super(launch, {
       args: scoped
         ? ["acp", "--sandbox", "--process-per-session", "--disable-telemetry", "--agent", scoped.name]
@@ -25,7 +26,11 @@ export class AntigravityHarnessAgent extends AcpSessionAgent {
           : ["acp"],
       effortId: "thought_level",
       permissionMode,
-      permissionModes: host ? ["ask"] : ["ask", "always-approve"],
+      permissionModes: scoped
+        ? ["ask"]
+        : permissionMode === "always-approve"
+          ? ["ask", "always-approve", "full-access"]
+          : ["ask", "full-access"],
       supportsConcurrentPromptSteering: (agent) => {
         if (agent.name !== "Antigravity ACP Server" || typeof agent.version !== "string") return false;
         const version = /^(\d+)\.(\d+)\.\d+$/.exec(agent.version);

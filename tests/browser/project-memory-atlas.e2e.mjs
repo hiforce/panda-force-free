@@ -166,7 +166,7 @@ try {
       const status = scene.locator("[data-atlas-status]");
       const checkCount = async (expected, stage) => {
         try {
-          await status.filter({ hasText: String(expected) }).waitFor();
+          await status.filter({ hasText: new RegExp(`^${expected}\\s`) }).waitFor();
         } catch (error) {
           throw Error(
             `Atlas ${stage} (${width}) expected ${expected}, saw ${(await status.count()) ? await status.textContent() : "no scene"}`,
@@ -238,7 +238,8 @@ try {
       assert.equal(await query.inputValue(), "");
       await checkCount(total, "reset a pending query");
       await query.fill("visit Willow Cove");
-      await status.filter({ hasText: width === 1440 ? "2 个节点" : "2 個節點" }).waitFor();
+      await checkCount(1, "search event");
+      assert.equal(await markers.count(), 1);
       await query.press("Enter");
       const selected = scene.locator('[aria-pressed="true"][data-atlas-node]');
       await selected.waitFor();

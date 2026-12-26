@@ -12,7 +12,7 @@ import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.j
 import { DatabaseRegistry } from "../../src/server/database/registry.js";
 import { MySQLSchemaConnection } from "../../src/server/database/mysql-schema.js";
 import { mysqlHarnessModule } from "../../src/server/database/modules/harness.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory, type ProjectMemory } from "../../src/server/project-memory/service.js";
 import {
   conversationKey,
   evidenceKind,
@@ -74,16 +74,15 @@ for (const backend of ["SQLite", "MySQL"] as const)
       let clock = now;
       let modelCalls = 0;
       const memory = (store: typeof first) =>
-        new ProjectMemory(
-          store,
+        createProjectMemory({
+          metadata: store,
           history,
-          async (source, access) => {
+          authorize: async (source, access) => {
             if (access === "contribute" && !available.has(source.owner)) throw new HarnessError("forbidden", 403);
           },
-          undefined,
-          () => clock,
-          async (session) => ({ projectId, checkpoint: session === id ? linked : null }),
-          {
+          now: () => clock,
+          assignment: async (session) => ({ projectId, checkpoint: session === id ? linked : null }),
+          models: {
             resolve: async (_owner, selection) => selection,
             review: async () => {
               throw Error("Legacy review must not run");
@@ -108,7 +107,7 @@ for (const backend of ["SQLite", "MySQL"] as const)
               return cli.result()!;
             },
           },
-        );
+        });
       const active = memory(first),
         reopened = memory(second);
       const request = () => ({ from: now - 5000, to: now + 1000, requestId: randomUUID() });
@@ -414,18 +413,12 @@ for (const backend of ["SQLite", "MySQL"] as const)
         historyBytes: 120,
         lastSeq: 2,
       };
-      const memory = new ProjectMemory(
-        store,
-        new JsonlHarnessHistory(root),
-        async () => {},
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        async (id) => (id === nativeId ? { projectId, checkpoint: null } : null),
-      );
+      const memory = createProjectMemory({
+        metadata: store,
+        history: new JsonlHarnessHistory(root),
+        authorize: async () => {},
+        legacyMembership: async (id) => (id === nativeId ? { projectId, checkpoint: null } : null),
+      });
       const record = (generation: number, seq: number, key: string, value: string) => ({
         job: {
           owner,

@@ -10,6 +10,8 @@ test("legacy new-task draft migrates once and stays isolated between projects", 
     localStorage.setItem(
       "panda-force-composer-drafts",
       JSON.stringify({
+        broken: { text: 42 },
+        partial: { text: "kept", mentions: [null], attachments: [{}], skills: [false] },
         __new__: {
           text: "Unsent before upgrade",
           mentions: [],
@@ -25,6 +27,13 @@ test("legacy new-task draft migrates once and stays isolated between projects", 
       getDraftSnapshot: () => ({ text, mentions: [], attachments: [] }),
     });
     expect(drafts.getComposerDraft()?.text).toBe("Unsent before upgrade");
+    expect(drafts.getComposerDraft("broken")).toBeUndefined();
+    expect(drafts.getComposerDraft("partial")).toMatchObject({
+      text: "kept",
+      mentions: [],
+      attachments: [],
+      skills: [],
+    });
     expect(drafts.getComposerDraft()?.attachments[0].name).toBe("01 产品图.png");
     project = "beta";
     expect(drafts.getComposerDraft()).toBeUndefined();

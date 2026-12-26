@@ -1,4 +1,4 @@
-import type { DiagnosticsPort } from "../contracts/features.js";
+import type { DiagnosticsPort } from "../contracts/shell-ports.js";
 import { filterAppModels } from "../runtime-models/catalog.js";
 import type { FeatureOptions } from "./ports.js";
 

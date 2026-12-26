@@ -1,6 +1,7 @@
+import type { HarnessOpenOptions } from "../ports.js";
 import { acpTurnIdleTimeout } from "./turn-idle-timeout.js";
 import { resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { GrokSteering } from "./grok-steering.js";
 import type { ContextOccupancyObservation } from "../../../shared/harness/context-budget.js";
 import {
   HarnessError,
@@ -16,19 +17,10 @@ import type {
   HarnessNativeSession,
   HarnessPrompt,
   HarnessApplicationPolicy,
-  HarnessSteering,
-  HarnessSteeringInput,
 } from "../ports.js";
-import { HarnessStdioTransport, HarnessTransportError, type HarnessNativeConnection } from "./stdio.js";
+import { HarnessStdioTransport, type HarnessNativeConnection } from "./stdio.js";
 import type { HarnessCredentialLease } from "../auth/contracts.js";
 import { AcpTurnEvents, acpPrompt, acpRecord as record, acpText as text } from "./acp.js";
-
-const interjectMethod = "_x.ai/interject";
-const activeUpdates = new Set(["agent_thought_chunk", "agent_message_chunk", "tool_call", "tool_call_update"]);
-type ActiveGrokPrompt = {
-  started: boolean;
-  interjection?: { id: string; settle(accepted: boolean): void };
-};
 
 function updateGrokModels(info: HarnessAgentInfo, models: Record<string, unknown>) {
   if (!Array.isArray(models.availableModels)) return;
@@ -128,13 +120,9 @@ export class GrokHarnessAgent implements HarnessAgent {
   private session: HarnessNativeSession | null = null;
   private cancelled = false;
   private emit: ((event: HarnessAgentEvent) => Promise<void>) | null = null;
-  private activePrompt?: ActiveGrokPrompt;
-  private interjectSupported?: boolean;
-  readonly steering: HarnessSteering = {
-    ready: () => this.interjectSupported === true && this.activePrompt?.started === true && !this.cancelled,
-    send: (session, input) => this.interject(session, input),
-  };
+  readonly steering: GrokSteering;
   private readonly events = new AcpTurnEvents();
+  private readonly local: boolean;
   constructor(
     options: HarnessNativeConnection & {
       cleanup?: () => Promise<void>;
@@ -142,6 +130,7 @@ export class GrokHarnessAgent implements HarnessAgent {
       credentials?: Pick<HarnessCredentialLease, "prepare" | "rejected">;
     },
   ) {
+    this.local = "command" in options;
     this.cleanup = options.cleanup;
     this.credentials = options.credentials;
     this.application = options.application;
@@ -150,6 +139,12 @@ export class GrokHarnessAgent implements HarnessAgent {
       onNotification: (method, params) => this.notification(method, params),
       onRequest: (method, params) => this.events.request(method, params, this.session?.id, this.emit),
     });
+    this.steering = new GrokSteering(
+      this.transport,
+      () => this.info,
+      () => this.session,
+      () => this.cancelled,
+    );
   }
   private readonly application?: HarnessApplicationPolicy;
   initialize(): Promise<HarnessAgentInfo> {
@@ -196,38 +191,27 @@ export class GrokHarnessAgent implements HarnessAgent {
       return method === "authenticate" ? authenticated : this.transport.request(method, params);
     }
   }
-  private async open(method: string, cwd: string, sessionId?: string, permissionMode: HarnessPermissionMode = "ask") {
+  private async open(
+    method: string,
+    cwd: string,
+    sessionId?: string,
+    permissionMode: HarnessPermissionMode = "ask",
+    memory?: HarnessOpenOptions["memoryTools"],
+  ) {
     if (permissionMode !== "ask" && permissionMode !== "always-approve")
       throw new HarnessError("capabilityUnavailable");
     await this.initialize();
+    const server = !this.application && this.local ? await memory?.http() : undefined;
     const result = record(
       await this.authenticatedRequest(method, {
         cwd,
-        mcpServers: this.application && this.application.scope !== "project-memory" ? [this.application.mcpServer] : [],
-        _meta: {
-          yoloMode: permissionMode === "always-approve",
-          autoMode: false,
-          ...(this.application
-            ? {
-                agentProfile: {
-                  name: "pandaforce-application",
-                  description: "Scoped PandaForce application tools",
-                  promptMode: "full",
-                  promptBody: this.application.instructions,
-                  injectDefaultTools: false,
-                  agentsMd: false,
-                  discoverSkills: false,
-                  inheritSkills: false,
-                  toolConfig: {
-                    tools:
-                      this.application.scope === "project-memory"
-                        ? []
-                        : [{ id: "GrokBuild:search_tool" }, { id: "GrokBuild:use_tool" }],
-                  },
-                },
-              }
-            : {}),
-        },
+        mcpServers:
+          this.application && this.application.scope !== "project-memory"
+            ? [this.application.mcpServer]
+            : server
+              ? [server]
+              : [],
+        _meta: grokMetadata(permissionMode, this.application),
         ...(sessionId ? { sessionId } : {}),
       }),
     );
@@ -242,25 +226,22 @@ export class GrokHarnessAgent implements HarnessAgent {
     const current = this.info.models.find((model) => model.id === this.info.currentModel);
     if (!sessionId && current && !current.defaultEffort && typeof effortOption?.currentValue === "string")
       current.defaultEffort = effortOption.currentValue;
-    this.session = { id, cwd, info: this.info };
+    this.session = { id, cwd, info: this.info, ...(server ? { memoryChannel: "http" as const } : {}) };
     this.cancelled = false;
     return this.session;
   }
-  create(cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    return this.open("session/new", cwd, undefined, options?.permissionMode);
+  create(cwd: string, options?: HarnessOpenOptions) {
+    return this.open("session/new", cwd, undefined, options?.permissionMode, options?.memoryTools);
   }
-  load(id: string, cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    return this.open("session/load", cwd, id, options?.permissionMode);
+  load(id: string, cwd: string, options?: HarnessOpenOptions) {
+    return this.open("session/load", cwd, id, options?.permissionMode, options?.memoryTools);
   }
   private async notification(method: string, params: Record<string, unknown>) {
     if (params.sessionId !== this.session?.id) return;
-    const interjection = this.activePrompt?.interjection;
-    if (method === "_x.ai/session/interjection" && interjection && params.interjectionId === interjection.id)
-      interjection.settle(true);
+    this.steering.receive(method, params);
     if (method !== "session/update") return;
     const update = record(params.update),
       kind = update.sessionUpdate;
-    if (this.activePrompt && typeof kind === "string" && activeUpdates.has(kind)) this.activePrompt.started = true;
     if (kind === "available_commands_update") {
       this.info.commands = (Array.isArray(update.availableCommands) ? update.availableCommands : [])
         .map((value) => text(record(value).name))
@@ -268,16 +249,6 @@ export class GrokHarnessAgent implements HarnessAgent {
       return;
     }
     if (this.emit) await this.events.update(update, this.emit);
-  }
-  private async checkInterject() {
-    if (this.application || this.interjectSupported !== undefined) return;
-    // Grok does not advertise this extension. Omitting a session ID cannot deliver input.
-    try {
-      await this.transport.request(interjectMethod, {}, 3000);
-      this.interjectSupported = false;
-    } catch (error) {
-      this.interjectSupported = error instanceof HarnessTransportError && error.nativeCode === -32602;
-    }
   }
   private async preparePrompt(session: HarnessNativeSession, input: HarnessPrompt) {
     const model = input.model ? this.info.models.find((value) => value.id === input.model) : null;
@@ -314,18 +285,14 @@ export class GrokHarnessAgent implements HarnessAgent {
     try {
       await this.credentials?.prepare();
       prompt = await this.preparePrompt(session, input);
-      await this.checkInterject();
+      if (!this.application) await this.steering.discover();
       if (input.beforeDispatch) await input.beforeDispatch();
     } catch (error) {
-      throw new HarnessPromptError(
-        error instanceof HarnessError ? error.code : "unavailable",
-        false,
-        error instanceof HarnessError ? error.status : 503,
-      );
+      throw HarnessPromptError.beforeDispatch(error);
     }
     if (this.cancelled) return { stopReason: "cancelled" as const };
     this.emit = emit;
-    this.activePrompt = { started: false };
+    this.steering.begin();
     try {
       const result = record(
         await this.transport.request(
@@ -345,59 +312,14 @@ export class GrokHarnessAgent implements HarnessAgent {
         return { stopReason: "cancelled" as const };
       throw error;
     } finally {
-      this.activePrompt?.interjection?.settle(false);
-      this.activePrompt = undefined;
+      this.steering.finish();
       this.emit = null;
       this.events.cancelPermissions();
     }
   }
-  private async interject(session: HarnessNativeSession, input: HarnessSteeringInput) {
-    const active = this.activePrompt;
-    if (!active || active.interjection || !this.steering.ready() || session.id !== this.session?.id)
-      throw new HarnessPromptError("busy", false, 409);
-    // The Grok extension only accepts text and inline images, even when ordinary prompts accept files.
-    const content = await acpPrompt(input, { ...this.info.capabilities, fileInput: false }).catch((error: unknown) => {
-      throw new HarnessPromptError(error instanceof HarnessError ? error.code : "unavailable", false, 409);
-    });
-    if (this.activePrompt !== active || active.interjection || !this.steering.ready())
-      throw new HarnessPromptError("busy", false, 409);
-    const id = randomUUID();
-    const receipt = Promise.withResolvers<boolean>();
-    active.interjection = { id, settle: receipt.resolve };
-    const deadline = setTimeout(() => receipt.resolve(false), 20000);
-    try {
-      const response = record(
-        await this.transport.request(
-          interjectMethod,
-          { sessionId: session.id, text: input.text, interjectionId: id, ...(content.length > 1 ? { content } : {}) },
-          20000,
-        ),
-      );
-      // A queued RPC only confirms the command was submitted. Match the session actor's receipt before recording it.
-      if (
-        (response.status ?? record(response.result).status) !== "queued" ||
-        !(await receipt.promise) ||
-        this.activePrompt !== active ||
-        this.cancelled
-      )
-        throw new HarnessPromptError("deliveryUncertain", true, 409);
-    } catch (error) {
-      if (error instanceof HarnessTransportError && error.nativeCode === -32601) {
-        this.interjectSupported = false;
-        throw new HarnessPromptError("capabilityUnavailable", false, 409);
-      }
-      if (error instanceof HarnessTransportError && error.nativeCode === -32602)
-        throw new HarnessPromptError("invalidInput", false, 409);
-      if (error instanceof HarnessPromptError) throw error;
-      throw new HarnessPromptError("deliveryUncertain", true, 409);
-    } finally {
-      clearTimeout(deadline);
-      active.interjection = undefined;
-    }
-  }
   async cancel(session: HarnessNativeSession) {
     this.cancelled = true;
-    this.activePrompt?.interjection?.settle(false);
+    this.steering.finish();
     if (session.id !== this.session?.id) throw new HarnessError("notFound", 404);
     this.events.cancelPermissions();
     await this.transport.notify("session/cancel", { sessionId: session.id });
@@ -416,4 +338,31 @@ export class GrokHarnessAgent implements HarnessAgent {
       }
     })());
   }
+}
+
+function grokMetadata(permissionMode: HarnessPermissionMode, application?: HarnessApplicationPolicy) {
+  return {
+    yoloMode: permissionMode === "always-approve",
+    autoMode: false,
+    ...(application
+      ? {
+          agentProfile: {
+            name: "pandaforce-application",
+            description: "Scoped PandaForce application tools",
+            promptMode: "full",
+            promptBody: application.instructions,
+            injectDefaultTools: false,
+            agentsMd: false,
+            discoverSkills: false,
+            inheritSkills: false,
+            toolConfig: {
+              tools:
+                application.scope === "project-memory"
+                  ? []
+                  : [{ id: "GrokBuild:search_tool" }, { id: "GrokBuild:use_tool" }],
+            },
+          },
+        }
+      : {}),
+  };
 }

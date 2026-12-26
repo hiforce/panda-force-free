@@ -2,7 +2,7 @@ import type { ApplicationQuestionAnswers } from "../../shared/engine/application
 import type { EngineQuestion } from "../../shared/engine/questions.js";
 import type { EngineItem } from "../../shared/engine/types.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { SubmissionPort } from "../contracts/features.js";
+import type { SubmissionPort } from "../contracts/composer-ports.js";
 import { CONVERSATION_INTERACTION } from "./history-projection.js";
 import { findElement, findElements, requireElement } from "../core/dom.js";
 import { localizeText } from "../i18n/index.js";

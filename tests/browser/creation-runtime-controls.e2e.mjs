@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import sharp from "sharp";
 import { chromium, webkit } from "playwright";
 import { createAppFixture, waitFor } from "../support/app-fixture.mjs";
 
@@ -13,16 +12,6 @@ const nativeCreationFile = {
   encoding: "utf8",
   content:
     '<!doctype html><html lang="en"><meta charset="utf-8"><title>Native artifact proof</title><p>Native output proof.</p></html>\n',
-};
-const nativeCreationImage = {
-  name: "native-proof.png",
-  kind: "image",
-  encoding: "base64",
-  content: (
-    await sharp({ create: { width: 32, height: 24, channels: 3, background: "#284674" } })
-      .png()
-      .toBuffer()
-  ).toString("base64"),
 };
 const modelsByRuntime = ["glm-fixture-a", "glm-fixture-b"];
 const engineIds = ["creation-zcode-primary", "creation-zcode-secondary"];
@@ -38,7 +27,6 @@ const app = await createAppFixture({
           applicationProbe: true,
           creationReply: `Scoped creation reply ${index + 1}.`,
           nativeCreationFile,
-          nativeCreationImage,
         }),
       );
       return {
@@ -149,6 +137,7 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       await page.screenshot({ path: file("followup") });
       async function verifyNativeFile(prompt, file) {
+        await page.locator("#composer [data-creation-output]").selectOption(file.kind);
         await composer.fill(prompt);
         const nativePost = page.waitForResponse(
           (response) =>
@@ -177,7 +166,13 @@ try {
         assert.deepEqual(await readFile(await original.path()), Buffer.from(file.content, file.encoding));
       }
       await verifyNativeFile("Produce the native file.", nativeCreationFile);
-      if (locale === "en") await verifyNativeFile("Produce the native image.", nativeCreationImage);
+      if (locale === "en") {
+        // This fixture has file tools but no authenticated ZCode image provider.
+        await page.locator("#composer [data-creation-output]").selectOption("image");
+        await composer.fill("Produce the native image.");
+        await page.locator("#composer [data-media-trigger][data-media-required]").waitFor();
+        assert(await page.locator("#sendButton").isDisabled());
+      }
       await page.screenshot({ path: file("native-file") });
       assert.deepEqual(errors, []);
       records.push({

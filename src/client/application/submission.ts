@@ -2,7 +2,7 @@ import { buildComposerInput } from "../../shared/engine/composer-input.js";
 import { errorMessage } from "../../shared/errors.js";
 import type { DataView } from "../../shared/data-view.js";
 import type { SessionSummary } from "../../shared/engine/types.js";
-import type { SubmissionPort } from "../contracts/features.js";
+import type { SubmissionPort } from "../contracts/composer-ports.js";
 import type { ActiveCreationSession } from "../contracts/session-workspace.js";
 import { createCreationInputSubmission } from "./creation-input.js";
 import { submitNativeInput } from "./native-submission.js";

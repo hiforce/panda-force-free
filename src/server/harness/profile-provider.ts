@@ -19,7 +19,12 @@ export interface HostHarnessProfileInput {
 
 export type HostHarnessCapabilities = Pick<
   HarnessProfile,
-  "factory" | "applicationScopes" | "applicationEngine" | "isolatedApplicationWorkspace"
+  | "factory"
+  | "applicationScopes"
+  | "applicationEngine"
+  | "isolatedApplicationWorkspace"
+  | "applicationMcpTransport"
+  | "creationImage"
 >;
 
 export interface HarnessProfileRegistration {

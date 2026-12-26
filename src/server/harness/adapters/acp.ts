@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { HarnessError, type HarnessCapabilities } from "../../../shared/harness/contracts.js";
 import { recordOrEmpty as acpRecord, textOrEmpty as acpText } from "../../../shared/records.js";
 import type { HarnessAgentEmit, HarnessPrompt } from "../ports.js";
+import { PlanProgress } from "./plan-progress.js";
 import { AcpThoughtProgress } from "./acp-thought-progress.js";
 
 export { acpRecord, acpText };
@@ -12,6 +13,8 @@ export { acpRecord, acpText };
 export class AcpTurnEvents {
   private readonly permissions = new Map<string, { options: Set<string>; resolve(value: unknown): void }>();
 
+  private readonly plans = new PlanProgress();
+  private readonly planTools = new Set<string>();
   private readonly thoughts?: AcpThoughtProgress;
 
   constructor(visibleThoughts = false) {
@@ -31,17 +34,42 @@ export class AcpTurnEvents {
       else if (!this.thoughts?.active) await emit({ type: "activity" });
     } else if (kind === "agent_message_chunk" && acpRecord(update.content).type === "text") {
       await this.finishThoughts("complete");
-      await emit({ type: "text", text: acpText(acpRecord(update.content).text) });
+      const messageId = acpText(update.messageId);
+      await emit({ type: "text", text: acpText(acpRecord(update.content).text), ...(messageId ? { messageId } : {}) });
+    } else if (kind === "plan") {
+      const plan = this.plans.read(update.entries);
+      if (plan) {
+        await this.finishThoughts("complete");
+        await emit(plan);
+      }
     } else if (kind === "tool_call" || kind === "tool_call_update") {
       await this.finishThoughts("complete");
-      const status = update.status === "completed" ? "complete" : update.status === "failed" ? "error" : "running";
-      await emit({
-        type: "tool",
-        id: acpText(update.toolCallId),
-        name: acpText(update.title) || acpText(update.kind) || "tool",
-        status,
-      });
+      await this.tool(update, emit);
     }
+  }
+  private async tool(update: Record<string, unknown>, emit: HarnessAgentEmit) {
+    const id = acpText(update.toolCallId);
+    if (update.name === "update_steps" && update.status !== "failed") {
+      const steps = acpRecord(update.rawInput).steps;
+      if (Array.isArray(steps) && steps.length) {
+        const plan = this.plans.read(steps);
+        if (plan) await emit(plan);
+        if (id) this.planTools.add(id);
+        return;
+      }
+    }
+    if (update.sessionUpdate === "tool_call_update" && this.planTools.has(id) && update.status !== "failed") return;
+    const toolKind = update.kind;
+    const status = update.status === "completed" ? "complete" : update.status === "failed" ? "error" : "running";
+    await emit({
+      type: "tool",
+      ...(toolKind === "read" || toolKind === "search" || toolKind === "execute" || toolKind === "edit"
+        ? { toolKind }
+        : {}),
+      id: acpText(update.toolCallId),
+      name: acpText(update.title) || acpText(update.kind) || "tool",
+      status,
+    });
   }
 
   async request(
@@ -81,6 +109,8 @@ export class AcpTurnEvents {
   }
 
   cancelPermissions() {
+    this.plans.reset();
+    this.planTools.clear();
     for (const id of this.permissions.keys()) this.respond(id, null);
   }
 }

@@ -7,7 +7,7 @@ import { parseWorkbenchRoute } from "../navigation/workbench-route.js";
 
 import type { DataView } from "../../shared/data-view.js";
 import type { Conversation, SessionSummary } from "../../shared/engine/types.js";
-import type { NavigationPort } from "../contracts/features.js";
+import type { NavigationPort } from "../contracts/shell-ports.js";
 import type { RequestGate } from "../contracts/platform.js";
 import type { FeatureOptions } from "./ports.js";
 

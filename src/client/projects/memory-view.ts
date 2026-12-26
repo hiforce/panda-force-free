@@ -31,16 +31,7 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
   let offset: number | null = null;
   const path = () => "/api/projects/" + encodeURIComponent(project) + "/";
   const status = () => section?.querySelector<HTMLElement>("[data-memory-status]");
-  function sourceList(entry: MemoryEntry) {
-    return `<ul>${entry.sources
-      .map(
-        (source) =>
-          `<li><a href="${escape(memorySourceHref(project, source, memoryBrowse(new URLSearchParams(location.search))))}">${messageHtml("projects.memorySourcePosition", {}, t)}</a></li>`,
-      )
-      .join(
-        "",
-      )}${memoryPackageSources(t, entry.packages, entry)}${entry.manual?.length ? `<li>${messageHtml("projects.memoryManualSource", {}, t)}</li>` : ""}</ul>`;
-  }
+  const sourceList = (entry: MemoryEntry) => renderSources(t, project, entry);
   const recordHistory = createMemoryRecordHistory({
     t,
     path,
@@ -153,12 +144,8 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
         request,
         teamLifecycle.signal,
       );
-      records.addEventListener("click", (event) => {
-        const button =
-          event.target instanceof Element
-            ? event.target.closest<HTMLButtonElement>("[data-memory-team-publish]")
-            : null;
-        if (button?.dataset.memoryTeamPublish) void team?.publish(button.dataset.memoryTeamPublish, button);
+      memoryClick(records, teamLifecycle.signal, "[data-memory-team-publish]", (button) => {
+        if (button.dataset.memoryTeamPublish) void team?.publish(button.dataset.memoryTeamPublish, button);
       });
       const params = new URLSearchParams(location.search);
       const initial = memoryBrowse(params);
@@ -208,20 +195,14 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
           if (mode.dataset.memoryMode === "records") void load();
         };
       chooseMode(initial.mode);
-      records.addEventListener("click", (event) => {
-        const place =
-          event.target instanceof Element
-            ? event.target.closest<HTMLButtonElement>("[data-memory-map-entry]")?.dataset.memoryMapEntry
-            : undefined;
-        if (place) chooseMode("terrain", place);
+      memoryClick(records, teamLifecycle.signal, "[data-memory-map-entry]", (button) => {
+        if (button.dataset.memoryMapEntry) chooseMode("terrain", button.dataset.memoryMapEntry);
       });
       const importPackage = section.querySelector<HTMLButtonElement>("[data-memory-packages-import]")!;
       const exportPackage = section.querySelector<HTMLButtonElement>("[data-memory-packages-export]")!;
-      section.addEventListener("click", (event) => {
-        const source =
-          event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-package-source]") : null;
-        if (source) packages.showReferences(project, source);
-      });
+      memoryClick(section, teamLifecycle.signal, "[data-package-source]", (source) =>
+        packages.showReferences(project, source),
+      );
       section.querySelector<HTMLElement>("[data-memory-materials]")!.onclick = (event) => {
         if (!(event.target instanceof Element)) return;
         const trigger = event.target.closest<HTMLButtonElement>(
@@ -255,7 +236,7 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
         if (!query.value && search) updateSearch("");
       };
       query.oninput = clearQuery;
-      query.addEventListener("search", clearQuery);
+      query.addEventListener("search", clearQuery, { signal: teamLifecycle.signal });
       const rebuild = section.querySelector<HTMLButtonElement>("[data-memory-index-rebuild]")!;
       rebuild.onclick = () => void rebuildIndex(rebuild);
       section.querySelector<HTMLButtonElement>("[data-memory-index-refresh]")!.onclick = () => void load();
@@ -277,4 +258,31 @@ export function createProjectMemoryView(t: Translate, projects: () => ContentPro
       section = undefined;
     },
   };
+}
+
+function renderSources(t: Translate, project: string, entry: MemoryEntry) {
+  return `<ul>${entry.sources
+    .map(
+      (source) =>
+        `<li><a href="${escape(memorySourceHref(project, source, memoryBrowse(new URLSearchParams(location.search))))}">${messageHtml("projects.memorySourcePosition", {}, t)}</a></li>`,
+    )
+    .join(
+      "",
+    )}${memoryPackageSources(t, entry.packages, entry)}${entry.manual?.length ? `<li>${messageHtml("projects.memoryManualSource", {}, t)}</li>` : ""}</ul>`;
+}
+
+function memoryClick(
+  host: HTMLElement,
+  signal: AbortSignal,
+  selector: string,
+  action: (button: HTMLButtonElement) => void,
+) {
+  host.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(selector) : null;
+      if (target && host.contains(target)) action(target);
+    },
+    { signal },
+  );
 }

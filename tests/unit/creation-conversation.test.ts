@@ -5,6 +5,8 @@ import { aggregateCreationActivity } from "../../src/client/creation/activity-mo
 import { storage, STORAGE_KEYS } from "../../src/client/core/storage.js";
 import {
   readCreationSessionSnapshot,
+  revokeCreationSnapshot,
+  readableActivity,
   removeCreationActivitySnapshot,
   removeCreationSessionSnapshot,
   storeCreationSessionSnapshot,
@@ -151,6 +153,19 @@ test("creation snapshots retain prior storage keys without keeping secret answer
       kind: "activity",
       task: { id: task.id, progress: [], clarifications: [] },
     });
+    revokeCreationSnapshot("owner", route, task);
+    const rows = [
+      { task, scope: "personal" as const },
+      { task, scope: "application" as const },
+      { task: round(55), scope: "personal" as const },
+    ];
+    expect(readableActivity("owner", rows)).toEqual(rows.slice(1));
+    expect(readableActivity("another-owner", rows)).toEqual(rows);
+    storage.setSessionJson(listKey, { at: Date.now(), tasks: rows });
+    expect(readCreationSessionSnapshot("owner", route)).toBeUndefined();
+    storeCreationSessionSnapshot("owner", route, task, [task], conversation);
+    expect(readableActivity("owner", rows)).toEqual(rows);
+    removeCreationSessionSnapshot("owner", route);
     removeCreationActivitySnapshot("owner");
     expect(readCreationSessionSnapshot("owner", route)).toBeUndefined();
   } finally {

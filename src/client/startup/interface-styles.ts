@@ -50,3 +50,11 @@ async function recoverStyles() {
     ),
   );
 }
+
+export function activateRouteStyles(page: string) {
+  for (const link of document.querySelectorAll<HTMLLinkElement>("link[data-route-style]")) {
+    if (!link.dataset.routeStyle?.split(" ").includes(page)) continue;
+    delete link.dataset.routeStyle;
+    link.rel = "stylesheet";
+  }
+}

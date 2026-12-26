@@ -1,3 +1,4 @@
+import { onVisible } from "../core/view-life.js";
 import type { KnowledgeTask } from "../../shared/knowledge/tasks.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { AsyncViewState } from "../core/async-view-state.js";
@@ -47,14 +48,14 @@ export class KnowledgeTaskList {
       this.polls = 0;
       void this.refresh("detail");
     };
-    document.addEventListener(
-      "visibilitychange",
+    onVisible(
       () => {
-        if (document.visibilityState !== "visible") return;
         this.polls = 0;
         void this.refresh();
       },
-      { signal },
+      3000,
+      signal,
+      () => clearTimeout(this.poll),
     );
     signal.addEventListener(
       "abort",
@@ -142,7 +143,7 @@ export class KnowledgeTaskList {
 
   schedule() {
     clearTimeout(this.poll);
-    if (this.signal.aborted || this.polls >= 400) return;
+    if (document.hidden || this.signal.aborted || this.polls >= 400) return;
     const working = this.tasks.some(
       (task) =>
         ["queued", "running", "committing"].includes(task.state) ||
@@ -153,10 +154,11 @@ export class KnowledgeTaskList {
     );
     this.poll = setTimeout(
       () => {
+        if (document.hidden) return;
         this.polls++;
         void this.refresh();
       },
-      document.visibilityState === "hidden" ? 15000 : working ? 1500 : 8000,
+      working ? 1500 : 8000,
     );
   }
 

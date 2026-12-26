@@ -2,7 +2,7 @@ import type { DataView } from "../../shared/data-view.js";
 import type { SessionSummary } from "../../shared/engine/types.js";
 import type { DirectoryEntry } from "../../shared/engine/session-discovery.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import { localizeText } from "../i18n/index.js";
 import { storage, STORAGE_KEYS } from "../core/storage.js";
 import { renderSidebarBrowserTabs } from "./tabs.js";

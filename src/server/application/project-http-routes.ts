@@ -86,7 +86,7 @@ export function projectRoutes({
 }: ProjectRouteOptions): Route[] {
   const getSession = async (id: string) => {
     const session = await nativeGetSession(id);
-    if (!directoryPolicy.remember(session))
+    if (!(await directoryPolicy.admit(session)))
       throw new ProjectError(404, "projects.errorSessionNotFoundRefreshTheSessionListAndTryAgain");
     return session;
   };

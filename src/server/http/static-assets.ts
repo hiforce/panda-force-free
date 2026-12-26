@@ -54,7 +54,10 @@ export function serveStaticAsset(
   }
   const headers: OutgoingHttpHeaders = {
     "content-type": contentType,
-    "cache-control": "private, no-cache",
+    "cache-control":
+      requestedVersion === asset.version && /\.(?:js|css)$/.test(file)
+        ? "private, max-age=31536000, immutable"
+        : "private, no-cache",
     etag: asset.etag,
     vary: "Accept-Encoding",
   };

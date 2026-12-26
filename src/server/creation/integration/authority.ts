@@ -1,3 +1,4 @@
+import { LEGACY_RUNTIME_ID } from "../../../shared/harness/descriptor.js";
 import { documentCreationWorkflow, creationExecutionSelections } from "./workflow.js";
 import type { SkillCatalog } from "../../skills/catalog/service.js";
 import type { FileDocumentNavigation } from "../../documents/files/navigation/service.js";
@@ -45,7 +46,7 @@ export function creationAuthority(options: {
               if (
                 selection.kind !== "image" ||
                 !profile.model ||
-                !(await options.rendering?.nativeImage?.(owner, profile.runtimeId ?? "codex", profile.model))
+                !(await options.rendering?.nativeImage?.(owner, profile.runtimeId ?? LEGACY_RUNTIME_ID, profile.model))
               )
                 throw new CreationError("runtimeSelectionUnavailable");
               return selection;

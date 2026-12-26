@@ -27,7 +27,7 @@
     "verify": "bun scripts/testing/run.mjs verify",
     "test:live": "bun scripts/testing/run.mjs live",
     "check:i18n": "bun scripts/i18n/validate.mjs",
-    "check:build": "bun build src/server/main.ts --target=bun --external=ssh2 --outfile=/tmp/panda-force-server-check.js && bun build scripts/dev.ts --target=bun --outfile=/tmp/panda-force-dev-check.js && bun scripts/client-module-build.mjs && bun build scripts/start.ts --target=bun --outfile=/tmp/panda-force-start-check.js && bun build src/server/cluster/gateway.ts --target=bun --outfile=/tmp/panda-force-gateway-check.js",
+    "check:build": "bun build src/server/main.ts --target=bun --external=ssh2 --outfile=/tmp/panda-force-server-check.js && bun build scripts/dev.ts --target=bun --outfile=/tmp/panda-force-dev-check.js && bun scripts/build-client.mjs --check-budget && bun build scripts/start.ts --target=bun --outfile=/tmp/panda-force-start-check.js && bun build src/server/cluster/gateway.ts --target=bun --outfile=/tmp/panda-force-gateway-check.js",
     "typecheck": "bun node_modules/typescript/bin/tsc -p tsconfig.json && bun node_modules/typescript/bin/tsc -p tsconfig.strict.json && bun node_modules/typescript/bin/tsc -p tsconfig.contracts.json && bun node_modules/typescript/bin/tsc -p tsconfig.tooling.json",
     "check:dom": "bun scripts/quality/dom-types.mjs",
     "lint": "bun node_modules/eslint/bin/eslint.js src scripts tests *.mjs --max-warnings 0",
@@ -41,7 +41,8 @@
     "build:cli": "bun build src/cli/main.ts --target=node --outfile=dist/panda.mjs",
     "package:cli": "bun scripts/package-panda-cli.mjs",
     "build:gadget-sdk": "bun scripts/build-gadget-sdk.mjs",
-    "check:installation": "bun scripts/release/check-installation.mjs"
+    "check:installation": "bun scripts/release/check-installation.mjs",
+    "test:browser:quality": "bun scripts/testing/run.mjs quality"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",

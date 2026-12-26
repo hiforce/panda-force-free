@@ -18,7 +18,7 @@ PandaForce is a self-hosted AI workspace with a friendly kung-fu panda at its he
 
 The assistant workspace loads independently of settings and automatically retries an interrupted first download.
 
-New chats recall key project facts. Codex can look up related details, and the thinking indicator clears when a reply finishes.
+Project conversations can search shared memory across Harness runtimes, including Antigravity and Codex.
 
 The model now decides which events, photos and confirmations to remember. Failed attempts no longer save the original request.
 

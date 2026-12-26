@@ -1,3 +1,4 @@
+import { recover } from "../../shared/operation-diagnostics.js";
 import type { ProjectMemberOptions } from "../../shared/content-access.js";
 import type { ProductProject } from "../../shared/data-contracts.js";
 import type { DataView } from "../../shared/data-view.js";
@@ -5,7 +6,7 @@ import type { DirectoryPage, SessionPage } from "../../shared/engine/session-dis
 import type { ProjectAssignment, ProjectSnapshot, SessionSummary } from "../../shared/engine/types.js";
 import { isMessageId } from "../../shared/i18n/message-id.js";
 import { isRecord } from "../../shared/records.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import type { ApplicationState } from "../contracts/state.js";
 import { hasJsonErrorStatus, HttpJsonError, requestJson } from "../core/http-json.js";
 import { errorText, getBrowserI18n } from "../i18n/index.js";
@@ -86,7 +87,9 @@ export function createProjectCatalog({
   >();
   const removedHistorySessions = new Set<string>();
   const historySummaries = new Map<string, SessionSummary>();
-  let invalidation = 0;
+  let invalidation = 0,
+    loaded = -1,
+    expires = 0;
 
   function refresh() {
     invalidation++;
@@ -96,7 +99,7 @@ export function createProjectCatalog({
 
   function apply(value: unknown) {
     if (isRecord(value) && value.reloadRequired === true && Number.isSafeInteger(value.revision)) {
-      void refresh().catch(() => {});
+      void refresh().catch(recover("projects/catalog"));
       return;
     }
     if (!isSnapshot(value) || value.revision < snapshot.revision) return;
@@ -125,7 +128,11 @@ export function createProjectCatalog({
         if (requested !== invalidation) continue;
         if (value.revision >= snapshot.revision) assignmentReads.clear();
         apply(value);
-        if (requested === invalidation) return;
+        if (requested === invalidation) {
+          loaded = requested;
+          expires = Date.now() + 2000;
+          return;
+        }
       }
       const messageId = "errors.couldNotLoadProjects";
       throw Object.assign(new Error(getBrowserI18n().t(messageId)), { messageId });
@@ -135,6 +142,7 @@ export function createProjectCatalog({
   }
 
   function load() {
+    if (loaded === invalidation && Date.now() < expires) return Promise.resolve();
     return (loading ??= loadCurrentSnapshot());
   }
 
@@ -162,7 +170,7 @@ export function createProjectCatalog({
       return await requestProject<T>(path, options);
     } catch (error) {
       // Refresh the revision for the next explicit attempt without masking this failure.
-      if (hasJsonErrorStatus(error, 409)) await refresh().catch(() => {});
+      if (hasJsonErrorStatus(error, 409)) await refresh().catch(recover("projects/catalog"));
       throw error;
     }
   }
@@ -171,14 +179,18 @@ export function createProjectCatalog({
     const requested = invalidation;
     return (value: ProjectSnapshot) => {
       if (requested === invalidation) apply(value);
-      else void refresh().catch(() => {});
+      else void refresh().catch(recover("projects/catalog"));
     };
   }
 
   function sessions(): DataView<SessionSummary>[] {
     const merged = new Map(state.threads.map((session) => [session.id, session]));
-    for (const session of assignments.values())
-      if (!merged.has(session.id)) merged.set(session.id, { ...session, status: { type: "idle" } });
+    for (const session of assignments.values()) {
+      const current = merged.get(session.id);
+      if (!current) merged.set(session.id, { ...session, status: { type: "idle" } });
+      else if (!current.name?.trim() && session.name?.trim())
+        merged.set(session.id, { ...current, name: session.name });
+    }
     return [...merged.values()];
   }
 
@@ -267,7 +279,7 @@ export function createProjectCatalog({
           body: { revision, members, ...(ownerId ? { ownerId } : {}) },
         },
       );
-      void refresh().catch(() => {});
+      void refresh().catch(recover("projects/catalog"));
       return result;
     },
     assign,

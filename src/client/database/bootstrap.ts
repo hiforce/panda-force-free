@@ -1,3 +1,4 @@
+import { activateRouteStyles } from "../startup/interface-styles.js";
 import { readDatabaseRecovery } from "./recovery.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DatabaseOverview } from "../../shared/database/contracts.js";
@@ -5,6 +6,7 @@ import { databaseRequest } from "./api.js";
 import { localizeText } from "../i18n/index.js";
 /** The server owns installation choice state. Browser visits never infer whether setup is required. */
 export async function initializeDatabaseSetup(t: Translate) {
+  if (document.documentElement.dataset.databaseConfigured === "true") return;
   let overview: DatabaseOverview;
   try {
     overview = await databaseRequest<DatabaseOverview>();
@@ -19,6 +21,7 @@ export async function initializeDatabaseSetup(t: Translate) {
     document.querySelector("[data-database-setup]")
   )
     return;
+  activateRouteStyles("settings");
   const dialog = document.createElement("dialog");
   dialog.className = "workbench-dialog database-setup";
   dialog.dataset.databaseSetup = "";

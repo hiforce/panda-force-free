@@ -1,3 +1,5 @@
+import { supportsPermission } from "../../shared/harness/capabilities.js";
+import { reportFailure } from "../../shared/operation-diagnostics.js";
 import { harnessSummary } from "../../shared/harness/presentation.js";
 import type { ProjectSessionBinding } from "../conversation-history/session-membership.js";
 import {
@@ -90,7 +92,7 @@ export class HarnessConversationStore {
   async permissionMode(principal: HarnessPrincipal, runtimeId: string, value: unknown): Promise<HarnessPermissionMode> {
     if (!isHarnessPermissionMode(value)) throw new HarnessError("invalidInput");
     const runtime = await this.options.registry.require(principal, runtimeId);
-    if (value !== "ask" && !this.options.registry.view(runtime).capabilities?.permissionModes?.includes(value))
+    if (!supportsPermission(this.options.registry.view(runtime).capabilities, value))
       throw new HarnessError("capabilityUnavailable", 409);
     return value;
   }
@@ -105,7 +107,11 @@ export class HarnessConversationStore {
       try {
         await this.options.authorize(principal, value, projects);
         result.push(conversationView(value));
-      } catch {}
+      } catch (error) {
+        if (error instanceof HarnessError && [403, 404].includes(error.status)) continue;
+        reportFailure("conversation.authorize", error);
+        throw error;
+      }
     }
     return result;
   }

@@ -128,7 +128,7 @@ export class CreationWorker {
     const result = await engine.run(
       {
         projectId: claim.task.spec.projectId,
-        ...creationRunInput(input, history, tooling.hasDestinations, tooling.hasDirectories),
+        ...creationRunInput(tooling.guidance, input, history, tooling.hasDestinations, tooling.hasDirectories),
         tools: scoped.definitions,
       },
       {

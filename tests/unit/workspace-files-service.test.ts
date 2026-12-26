@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { listWorkspaceEntries } from "../../src/server/workspace/entries.js";
 
 describe("workspace files service", () => {
-  test("lists visible directories before files with paths relative to the workspace", () => {
+  test("lists visible directories before files with paths relative to the workspace", async () => {
     const root = mkdtempSync(join(tmpdir(), "codex-workspace-tree-"));
     mkdirSync(join(root, "src"));
     mkdirSync(join(root, "node_modules"));
     writeFileSync(join(root, "README.md"), "readme");
     writeFileSync(join(root, "src", "app.ts"), "export {};");
-    expect(listWorkspaceEntries(root, "", { allowedRoots: [root] })).toEqual({
+    expect(await listWorkspaceEntries(root, "", { allowedRoots: [root] })).toEqual({
       cwd: root,
       path: "",
       entries: [
@@ -22,7 +22,7 @@ describe("workspace files service", () => {
     });
   });
 
-  test("rejects traversal and symlink entries", () => {
+  test("rejects traversal and symlink entries", async () => {
     const root = mkdtempSync(join(tmpdir(), "codex-workspace-tree-"));
     const outside = mkdtempSync(join(tmpdir(), "codex-workspace-outside-"));
     writeFileSync(join(outside, "secret.txt"), "secret");
@@ -32,17 +32,17 @@ describe("workspace files service", () => {
     } catch {
       /* Some test environments disallow symlinks. */
     }
-    expect(() => listWorkspaceEntries(root, "../", { allowedRoots: [root] })).toThrow();
-    expect(() => listWorkspaceEntries(root, "missing", { allowedRoots: [root] })).toThrow();
+    await expect(listWorkspaceEntries(root, "../", { allowedRoots: [root] })).rejects.toThrow();
+    await expect(listWorkspaceEntries(root, "missing", { allowedRoots: [root] })).rejects.toThrow();
     expect(
-      listWorkspaceEntries(root, "", { allowedRoots: [root] }).entries.some((entry) => entry.name === "linked"),
+      (await listWorkspaceEntries(root, "", { allowedRoots: [root] })).entries.some((entry) => entry.name === "linked"),
     ).toBe(false);
   });
 
-  test("caps and reports large directories", () => {
+  test("caps and reports large directories", async () => {
     const root = mkdtempSync(join(tmpdir(), "codex-workspace-tree-"));
     for (let index = 0; index < 4; index += 1) writeFileSync(join(root, `file-${index}.txt`), String(index));
-    const result = listWorkspaceEntries(root, "", { allowedRoots: [root], limit: 2 });
+    const result = await listWorkspaceEntries(root, "", { allowedRoots: [root], limit: 2 });
     expect(result.entries).toHaveLength(2);
     expect(result.truncated).toBe(true);
   });

@@ -107,7 +107,9 @@ for await (const line of createInterface({ input: process.stdin })) {
             ? { agentInfo: { name: "Antigravity ACP Server", version: "1.5.14" } }
             : {}),
         agentCapabilities: {
-          ...(claude ? { auth: { status: {} }, mcpCapabilities: { acp: true } } : { mcpCapabilities: { http: true } }),
+          ...(claude
+            ? { auth: { status: {} }, mcpCapabilities: { acp: true } }
+            : { mcpCapabilities: existsSync(path("memory-acp")) ? { acp: true } : { http: true } }),
           sessionCapabilities: { resume: {} },
           promptCapabilities: { image: true, embeddedContext: !minimax },
         },
@@ -131,7 +133,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         [modeId]: minimax ? "bypassPermissions" : claude ? "acceptEdits" : "accept-edits",
       };
       botServer = params.mcpServers?.[0];
-      if (botServer && claude) {
+      if (botServer && existsSync(path("memory-session"))) {
+        if (botServer.name !== "panda") throw Error("Expected scoped memory server");
+      } else if (botServer && claude) {
         const options = params._meta.claudeCode.options;
         if (
           botServer.type !== "acp" ||
@@ -186,7 +190,29 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     pending = id;
-    if (botServer) {
+    if (botServer && text === "memory-session") {
+      const params = { name: "panda_memory_search", arguments: { query: "atlas" } };
+      if (botServer.type === "acp") {
+        send({
+          id: "memory",
+          method: "mcp/message",
+          params: {
+            serverId: botServer.serverId,
+            sessionId: session.id,
+            requestId: "memory",
+            method: "tools/call",
+            params,
+          },
+        });
+      } else {
+        const response = await fetch(botServer.url, {
+          method: "POST",
+          headers: Object.fromEntries(botServer.headers.map(({ name, value }) => [name, value])),
+          body: JSON.stringify({ jsonrpc: "2.0", id: "request", method: "tools/call", params }),
+        });
+        complete((await response.json()).result.content[0].text);
+      }
+    } else if (botServer) {
       send({
         id: "bot-native-permission",
         method: "session/request_permission",
@@ -211,12 +237,12 @@ for await (const line of createInterface({ input: process.stdin })) {
         id: "approve",
         method: "session/request_permission",
         params: {
-          sessionId: session.id,
+          sessionId: text.includes("wrong-session") ? "unrelated-session" : session.id,
           toolCall: { title: "Fixture edit" },
           options: [
             {
               optionId: "yes",
-              kind: "allow_once",
+              kind: text.includes("persistent-only") ? "allow_always" : "allow_once",
               name: "Allow once",
             },
           ],
@@ -283,6 +309,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
     if (!response.ok || (await response.json()).result?.content[0].text !== "allowed") throw Error("Wrong tool result");
     complete("Antigravity Bot fixture finished.");
+  } else if (!method && id === "memory") {
+    complete(result.result.content[0].text);
   } else if (!method && id === "bot-list") {
     if (result?.result?.tools?.length !== 1 || result.result.tools[0].name !== "panda_bot_decide")
       throw Error("Wrong application tools");

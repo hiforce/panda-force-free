@@ -239,7 +239,7 @@ export function createCreativeWorkspace(
         updateActionAddress();
         if (project !== "personal") {
           const details = projects().find((item) => item.id === project);
-          if (details) updateProjectHeading(target, details.name);
+          if (details) updateProjectHeading(target, details);
           for (const menu of target.querySelectorAll<HTMLDetailsElement>("details[open]")) {
             if (menu.matches(".project-create-menu")) menu.open = false;
           }

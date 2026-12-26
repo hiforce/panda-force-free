@@ -86,7 +86,7 @@ export function createStartupSessionReads({
       current = () => initialLoadGate.isCurrent(generation);
     preload(refreshAccount);
     presentation.loading();
-    const models = modelsPort.loadModels();
+    const models = modelsPort.loadModels({ force: synchronizationPort.threadListHasFreshData });
     const rememberedId = storage.get(STORAGE_KEYS.activeThread);
     const rememberedThread = navigationPort.startupThreadAllowed(rememberedId) ? rememberedId : null;
     const cachedConversation = navigationPort.restoreCachedStartup(rememberedThread, current);
@@ -111,7 +111,10 @@ export function createStartupSessionReads({
       });
     const profiles = configurationReadiness.ready.then(() => (current() ? modelsPort.loadPermissionProfiles() : null));
     await Promise.allSettled([models, threads, profiles]);
-    if (current()) presentation.restoreDraft();
+    if (current()) {
+      presentation.restoreDraft();
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("panda-force:resume-finished"));
+    }
   }
   return { invalidateInitialLoad, loadInitial };
 }

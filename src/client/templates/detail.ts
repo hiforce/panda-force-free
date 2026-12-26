@@ -126,10 +126,10 @@ export function createManagedTemplateDetail(
       return;
     }
     if (action === "pin" && entry && workspace()) {
-      void workspace()!
-        .togglePin(entry)
-        .then(syncWorkspace)
-        .catch(() => syncWorkspace());
+      void run(async () => {
+        await workspace()!.togglePin(entry!);
+        syncWorkspace();
+      });
       return;
     }
     if (!loaded || !entry) return;

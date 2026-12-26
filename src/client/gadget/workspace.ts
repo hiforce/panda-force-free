@@ -1,3 +1,4 @@
+import { listen, onVisible, resizeRefresh, attach } from "../core/view-life.js";
 import { GadgetClient } from "../../gadget/sdk/client.js";
 import type { GadgetLayout } from "../../shared/gadget/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
@@ -77,7 +78,7 @@ export class GadgetWorkspace {
     root.addEventListener("input", (event) => this.editor.input(event));
     root.addEventListener("change", (event) => this.editor.changed(event));
     this.confirm.className = "workbench-dialog gadget-confirm";
-    document.body.append(this.confirm);
+    attach(this.confirm);
     bindGadgetMovement({
       root,
       editing: () => this.draft.editing && !this.preview && !this.draft.pending,
@@ -88,12 +89,10 @@ export class GadgetWorkspace {
       add: (id, x, y) => this.editor.add(id, x, y),
       render: () => this.render(),
     });
-    window.addEventListener("resize", () => this.refresh());
-    window.addEventListener("panda-force:appearance-changed", () => this.refresh());
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) this.refresh();
-    });
-    window.addEventListener("beforeunload", (event) => {
+    resizeRefresh(() => this.refresh());
+    listen(window, "panda-force:appearance-changed", () => this.refresh());
+    onVisible(() => this.refresh(), 5000);
+    listen(window, "beforeunload", (event) => {
       if (this.draft.dirty || this.draft.pending) {
         event.preventDefault();
         event.returnValue = "";

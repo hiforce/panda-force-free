@@ -1,3 +1,4 @@
+import { deletedProfileKey } from "./mysql-context.js";
 import type { Database } from "bun:sqlite";
 import { BotError } from "../../shared/bots/contracts.js";
 import type { MySQLBotContext } from "./mysql-context.js";
@@ -77,7 +78,7 @@ export function deleteMySQLProfile(context: MySQLBotContext, owner: string, id: 
     await sql`DELETE e FROM panda_force_bot_events e JOIN panda_force_bot_tasks t ON e.taskId=t.id WHERE t.owner=${owner} AND t.botId=${id}`;
     await sql`DELETE FROM panda_force_bot_tasks WHERE owner=${owner} AND botId=${id}`;
     await sql`DELETE FROM panda_force_bot_workspace_records WHERE owner=${owner} AND botId=${id}`;
-    await sql`INSERT INTO panda_force_bot_control(name,value) VALUES(${"deleted-profile:" + id},${owner}) ON DUPLICATE KEY UPDATE value=VALUES(value)`;
+    await sql`INSERT INTO panda_force_bot_control(name,value) VALUES(${deletedProfileKey(owner, id)},${owner}) ON DUPLICATE KEY UPDATE value=VALUES(value)`;
     await sql`DELETE FROM panda_force_bots WHERE owner=${owner} AND id=${id}`;
     await sql`DELETE a FROM panda_force_bot_avatars a LEFT JOIN panda_force_bots b ON b.owner=a.owner AND JSON_UNQUOTE(JSON_EXTRACT(b.data,'$.avatar.type'))='image' AND JSON_UNQUOTE(JSON_EXTRACT(b.data,'$.avatar.id'))=a.id WHERE a.owner=${owner} AND b.id IS NULL`;
     return { ok: true };

@@ -1,7 +1,9 @@
+import { IntegrationRetention } from "./retention.js";
+import { recover, reportFailure } from "../../../shared/operation-diagnostics.js";
 import { randomUUID } from "node:crypto";
 import { BotError } from "../../../shared/bots/contracts.js";
 import type { BotRepository } from "../repository.js";
-import type { BotWorkspaceRecord, BotWorkspaceKind } from "../workspace/storage.js";
+import type { BotWorkspaceRecord } from "../workspace/storage.js";
 import { BotIntegrationRuns } from "./runs.js";
 import {
   BotIntegrations,
@@ -15,7 +17,7 @@ import { collectBotIntegration, botIntegrationSourcePorts, type BotIntegrationSo
 import { processBotIntegration } from "./processing.js";
 import { BotIntegrationResults } from "./results.js";
 import { BotIntegrationOutbox, type DeliveryRow } from "./outbox.js";
-import type { BotIntegrationDelivery, BotChannelRecord } from "./delivery-records.js";
+import type { BotIntegrationDelivery } from "./delivery-records.js";
 import { BotProviders } from "./providers.js";
 
 /** The same durable records drive SQLite, MySQL and Compose peers; no process-local schedule is authoritative. */
@@ -24,8 +26,7 @@ export class BotIntegrationWorker {
   private stopped = false;
   private ticking: Promise<void> | undefined;
   private active = new Map<string, { abort: AbortController; work: Promise<void> }>();
-  private lastCleanup = 0;
-  private retentionCursor = new Map<string, string>();
+  private readonly retention = new IntegrationRetention();
   readonly runs: BotIntegrationRuns;
   readonly outbox: BotIntegrationOutbox;
   readonly results = new BotIntegrationResults();
@@ -48,9 +49,7 @@ export class BotIntegrationWorker {
   tick() {
     if (this.stopped) return Promise.resolve();
     return (this.ticking ??= this.pump()
-      .catch(() => {
-        /* Durable due records remain available for the next tick. */
-      })
+      .catch(recover("bot.pump"))
       .finally(() => {
         this.ticking = undefined;
       }));
@@ -60,9 +59,7 @@ export class BotIntegrationWorker {
     const abort = new AbortController(),
       task = Promise.resolve()
         .then(() => work(AbortSignal.any([abort.signal, AbortSignal.timeout(25000)])))
-        .catch(() => {
-          /* Leases make interrupted work recoverable. */
-        })
+        .catch(recover("bot.run"))
         .finally(() => this.active.delete(key));
     this.active.set(key, { abort, work: task });
   }
@@ -98,10 +95,7 @@ export class BotIntegrationWorker {
       else if (row.state === "queued")
         this.launch(row.owner + ":delivery:" + row.id, (signal) => this.outbox.dispatch(row, signal));
     }
-    if (now - this.lastCleanup > 60000) {
-      this.lastCleanup = now;
-      await this.cleanup(now);
-    }
+    await this.retention.sweep(now, storage, (row) => this.cancelRun(row));
   }
   private async process(row: BotWorkspaceRecord<BotIntegrationRunRecord>, signal: AbortSignal) {
     const storage = this.store.workspace,
@@ -139,8 +133,10 @@ export class BotIntegrationWorker {
       }))
     )
       return;
-    const lease = new BotIntegrationLease(storage, row.owner, row.id, leaseId),
-      heartbeat = setInterval(() => void lease.touch().catch(() => {}), 5000);
+    const lost = new AbortController();
+    signal = AbortSignal.any([signal, lost.signal]);
+    const lease = new BotIntegrationLease(storage, row.owner, row.id, leaseId, signal);
+    const heartbeat = watchLease(lease, lost);
     try {
       if (state === "collecting") await collectBotIntegration(lease, this.providers, signal, this.sources);
       else {
@@ -230,54 +226,6 @@ export class BotIntegrationWorker {
       ],
     });
   }
-  private async cleanup(now: number) {
-    const storage = this.store.workspace;
-    for (const kind of [
-      "channel-message",
-      "run",
-      "delivery",
-      "task-link",
-      "source-item",
-      "control",
-    ] as BotWorkspaceKind[]) {
-      for (const row of await storage.scan(kind, { expiresBefore: now, limit: 80 })) {
-        if (kind === "delivery" && row.state === "dispatching") continue;
-        if (kind === "run" && ["queued", "collecting", "processing", "review"].includes(row.state)) {
-          await this.cancelRun(row as BotWorkspaceRecord<BotIntegrationRunRecord>);
-          continue;
-        }
-        await storage.batch(row.owner, { checks: [check(row)], removes: [{ kind, id: row.id }] });
-      }
-    }
-    // Shorter retention takes effect for retained payloads. Expiry is never extended by a later edit.
-    for (const kind of ["channel-message", "run", "delivery", "task-link"] as const) {
-      const page = await storage.scan<BotChannelRecord | BotIntegrationRunRecord | BotIntegrationDelivery>(kind, {
-        limit: 80,
-        after: this.retentionCursor.get(kind),
-      });
-      if (page.length === 80) this.retentionCursor.set(kind, page.at(-1)!.id);
-      else this.retentionCursor.delete(kind);
-      for (const row of page) {
-        const integrationId =
-          "integrationId" in row.data
-            ? row.data.integrationId
-            : "view" in row.data
-              ? row.data.view.integrationId
-              : undefined;
-        if (!integrationId) continue;
-        const config = await storage.get<BotIntegrationRecord>(row.owner, { kind: "integration", id: integrationId });
-        const createdAt =
-          "createdAt" in row.data
-            ? row.data.createdAt
-            : "view" in row.data
-              ? row.data.view.createdAt
-              : Number(row.id.split(":")[1]);
-        const expiresAt = createdAt + (config?.data.config.retentionDays ?? 30) * 86400000;
-        if (row.expiresAt !== null && Number.isSafeInteger(expiresAt) && expiresAt < row.expiresAt)
-          await storage.batch(row.owner, { checks: [check(row)], puts: [{ ...row, expiresAt }] });
-      }
-    }
-  }
   async close() {
     this.stopped = true;
     clearInterval(this.timer);
@@ -285,4 +233,25 @@ export class BotIntegrationWorker {
     for (const task of this.active.values()) task.abort.abort();
     await Promise.allSettled([...this.active.values()].map((t) => t.work));
   }
+}
+
+function watchLease(lease: BotIntegrationLease, lost: AbortController) {
+  let busy = false;
+  const timer = setInterval(() => {
+    if (busy || lost.signal.aborted) return;
+    busy = true;
+    void lease
+      .touch()
+      .then((ok) => {
+        if (!ok) lost.abort();
+      })
+      .catch((error) => {
+        reportFailure("bot.heartbeat", error);
+        lost.abort();
+      })
+      .finally(() => {
+        busy = false;
+      });
+  }, 5000);
+  return timer;
 }

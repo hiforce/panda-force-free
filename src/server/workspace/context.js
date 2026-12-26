@@ -19,6 +19,21 @@ export async function readWorkspaceContext(input, allowedRoots = [homedir()]) {
   const canonical = await Promise.all(roots.map((root) => realpath(root).catch(() => null)));
   if (!canonical.some((root) => root && inside(actual, root))) throw new Error("outside allowed roots");
   if (!(await stat(actual)).isDirectory()) throw new Error("Directory not found");
+  const now = Date.now();
+  let hit = branches.get(actual);
+  if (!hit || hit.until <= now) {
+    if (branches.size >= 256) branches.delete(branches.keys().next().value || "");
+    hit = { until: now + 3000, read: readBranch(actual) };
+    branches.set(actual, hit);
+  }
+  const branch = await hit.read;
+  return { cwd, project: basename(cwd) || cwd, environment: "Local", branch };
+}
+
+/** @type {Map<string,{until:number,read:Promise<string>}>} */
+const branches = new Map();
+/** @param {string} actual */
+async function readBranch(actual) {
   let branch = "No branch";
   try {
     const { stdout } = await git("git", ["branch", "--show-current"], {
@@ -31,5 +46,5 @@ export async function readWorkspaceContext(input, allowedRoots = [homedir()]) {
   } catch {
     /* Non-git workspaces use the native empty-state label. */
   }
-  return { cwd, project: basename(cwd) || cwd, environment: "Local", branch };
+  return branch;
 }

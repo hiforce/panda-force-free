@@ -1,3 +1,5 @@
+import { onRelease } from "../core/view-life.js";
+import { restoringThread } from "../core/route-demand.js";
 import { creationSessionRoute } from "../navigation/creation-session-route.js";
 import type { WorkbenchRegistration, WorkbenchSurfaces } from "../contracts/workbench.js";
 import type { WorkbenchRoute, WorkbenchView } from "../../shared/workbench-routes.js";
@@ -10,12 +12,37 @@ export function registerWorkbenchSurfaces(
 ): ReturnType<WorkbenchSurfaces["register"]> {
   const { memorySource, projectMemory, projectContent, skills, publish, bots } = navigation;
   const { creationWorkspace, creative, gadgetHome } = conversation;
+  let restoring = identity !== "member" && restoringThread();
+  let waiting = false;
   const views: Partial<Record<WorkbenchView, { surface: { hide(): void }; show?: ShowSurface }>> = {
     "memory-source": {
       surface: memorySource,
       show: (route, routeUrl) => memorySource.show(content, routeUrl, route.id),
     },
-    workspace: { surface: gadgetHome, show: () => gadgetHome.show(content) },
+    workspace: {
+      surface: gadgetHome,
+      show: () => {
+        if (restoring && restoringThread()) {
+          if (waiting) return;
+          waiting = true;
+          const finish = () => {
+            clearTimeout(timer);
+            window.removeEventListener("panda-force:resume-finished", finish);
+            restoring = false;
+            if (location.pathname === "/") gadgetHome.show(content);
+          };
+          const timer = setTimeout(finish, 15000);
+          window.addEventListener("panda-force:resume-finished", finish);
+          onRelease(() => {
+            clearTimeout(timer);
+            window.removeEventListener("panda-force:resume-finished", finish);
+          });
+          return;
+        }
+        restoring = false;
+        gadgetHome.show(content);
+      },
+    },
     creation: { surface: creationWorkspace },
     documents: {
       surface: documents,

@@ -2,7 +2,7 @@ import type { DataView } from "../../shared/data-view.js";
 import type { FileChange } from "../../shared/engine/types.js";
 import type { MessageId } from "../../shared/i18n/messages.js";
 import { isRecord } from "../../shared/records.js";
-import type { IdentityPort } from "../contracts/features.js";
+import type { IdentityPort } from "../contracts/shell-ports.js";
 import { findElement, requireElement } from "../core/dom.js";
 import { localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 import { activityText } from "../../shared/activity-text.js";
@@ -10,7 +10,7 @@ import { parseUnifiedDiff, unifiedDiffFromFileChanges } from "../../shared/codex
 import { commandText, summarizeActivity } from "../../shared/engine/codex-activity.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { renderDiffLine } from "./diff-line.js";
-import { renderAssistantMarkdown, renderItemImages } from "./markdown.js";
+import { renderAssistantMarkdown, renderItemImages } from "./deferred-markdown.js";
 import { setConversationContent } from "./content.js";
 import { isCommandExploration, type ActivityItem } from "./activity-presentation.js";
 
@@ -31,11 +31,21 @@ interface CommandFooter {
 // Output bodies are independent of activity grouping, expansion and session state.
 export function activityOutput(item: ActivityItem) {
   if (item.type === "reasoning") return activityText(item.summary) || activityText(item.content);
+  if (item.type === "plan" && item.plan?.length)
+    return item.plan
+      .map(({ step, status }) => (status === "completed" ? "✓ " : status === "inProgress" ? "→ " : "○ ") + step)
+      .join("\n");
   const raw = item.output;
   const output = item.aggregatedOutput ?? (isRecord(raw) ? raw.aggregatedOutput : undefined) ?? raw;
   if (typeof output === "string") return output;
   if (Array.isArray(output)) return output.join("\n");
-  return activityText(item.content) || (item.result ? JSON.stringify(item.result, null, 2) : "");
+  return (
+    activityText(item.content) ||
+    (item.result ? JSON.stringify(item.result, null, 2) : "") ||
+    ((item.type === "mcpToolCall" || item.type === "dynamicToolCall") && item.tool !== item.kind && item.tool !== "tool"
+      ? item.tool || ""
+      : "")
+  );
 }
 export function isExplorationActivity(item: ActivityItem, data = summarizeActivity(item)) {
   return isCommandExploration(item, data);

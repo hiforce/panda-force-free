@@ -170,11 +170,7 @@ export class AcpSessionAgent implements HarnessAgent {
         prompt = await acpPrompt(input, this.setup.capabilities);
         if (input.beforeDispatch) await input.beforeDispatch();
       } catch (error) {
-        throw new HarnessPromptError(
-          error instanceof HarnessError ? error.code : "unavailable",
-          false,
-          error instanceof HarnessError ? error.status : 503,
-        );
+        throw HarnessPromptError.beforeDispatch(error);
       }
       if (this.cancelled) return { stopReason: "cancelled" as const };
       this.turnUsage = {};
@@ -218,7 +214,7 @@ export class AcpSessionAgent implements HarnessAgent {
       throw new HarnessPromptError("busy", false, 409);
     const epoch = this.promptEpoch;
     const prompt = await acpPrompt(input, this.setup.capabilities).catch((error: unknown) => {
-      throw new HarnessPromptError(error instanceof HarnessError ? error.code : "unavailable", false, 409);
+      throw HarnessPromptError.beforeDispatch(error, 409);
     });
     if (!this.steering.ready() || this.promptEpoch !== epoch || session.id !== this.setup.current?.id)
       throw new HarnessPromptError("busy", false, 409);
@@ -239,67 +235,105 @@ export class AcpSessionAgent implements HarnessAgent {
       this.transport.noteActivity("session/request_permission", { sessionId: this.setup.current.id });
   }
 
+  // Check turn ownership again at write time. Persistent grants could affect other sessions.
+  private approveOnce(
+    params: Record<string, unknown>,
+    authorize: () => boolean | undefined | Promise<boolean | undefined>,
+  ) {
+    const epoch = this.promptEpoch;
+    const allow = (Array.isArray(params.options) ? params.options : [])
+      .map(record)
+      .find((option) => option.kind === "allow_once" && text(option.optionId));
+    if (!allow) return { outcome: { outcome: "cancelled" } };
+    return activeToolPermission(
+      () =>
+        this.promptDispatched &&
+        this.promptEpoch === epoch &&
+        !this.closing &&
+        !this.cancelled &&
+        params.sessionId === this.setup.current?.id,
+      authorize,
+      (allowed) => ({
+        outcome: allowed ? { outcome: "selected", optionId: allow.optionId } : { outcome: "cancelled" },
+      }),
+    );
+  }
+
   private async request(method: string, params: Record<string, unknown>) {
     const application = this.settings.application;
     if (!application) {
+      if (method === "mcp/message") {
+        const tools = this.setup.memoryTools;
+        if (
+          !tools ||
+          params.serverId !== this.setup.mcpServerId ||
+          !["string", "number"].includes(typeof params.requestId) ||
+          (params.sessionId !== undefined && params.sessionId !== this.setup.current?.id) ||
+          (params.method === "tools/call" && (!this.emit || this.cancelled))
+        )
+          throw new HarnessError("forbidden", 403);
+        return tools.message(params);
+      }
       const callback = this.turnSteering.callback(method, params);
       if (callback) return callback;
+      if (method === "session/request_permission" && this.settings.permissionMode === "full-access")
+        return this.approveOnce(params, () => true);
       const request = () => this.events.request(method, params, this.setup.current?.id, this.emit);
       return method === "session/request_permission" ? this.turnSteering.permission(request) : request();
     }
-    if (method === "session/request_permission") {
-      const epoch = this.promptEpoch;
-      const allow = (Array.isArray(params.options) ? params.options : [])
-        .map(record)
-        .find((option) => option.kind === "allow_once" && text(option.optionId));
-      if (!allow) return { outcome: { outcome: "cancelled" } };
-      return activeToolPermission(
-        () =>
-          this.promptDispatched &&
-          this.promptEpoch === epoch &&
-          !this.closing &&
-          !this.cancelled &&
-          params.sessionId === this.setup.current?.id,
-        () => this.settings.allowApplicationTool?.(record(params.toolCall)),
-        (allowed) => ({
-          outcome: allowed ? { outcome: "selected", optionId: allow.optionId } : { outcome: "cancelled" },
-        }),
-      );
-    }
-    if (
-      this.settings.applicationTransport === "http" ||
-      method !== "mcp/message" ||
-      params.serverId !== this.setup.mcpServerId ||
-      typeof params.requestId !== "string"
-    )
-      throw new HarnessError("forbidden", 403);
-    if (params.method === "server/discover")
-      return { result: { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } };
-    if (params.method === "tools/call" && application.scope === "creation" && (!this.emit || this.cancelled))
-      throw new HarnessError("forbidden", 403);
-    const response = await fetch(application.mcpServer.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...Object.fromEntries(application.mcpServer.headers.map(({ name, value }) => [name, value])),
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: params.requestId, method: params.method, params: params.params }),
-      signal: AbortSignal.timeout(180000),
-    });
-    if (!response.ok) throw new HarnessError("capabilityUnavailable", 409);
-    return this.applicationResponse(params.method, record(await response.json()));
+    if (method === "session/request_permission")
+      return this.approveOnce(params, () => this.settings.allowApplicationTool?.(record(params.toolCall)));
+    return callApplication(
+      this.settings,
+      application,
+      this.setup.mcpServerId,
+      method,
+      params,
+      Boolean(this.emit && !this.cancelled),
+    );
   }
-  private applicationResponse(method: unknown, result: Record<string, unknown>) {
-    if (result.error) return { error: result.error };
-    return {
-      result: method === "tools/call" ? { ...record(result.result), resultType: "complete" } : result.result,
-    };
-  }
-
   async close() {
     this.closing = true;
     this.turnSteering.stop();
     this.events.cancelPermissions();
     await this.transport.close();
   }
+}
+
+async function callApplication(
+  settings: AcpSessionOptions,
+  application: NonNullable<AcpSessionOptions["application"]>,
+  serverId: string,
+  method: string,
+  params: Record<string, unknown>,
+  active: boolean,
+) {
+  if (
+    settings.applicationTransport === "http" ||
+    method !== "mcp/message" ||
+    params.serverId !== serverId ||
+    typeof params.requestId !== "string"
+  )
+    throw new HarnessError("forbidden", 403);
+  if (params.method === "server/discover")
+    return { result: { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } };
+  if (params.method === "tools/call" && application.scope === "creation" && !active)
+    throw new HarnessError("forbidden", 403);
+  const response = await fetch(application.mcpServer.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...Object.fromEntries(application.mcpServer.headers.map(({ name, value }) => [name, value])),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: params.requestId, method: params.method, params: params.params }),
+    signal: AbortSignal.timeout(180000),
+  });
+  if (!response.ok) throw new HarnessError("capabilityUnavailable", 409);
+  return applicationResponse(params.method, record(await response.json()));
+}
+function applicationResponse(method: unknown, result: Record<string, unknown>) {
+  if (result.error) return { error: result.error };
+  return {
+    result: method === "tools/call" ? { ...record(result.result), resultType: "complete" } : result.result,
+  };
 }

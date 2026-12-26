@@ -12,7 +12,7 @@ export class SQLiteBotProfiles {
   ) {}
   bots(owner: string): BotConfig[] {
     return this.db
-      .query<Row, [string]>("SELECT data FROM bots WHERE owner=? ORDER BY rowid DESC")
+      .query<Row, [string]>("SELECT data FROM bots WHERE owner=? ORDER BY json_extract(data,'$.createdAt') DESC,id")
       .all(owner)
       .map((r) => JSON.parse(r.data));
   }
@@ -31,8 +31,10 @@ export class SQLiteBotProfiles {
       this.db
         .query("INSERT INTO bots VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data")
         .run(bot.id, bot.owner, bot.code, JSON.stringify(bot));
-    } catch {
-      throw new BotError("duplicateCode", 409);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "SQLITE_CONSTRAINT_UNIQUE")
+        throw new BotError("duplicateCode", 409);
+      throw error;
     }
     if (bot.sessionId) {
       this.db.query("INSERT OR IGNORE INTO bot_sessions VALUES(?)").run(bot.sessionId);

@@ -1,6 +1,6 @@
 import { harnessId } from "../../shared/engine/session-reference.js";
 
-import type { InputSessionsPort } from "../contracts/features.js";
+import type { InputSessionsPort } from "../contracts/composer-ports.js";
 import type { FeatureOptions } from "./ports.js";
 
 type InputSessionOptions = FeatureOptions<

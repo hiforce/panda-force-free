@@ -50,7 +50,12 @@ test("mixed native and managed associations persist atomically and broadcasts om
       expect(broadcast.reloadRequired).toBe(true);
       expect(broadcast.assignments.map((session) => session.id)).toEqual([native.id]);
       expect(JSON.stringify(policy.event({ type: "project-catalog/changed", ...saved }))).not.toContain("Bob private");
+      const renamed = "项目审查 " + external;
+      alice.name = renamed;
       const scoped = await access.snapshot("alice", saved);
+      expect(scoped.assignments.find((row) => row.id === one)?.name).toBe(renamed);
+      expect(saved.assignments.find((row) => row.id === one)?.name).toBe("Alice private");
+      expect(JSON.stringify(await access.snapshot("bob", saved))).not.toContain(renamed);
       expect(scoped).not.toHaveProperty("reloadRequired");
       expect(scoped.assignments.map((session) => session.id).sort()).toEqual([one, native.id].sort());
       expect(await access.get("alice", one)).toEqual(alice);

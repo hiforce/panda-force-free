@@ -383,6 +383,7 @@ test("unsafe private files and output symlinks fail without changing a capabilit
   expect(f.counts().hostPosts).toBe(0);
   await chmod(markerPath, 0o600);
   await writeFile(output, JSON.stringify({ operationId: f.operationId, statusToken: token() }), { mode: 0o644 });
+  await chmod(output, 0o644); // Make the unsafe fixture deterministic even under umask 077.
   expect((await command(f, output)).code).toBe(1);
   expect(f.counts().hostPosts).toBe(0);
   await rm(output);

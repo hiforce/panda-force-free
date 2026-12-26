@@ -109,6 +109,7 @@ function projectVisibilityRoute({
 }
 
 function environmentRoutes({
+  initialChoice,
   appServerConnection,
   attachmentStorage,
   browseRoots,
@@ -127,7 +128,7 @@ function environmentRoutes({
   | "homeDir"
   | "projectless"
   | "reviewRoots"
->): Route[] {
+> & { initialChoice?: () => Promise<boolean> }): Route[] {
   return [
     {
       path: "/api/health",
@@ -142,9 +143,10 @@ function environmentRoutes({
     },
     {
       path: "/api/config",
-      handler: ({ req, res }) =>
+      handler: async ({ req, res }) =>
         respondJson(res, 200, {
           engine: engineDriver.descriptor,
+          initialChoiceRequired: await initialChoice?.().catch(() => true),
           sharedWorkspace: sharedWorkspaceAllowed(req),
           ...(sharedWorkspaceAllowed(req)
             ? {

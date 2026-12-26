@@ -1,7 +1,8 @@
+import { listen, onRelease, onVisible } from "../core/view-life.js";
 // @ts-check
 
 import { bindMessages } from "../i18n/index.js";
-import { renderAssistantMarkdown } from "../conversation-presentation/markdown.js";
+import { renderAssistantMarkdown } from "../conversation-presentation/deferred-markdown.js";
 import { closestElement, findElement } from "../core/dom.js";
 
 /**
@@ -37,29 +38,31 @@ function openAttachment(e, { imagesPort, panelsPort, identityPort }) {
 }
 
 // Delegates global shell events after every feature interface has been assembled.
-/** @param {import("./ports.js").FeatureOptions<"i18n" | "$" | "workspacePreparation" | "state", "images" | "panels" | "localization" | "synchronization" | "sidebarLayout" | "usage" | "identity" | "models" | "settings" | "workbench" | "navigation", "bindings">} options */
-export function assembleBindings({
-  i18n,
-  $,
-  workspacePreparation,
-  state,
-  imagesPort,
-  panelsPort,
-  localizationPort,
-  synchronizationPort,
-  sidebarLayoutPort,
-  usagePort,
-  identityPort,
-  modelsPort,
-  settingsPort,
-  workbenchPort,
-  navigationPort,
-}) {
+/** @param {import("./ports.js").BindingsOptions} options */
+export function assembleBindings(options) {
+  const {
+    i18n,
+    $,
+    workspacePreparation,
+    state,
+    imagesPort,
+    panelsPort,
+    localizationPort,
+    synchronizationPort,
+    sidebarLayoutPort,
+    usagePort,
+    identityPort,
+    modelsPort,
+    settingsPort,
+    workbenchPort,
+    navigationPort,
+  } = options;
+
   function bind() {
     globalThis.__renderAssistantMarkdown = renderAssistantMarkdown;
     bindMessages(document);
-    i18n.subscribe(() => workspacePreparation.refresh());
-    addEventListener("pagehide", () => workspacePreparation.dispose(), {
+    onRelease(i18n.subscribe(() => workspacePreparation.refresh()));
+    window.addEventListener("pagehide", () => workspacePreparation.dispose(), {
       once: true,
     });
 
@@ -69,8 +72,8 @@ export function assembleBindings({
     );
     localizationPort.refreshLocalizedRuntime();
 
-    document.addEventListener("click", (event) => openAttachment(event, { imagesPort, panelsPort, identityPort }));
-    document.addEventListener("click", (e) => {
+    listen(document, "click", (event) => openAttachment(event, { imagesPort, panelsPort, identityPort }));
+    listen(document, "click", (e) => {
       const path = e.composedPath();
       if (
         sidebarLayoutPort.mobileSidebarEnabled() &&
@@ -90,32 +93,31 @@ export function assembleBindings({
       if (!path.includes($("#sidebarSearchPanel")) && !path.includes($("#sidebarSearchButton")))
         sidebarLayoutPort.setSidebarSearchOpen(false);
     });
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible") {
-        usagePort.pauseUsageRefresh();
-        return;
-      }
-      if (usagePort.usagePageVisible()) usagePort.loadUsage();
-      if (state.modelLoadStatus === "error") modelsPort.loadModels();
-      synchronizationPort.resumeSessionSync();
-    });
+    onVisible(
+      () => {
+        if (usagePort.usagePageVisible()) usagePort.loadUsage();
+        if (state.modelLoadStatus === "error") modelsPort.loadModels();
+        synchronizationPort.resumeSessionSync();
+      },
+      2000,
+      undefined,
+      () => usagePort.pauseUsageRefresh(),
+    );
     // A restored tab must re-arm any poller stopped while it was hidden.
-    window.addEventListener("pageshow", resumeRestoredPage(synchronizationPort));
+    listen(window, "pageshow", resumeRestoredPage(synchronizationPort));
 
     // Focus also fires on tab restoration. Coalesce it with visibilitychange.
-    addEventListener("focus", () => {
-      synchronizationPort.resumeSessionSync(true);
-    });
+    listen(window, "focus", () => synchronizationPort.resumeSessionSync(true));
 
-    addEventListener("online", () => synchronizationPort.resumeSessionSync());
+    listen(window, "online", () => synchronizationPort.resumeSessionSync());
     observeSessionSurface(synchronizationPort);
 
-    addEventListener("resize", () => {
+    listen(window, "resize", () => {
       panelsPort.syncOverlayPanelMode();
       sidebarLayoutPort.syncSidebarLayout();
       requestAnimationFrame(panelsPort.fitTerminal);
     });
-    window.addEventListener("keydown", (e) => {
+    listen(window, "keydown", (e) => {
       if (e.target instanceof Element && closestElement(".terminal-host", e.target)) return;
       if (e.key === "Escape") {
         if (panelsPort.filePreview.isOpen && !$("#imageViewer").open) {
@@ -169,7 +171,7 @@ export function assembleBindings({
   };
 }
 
-/** @param {import("../contracts/features.js").SynchronizationPort} sync */
+/** @param {import("./ports.js").BindingsOptions["synchronizationPort"]} sync */
 function observeSessionSurface(sync) {
   let page = document.body.dataset.workbenchPage;
   const observer = new MutationObserver(() => {
@@ -178,10 +180,11 @@ function observeSessionSurface(sync) {
     page = next;
     sync.resumeSessionSync(false, true);
   });
+  onRelease(() => observer.disconnect());
   observer.observe(document.body, { attributes: true, attributeFilter: ["data-workbench-page"] });
 }
 
-/** @param {import("../contracts/features.js").SynchronizationPort} sync */
+/** @param {import("./ports.js").BindingsOptions["synchronizationPort"]} sync */
 function resumeRestoredPage(sync) {
   return (/** @type {PageTransitionEvent} */ event) => {
     if (event.persisted) sync.resumeSessionSync();

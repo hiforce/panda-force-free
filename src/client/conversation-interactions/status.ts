@@ -2,7 +2,7 @@ import type { SessionActivity } from "../../shared/data-contracts.js";
 import type { DataView } from "../../shared/data-view.js";
 import type { EngineTurn, SessionSummary } from "../../shared/engine/types.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { SessionRuntime, SessionStatusProjection } from "../contracts/features.js";
+import type { SessionRuntime, SessionStatusProjection } from "../contracts/conversation-ports.js";
 import type { StateScope } from "../contracts/ownership.js";
 import type { DomLookup, I18nRuntime } from "../contracts/platform.js";
 import { findElement, findElements } from "../core/dom.js";

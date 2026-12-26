@@ -7,11 +7,72 @@ import { harnessId } from "../../shared/engine/session-reference.js";
 import { ProjectError } from "./catalog-values.js";
 import type { ProjectSnapshot, ProjectVisibility } from "../../shared/engine/types.js";
 
+import { reportFailure } from "../../shared/operation-diagnostics.js";
+
+function sessionId(input: unknown): string | undefined {
+  if (!isRecord(input)) return;
+  const envelope = isRecord(input.payload) ? input.payload : input;
+  const params = isRecord(envelope.params) ? envelope.params : envelope;
+  const id =
+    input.threadId ??
+    params.threadId ??
+    params.conversationId ??
+    (isRecord(params.thread) ? params.thread.id : undefined);
+  return typeof id === "string" ? id : undefined;
+}
+
 /** Browser visibility is independent of engine sandbox permissions and never relocates native history. */
 export class ProjectDirectoryPolicy {
   private protectedSession: (id: string, session?: unknown) => boolean = () => false;
-  protectSessions(predicate: (id: string, session?: unknown) => boolean) {
+  private refreshSessions?: (ids: string[]) => Promise<void>;
+  protectSessions(predicate: (id: string, session?: unknown) => boolean, refresh?: (ids: string[]) => Promise<void>) {
+    this.refreshSessions = refresh;
     this.protectedSession = predicate;
+  }
+  async permitsSessionIds(ids: string[]) {
+    await this.refreshSessions?.(ids);
+    return ids.every((id) => !this.protectedSession(id));
+  }
+  async admit(value: unknown): Promise<boolean> {
+    if (!isRecord(value) || typeof value.id !== "string") return false;
+    await this.refreshSessions?.([value.id]);
+    return this.remember(value);
+  }
+  /** Preserve delivery order across replica lookups, batching concurrent notifications. */
+  deliveryQueue() {
+    const queue: Array<{ id?: string; send: () => void }> = [];
+    let draining = false;
+    const drain = async () => {
+      while (queue.length) {
+        const batch = queue.splice(0, 500);
+        const ids = [...new Set(batch.flatMap(({ id }) => (id ? [id] : [])))];
+        let available = true;
+        try {
+          if (ids.length) await this.refreshSessions?.(ids);
+        } catch (error) {
+          available = false;
+          reportFailure("sessions.visibility", error);
+        }
+        for (const { id, send } of batch) {
+          if (id && (!available || this.protectedSession(id))) continue;
+          try {
+            send();
+          } catch (error) {
+            reportFailure("sessions.delivery", error);
+          }
+        }
+      }
+      draining = false;
+    };
+    return (input: unknown, send: () => void) => {
+      const id = sessionId(input);
+      if (!this.refreshSessions || (!id && !draining)) return send();
+      queue.push({ id, send });
+      if (!draining) {
+        draining = true;
+        queueMicrotask(() => void drain());
+      }
+    };
   }
   private readonly sessions = new Map<string, string>();
   private readonly approvals = new Set<string | number>();
@@ -51,6 +112,7 @@ export class ProjectDirectoryPolicy {
     flags: Record<string, unknown>,
     getSession: (id: string) => Promise<unknown>,
   ): Promise<void> {
+    if (typeof params.threadId === "string") await this.refreshSessions?.([params.threadId]);
     if (typeof params.threadId === "string" && this.protectedSession(params.threadId))
       throw new ProjectError(404, "projects.errorSessionNotFoundRefreshTheSessionListAndTryAgain");
     if (this.allowExternal) {
@@ -86,7 +148,13 @@ export class ProjectDirectoryPolicy {
     getSession: (id: string) => Promise<unknown>,
     isCurrent?: () => boolean,
   ): Promise<unknown> {
-    if (["thread/list", "thread/loaded/list"].includes(method) && isRecord(value) && Array.isArray(value.data))
+    if (["thread/list", "thread/loaded/list"].includes(method) && isRecord(value) && Array.isArray(value.data)) {
+      await this.refreshSessions?.(
+        value.data.flatMap((entry) => {
+          const id = typeof entry === "string" ? entry : isRecord(entry) ? entry.id : null;
+          return typeof id === "string" ? [id] : [];
+        }),
+      );
       value = {
         ...value,
         data: value.data.filter((entry) => {
@@ -94,6 +162,7 @@ export class ProjectDirectoryPolicy {
           return typeof id !== "string" || !this.protectedSession(id, entry);
         }),
       };
+    }
     if (
       this.allowExternal ||
       !["thread/list", "thread/loaded/list"].includes(method) ||
@@ -115,8 +184,15 @@ export class ProjectDirectoryPolicy {
     }
     return { ...value, data };
   }
+  async browserSnapshot(value: ProjectSnapshot) {
+    const native = value.assignments.filter((item) => !harnessId(item.id)).map((item) => item.id);
+    if (native.length) await this.refreshSessions?.(native);
+    return this.snapshot(value);
+  }
   snapshot(value: ProjectSnapshot): ProjectSnapshot {
-    const native = value.assignments.filter((session) => !harnessId(session.id));
+    const native = value.assignments.filter(
+      (session) => !harnessId(session.id) && !this.protectedSession(session.id, session),
+    );
     if (this.allowExternal)
       return native.length === value.assignments.length
         ? value

@@ -1,3 +1,4 @@
+import { supportsImageInput } from "../../shared/harness/capabilities.js";
 import { modelPolicy } from "./model-capabilities.js";
 import type { HarnessCreationCapabilities } from "../../shared/creation/media-executors.js";
 import type {
@@ -85,10 +86,9 @@ export async function harnessCreationCapabilities(
     imageUnderstanding:
       usable &&
       policy.imageInput !== false &&
-      found?.imageInput !== false &&
       entry.imageUnderstanding &&
       runtime.creationImageUnderstanding !== false &&
-      runtime.capabilities?.imageInput === true,
+      supportsImageInput(runtime.capabilities, found),
     imageEditing: nativeImage && image.editing,
     nativeImage,
     nativeImageStatus: nativeImage ? "available" : image ? "unverified" : "unsupported",

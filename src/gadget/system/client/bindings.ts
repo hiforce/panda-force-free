@@ -17,6 +17,7 @@ export function gadgetApplicationNavigation(navigate: (path: string) => void) {
 }
 export interface ProjectionCapability {
   ready(): boolean;
+  load(): Promise<void>;
   rows(): GadgetRow[];
   open?(id: string): boolean;
 }
@@ -26,6 +27,8 @@ export function systemGadgetCapabilities(options: {
   creations: CreationActivityCapability;
   openSession(id: string): void;
   ready(): boolean;
+  loadProjects(): Promise<void>;
+  recent: { ready(): boolean; load(): Promise<void> };
   sessions(): DataView<SessionSummary>[];
   projects(): ProductProject[];
   projectForSession(id: string): DataView<ProductProject> | null;
@@ -33,7 +36,10 @@ export function systemGadgetCapabilities(options: {
 }) {
   const projects = () => options.projects().map((p) => ({ id: p.id, title: p.name, description: p.code }));
   const sessions: ProjectionCapability = {
-    ready: options.ready,
+    ready: () => options.ready() && options.recent.ready(),
+    async load() {
+      await Promise.all([options.loadProjects(), options.recent.load()]);
+    },
     open(id) {
       if (!id || id.length > 200) return false;
       options.openSession(id);
@@ -58,7 +64,10 @@ export function systemGadgetCapabilities(options: {
   return new Map<string, unknown>([
     ["panda.composer", options.composer],
     ["panda.sessions", sessions],
-    ["panda.projects", { ready: options.ready, rows: projects } satisfies ProjectionCapability],
+    [
+      "panda.projects",
+      { ready: options.ready, load: options.loadProjects, rows: projects } satisfies ProjectionCapability,
+    ],
     ["panda.creations", options.creations],
   ]);
 }

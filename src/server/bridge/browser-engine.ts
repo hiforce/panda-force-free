@@ -67,7 +67,7 @@ interface BrowserEnginePorts {
   projectWorkspaces: Pick<ProjectWorkspaceService, "ensure">;
   directoryPolicy: Pick<
     ProjectDirectoryPolicy,
-    "list" | "allowExternal" | "assertRequest" | "remember" | "snapshot" | "visibility"
+    "list" | "allowExternal" | "assertRequest" | "remember" | "browserSnapshot" | "visibility"
   >;
   goalStore: { refresh(): void; emit(id: unknown): void };
   pendingEngineRequests: Map<number | string, EngineEnvelope>;
@@ -95,7 +95,7 @@ function installBrowserDirectoryGate(
   getSession: SessionHistory["getThreadMetadata"],
 ) {
   dispatch.before(({ method, params, flags }) =>
-    directoryPolicy.allowExternal && method !== BROWSER_STEERING_RECEIPT
+    directoryPolicy.allowExternal && method !== BROWSER_STEERING_RECEIPT && typeof params.threadId !== "string"
       ? undefined
       : directoryPolicy.assertRequest(method, params, flags, (id) => getSession(id)),
   );
@@ -122,7 +122,7 @@ function installProjectCatalogUpdates(
       });
       if (isRecord(result)) {
         result.pandaProjectId = flags.pandaProjectId;
-        result.pandaProjectCatalog = directoryPolicy.snapshot(snapshot);
+        result.pandaProjectCatalog = await directoryPolicy.browserSnapshot(snapshot);
       }
       return snapshot;
     });

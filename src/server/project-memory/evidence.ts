@@ -74,6 +74,7 @@ export class ProjectMemoryEvidence {
     options: {
       rows?: StoredRecord[];
       select?: EntrySelector;
+      recall?: EntrySelector;
       includeEpisodes?: boolean;
       withGraph?: boolean;
       at?: number;
@@ -94,6 +95,7 @@ export class ProjectMemoryEvidence {
     const legacyAccess = new Map<string, boolean>();
     const eligible: MemoryEvidence[] = [];
     const records = rows.map((row) => decode<MemoryEvidence>(row)!);
+    const keys = options.recall && recallKeys(records, options.recall, involved);
     const graphIds = options.withGraph
       ? new Set(records.filter(({ graph }) => graph).map(({ key, scope }) => entryId(key, scope)))
       : undefined;
@@ -105,6 +107,7 @@ export class ProjectMemoryEvidence {
         if (evidence.replaces && (!replacement || compareMemoryOrder(evidence, replacement) > 0))
           replacements.set(id, evidence);
       }
+      if (keys && !keys.has(evidence.key)) continue;
       if (evidence.episode && !options.includeEpisodes) continue;
       if (
         options.select &&
@@ -149,4 +152,15 @@ export class ProjectMemoryEvidence {
         if (involved.has(id) && !group.some(options.select) && !graphIds?.has(id)) result.groups.delete(id);
     return { evidence: eligible, ...result, effective, batches, generations, hasLegacy: legacyAccess.size > 0 };
   }
+}
+
+// Keep every version and scope of a candidate together for conflict and override checks.
+// Explicit links can lead to arbitrary keys, so retain full traversal for linked projects.
+function recallKeys(rows: MemoryEvidence[], matches: EntrySelector, involved: Set<string>) {
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (row.relations?.length) return;
+    if (row.graph || row.annotations || matches(row) || involved.has(entryId(row.key, row.scope))) keys.add(row.key);
+  }
+  return keys;
 }

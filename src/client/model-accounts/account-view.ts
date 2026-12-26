@@ -1,6 +1,6 @@
 import type { PublicAccount } from "../../shared/engine/types.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { SettingsPort } from "../contracts/features.js";
+import type { SettingsPort } from "../contracts/shell-ports.js";
 import type { StateWriter } from "../contracts/ownership.js";
 import type { DomLookup } from "../contracts/platform.js";
 import { requestJson } from "../core/http-json.js";
@@ -70,7 +70,7 @@ export function createAccountView({
     if (avatarUrl) {
       const image = new Image();
       image.alt = "";
-      image.src = `${avatarUrl}?v=${Date.now()}`;
+      image.src = avatarUrl;
       image.onload = () => {
         if (avatar.dataset.imageUrl !== avatarUrl) return;
         avatar.className = "account-avatar";

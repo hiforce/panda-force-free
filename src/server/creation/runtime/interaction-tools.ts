@@ -72,8 +72,9 @@ export function creationInteractionTools(
   goals?: CreationGoalStore,
   locale = "en",
   now: () => number = Date.now,
+  renderSkill: import("../run-input.js").CreationGuidance["text"] = (_, skill) => skill.instructions,
 ) {
-  const reader = new CreationContextReader(lease, input, messages, goals, now);
+  const reader = new CreationContextReader(lease, input, renderSkill, messages, goals, now);
   return {
     definitions: interactionDefinitions(Boolean(goals), Boolean(materials)),
     receipt: () => reader.receipt(),

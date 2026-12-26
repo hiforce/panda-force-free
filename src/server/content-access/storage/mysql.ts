@@ -1,3 +1,4 @@
+import { validateGrantChange } from "../contracts.js";
 import {
   ContentAccessError,
   contentAccessOwner,
@@ -125,16 +126,7 @@ export class MySQLContentAccessStore implements ContentAccessRepository {
     now: number,
     record = false,
   ) {
-    contentAccessOwner(actor);
-    contentAccessOwner(owner);
-    contentAccessProject(project);
-    if (
-      project === "personal" ||
-      ![null, "reader", "contributor", "blocked"].includes(role) ||
-      !Number.isSafeInteger(revision) ||
-      !Number.isSafeInteger(now)
-    )
-      throw new ContentAccessError("invalidInput");
+    validateGrantChange(actor, owner, project, role, revision, now);
     return this.protect(() =>
       this.catalog.atomic(async () => {
         await this.catalog.project(project);

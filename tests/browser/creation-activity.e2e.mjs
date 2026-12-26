@@ -244,16 +244,31 @@ try {
             icon.width <= 28 &&
             icon.height <= 28,
           captionHeight: caption.height,
+          captionLimit: (() => {
+            const css = (name) => getComputedStyle(document.querySelector(".creation-discovery-" + name));
+            const details = css("details");
+            return (
+              2 * parseFloat(css("title").lineHeight) +
+              (document.querySelector(".creation-discovery-delivery")?.getBoundingClientRect().height ?? 0) +
+              parseFloat(css("copy").rowGap) +
+              parseFloat(details.paddingTop) +
+              parseFloat(details.paddingBottom) +
+              1
+            );
+          })(),
           columns: getComputedStyle(document.querySelector(".creation-discovery-grid")).gridTemplateColumns.split(" ")
             .length,
           viewportHeight: innerHeight,
         };
       });
-      assert.equal(geometry.inputMinimum, 64);
-      assert(geometry.emptyInputHeight <= 96);
+      assert.equal(geometry.inputMinimum, width < 768 ? 96 : 112);
+      assert(geometry.emptyInputHeight <= geometry.inputMinimum + 2);
       assert(geometry.coverFits, "Skill covers must fill the card at 16:9");
       assert(geometry.addInCaption, "Add has a full touch target below the cover with a compact icon");
-      assert(geometry.captionHeight <= 84);
+      assert(
+        geometry.captionHeight <= Math.max(geometry.captionLimit, 60),
+        "Caption fits two title lines and a delivery label",
+      );
       if (width <= 430) assert.equal(geometry.columns, 2);
       assert(geometry.firstCardBottom < geometry.viewportHeight, "Skills must be actionable on the first screen");
       await page.screenshot({ path: `${out}/home-${locale}-${width}.png` });

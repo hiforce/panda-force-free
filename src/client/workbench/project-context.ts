@@ -1,6 +1,6 @@
 import { escapeHtml as escape } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import type { WorkbenchRoutes } from "../contracts/workbench.js";
 import { findElement, requireElement } from "../core/dom.js";
 import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";

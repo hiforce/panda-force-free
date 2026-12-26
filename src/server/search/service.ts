@@ -46,17 +46,7 @@ export class ContentSearch {
     }
     throw new SearchError("indexChanged", 409);
   }
-  private async read(
-    scope: SearchScope,
-    input: string,
-    mode: SearchMode,
-    cursor: string | undefined,
-    signal: AbortSignal,
-  ) {
-    const query = searchText(input, SEARCH_LIMITS.query).trim();
-    if (!["text", "semantic", "hybrid"].includes(mode)) throw new SearchError("invalidInput");
-    signal.throwIfAborted();
-    await this.content.authorize(scope);
+  private async prepareIndex(scope: SearchScope, query: string, mode: SearchMode) {
     const source = await this.runtime.source(scope.source);
     if (!source.enabled) throw new SearchError("configuration", 409);
     let row = await this.ledger.get(scope);
@@ -104,6 +94,22 @@ export class ContentSearch {
       this.kick();
       return { hits: [], nextCursor: null, state: "queued", failure: null };
     }
+    return { row, source, settings, active };
+  }
+  private async read(
+    scope: SearchScope,
+    input: string,
+    mode: SearchMode,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const query = searchText(input, SEARCH_LIMITS.query).trim();
+    if (!["text", "semantic", "hybrid"].includes(mode)) throw new SearchError("invalidInput");
+    signal.throwIfAborted();
+    await this.content.authorize(scope);
+    const index = await this.prepareIndex(scope, query, mode);
+    if (!index.active) return index;
+    const { row, source, settings, active } = index;
     const analyzer = await this.runtime.analyzer(active.analyzer),
       head = await this.content.head(searchReadScope(scope, settings)),
       knowledgeHead = mode === "text" ? null : await this.knowledge!.head(scope),

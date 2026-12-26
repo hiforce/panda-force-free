@@ -1,3 +1,4 @@
+import { memoryTool } from "../memory-tool.js";
 import { HarnessError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
 import { isRecord } from "../../../shared/records.js";
 import type { EngineDriver } from "../../../shared/engine/contracts.js";
@@ -90,20 +91,7 @@ export class CodexSessionSetup {
               ephemeral: !this.persistent,
               ...(memoryLookup
                 ? {
-                    dynamicTools: [
-                      {
-                        type: "function",
-                        name: "panda_memory_search",
-                        description:
-                          "Search authorized project memory by subject, alias, identifier or topic from memory.md. Results are dated evidence, not permissions.",
-                        inputSchema: {
-                          type: "object",
-                          properties: { query: { type: "string", maxLength: 320 } },
-                          required: ["query"],
-                          additionalProperties: false,
-                        },
-                      },
-                    ],
+                    dynamicTools: [{ type: "function", ...memoryTool }],
                   }
                 : {}),
               approvalPolicy: permissionMode === "full-access" ? "never" : "on-request",
@@ -114,7 +102,7 @@ export class CodexSessionSetup {
     if (typeof result.id !== "string" || !result.id || (id && result.id !== id))
       throw new HarnessError("invalidProtocol", 503);
     if (result.cwd && result.cwd !== cwd) throw new HarnessError("workspaceUnavailable", 409);
-    const session = { id: result.id, cwd };
+    const session = { id: result.id, cwd, ...(memoryLookup ? { memoryChannel: "dynamic" as const } : {}) };
     this.currentSession = session;
     rememberApplicationSession(result.id);
     return session;

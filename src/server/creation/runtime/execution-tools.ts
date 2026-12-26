@@ -17,6 +17,7 @@ import { creationInteractionTools } from "./interaction-tools.js";
 import { creationToolActivity } from "./activity.js";
 
 export function createCreationExecutionTools(options: {
+  guidance: import("../run-input.js").CreationGuidance;
   tasks: CreationRunTasks;
   outputs: CreationOutputs;
   authorize(owner: string, projectId: string): Promise<void>;
@@ -31,6 +32,7 @@ export function createCreationExecutionTools(options: {
   rendering?: CreationRendering;
 }) {
   return {
+    guidance: options.guidance,
     hasDestinations: Boolean(options.destinations),
     hasDirectories: Boolean(options.directories),
     async open(
@@ -65,6 +67,7 @@ export function createCreationExecutionTools(options: {
         options.goals,
         task.target.locale,
         options.now,
+        options.guidance.text,
       );
       const legacySave = input.outputType === undefined && !input.recoveryFrom && !creationPreviousPaged(input);
       const tools = documentCreationTools(

@@ -55,7 +55,10 @@ await page.evaluate(() => {
 });
 const markdown = {
   heading: await page.locator("#smokeMarkdown h2").count(),
-  katex: await page.locator("#smokeMarkdown .katex").count(),
+  katex: await page
+    .locator("#smokeMarkdown .katex")
+    .waitFor()
+    .then(() => true),
   code: await page.locator("#smokeMarkdown pre code").count(),
 };
 await page.screenshot({ path: artifact("browser-smoke.png"), fullPage: false });

@@ -1,3 +1,4 @@
+import { runtimeModelCatalog, invalidateCreationRead } from "../../src/client/runtime-models/model-catalog.js";
 import { expect, test } from "bun:test";
 import { HarnessRuntimeCatalogs } from "../../src/client/harness/runtime-catalogs.js";
 import type { HarnessCatalog, HarnessRuntimeView } from "../../src/shared/harness/contracts.js";
@@ -80,4 +81,39 @@ test("discovery does not cross scopes or overwrite a replaced configuration with
   expect(models).toEqual(["creation", "new"]);
   expect(catalogs.read("creation")?.runtimes[0]?.defaultModel).toBe("creation");
   expect(catalogs.read("conversation")?.runtimes[0]?.defaultModel).toBe("new");
+});
+
+test("independent creation controls share only current in-flight catalog reads", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  const old = Promise.withResolvers<Response>();
+  const fresh = Promise.withResolvers<Response>();
+  const t = () => "";
+  try {
+    globalThis.fetch = Object.assign(
+      async (path: RequestInfo | URL) => {
+        calls.push(String(path));
+        if (calls.length === 1) return old.promise;
+        if (calls.length === 2) return fresh.promise;
+        return Response.json(catalog(calls.length));
+      },
+      { preconnect: original.preconnect },
+    );
+    const picker = runtimeModelCatalog(t, "creation"),
+      selection = runtimeModelCatalog(t, "creation");
+    const initial = picker.list();
+    expect(selection.list()).toBe(initial);
+    invalidateCreationRead(t);
+    const current = selection.list();
+    old.resolve(Response.json(catalog(1)));
+    await initial;
+    expect(picker.list()).toBe(current);
+    expect((await runtimeModelCatalog(t, true).list()).revision).toBe(3);
+    fresh.resolve(Response.json(catalog(2)));
+    expect((await current).revision).toBe(2);
+    expect((await picker.list()).revision).toBe(4);
+    expect(calls.map((path) => path.split("scope=")[1])).toEqual(["creation", "creation", "conversation", "creation"]);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

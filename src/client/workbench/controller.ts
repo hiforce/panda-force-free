@@ -1,3 +1,5 @@
+import { activateRouteStyles } from "../startup/interface-styles.js";
+import { routeEvent } from "../core/route-demand.js";
 import { parkMessageComposer } from "../composer/message-composer-placement.js";
 import { captureRenderFocus, restoreRenderFocus } from "../ui/render-focus.js";
 import { createWorkbenchRefresh } from "./refresh.js";
@@ -20,7 +22,7 @@ import { mountPrimaryNavigation, workbenchPageLabels } from "./primary-navigatio
 import type { MessageId } from "../../shared/i18n/messages.js";
 import type { WorkbenchOptions } from "../contracts/workbench.js";
 import type { WorkbenchView } from "../../shared/workbench-routes.js";
-import type { WorkbenchPort } from "../contracts/features.js";
+import type { WorkbenchPort } from "../contracts/project-ports.js";
 
 const INTRO_KEY = "panda-force-introduction-dismissed";
 
@@ -161,7 +163,13 @@ export function createWorkbench({
 
   const syncNavigationFocus = () => syncDocumentNavigationFocus(routeOwner.route, standaloneDocumentFocus);
 
+  let lastRoute = "";
   function render() {
+    if (lastRoute !== location.href) {
+      lastRoute = location.href;
+      activateRouteStyles(routeOwner.route.page);
+      window.dispatchEvent(new Event(routeEvent));
+    }
     const { route, url: routeUrl } = routeOwner;
     if (route.page !== "tasks") leaveSessionList();
     const focus = captureRenderFocus(view);

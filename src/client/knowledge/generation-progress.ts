@@ -1,3 +1,4 @@
+import { onVisible } from "../core/view-life.js";
 import type { KnowledgeGenerationStatus } from "../../shared/knowledge/generation.js";
 import { knowledgeRequest } from "./api.js";
 
@@ -12,11 +13,17 @@ export class KnowledgeGenerationProgress {
     private readonly lifetime: AbortSignal,
     private readonly report: (status: KnowledgeGenerationStatus | null) => void,
   ) {
+    onVisible(
+      () => void this.refresh(),
+      5000,
+      lifetime,
+      () => this.cancelRead(),
+    );
     lifetime.addEventListener("abort", () => this.hide(), { once: true });
   }
 
   get visible() {
-    return this.active && !this.lifetime.aborted;
+    return !document.hidden && this.active && !this.lifetime.aborted;
   }
 
   open() {
@@ -54,7 +61,7 @@ export class KnowledgeGenerationProgress {
     } finally {
       if (this.read === read && this.visible) {
         this.read = undefined;
-        this.timer = setTimeout(() => void this.refresh(), document.visibilityState === "hidden" ? 30000 : 10000);
+        this.timer = setTimeout(() => void this.refresh(), 10000);
       }
     }
   }

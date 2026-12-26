@@ -10,36 +10,13 @@ import { createViewedImageRenderer } from "./viewed-image.js";
 
 // This is the only registration list for built-in conversation elements.
 /** @param {import("./types.js").ConversationRendererServices} services */
-export function createBuiltinConversationRenderers({
-  state,
-  mutations,
-  turnFramesPort,
-  activityPort,
-  sendQuestionAnswer,
-  timingPort,
-  viewUpdates,
-  t,
-  queuePort,
-  identityPort,
-  clipboardPort,
-  reviewPort,
-  sideTasksPort,
-}) {
+export function createBuiltinConversationRenderers(services) {
   return createConversationRendererRegistry([
-    createQuestionRenderer({
-      state,
-      mutations,
-      turnFramesPort,
-      activityPort,
-      sendQuestionAnswer,
-      timingPort,
-      viewUpdates,
-      t,
-    }),
-    createUserMessageRenderer({ state, turnFramesPort, queuePort, timingPort, identityPort, clipboardPort, t }),
-    createAssistantMessageRenderer({ turnFramesPort, identityPort, timingPort }),
-    createGeneratedImageRenderer({ turnFramesPort, identityPort }),
-    createViewedImageRenderer({ turnFramesPort, activityPort }),
-    createActivityMessageRenderer({ activityPort, mutations, reviewPort, viewUpdates, sideTasksPort }),
+    createQuestionRenderer(services),
+    createUserMessageRenderer(services),
+    createAssistantMessageRenderer(services),
+    createGeneratedImageRenderer(services),
+    createViewedImageRenderer(services),
+    createActivityMessageRenderer(services),
   ]);
 }

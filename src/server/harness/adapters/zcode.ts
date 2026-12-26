@@ -1,6 +1,7 @@
+import type { HarnessOpenOptions } from "../ports.js";
 import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
 import { randomUUID } from "node:crypto";
-import { HarnessError, HarnessPromptError, type HarnessPermissionMode } from "../../../shared/harness/contracts.js";
+import { HarnessError, HarnessPromptError } from "../../../shared/harness/contracts.js";
 import { recordOrEmpty as record, textOrEmpty as text } from "../../../shared/records.js";
 import type {
   HarnessAgent,
@@ -43,7 +44,7 @@ export class ZCodeHarnessAgent implements HarnessAgent {
   constructor(private readonly options: ZCodeAdapterOptions) {
     this.transport = new HarnessStdioTransport({
       ...("socketPath" in options ? options : { ...options, args: ["app-server", "--stdio"] }),
-      protocol: "zcode",
+      framing: "unversioned",
       onNotification: (method, params) => this.notification(method, params),
       onRequest: (method, params) => this.request(method, params),
       onDisconnect: (error) => this.turn?.reject(error),
@@ -55,12 +56,12 @@ export class ZCodeHarnessAgent implements HarnessAgent {
     return this.setup.initialize();
   }
 
-  create(cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    return this.setup.open(cwd, undefined, options?.permissionMode);
+  create(cwd: string, options?: HarnessOpenOptions) {
+    return this.setup.open(cwd, undefined, options?.permissionMode, options?.memoryTools);
   }
 
-  load(id: string, cwd: string, options?: { permissionMode?: HarnessPermissionMode }) {
-    return this.setup.open(cwd, id, options?.permissionMode);
+  load(id: string, cwd: string, options?: HarnessOpenOptions) {
+    return this.setup.open(cwd, id, options?.permissionMode, options?.memoryTools);
   }
 
   private notification(method: string, params: Record<string, unknown>) {

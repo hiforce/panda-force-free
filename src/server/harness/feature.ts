@@ -69,7 +69,7 @@ export async function createHarnessFeature(options: HarnessFeatureOptions) {
       if (!principal.administrator) throw new HarnessError("forbidden", 403);
       const native = await options.nativeHistory.getThreadMetadata(id);
       const cwd = native.cwd || options.defaultCwd;
-      if (!options.directoryPolicy.remember(native) || !options.directoryPolicy.allowsPath(cwd))
+      if (!(await options.directoryPolicy.admit(native)) || !options.directoryPolicy.allowsPath(cwd))
         throw new HarnessError("forbidden", 403);
       return readHarnessSourcePage(options.nativeHistory, id, cwd, cursor);
     },
@@ -116,7 +116,7 @@ export async function createHarnessFeature(options: HarnessFeatureOptions) {
       importSession: async (principal, id) => {
         if (!/^[a-zA-Z0-9-]{1,128}$/.test(id)) throw new HarnessError("invalidInput");
         const native = await options.nativeHistory.getThreadMetadata(id);
-        if (!options.directoryPolicy.remember(native)) throw new HarnessError("notFound", 404);
+        if (!(await options.directoryPolicy.admit(native))) throw new HarnessError("notFound", 404);
         const live = await options.nativeHistory.readLiveThread(id);
         if (isRecord(live) && live.active === true) throw new HarnessError("busy", 409);
         const cwd = native.cwd || options.defaultCwd;

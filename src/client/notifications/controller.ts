@@ -1,3 +1,4 @@
+import { onRelease } from "../core/view-life.js";
 import { notificationKey, type NotificationItem } from "../../shared/notifications/contracts.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
 import { createLatestRequestGate } from "../core/request-generation.js";
@@ -24,7 +25,22 @@ export class NotificationCenter {
   private listScroll = 0;
   private navigating = false;
   private actionFailed = false;
-  private readonly timer: ReturnType<typeof setInterval>;
+  private timer?: ReturnType<typeof setTimeout>;
+  private schedule() {
+    clearTimeout(this.timer);
+    if (this.abort.signal.aborted || document.hidden || this.navigating) return;
+    this.timer = setTimeout(
+      () => {
+        this.background();
+        this.schedule();
+      },
+      this.view.isOpen ? 15000 : 60000,
+    );
+  }
+  private readonly visibility = () => {
+    this.background();
+    this.schedule();
+  };
   private lastRefresh = 0;
   private readonly background = () => {
     if (Date.now() - this.lastRefresh >= (this.view.isOpen ? 14000 : 59000)) this.update();
@@ -37,11 +53,13 @@ export class NotificationCenter {
   };
   private readonly leaving = () => {
     this.navigating = true;
+    this.schedule();
     this.interaction.next();
     this.feed.suspend();
   };
   private readonly returned = () => {
     this.navigating = false;
+    this.schedule();
     if (this.mode === "history" && this.view.isOpen) this.feed.history.resume();
     else this.feed.history.cancel();
     this.update();
@@ -73,12 +91,13 @@ export class NotificationCenter {
       },
       retry: () => this.retry(),
     });
+    onRelease(() => this.dispose());
     window.addEventListener("focus", this.background);
     window.addEventListener("pagehide", this.leaving);
     window.addEventListener("pageshow", this.returned);
     window.addEventListener("panda-force:notifications-changed", this.update);
-    document.addEventListener("visibilitychange", this.background);
-    this.timer = setInterval(this.background, 15000);
+    document.addEventListener("visibilitychange", this.visibility);
+    this.schedule();
     this.render();
     this.update();
   }
@@ -129,6 +148,7 @@ export class NotificationCenter {
     this.actionFailed = false;
     this.render();
     this.view.show();
+    this.schedule();
     this.update();
   }
   private openHistory() {
@@ -201,14 +221,15 @@ export class NotificationCenter {
     });
   }
   private dispose() {
+    if (this.abort.signal.aborted) return;
     this.abort.abort();
     this.feed.dispose();
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     window.removeEventListener("focus", this.background);
     window.removeEventListener("pagehide", this.leaving);
     window.removeEventListener("pageshow", this.returned);
     window.removeEventListener("panda-force:notifications-changed", this.update);
-    document.removeEventListener("visibilitychange", this.background);
+    document.removeEventListener("visibilitychange", this.visibility);
     this.view.dispose();
     this.actions.close();
   }

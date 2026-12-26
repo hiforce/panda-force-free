@@ -76,3 +76,62 @@ export type FeatureOptions<
   Peers extends keyof ApplicationPorts = never,
   O extends StateOwner = StateOwner,
 > = Pick<CommonOptions<O>, Fields> & { [K in Peers as `${K}Port`]: ApplicationPorts[K] };
+export type SidebarOptions = FeatureOptions<
+  | "viewUpdates"
+  | "mutations"
+  | "state"
+  | "sessions"
+  | "$"
+  | "t"
+  | "escapeHtml"
+  | "shortPath"
+  | "titleOf"
+  | "workspacePreparation",
+  never,
+  "sidebar"
+> & {
+  projectsPort: Pick<ApplicationPorts["projects"], "businessProjects">;
+  repositoriesPort: Pick<
+    ApplicationPorts["repositories"],
+    "cachedSidebar" | "conversations" | "evictConversationMemory" | "sidebarCache"
+  >;
+  navigationPort: Pick<ApplicationPorts["navigation"], "openThread" | "startNewTask">;
+  workspacePort: Pick<
+    ApplicationPorts["workspace"],
+    "selectWorkbenchProject" | "setProjectless" | "setWorkspace" | "useProjectless"
+  >;
+  sidebarLayoutPort: Pick<ApplicationPorts["sidebarLayout"], "mobileSidebarEnabled" | "setSidebarOpen">;
+  statusPort: Pick<ApplicationPorts["status"], "sessionRuntime" | "updateThreadRowMeta">;
+  commandsPort: Pick<ApplicationPorts["commands"], "submitNativeSlashCommand">;
+  noticesPort: Pick<
+    ApplicationPorts["notices"],
+    "addPersistentError" | "dismissToast" | "getToastProject" | "removePersistentError" | "toast"
+  >;
+  synchronizationPort: Pick<ApplicationPorts["synchronization"], "refreshThreadList">;
+  associateProject: import("../contracts/workbench.js").ProjectActions["associateSession"];
+  deleteSession: (id: string) => Promise<unknown>;
+};
+export type BindingsOptions = FeatureOptions<"i18n" | "$" | "workspacePreparation" | "state", never, "bindings"> & {
+  imagesPort: Pick<ApplicationPorts["images"], "closeImageViewer" | "openImageViewer">;
+  panelsPort: Pick<
+    ApplicationPorts["panels"],
+    | "closeFilesDialog"
+    | "filePreview"
+    | "fitTerminal"
+    | "setSidePanelOpen"
+    | "setSummaryPanelOpen"
+    | "syncOverlayPanelMode"
+  >;
+  localizationPort: Pick<ApplicationPorts["localization"], "refreshLocalizedRuntime">;
+  synchronizationPort: Pick<ApplicationPorts["synchronization"], "resumeSessionSync">;
+  sidebarLayoutPort: Pick<
+    ApplicationPorts["sidebarLayout"],
+    "mobileSidebarEnabled" | "setSidebarOpen" | "setSidebarSearchOpen" | "syncSidebarLayout"
+  >;
+  usagePort: Pick<ApplicationPorts["usage"], "loadUsage" | "pauseUsageRefresh" | "usagePageVisible">;
+  identityPort: Pick<ApplicationPorts["identity"], "imageCwd">;
+  modelsPort: Pick<ApplicationPorts["models"], "closeModelMenu" | "closePermissionMenu" | "loadModels">;
+  settingsPort: Pick<ApplicationPorts["settings"], "closeSettings">;
+  workbenchPort: Pick<ApplicationPorts["workbench"], "workbench">;
+  navigationPort: Pick<ApplicationPorts["navigation"], "startNewTask">;
+};

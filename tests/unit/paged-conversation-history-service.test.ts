@@ -340,5 +340,6 @@ test("idle history backs off and live push uses a slower fallback than polling a
   expect(historyRefreshDelay(false, false, true, false)).toBe(60000);
   expect(historyRefreshDelay(false, false, false, false)).toBe(30000);
   expect(historyRefreshDelay(true, false, false, true)).toBeGreaterThan(historyRefreshDelay(true, false, false, false));
+  expect(historyRefreshDelay(true, true, false, true)).toBeLessThan(2000);
   expect(historyRefreshDelay(true, true, false, false)).toBeLessThan(2000);
 });

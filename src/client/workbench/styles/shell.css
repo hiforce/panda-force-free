@@ -1220,7 +1220,7 @@
   outline-offset: 3px;
 }
 .wb-keyboard-tip {
-  font-size: 12px !important;
+  font-size: 12px;
 }
 .wb-task-row:focus-visible {
   outline-offset: -3px;
@@ -1665,8 +1665,8 @@
     max-width: 100%;
   }
   .top-actions .icon-button {
-    width: 44px !important;
-    min-width: 44px !important;
+    width: 44px;
+    min-width: 44px;
     height: 44px;
   }
   .icon-button,

@@ -227,6 +227,9 @@ export function createApplicationBrowserRuntime({
       },
       visibility: { directoryPolicy, projectVisibility, broadcast },
       environment: {
+        initialChoice: async () =>
+          (await databaseManagement.state.read<{ initialChoiceRequired: boolean }>("", "installation"))
+            ?.initialChoiceRequired ?? true,
         appServerConnection,
         attachmentStorage,
         browseRoots,

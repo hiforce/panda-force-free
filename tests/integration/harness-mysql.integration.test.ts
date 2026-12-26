@@ -29,7 +29,7 @@ import { HarnessRegistry, type HarnessProfile } from "../../src/server/harness/r
 import type { HarnessMetadata } from "../../src/server/harness/ports.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { save } from "../../src/server/harness/records.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 import type { ModelReviewPort } from "../../src/server/project-memory/model-review.js";
 const receiptProfile: HarnessProfile = {
   id: "receipt-fixture",
@@ -212,6 +212,40 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         b = new MySQLHarnessMetadata(fixture.sql);
       expect(JSON.parse((await a.read("sample"))!.data).historyBytes).toBe(900);
       expect(await a.list("conversation", "two")).toEqual([]);
+      const both = Promise.withResolvers<void>();
+      let locked = 0;
+      await Promise.all(
+        [a, b].map((store, index) =>
+          store.transaction(async (tx) => {
+            const id = "independent-" + index;
+            await tx.put({ id, owner: id, kind: "audit", revision: 1, updatedAt: 1, data: "{}" }, null);
+            if (++locked === 2) both.resolve();
+            await Promise.race([
+              both.promise,
+              Bun.sleep(2000).then(() => {
+                throw Error("Independent writes serialized");
+              }),
+            ]);
+            await tx.remove(id, 1);
+          }),
+        ),
+      );
+
+      await Promise.all(
+        [a, b].map((store, index) =>
+          store.transaction(async (tx) => {
+            if ((await tx.list("singleton", "bucket")).length) return;
+            await Bun.sleep(20);
+            await tx.put(
+              { id: "singleton-" + index, owner: "bucket", kind: "singleton", revision: 1, updatedAt: 1, data: "{}" },
+              null,
+            );
+          }),
+        ),
+      );
+      const single = await a.list("singleton", "bucket");
+      expect(single).toHaveLength(1);
+      await a.transaction((tx) => tx.remove(single[0].id, 1));
       const changes = await Promise.allSettled(
         [a, b].map((store) =>
           store.transaction(async (tx) => {
@@ -224,15 +258,12 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       expect(changes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
       expect(changes.filter((result) => result.status === "rejected")).toHaveLength(1);
       const history = new JsonlHarnessHistory(join(root, "memory-history"));
-      const memory = new ProjectMemory(
-        a,
+      const memory = createProjectMemory({
+        metadata: a,
         history,
-        async () => {},
-        undefined,
-        undefined,
-        undefined,
-        memoryFixtureOrganizer,
-      );
+        authorize: async () => {},
+        models: memoryFixtureOrganizer,
+      });
       const sourceId = randomUUID();
       const messageId = randomUUID(),
         runId = randomUUID();
@@ -296,7 +327,10 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       expect(entries).toHaveLength(1);
       expect(entries[0]).toMatchObject({ state: "active", value: "30 days", sources: [{ messageId }] });
       expect(await memory.catalog("two", "atlas")).toEqual([]);
-      const terrain = await new ProjectMemory(b, history, async () => {}).terrain("one", "atlas");
+      const terrain = await createProjectMemory({ metadata: b, history, authorize: async () => {} }).terrain(
+        "one",
+        "atlas",
+      );
       expect(terrain.places).toEqual([{ slot: 0, entry: entries[0] }]);
       expect(await memory.terrain("two", "atlas", terrain.topic!, terrain.plate!)).toMatchObject({
         topics: [],
@@ -322,7 +356,7 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       const archive = await memory.archives.exportArchive("one", "atlas");
       const preview = await memory.archives.archiveImport("one", "copy", archive, undefined, async () => {});
       if (!("token" in preview)) throw Error("Missing archive preview");
-      const another = new ProjectMemory(b, history, async () => {});
+      const another = createProjectMemory({ metadata: b, history, authorize: async () => {} });
       const imports = await Promise.all(
         [memory, another].map((worker) =>
           worker.archives.archiveImport("one", "copy", archive, preview.token, async () => {}),
@@ -394,15 +428,7 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
         },
       };
       const modelWorker = (metadata: MySQLHarnessMetadata) =>
-        new ProjectMemory(
-          metadata,
-          history,
-          async () => {},
-          undefined,
-          () => now,
-          undefined,
-          models,
-        );
+        createProjectMemory({ metadata, history, authorize: async () => {}, now: () => now, models });
       const worker = modelWorker(a);
       await worker.policies.configure("one", "atlas", {
         revision: 1,
@@ -501,22 +527,19 @@ test.skipIf(!process.env.PANDA_FORCE_TEST_MYSQL_CONFIG_FILE)(
       await catalog.bindSession(projectId, { id: "harness:" + recallId, name: "Recall", cwd: root });
       await catalog.bindSession(projectId, { id: nativeId, name: "Native", cwd: root });
 
-      const memory = new ProjectMemory(
-        harness,
+      const memory = createProjectMemory({
+        metadata: harness,
         history,
-        async (source, action) => {
+        authorize: async (source, action) => {
           if (!source.projectId) throw new Error("missingProject");
           await authorizeProject(source.owner, source.projectId, action);
         },
-        undefined,
-        () => now,
-        (id) => catalog.sessionMembership("harness:" + id),
-        memoryFixtureOrganizer,
-        undefined,
-        undefined,
-        (id) => catalog.sessionMembership(id),
+        now: () => now,
+        assignment: (id) => catalog.sessionMembership("harness:" + id),
+        models: memoryFixtureOrganizer,
+        legacyMembership: (id) => catalog.sessionMembership(id),
         authorizeProject,
-      );
+      });
       await memory.policies.configure(memberOwner, projectId, {
         revision: 0,
         write: true,

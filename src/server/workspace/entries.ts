@@ -1,6 +1,6 @@
-import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import { canonicalRoots, clampLimit, inside } from "../security/path-utils.js";
+import { clampLimit, inside } from "../security/path-utils.js";
 
 const skippedDirectories = new Set([
   ".git",
@@ -15,28 +15,34 @@ const skippedDirectories = new Set([
   "vendor",
 ]);
 
-function resolveWorkspaceDirectory(cwd: string, path: unknown, allowedRoots: readonly string[]) {
-  const workspace = realpathSync(resolve(cwd));
-  const roots = canonicalRoots(allowedRoots);
+async function resolveWorkspaceDirectory(cwd: string, path: unknown, allowedRoots: readonly string[]) {
+  const workspace = await realpath(resolve(cwd));
+  const roots = (await Promise.all(allowedRoots.map((root) => realpath(root).catch(() => null)))).filter(
+    (root) => root !== null,
+  );
   if (!roots.some((root) => inside(workspace, root))) throw new Error("Workspace path is outside allowed roots");
   const input = String(path || "").trim();
   if (input.includes("\0") || isAbsolute(input) || input.length > 8192) throw new Error("Invalid workspace path");
   const directory = resolve(workspace, input || ".");
   if (!inside(directory, workspace)) throw new Error("Workspace path is outside the project");
-  const canonical = realpathSync(directory);
-  if (!inside(canonical, workspace) || !statSync(canonical).isDirectory() || lstatSync(directory).isSymbolicLink())
+  const canonical = await realpath(directory);
+  if (
+    !inside(canonical, workspace) ||
+    !(await stat(canonical)).isDirectory() ||
+    (await lstat(directory)).isSymbolicLink()
+  )
     throw new Error("Workspace directory not found");
   return { workspace, directory: canonical, relativePath: relative(workspace, canonical).split(sep).join("/") };
 }
 
-export function listWorkspaceEntries(
+export async function listWorkspaceEntries(
   cwd: string,
   path = "",
   { allowedRoots = [], limit = 200 }: { allowedRoots?: readonly string[]; limit?: unknown } = {},
 ) {
-  const resolved = resolveWorkspaceDirectory(cwd, path, allowedRoots);
+  const resolved = await resolveWorkspaceDirectory(cwd, path, allowedRoots);
   const entries: { name: string; path: string; kind: "directory" | "file"; size?: number }[] = [];
-  for (const entry of readdirSync(resolved.directory, { withFileTypes: true })) {
+  for (const entry of await readdir(resolved.directory, { withFileTypes: true })) {
     if (entry.name.startsWith(".")) continue;
     const fullPath = resolve(resolved.directory, entry.name);
     if (entry.isSymbolicLink()) continue;
@@ -46,7 +52,7 @@ export function listWorkspaceEntries(
     let size;
     if (entry.isFile()) {
       try {
-        size = statSync(fullPath).size;
+        size = (await stat(fullPath)).size;
       } catch {
         continue;
       }

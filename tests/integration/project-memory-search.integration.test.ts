@@ -17,7 +17,7 @@ import { isolatedMySQLDatabase } from "../support/mysql-database.js";
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { save } from "../../src/server/harness/records.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory, type ProjectMemory } from "../../src/server/project-memory/service.js";
 import { ProjectMemorySearch } from "../../src/server/project-memory/search-index.js";
 import { memorySearchAnalyzer, memorySearchDocuments } from "../../src/server/project-memory/search-documents.js";
 import { LocalTextIndex } from "../../src/server/search/providers/local.js";
@@ -104,20 +104,18 @@ for (const storage of ["SQLite", "MySQL"] as const)
           local,
         );
       let time = Date.now();
-      const memory = new ProjectMemory(
-        sql,
+      const memory = createProjectMemory({
+        metadata: sql,
         history,
-        async () => {},
-        undefined,
-        () => time,
-        undefined,
-        memoryFixtureOrganizer,
-        {
+        authorize: async () => {},
+        now: () => time,
+        models: memoryFixtureOrganizer,
+        searchProviders: {
           local,
           external: "test-es",
           resolveExternal: async () => remote,
         },
-      );
+      });
       const owner = "actor",
         project = "atlas";
       const text = "Project convention [release]: cache ttl = 24 confidential hours";
@@ -277,16 +275,14 @@ test.skipIf(!realEndpoint)(
     const providers = { local, external: "memory-native", resolveExternal: async () => remote };
     let timeOffset = 0;
     const now = () => Date.now() + timeOffset;
-    const memory = new ProjectMemory(
-      sql,
+    const memory = createProjectMemory({
+      metadata: sql,
       history,
-      async () => {},
-      undefined,
+      authorize: async () => {},
       now,
-      undefined,
-      memoryFixtureOrganizer,
-      providers,
-    );
+      models: memoryFixtureOrganizer,
+      searchProviders: providers,
+    });
     const owner = "owner",
       project = "atlas",
       question = "release 发布缓存 unsent-question-marker";

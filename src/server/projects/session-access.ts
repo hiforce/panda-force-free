@@ -37,14 +37,19 @@ export class ProjectSessionAccess<Context> {
     );
   }
   async snapshot(context: Context, value: ProjectSnapshot): Promise<ProjectSnapshot> {
-    const { reloadRequired: _reload, ...native } = this.options.policy.snapshot(value);
+    const { reloadRequired: _reload, ...native } = await this.options.policy.browserSnapshot(value);
     if (!value.assignments.some((session) => harnessId(session.id))) return native;
     const owned = new Map((await this.managed(context)).map((session) => [session.id, session]));
     return {
       ...native,
       assignments: [
         ...native.assignments,
-        ...value.assignments.filter((session) => harnessId(session.id) && owned.has(session.id)),
+        ...value.assignments.flatMap((binding) => {
+          const session = owned.get(binding.id);
+          if (!session) return [];
+          // A managed title can change without advancing the project revision.
+          return [{ ...binding, name: session.name?.trim() || binding.name }];
+        }),
       ],
     };
   }

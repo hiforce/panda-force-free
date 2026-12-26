@@ -20,7 +20,11 @@ export function createRealtimeDelivery({
   const sseClients = new Set<ServerResponse>();
   const pendingEngineRequests = new Map<number | string, EngineEnvelope>();
 
+  const deliverVisible = directoryPolicy.deliveryQueue();
   function broadcast(data: object) {
+    deliverVisible(data, () => publish(data));
+  }
+  function publish(data: object) {
     const visible = directoryPolicy.event(data);
     if (!visible) return;
     if (cluster) cluster.publish(visible, deliver);
@@ -82,7 +86,7 @@ interface EngineEvents extends Omit<
 > {
   threadHub: RuntimeServices["threadHub"];
   reviewDiffs: RuntimeServices["reviewDiffs"];
-  directoryPolicy: Pick<RuntimeServices["directoryPolicy"], "envelope">;
+  directoryPolicy: Pick<RuntimeServices["directoryPolicy"], "envelope" | "deliveryQueue">;
   engineDriver: Pick<EngineDriver, "descriptor" | "subscribe">;
   onNativeNotification(envelope: EngineEnvelope): void;
   onDisconnected(): void;
@@ -101,24 +105,27 @@ export function subscribeApplicationEngine({
     return resolveAccountIdentity(account);
   });
   const handleEngineMessage = createEngineNotifications({ ...ports, accountLoader });
-  engineDriver.subscribe((event) => {
-    if (event.kind === "notification" || event.kind === "approval") {
-      if (directoryPolicy.envelope(event.envelope)) {
-        if (event.kind === "notification") onNativeNotification(event.envelope);
-        handleEngineMessage(event.envelope);
+  const dispatch = directoryPolicy.deliveryQueue();
+  engineDriver.subscribe((event) =>
+    dispatch("envelope" in event ? event.envelope : null, () => {
+      if (event.kind === "notification" || event.kind === "approval") {
+        if (directoryPolicy.envelope(event.envelope)) {
+          if (event.kind === "notification") onNativeNotification(event.envelope);
+          handleEngineMessage(event.envelope);
+        }
+      } else if (event.kind === "connected") {
+        const info = event.info;
+        broadcast({ type: "bridge/status", status: "connected", info, engine: engineDriver.descriptor });
+      } else {
+        accountLoader.invalidate();
+        reviewDiffs.clear();
+        threadHub.clearHistory();
+        pendingEngineRequests.clear();
+        threadHub.clearSubscriptions();
+        broadcast({ type: "bridge/status", status: "disconnected", code: event.code, signal: event.signal });
+        onDisconnected();
       }
-    } else if (event.kind === "connected") {
-      const info = event.info;
-      broadcast({ type: "bridge/status", status: "connected", info, engine: engineDriver.descriptor });
-    } else {
-      accountLoader.invalidate();
-      reviewDiffs.clear();
-      threadHub.clearHistory();
-      pendingEngineRequests.clear();
-      threadHub.clearSubscriptions();
-      broadcast({ type: "bridge/status", status: "disconnected", code: event.code, signal: event.signal });
-      onDisconnected();
-    }
-  });
+    }),
+  );
   return accountLoader;
 }

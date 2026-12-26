@@ -1,4 +1,4 @@
-import { creationSkillText } from "../skill-guidance.js";
+import type { CreationGuidance } from "../run-input.js";
 import type { CreationMaterial } from "../../../shared/creation/contracts.js";
 import type { ApplicationToolResult } from "../../../shared/engine/application-tools.js";
 import { reportDiagnostic } from "../../../shared/diagnostics.js";
@@ -26,6 +26,7 @@ export function creationContextMaterials(input: CreationInputSnapshot, updates: 
 }
 
 function indexText(
+  creationSkillText: CreationGuidance["text"],
   input: CreationInputSnapshot,
   updates: Updates,
   goal: CreationGoalEvent | null | undefined,
@@ -91,6 +92,7 @@ export class CreationContextReader {
   constructor(
     private readonly lease: CreationLease,
     private readonly input: CreationInputSnapshot,
+    private readonly renderSkill: CreationGuidance["text"],
     private readonly messages?: Pick<CreationMessages, "context" | "seen">,
     private readonly goals?: Pick<CreationGoalStore, "read">,
     private readonly now: () => number = Date.now,
@@ -153,7 +155,14 @@ export class CreationContextReader {
 
   private async readIndex(value: unknown, updates: Updates, verifyExecution: VerifyExecution) {
     const goal = await this.goals?.read(this.lease.owner, this.lease.taskId);
-    const text = indexText(this.input, updates, goal, this.previous, creationContextMaterials(this.input, updates));
+    const text = indexText(
+      this.renderSkill,
+      this.input,
+      updates,
+      goal,
+      this.previous,
+      creationContextMaterials(this.input, updates),
+    );
     const offset = value === undefined ? 0 : creationInteger(value);
     const needsPaging = text.length > 24000;
     if (offset && (!needsPaging || (this.page && this.page.text !== text))) {

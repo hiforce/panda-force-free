@@ -20,7 +20,8 @@ export function createActivityMessageRenderer({ activityPort, mutations, reviewP
     /** @param {import("./types.js").ConversationRenderContext} context */
     render({ item, turnId, root }) {
       const id = activityPort.activityItemId(item);
-      const el = activityPort.ensureActivity(turnId, root, id, item.type === "reasoning");
+      const standalone = item.type === "reasoning" || item.type === "plan";
+      const el = activityPort.ensureActivity(turnId, root, id, standalone);
       activityPort.addActivity(item, el, id);
       if (item.type === "fileChange") {
         for (const ch of item.changes || []) {

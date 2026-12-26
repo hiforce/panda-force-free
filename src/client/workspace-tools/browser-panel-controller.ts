@@ -1,5 +1,5 @@
 import type { MessageId } from "../../shared/i18n/messages.js";
-import type { PanelsPort } from "../contracts/features.js";
+import type { PanelsPort } from "../contracts/shell-ports.js";
 import type { DomLookup } from "../contracts/platform.js";
 import { browserSandboxFor, normalizeBrowserUrl } from "./browser-panel.js";
 import { localizeText } from "../i18n/index.js";

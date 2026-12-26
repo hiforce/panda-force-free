@@ -1,3 +1,4 @@
+import { isPrimaryRuntime } from "../../../shared/harness/descriptor.js";
 import { stableJson } from "../../../shared/stable-json.js";
 import type { ApplicationToolCall, ApplicationToolDefinition } from "../../../shared/engine/application-tools.js";
 import type { CreationRendering } from "../runtime/rendering.js";
@@ -145,46 +146,11 @@ export function creationImageTools(
   primaryDefinitions[1]!.description =
     "Save this task's finished rendered artifact using its owned handle, true kind and concise title. This persists the original and returns a real receipt. Repeat calls return the same primary. Project, identity, filename and permissions belong to the application. Rendering alone is not a saved artifact; never substitute a brief, outline or script.";
   (primaryDefinitions[1]!.inputSchema.properties as Record<string, unknown>).kind = { type: "string", enum: kinds };
-  const capabilities = (owner: string, runtime: HarnessRuntimeView, model?: string) => {
-    const probe = async () => {
-      if (runtime.id === "codex" && runtime.profileId === "codex") return options.available();
-      const plugin = await options.applicationImages?.creationImage?.(owner, runtime.id);
-      return plugin?.version ? plugin.version(model || runtime.defaultModel || undefined) : false;
-    };
-    return options.applicationImages?.creationCapabilities
-      ? options.applicationImages.creationCapabilities(runtime, probe, model)
-      : harnessCreationCapabilities(runtime, probe, model);
-  };
-  async function nativeImage(owner: string, runtimeId: string, model: string) {
-    try {
-      const runtime = await options.applicationImages?.discover?.(owner, runtimeId, "creation");
-      return !!runtime && (await capabilities(owner, runtime, model)).nativeImage;
-    } catch {
-      return false;
-    }
-  }
+  const { capabilities, nativeImage } = imageCapabilities(options);
   return {
     capabilities,
     nativeImage,
-    async available() {
-      const [image, available] = await Promise.all([
-        !!options.mediaJobs ||
-          options.applicationImages?.hasCreationImage?.() ||
-          options.available().catch(() => false),
-        Promise.all(
-          installedGenerators.map(async (g) =>
-            !g.available || (await g.available().catch(() => false)) ? [g.kind] : [],
-          ),
-        ),
-      ]);
-      return [
-        ...new Set([
-          ...(image ? ["image" as const] : []),
-          ...available.flat(),
-          ...(options.mediaJobs ? ["video" as const] : []),
-        ]),
-      ];
-    },
+    available: () => availableKinds(options),
     async open(context) {
       const task = context.task,
         profile = context.input.profile,
@@ -377,4 +343,43 @@ export function creationImageTools(
       };
     },
   };
+}
+
+function imageCapabilities(options: Parameters<typeof creationImageTools>[0]) {
+  const capabilities = (owner: string, runtime: HarnessRuntimeView, model?: string) => {
+    const probe = async () => {
+      if (isPrimaryRuntime(runtime)) return options.available();
+      const plugin = await options.applicationImages?.creationImage?.(owner, runtime.id);
+      return plugin?.version ? plugin.version(model || runtime.defaultModel || undefined) : false;
+    };
+    return options.applicationImages?.creationCapabilities
+      ? options.applicationImages.creationCapabilities(runtime, probe, model)
+      : harnessCreationCapabilities(runtime, probe, model);
+  };
+  async function nativeImage(owner: string, runtimeId: string, model: string) {
+    try {
+      const runtime = await options.applicationImages?.discover?.(owner, runtimeId, "creation");
+      return !!runtime && (await capabilities(owner, runtime, model)).nativeImage;
+    } catch {
+      return false;
+    }
+  }
+  return { capabilities, nativeImage };
+}
+
+async function availableKinds(options: Parameters<typeof creationImageTools>[0]) {
+  const installedGenerators = options.generators ?? [];
+  const [image, available] = await Promise.all([
+    !!options.mediaJobs || options.applicationImages?.hasCreationImage?.() || options.available().catch(() => false),
+    Promise.all(
+      installedGenerators.map(async (g) => (!g.available || (await g.available().catch(() => false)) ? [g.kind] : [])),
+    ),
+  ]);
+  return [
+    ...new Set([
+      ...(image ? ["image" as const] : []),
+      ...available.flat(),
+      ...(options.mediaJobs ? ["video" as const] : []),
+    ]),
+  ];
 }

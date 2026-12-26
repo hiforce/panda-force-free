@@ -1,5 +1,5 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import type { ProjectActions } from "../contracts/workbench.js";
 import { createProjectDialogs } from "../projects/dialogs.js";
 

@@ -2,7 +2,7 @@ import type { ProductProject } from "../../shared/data-contracts.js";
 import type { SessionSummary } from "../../shared/engine/types.js";
 import { escapeHtml as escape } from "../../shared/html.js";
 import type { MessageId, Translate } from "../../shared/i18n/messages.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import { closestElement, findElement, requireElement } from "../core/dom.js";
 import { localizeText, messageAttributes, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
 

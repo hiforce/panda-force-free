@@ -10,6 +10,7 @@ export type BotRepository = {
     ? (...args: A) => Awaitable<R>
     : never;
 } & {
+  refreshSessions?(ids: string[]): Promise<void>;
   hasSession(id: string): boolean;
   avatars: { read(owner: string, id: string): Awaitable<Uint8Array> };
   workspace: BotWorkspaceStorage;

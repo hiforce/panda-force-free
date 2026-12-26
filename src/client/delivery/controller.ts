@@ -1,3 +1,4 @@
+import { attach } from "../core/view-life.js";
 import { AccountEditor } from "../accounts/controller.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { DocumentSpace } from "../../shared/documents/contracts.js";
@@ -15,7 +16,7 @@ export function createDeliveryWorkspace(t: Translate) {
   const dialog = document.createElement("dialog");
   dialog.id = "sitePublicationDialog";
   dialog.className = "delivery-dialog";
-  document.body.append(dialog);
+  attach(dialog);
   const editor = new ConnectionEditor(t, (items) => {
     connections = items;
     preparation();
@@ -45,7 +46,10 @@ export function createDeliveryWorkspace(t: Translate) {
   function report(error: unknown) {
     notice(errorText(error instanceof DeliveryApiError ? error.payload : null, t, "delivery.unavailable"));
   }
+  let readScope = new AbortController();
   function close() {
+    readScope.abort();
+    readScope = new AbortController();
     epoch++;
     reads++;
     clearTimeout(timer);
@@ -56,13 +60,7 @@ export function createDeliveryWorkspace(t: Translate) {
     projectId = undefined;
     if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
   }
-  function tab(name: string) {
-    get<HTMLElement>("#deliveryConnections").hidden = name !== "connections";
-    get<HTMLElement>("#deliveryPublications").hidden = name !== "history";
-    get<HTMLElement>("#deliveryAccounts").hidden = name !== "accounts";
-    for (const key of ["connections", "history", "accounts"])
-      get(`[data-delivery-action="${key}"]`).setAttribute("aria-pressed", String(name === key));
-  }
+  const tab = deliveryTabs(get);
   function preparation() {
     const target = get<HTMLElement>("#deliveryPreparation");
     if (!target) return;
@@ -110,7 +108,7 @@ export function createDeliveryWorkspace(t: Translate) {
     if (!space) return;
     const generation = epoch,
       read = ++reads,
-      result = await deliveryApi.list(space.id, projectId);
+      result = await deliveryApi.list(space.id, projectId, readScope.signal);
     if (generation !== epoch || read !== reads) return;
     items = result.publications;
     if (!selected) selected = items[0]?.plan.id || "";
@@ -240,5 +238,15 @@ export function createDeliveryWorkspace(t: Translate) {
         });
       poll();
     },
+  };
+}
+
+function deliveryTabs(get: <T extends Element = HTMLElement>(selector: string) => T) {
+  return function tab(name: string) {
+    get<HTMLElement>("#deliveryConnections").hidden = name !== "connections";
+    get<HTMLElement>("#deliveryPublications").hidden = name !== "history";
+    get<HTMLElement>("#deliveryAccounts").hidden = name !== "accounts";
+    for (const key of ["connections", "history", "accounts"])
+      get(`[data-delivery-action="${key}"]`).setAttribute("aria-pressed", String(name === key));
   };
 }

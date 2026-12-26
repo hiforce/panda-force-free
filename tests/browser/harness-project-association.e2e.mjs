@@ -230,7 +230,12 @@ try {
           assert.equal((await denied.json()).messageId, "projects.sessionProjectLocked");
         }
         assert.deepEqual(await api("/api/projects"), cat);
+        const title = "代码质量审查 " + suffix;
+        await api("/api/personal/harness/conversations/" + managed.conversation.id, { title }, "PATCH");
+        const refreshed = await api("/api/projects");
+        assert.equal(refreshed.assignments.find((item) => item.id === id)?.name, title);
         await navigate(app.base + "/project?id=" + a.id + "&tab=sessions");
+        await page.locator(`.wb-task-row[data-id="${id}"] .wb-task-title`).filter({ hasText: title }).waitFor();
         await page.locator('[data-wb="project-link"]').click();
         await page.waitForFunction(
           () => document.querySelector("#projectAssociationForm")?.getAttribute("aria-busy") === "false",

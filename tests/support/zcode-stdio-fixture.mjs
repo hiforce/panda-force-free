@@ -88,9 +88,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     if (taskTools?.tools.length && settings.nativeCreationFile && params.content.includes("Produce the native file.")) {
       if (taskTools.tools.some(({ name }) => name === "panda_images_render")) throw Error("Borrowed image renderer");
-      const file = params.content.includes("Produce the native image.")
-        ? settings.nativeCreationImage
-        : settings.nativeCreationFile;
+      const file = settings.nativeCreationFile;
       writeFileSync(join(session.workspace.workspacePath, file.name), Buffer.from(file.content, file.encoding));
       await taskTools.rpc("tools/call", {
         name: "panda_creation_turn",

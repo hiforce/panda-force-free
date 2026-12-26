@@ -1,3 +1,4 @@
+import { sidebarSessions } from "../core/route-demand.js";
 import type { DataView } from "../../shared/data-view.js";
 import type { FeatureOptions } from "./ports.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
@@ -53,14 +54,6 @@ export function createSessionSummarySync({
   let explicit = false;
   const threadListPoller = createSerialPoller({
     read: async (current) => {
-      // Keep the timer alive across SPA navigation, but only fetch for a list consumer.
-      const page = document.body.dataset.workbenchPage;
-      const visibleList =
-        !page ||
-        page === "tasks" ||
-        (page === "project" && new URLSearchParams(location.search).get("tab") === "sessions");
-      if (document.hidden || (threadListHasFreshData && !visibleList && !explicit)) return;
-      explicit = false;
       try {
         const result = await transportPort.rpc("thread/list", {
           limit: 50,
@@ -78,9 +71,11 @@ export function createSessionSummarySync({
         return 15000;
       } finally {
         if (current()) statusPort.refreshThreadRowMetadata();
+        explicit = false;
       }
     },
-    enabled: () => state.connected || transportPort.harnessAvailable(),
+    enabled: () =>
+      !document.hidden && (explicit || listVisible()) && (state.connected || transportPort.harnessAvailable()),
     interval: THREAD_LIST_POLL_MS,
     hiddenInterval: 8000,
   });
@@ -125,4 +120,14 @@ export function createSessionSummarySync({
     applyThreadSummaries,
     refreshThreadsSoon,
   };
+}
+
+function listVisible() {
+  const page = document.body.dataset.workbenchPage;
+  return (
+    !page ||
+    sidebarSessions() ||
+    page === "tasks" ||
+    (page === "project" && new URLSearchParams(location.search).get("tab") === "sessions")
+  );
 }

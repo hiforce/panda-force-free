@@ -1,3 +1,5 @@
+import { supportsPermission } from "../../shared/harness/capabilities.js";
+import { resolveTurnInfo, validateTurnAttachments } from "./turn-capabilities.js";
 import { HarnessError, HarnessPromptError } from "../../shared/harness/contracts.js";
 import type { Execution, HarnessConversationOptions, StoredConversation } from "./conversation-state.js";
 import type { HarnessConversationStore } from "./conversation-store.js";
@@ -39,6 +41,7 @@ export async function openHarnessTurn(
   execution: Execution,
   attachments: HarnessPrompt["attachments"],
   stopped: () => boolean,
+  memoryTools?: import("./ports.js").ConversationMemoryTools,
 ) {
   const run = execution.run;
   const conversation = await records.owned(principal, run.conversationId);
@@ -55,7 +58,7 @@ export async function openHarnessTurn(
     (await options.memory.policies.policy(conversation.owner, run.memoryProjectId)).recall,
   );
   const sharedCodex = ephemeralHost || (await usesSharedCodex(options, conversation, run.runtimeId));
-  const { agent } = await options.registry.agent(principal, run.runtimeId, conversation.id, conversation.cwd, {
+  const { agent, runtime } = await options.registry.agent(principal, run.runtimeId, conversation.id, conversation.cwd, {
     permissionMode,
     persistentConversation: !ephemeralHost,
     sharedCodex,
@@ -81,12 +84,13 @@ export async function openHarnessTurn(
           (await memory.sources.acceptsTurn(conversation.id, run.memoryUserSeq)))))
       ? previousBinding
       : undefined;
-  if (permissionMode !== "ask" && !initialInfo.capabilities.permissionModes?.includes(permissionMode))
+  if (!supportsPermission(initialInfo.capabilities, permissionMode))
     throw new HarnessPromptError("capabilityUnavailable", false, 409);
   const settings = {
     permissionMode,
     model: run.model,
-    memoryLookup: Boolean(run.memoryProjectId),
+    memoryLookup: Boolean(memoryTools),
+    ...(memoryTools ? { memoryTools } : {}),
   };
   const loaded = binding
     ? await agent.load(binding.nativeSessionId, conversation.cwd, settings).catch((error: unknown) => {
@@ -98,19 +102,9 @@ export async function openHarnessTurn(
   const native = loaded ?? (await agent.create(conversation.cwd, settings));
   execution.native = native;
   if (execution.cancelled) return null;
-  const info = native.info ?? initialInfo;
-  const chosenModel = run.model
-    ? info.models.find((model) => model.id === run.model)
-    : info.models.find((model) => model.id === info.currentModel);
-  if (
-    (run.model && !chosenModel) ||
-    (run.effort && chosenModel && !chosenModel.efforts.some((effort) => effort.id === run.effort))
-  )
-    throw new HarnessPromptError("invalidInput", false, 400);
-  for (const attachment of attachments)
-    if (!(attachment.kind === "image" ? info.capabilities.imageInput : info.capabilities.fileInput))
-      throw new HarnessError("capabilityUnavailable", 409);
-
+  const info = resolveTurnInfo(runtime.kind, native.info ?? initialInfo, run, permissionMode);
+  validateTurnAttachments(info.capabilities, attachments);
+  execution.turnCapabilities = info.capabilities;
   return { conversation, sharedCodex, ephemeralHost, native, info, binding, agent };
 }
 

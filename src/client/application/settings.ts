@@ -3,7 +3,7 @@ import { createSettingsPanel } from "../settings-pages/shell.js";
 import { createExtensionSettings } from "../creative/extensions.js";
 import { findElement, requireElement } from "../core/dom.js";
 import { mountMemoryLanguage } from "../project-memory/memory-language.js";
-import type { PanelsPort, SettingsPort } from "../contracts/features.js";
+import type { PanelsPort, SettingsPort } from "../contracts/shell-ports.js";
 import type { FeatureOptions } from "./ports.js";
 
 type Options = FeatureOptions<"state" | "t" | "shortPath", "models", "settings"> & {
@@ -20,7 +20,21 @@ export function assembleSettings({ t, shortPath, modelsPort, openUsageSummary, s
         : shortPath(state.active?.cwd || findElement("#projectPath")?.textContent || undefined),
     openUsageSummary,
     syncPermissionSettings: () => modelsPort.syncPermissionSettings(),
-    mountPreferences: (signal) => mountMemoryLanguage(requireElement("[data-memory-system-language]"), t, signal),
+    mountPreferences: (signal) => {
+      const host = requireElement("[data-memory-system-language]");
+      const mount = () => mountMemoryLanguage(host, t, signal);
+      if (typeof IntersectionObserver === "undefined") return mount();
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (signal.aborted || !entries.some((e) => e.isIntersecting)) return;
+          observer.disconnect();
+          mount();
+        },
+        { rootMargin: "160px" },
+      );
+      signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+      observer.observe(host);
+    },
     pageViews: {
       security: createLazySettingsPage(t, "security"),
       agent: createLazySettingsPage(t, "harness"),

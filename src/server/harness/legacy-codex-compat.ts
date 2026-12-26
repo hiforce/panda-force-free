@@ -1,3 +1,4 @@
+import { LEGACY_RUNTIME_ID } from "../../shared/harness/descriptor.js";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ApplicationLegacySessionClaimOptions,
@@ -15,7 +16,7 @@ import type {
 import type { HarnessMetadata } from "./ports.js";
 import { decode, save } from "./records.js";
 
-export const LEGACY_CODEX_RUNTIME_ID = "codex";
+export const LEGACY_CODEX_RUNTIME_ID = LEGACY_RUNTIME_ID;
 
 export interface LegacyCompatibleProfile {
   readonly id: string;

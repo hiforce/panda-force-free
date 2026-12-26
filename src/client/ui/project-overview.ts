@@ -56,7 +56,10 @@ export function projectOverviewHeading(
   </header>${actions}`;
 }
 
-export function updateProjectHeading(host: HTMLElement, name: string) {
+export function updateProjectHeading(host: HTMLElement, project: ProjectHeading) {
+  const { name } = project;
+  const edit = host.querySelector<HTMLButtonElement>('[data-wb="project-edit"]');
+  if (edit) edit.hidden = memberAccount() && !project.canManageMembers;
   const heading = host.querySelector<HTMLElement>("[data-creative-heading]");
   const fullName = host.querySelector("[data-project-full-name]");
   if (heading) {

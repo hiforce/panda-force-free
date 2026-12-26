@@ -63,13 +63,20 @@ export type HarnessSnapshotReads = ReturnType<typeof createHarnessSnapshotReads>
 
 // History and the interaction observer share a page lifetime. Never reuse
 // pagination, independent settings reads, or a request started before a write.
-export function foregroundSnapshots(source: HarnessSnapshotReads, signal: () => AbortSignal, now = Date.now) {
+export function foregroundSnapshots(
+  source: HarnessSnapshotReads,
+  signal: () => AbortSignal,
+  now = Date.now,
+  wake?: () => void,
+) {
   const pending = new Map<string, Promise<HarnessSnapshot>>();
+  let report: ((id: string, value: HarnessSnapshot) => void) | undefined;
   const received = new WeakMap<HarnessSnapshot, number>();
   function invalidate(id: string) {
     pending.delete(id);
     const value = source.get(id);
     if (value) received.delete(value);
+    wake?.();
   }
   function read(id: string, observe = false) {
     const current = pending.get(id);
@@ -80,7 +87,10 @@ export function foregroundSnapshots(source: HarnessSnapshotReads, signal: () => 
     const work = source
       .read(id, undefined, signal())
       .then((result) => {
-        if (pending.get(id) === work) received.set(result, now());
+        if (pending.get(id) === work) {
+          received.set(result, now());
+          report?.(id, result);
+        }
         return result;
       })
       .finally(() => {
@@ -89,5 +99,11 @@ export function foregroundSnapshots(source: HarnessSnapshotReads, signal: () => 
     pending.set(id, work);
     return work;
   }
-  return { read, invalidate };
+  return {
+    read,
+    invalidate,
+    observe(listener: (id: string, value: HarnessSnapshot) => void) {
+      report = listener;
+    },
+  };
 }

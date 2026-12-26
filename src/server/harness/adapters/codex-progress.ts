@@ -1,3 +1,4 @@
+import { PlanProgress } from "./plan-progress.js";
 import { isRecord } from "../../../shared/records.js";
 import type { HarnessActivity } from "../../../shared/harness/contracts.js";
 import type { HarnessAgentEvent } from "../ports.js";
@@ -7,6 +8,7 @@ const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Translate the engine's display items without keeping raw reasoning or vendor envelopes. */
 export class CodexProgress {
+  private readonly plans = new PlanProgress();
   private readonly activities = new Map<string, HarnessActivity>();
   private readonly finalDeltas = new Set<string>();
   private pending?: { event: Progress; commit: (event: HarnessAgentEvent) => void };
@@ -34,6 +36,7 @@ export class CodexProgress {
   }
 
   read(method: string | undefined, params: Record<string, unknown>): HarnessAgentEvent | undefined {
+    if (method === "turn/plan/updated") return this.plans.read(params.plan);
     if (method === "item/agentMessage/delta") {
       const id = text(params.itemId),
         delta = text(params.delta);

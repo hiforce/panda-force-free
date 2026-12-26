@@ -63,7 +63,7 @@ async function probeRuntime(
   let agent: HarnessAgent | undefined;
   try {
     const purpose = scopeName(scope);
-    if (registry.allowsApplication(configured, purpose))
+    if (scope !== true && registry.allowsApplication(configured, purpose))
       bridge = await applicationMcp(
         [],
         {
@@ -74,9 +74,7 @@ async function probeRuntime(
           },
         },
         () => null,
-        configured.kind === "antigravity" && registry.usesHostSocket(configured.profileId)
-          ? cwd + "/.panda-mcp.sock"
-          : undefined,
+        registry.applicationMcpSocket(configured.profileId, cwd),
       );
     const principal = await currentPrincipal();
     await requireDiscoveryRevision(registry, principal, configured, scope);

@@ -16,6 +16,7 @@ export async function applicationMcp(
   callbacks: ApplicationRunCallbacks,
   scope: () => ApplicationRunScope | null,
   unixPath?: string,
+  replay: "deduplicate" | "read" = "deduplicate",
 ) {
   const token = randomBytes(32).toString("hex"),
     names = new Set(tools.map((tool) => tool.name)),
@@ -73,7 +74,7 @@ export async function applicationMcp(
           throw Error("Invalid application tool");
         const key = String(id),
           digest = stableJson(params),
-          previous = calls.get(key);
+          previous = replay === "deduplicate" ? calls.get(key) : undefined;
         if (previous && previous.digest !== digest) throw Error("Conflicting application tool");
         if (calls.size >= 128 && !previous) throw Error("Application tool budget exceeded");
         const work =
@@ -98,7 +99,7 @@ export async function applicationMcp(
               ],
             };
           })();
-        calls.set(key, { digest, result: work });
+        if (replay === "deduplicate") calls.set(key, { digest, result: work });
         result = await work;
       } else return reply(200, { jsonrpc: "2.0", id, error: { code: -32601, message: "Method unavailable" } });
       reply(200, { jsonrpc: "2.0", id, result });

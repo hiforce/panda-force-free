@@ -297,7 +297,7 @@ export function createBotWorkspace(t: Translate, firstOverview?: Promise<BotWork
           if (document.visibilityState === "visible" && !host?.querySelector("dialog[open]"))
             void context.execute(() => (chat ? chat.reload(true) : context.reload()));
         },
-        match?.[2] === "chat" ? 1200 : 5000,
+        match?.[2] === "chat" ? 1200 : 30000,
       );
     },
     hide,

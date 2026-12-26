@@ -67,7 +67,9 @@ export function createPublishWorkspace(
     channel = "",
     format = "x-post";
   const label = (c: (typeof channels)[number]) => (c.id === "x" ? "X" : t(c.label as MessageId));
+  let reading = new AbortController();
   function stop() {
+    reading.abort();
     epoch++;
     accountEditor.close();
     connectionEditor.close();
@@ -79,16 +81,13 @@ export function createPublishWorkspace(
   }
   async function objects() {
     if (!host || !project) return;
+    reading.abort();
+    reading = new AbortController();
     const generation = ++epoch,
       target = host;
     status(t("documents.loading"));
     try {
-      const list =
-        channel === "x"
-          ? (await accountsApi.list(project)).accounts
-          : channel === "website"
-            ? (await deliveryApi.connections(project)).connections
-            : [];
+      const list = await destinations(channel, project, reading.signal);
       if (generation !== epoch || host !== target) return;
       setMessageHtml(
         host.querySelector("[data-publish-objects]")!,
@@ -227,4 +226,12 @@ export function createPublishWorkspace(
       mounted = "";
     },
   };
+}
+
+async function destinations(channel: string, project: string, signal: AbortSignal) {
+  return channel === "x"
+    ? (await accountsApi.list(project, signal)).accounts
+    : channel === "website"
+      ? (await deliveryApi.connections(project, signal)).connections
+      : [];
 }

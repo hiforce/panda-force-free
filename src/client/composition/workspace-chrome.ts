@@ -2,7 +2,7 @@ import type { ApplicationPorts } from "../application/ports.js";
 import type { createCreationSessionHost } from "./creation-session.js";
 import type { composeWorkspaceLifecycle } from "./workspace-lifecycle.js";
 import { workbenchShellActions } from "./workbench-actions.js";
-import { workbenchSessionScope } from "./workbench-state.js";
+import { workbenchSessionScope, workspaceRecent } from "./workbench-state.js";
 import { createCreationBridge } from "./creation-bridge.js";
 import { createWorkbenchContent } from "./workbench-content.js";
 import { assembleBindings } from "../application/bindings.js";
@@ -15,7 +15,10 @@ import { assembleSessionWorkspace } from "../application/session-workspace.js";
 
 interface WorkspaceChromeOptions {
   environment: ApplicationPorts["environment"];
-  foundation: Pick<ApplicationPorts, "viewport" | "notices" | "images" | "identity" | "repositories" | "timing">;
+  foundation: Pick<
+    ApplicationPorts,
+    "viewport" | "notices" | "images" | "identity" | "repositories" | "timing" | "transport"
+  >;
   session: Pick<
     ApplicationPorts,
     | "uploads"
@@ -136,6 +139,7 @@ export function composeWorkspaceChrome({
         creationProject: workbenchScope.creationProject,
         isInSession: workbenchScope.isInSession,
         catalog: projects.businessProjects,
+        recent: workspaceRecent(foundation.transport, synchronization),
         startTask: (options) => navigation.startNewTask(options),
         creationBridge,
         mountCreation: creationSession.mount,

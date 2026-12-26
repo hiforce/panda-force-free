@@ -9,7 +9,7 @@ import { openCreationDatabase } from "../../src/server/creation/storage/database
 import { CreationTaskRepository } from "../../src/server/creation/storage/repository.js";
 import { FileCreationDocumentOutput } from "../../src/server/creation/integration/document-output.js";
 import { CreationOutputs } from "../../src/server/creation/outputs.js";
-import { creationRunInput } from "../../src/server/creation/run-input.js";
+import { creationRunInput } from "../../src/server/creation/integration/skill-guidance.js";
 import type { CreationRequest } from "../../src/server/creation/input.js";
 import { createSkillFeature } from "../../src/server/skills/integration/feature.js";
 import { SKILL_CAPABILITIES } from "../../src/shared/skills/contracts.js";

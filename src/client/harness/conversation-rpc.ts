@@ -31,7 +31,7 @@ interface ConversationRpcPorts {
   turns: Pick<HarnessTurnCommands, "send">;
   present(snapshot: HarnessSnapshot): ReturnType<typeof harnessPresentation>;
   readSignal(): AbortSignal;
-  runtime(): HarnessRuntimeView | undefined;
+  runtime(): HarnessRuntimeView | undefined | Promise<HarnessRuntimeView | undefined>;
   modelCatalog(value: HarnessRuntimeView): Promise<unknown>;
   canStart(): boolean;
   startRuntime(): string;
@@ -167,7 +167,7 @@ export function createHarnessConversationRpc(ports: ConversationRpcPorts): Harne
       }));
   return async (method, params, next) => {
     if (method === "model/list") {
-      const value = ports.runtime();
+      const value = await ports.runtime();
       if (value) return ports.modelCatalog(value);
     }
     if (method === "thread/list") return listConversations(read, params, next);

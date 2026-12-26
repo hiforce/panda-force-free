@@ -29,6 +29,17 @@ type StartupPeers = Pick<
 export function composeApplicationStartup(environment: ApplicationPorts["environment"], peers: StartupPeers) {
   const { $, t, sessions, configurationReadiness, workspacePreparation, viewUpdates } = environment;
   const { state, mutations } = environment.stateFor("startup");
+  const avatar = $("#settingsAccountAvatar");
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) {
+      observer.disconnect();
+      void peers.account.loadAccount();
+    }
+  });
+  observer.observe(avatar);
+  observer.observe($("#settingsAutoReviewToggle"));
+  const dialog = document.getElementById("sessionSettingsDialog");
+  if (dialog) observer.observe(dialog);
   const shared = {
     $,
     state,
@@ -60,7 +71,7 @@ export function composeApplicationStartup(environment: ApplicationPorts["environ
       suggestionsPort: peers.suggestions,
     }),
     preload(refreshAccount) {
-      peers.account.loadAccount(refreshAccount);
+      if (refreshAccount) void peers.account.loadAccount(true);
       void peers.approvals.refreshPendingApprovals();
       void peers.sidebar.loadProjectVisibility().catch(() => {});
       if (peers.usage.usagePageVisible()) peers.usage.loadUsage();
@@ -78,6 +89,7 @@ export function composeApplicationStartup(environment: ApplicationPorts["environ
     clearSessionCaches,
     saveComposerDraft: () => viewUpdates.request("composerDraft"),
     disposeViews() {
+      observer.disconnect();
       peers.sidebar.dispose();
       peers.panels.dispose();
       peers.approvals.approvalMenuController.dispose();

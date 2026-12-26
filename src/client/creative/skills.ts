@@ -122,7 +122,10 @@ export function createSkillsWorkspace(
           menu?.querySelector("summary")?.focus();
           dialogs.open({ kind: action });
         }
-        if (action === "retry") void client.retry().catch(() => {});
+        if (action === "retry")
+          void client.retry().catch(() => {
+            if (host === target) sync();
+          });
       };
       target.onchange = (event) => {
         const el = event.target;

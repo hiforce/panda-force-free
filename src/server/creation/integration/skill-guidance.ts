@@ -1,7 +1,8 @@
-import type { FrozenSkillSelection } from "../../shared/skills/composition.js";
-import { creativeSkills } from "../skills/builtin/creative.js";
-import { builtinGuideText } from "../skills/builtin/essentials.js";
-import type { CreationInputSnapshot } from "./input.js";
+import { creationRunInput as composeInput, type CreationGuidance } from "../run-input.js";
+import type { FrozenSkillSelection } from "../../../shared/skills/composition.js";
+import { creativeSkills } from "../../skills/builtin/creative.js";
+import { builtinGuideText } from "../../skills/builtin/essentials.js";
+import type { CreationInputSnapshot } from "../input.js";
 
 type Target = Pick<CreationInputSnapshot, "outputType" | "media">;
 
@@ -62,3 +63,6 @@ export function creationSkillText({ outputType }: Target, skill: FrozenSkillSele
     ...(outputType === "auto" ? ["For a planning document include these sections: " + spec.sections.join(", ")] : []),
   ].join("\n");
 }
+
+export const creationGuidance: CreationGuidance = { policy: creationSkillPolicy, text: creationSkillText };
+export const creationRunInput = composeInput.bind(null, creationGuidance);

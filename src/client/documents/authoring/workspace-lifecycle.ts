@@ -280,7 +280,7 @@ export class AuthoringWorkspaceLifecycle {
     if (route.isMounted(host, project, inProject)) {
       if (route.embedded) {
         const details = projects().find((item) => item.id === project);
-        if (details) integrations.updateProjectHeading(root, details.name);
+        if (details) integrations.updateProjectHeading(root, details);
         if (route.requestedDocument !== documentId && !documentId && editors.current.id) reader.closeProject();
       }
       if (this.personal) void tree.commands.execute(() => this.syncPersonal(documentId));

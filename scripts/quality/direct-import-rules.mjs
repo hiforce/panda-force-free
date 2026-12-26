@@ -291,6 +291,10 @@ export function localImportRules(sharedRules) {
         to: (to) => to.split("/")[0] === "server" && !to.startsWith("server/creation/"),
       },
     ),
+    edgeRule("creation.guidance-port", "Only creation integration may select the skill guidance adapter", {
+      from: (from) => from.startsWith("server/creation/") && !from.startsWith("server/creation/integration/"),
+      to: "server/creation/integration/skill-guidance.ts",
+    }),
     edgeRule("creation.storage-adapters", "Creation workflows cannot select concrete task databases or output files", {
       from: (from) => from.startsWith("server/creation/") && !/^server\/creation\/(?:storage|integration)\//.test(from),
       to: /^server\/creation\/storage\//,

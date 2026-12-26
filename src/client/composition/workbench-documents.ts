@@ -1,5 +1,5 @@
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { BusinessProjects } from "../contracts/features.js";
+import type { BusinessProjects } from "../contracts/project-ports.js";
 import { createSiteBuildWorkspace } from "../builds/controller.js";
 import { createDeliveryWorkspace } from "../delivery/controller.js";
 import { createProjectDocumentWorkspace } from "../documents/authoring/controller.js";

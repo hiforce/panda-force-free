@@ -1,4 +1,4 @@
-import { creationRunInput } from "../../src/server/creation/run-input.js";
+import { creationRunInput } from "../../src/server/creation/integration/skill-guidance.js";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";

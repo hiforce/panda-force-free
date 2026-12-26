@@ -181,7 +181,7 @@ export function createTemplateManager(
         return;
       case "pin": {
         const item = catalog.find(button.dataset.skillsPinKey);
-        if (item) void workspace?.togglePin(item).catch(() => {});
+        if (item) void workspace?.togglePin(item).catch(() => notice(t("skillWorkspace.skillUnavailable"), true));
         return;
       }
       case "detail": {

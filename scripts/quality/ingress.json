@@ -702,6 +702,7 @@
   ],
   "harness/routes.ts": [
     "match /^\\/api\\/harness-runtimes(?:\\/[^/]+(?:\\/(?:probe|ping|enabled))?)?$/",
+    "path /api/harness-runtimes/operations/preview",
     "path /api/personal/harness/conversations",
     "path /api/personal/harness/import",
     "router method: \"POST\" path: runtimeCreationPath",
@@ -943,7 +944,7 @@
     "router method: [\"GET\", \"POST\", \"DELETE\"] path: (path) => pattern.test(path)"
   ],
   "system-connectors/routes.ts": [
-    "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === root || path === root + \"/ssh-host-key\" || path === root + \"/container-ssh-key\" || new RegExp(\"^\" + root + \"/[a-f0-9-]+(?:/(?:test|enabled))?$\").test(path)"
+    "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === root || path === root + \"/git-access\" || path === root + \"/ssh-host-key\" || path === root + \"/container-ssh-key\" || new RegExp(\"^\" + root + \"/[a-f0-9-]+(?:/(?:test|enabled))?$\").test(path)"
   ],
   "template-previews/routes.ts": [
     "path /api/template-previews",

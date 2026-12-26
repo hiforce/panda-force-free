@@ -1,6 +1,6 @@
 import type { DataView } from "../../shared/data-view.js";
 import type { EngineItem } from "../../shared/engine/types.js";
-import type { MessagesPort } from "../contracts/features.js";
+import type { MessagesPort } from "../contracts/conversation-ports.js";
 import type { ConversationRendererServices } from "../conversation-renderers/types.js";
 import type { FeatureOptions } from "./ports.js";
 import { findElement } from "../core/dom.js";
@@ -19,38 +19,8 @@ type MessageOptions = FeatureOptions<
 > & { sendQuestionAnswer: ConversationRendererServices["sendQuestionAnswer"] };
 
 export function assembleMessages(options: MessageOptions): MessagesPort {
-  const {
-    turnFramesPort,
-    viewUpdates,
-    mutations,
-    $,
-    state,
-    t,
-    identityPort,
-    sideTasksPort,
-    viewportPort,
-    activityPort,
-    sendQuestionAnswer,
-    queuePort,
-    timingPort,
-    clipboardPort,
-    reviewPort,
-  } = options;
-  const renderers = createBuiltinConversationRenderers({
-    state,
-    mutations,
-    turnFramesPort,
-    activityPort,
-    sendQuestionAnswer,
-    timingPort,
-    viewUpdates,
-    t,
-    queuePort,
-    identityPort,
-    clipboardPort,
-    reviewPort,
-    sideTasksPort,
-  });
+  const { viewUpdates, mutations, $, state, t, identityPort, viewportPort } = options;
+  const renderers = createBuiltinConversationRenderers(options);
   function upsertItem(
     item: DataView<EngineItem>,
     turnId: string,

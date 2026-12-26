@@ -82,7 +82,7 @@ for (const [engine, width, locale] of [
     await page.locator("[data-gd-start]").click();
     await page.locator(".creation-dialog[open] [data-creation-close]").waitFor({ timeout: 1000 });
     assert(
-      !requests.some((url) => url.includes("/document-creations/detail")),
+      !requests.some((url) => /\/document-creations\/(rounds|detail)\?/.test(url)),
       "Neither list nor pending preparation may preload conversation history",
     );
     await page.locator(".creation-dialog[open] [data-creation-close]").click();
@@ -134,7 +134,8 @@ for (const [engine, width, locale] of [
     assert.equal(submitted.status(), 202);
     let releaseRead;
     let held = new Promise((resolve) => (releaseRead = resolve));
-    await page.route("**/document-creations/detail?*", async (route) => {
+    const historyRead = (url) => /\/document-creations\/(rounds|detail)$/.test(url.pathname);
+    await page.route(historyRead, async (route) => {
       await held;
       await route.continue();
     });
@@ -163,9 +164,9 @@ for (const [engine, width, locale] of [
       await waiting;
       await route.continue();
     };
-    await page.route("**/document-creations/detail?*", hold);
+    await page.route(historyRead, hold);
     const before = await message.boundingBox();
-    await page.waitForRequest((request) => request.url().includes("/document-creations/detail?"), { timeout: 6000 });
+    await page.waitForRequest((request) => historyRead(new URL(request.url())), { timeout: 6000 });
     await page.waitForTimeout(250);
     assert.equal(
       await page
@@ -176,7 +177,7 @@ for (const [engine, width, locale] of [
     const during = await message.boundingBox();
     assert(Math.abs(before.y - during.y) < 2, "Background polling must not replace content with a loading layout");
     releaseBackground();
-    await page.unroute("**/document-creations/detail?*", hold);
+    await page.unroute(historyRead, hold);
     let failed = false;
     const fail = (route) => {
       if (!failed) {
@@ -189,19 +190,19 @@ for (const [engine, width, locale] of [
       }
       return route.continue();
     };
-    await page.route("**/document-creations/detail?*", fail);
-    await page.waitForResponse(
-      (response) => response.url().includes("/document-creations/detail?") && response.status() === 503,
-      { timeout: 6000 },
-    );
+    await page.route(historyRead, fail);
+    await page.waitForResponse((response) => historyRead(new URL(response.url())) && response.status() === 503, {
+      timeout: 6000,
+    });
     assert(await retained.evaluate((node) => node.isConnected), "A transient read failure preserves visible history");
-    await page.locator(".creation-session-notice button").click();
-    await page.waitForResponse(
-      (response) => response.url().includes("/document-creations/detail?") && response.status() === 200,
+    const recovered = page.waitForResponse(
+      (response) => historyRead(new URL(response.url())) && response.status() === 200,
       { timeout: 6000 },
     );
+    await page.locator(".creation-session-notice button").click();
+    await recovered;
     assert(await retained.evaluate((node) => node.isConnected), "Recovery preserves stable message nodes");
-    await page.unroute("**/document-creations/detail?*", fail);
+    await page.unroute(historyRead, fail);
     await page.goto(app.base + "/create?view=activity");
     await page.locator(`[data-activity-task="${id}"]`).first().waitFor();
     await page.evaluate((id) => {
@@ -235,15 +236,43 @@ for (const [engine, width, locale] of [
         contentType: "application/json",
         body: JSON.stringify({ messageId: "creation.unavailable" }),
       });
-    await page.route("**/document-creations/detail?*", deny);
+    // A concurrent list request can still return the denied task after its details are revoked.
+    const listReady = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/personal/document-creations",
+    );
+    const releaseList = Promise.withResolvers();
+    await page.route(
+      "**/personal/document-creations?*",
+      async (route) => {
+        const response = await route.fetch();
+
+        await releaseList.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await page.route(historyRead, deny);
     await page.reload();
     await page.locator('.creation-session-notice[data-phase="error"]').waitFor();
+    await listReady;
+    const lateResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/personal/document-creations",
+    );
+    releaseList.resolve();
+    const late = await lateResponse;
+    assert((await late.json()).tasks.some((task) => task.id === id));
+    await page
+      .locator(".creation-session-records [data-activity-refresh]:enabled")
+      .first()
+      .waitFor({ state: "attached" });
+    assert.equal(await page.locator(`[data-activity-task="${id}"]`).count(), 0);
     assert.equal(await page.locator("#conversation .user-message").count(), 0, "Revoked access clears cached history");
     assert(await page.evaluate((keys) => keys.every((key) => sessionStorage.getItem(key) === null), snapshotKeys));
     assert.equal(await page.locator("[data-creation-open]:visible").count(), 0);
-    await page.unroute("**/document-creations/detail?*", deny);
+    await page.unroute(historyRead, deny);
     await page.locator(".creation-session-notice button").click();
     await message.waitFor();
+    await page.waitForFunction((key) => sessionStorage.getItem(key) !== null, snapshotKeys[0]);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.deepEqual(errors, []);
     records.push({

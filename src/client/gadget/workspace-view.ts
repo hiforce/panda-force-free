@@ -93,17 +93,29 @@ export class GadgetWorkspaceView {
         this.feedback,
         `${e(gt(this.t, state.error))} ${state.error === "conflict" ? this.button("reload-saved", "loadSaved") : state.pending ? "" : this.button("retry-load", "retry")}`,
       );
-    } else if (!state.ready) this.paintNotice("loading");
+    } else if (!state.ready) this.paintNotice(null);
     else if (state.editing) this.paintNotice(state.dirty ? "unsaved" : "layoutHelp");
     else this.paintNotice(this.noticeMessage);
-    let items = state.layout.items.filter((i) => i.visible[state.mobile ? "mobile" : "desktop"]);
+    let items = (state.ready ? state.layout.items : []).filter((i) => i.visible[state.mobile ? "mobile" : "desktop"]);
     if (state.mobile)
       items = items.toSorted((a, b) => state.layout.mobileOrder.indexOf(a.id) - state.layout.mobileOrder.indexOf(b.id));
     const present = new Set(items.map((i) => i.id));
     mounts.retain(present);
     const placeholder = this.canvas.querySelector(".gadget-empty-canvas");
     placeholder?.remove();
-    if (!items.length) {
+    const loading = !state.ready && !state.error;
+    this.canvas.setAttribute("aria-busy", String(loading));
+    const skeleton = this.canvas.querySelector(".gadget-layout-placeholder");
+    if (!loading) skeleton?.remove();
+    else if (!skeleton) {
+      const preview = document.createElement("div");
+      preview.className = "gadget-layout-placeholder";
+      preview.setAttribute("role", "status");
+      preview.setAttribute("aria-label", gt(this.t, "loading"));
+      for (let i = 0; i < 3; i++) preview.append(document.createElement("div"));
+      this.canvas.append(preview);
+    }
+    if (state.ready && !items.length) {
       const empty = document.createElement("div");
       empty.className = "gadget-empty-canvas";
       setMessageHtml(

@@ -89,7 +89,8 @@ export function bindSearchConfiguration(
   const syncConnection = () => {
     const kind = value(connectionForm, "kind"),
       embedding = ["ollama", "openai"].includes(kind),
-      auth = control(connectionForm, "authentication") as unknown as HTMLSelectElement;
+      auth = connectionForm.elements.namedItem("authentication");
+    if (!(auth instanceof HTMLSelectElement)) throw Error("Missing authentication selector");
     auth.querySelector<HTMLOptionElement>('option[value="password"]')!.disabled = embedding;
     if (embedding && auth.value === "password") auth.value = "none";
     for (const [name, visible] of [

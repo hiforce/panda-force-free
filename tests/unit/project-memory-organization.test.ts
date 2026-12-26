@@ -17,7 +17,7 @@ import { HarnessHistoryMaintenance } from "../../src/server/harness/storage/hist
 import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.js";
 import { organizationCli } from "../../src/server/project-memory/organization-tools.js";
 import type { ModelReviewPort } from "../../src/server/project-memory/model-review.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 
 const owner = "owner",
   projectId = "atlas";
@@ -96,23 +96,18 @@ test("organization uses only completed shared-history turns and never holds a fo
     },
   };
   const worker = () =>
-    new ProjectMemory(
+    createProjectMemory({
       metadata,
       history,
-      async () => {},
-      undefined,
-      () => now,
-      async () => ({ projectId, checkpoint: { throughBytes: 0, throughSeq: 0 } }),
+      authorize: async () => {},
+      now: () => now,
+      assignment: async () => ({ projectId, checkpoint: { throughBytes: 0, throughSeq: 0 } }),
       models,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      async (cwd, { id }) => {
+      captureImage: async (cwd, { id }) => {
         captured.push({ cwd, id });
         return preview;
       },
-    );
+    });
   let memory = worker();
   try {
     await metadata.transaction((tx) => save(tx, "conversation:" + id, "conversation", owner, conversation));
@@ -210,7 +205,7 @@ test("organization uses only completed shared-history turns and never holds a fo
     expect(seen.at(-1)).not.toContain("This was sent while memory was paused.");
     expect(await memory.catalog(owner, projectId)).toHaveLength(1);
 
-    await send("再看下测试集群的数据迁移进展");
+    await send("再看下20.13阵列重建进展");
     await send("The quarterly review is complete.");
     await memory.organization.processPending();
     expect((await metadata.list("project-memory-evidence")).some((row) => JSON.parse(row.data).episode)).toBe(false);

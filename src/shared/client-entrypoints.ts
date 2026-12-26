@@ -8,6 +8,8 @@ export const CLIENT_ENTRYPOINTS = {
   ...CLIENT_SHARED_RUNTIMES,
   "auth/auth-bootstrap.ts": "auth-bootstrap.js",
   "startup/panda-brand.js": "panda-brand.js",
+  "conversation-presentation/math-runtime.ts": "conversation-math.bundle.js",
+  "composition/workbench-documents.ts": "workbench-documents.bundle.js",
   "composition/app.js": "app.bundle.js",
   "file-preview/controller.ts": "file-preview.bundle.js",
   "workspace-tools/terminal-runtime.js": "terminal-runtime.bundle.js",

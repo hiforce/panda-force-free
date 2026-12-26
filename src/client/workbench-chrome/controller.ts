@@ -1,3 +1,4 @@
+import { listen, onRelease } from "../core/view-life.js";
 import type { ChromeMenu, WorkbenchChromeOptions } from "../contracts/workbench-chrome.js";
 import { closestElement, findElement, findElements, requireElement } from "../core/dom.js";
 import { applyThemePreference } from "../core/theme.js";
@@ -191,22 +192,24 @@ export function createWorkbenchChrome(options: WorkbenchChromeOptions) {
     bound = true;
     sidebar.bind();
     bindMenuSurface({ toolbar, dialog }, { toggleMenu, action, close, isOpen: () => Boolean(menu) });
-    document.addEventListener("fullscreenchange", refresh);
-    addEventListener("resize", position);
-    addEventListener("panda-force:layout-changed", position);
-    addEventListener("panda-force:appearance-changed", refresh);
-    addEventListener("panda-force:document-focus-changed", (event) => {
+    listen(document, "fullscreenchange", refresh);
+    listen(window, "resize", position);
+    listen(window, "panda-force:layout-changed", position);
+    listen(window, "panda-force:appearance-changed", refresh);
+    listen(window, "panda-force:document-focus-changed", (event) => {
       if (event instanceof CustomEvent) layout.setDocumentFocus(event.detail === true);
     });
-    mobile.addEventListener("change", () => {
+    listen(mobile, "change", () => {
       close(false);
       layout.reconcileViewport();
       refresh();
     });
-    i18n.subscribe(() => {
-      refresh();
-      render();
-    });
+    onRelease(
+      i18n.subscribe(() => {
+        refresh();
+        render();
+      }),
+    );
     exitFocus.onclick = () => {
       layout.setFocus(false);
       refresh();

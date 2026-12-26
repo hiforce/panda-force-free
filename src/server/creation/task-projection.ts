@@ -1,3 +1,4 @@
+import { LEGACY_RUNTIME_ID } from "../../shared/harness/descriptor.js";
 import { bindingChoice } from "./media-executors/selection.js";
 import {
   creationDocumentArtifact,
@@ -40,7 +41,7 @@ export class CreationTaskProjection {
     if (!summary) {
       summary = this.inputs.read(task.spec).then((input) => ({
         prompt: input.prompt,
-        runtimeId: input.profile.runtimeId ?? "codex",
+        runtimeId: input.profile.runtimeId ?? LEGACY_RUNTIME_ID,
         media: input.media ? bindingChoice(input.media) : undefined,
         model: input.profile.model ?? null,
         effort: input.profile.effort ?? null,

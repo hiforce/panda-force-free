@@ -1322,7 +1322,7 @@
   outline-offset: 3px;
 }
 .wb-keyboard-tip {
-  font-size: 12px !important;
+  font-size: 12px;
 }
 .wb-task-row:focus-visible {
   outline-offset: -3px;
@@ -1767,8 +1767,8 @@
     max-width: 100%;
   }
   .top-actions .icon-button {
-    width: 44px !important;
-    min-width: 44px !important;
+    width: 44px;
+    min-width: 44px;
     height: 44px;
   }
   .icon-button,
@@ -5660,7 +5660,7 @@
 .memory-atlas-node:focus-visible,
 .memory-atlas-node[aria-pressed="true"] {
   z-index: 2;
-  opacity: 1 !important;
+  opacity: 1;
 }
 .memory-atlas-node:focus-visible,
 .memory-atlas-scene:focus-visible {
@@ -5692,17 +5692,17 @@
   text-overflow: ellipsis;
   pointer-events: none;
 }
-.memory-atlas-scene[data-labels="primary"] .memory-atlas-node[data-priority="false"] .memory-atlas-label,
-.memory-atlas-scene[data-labels="few"] .memory-atlas-label {
+:where(.memory-atlas-scene[data-labels="primary"] .memory-atlas-node[data-priority="false"]) .memory-atlas-label,
+:where(.memory-atlas-scene[data-labels="few"]) .memory-atlas-label {
   visibility: hidden;
 }
 .memory-atlas-node:focus-visible .memory-atlas-label,
 .memory-atlas-node:hover .memory-atlas-label,
 .memory-atlas-node[aria-pressed="true"] .memory-atlas-label {
-  visibility: visible !important;
+  visibility: visible;
   max-inline-size: 10rem;
 }
-.memory-atlas-scene[data-selected="true"] .memory-atlas-node[data-neighbor="false"][aria-pressed="false"] {
+:where(.memory-atlas-scene[data-selected="true"]) .memory-atlas-node:where([data-neighbor="false"][aria-pressed="false"]) {
   opacity: 0.43;
 }
 .memory-atlas-status,

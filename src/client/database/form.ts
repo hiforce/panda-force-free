@@ -27,10 +27,10 @@ export const emptyDatabaseForm = (): DatabaseForm => ({
 });
 export function readDatabaseForm(root: HTMLElement, prior: DatabaseForm): DatabaseForm {
   const next = { ...prior };
-  for (const key of Object.keys(next)) {
+  for (const key of Object.keys(next) as (keyof DatabaseForm)[]) {
     if (key === "advanced") continue;
     const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-database-field="${key}"]`);
-    if (field) (next as unknown as Record<string, unknown>)[key] = field.value;
+    if (field) next[key] = field.value;
   }
   const details = root.querySelector<HTMLDetailsElement>("[data-database-advanced]");
   if (details) next.advanced = details.open;

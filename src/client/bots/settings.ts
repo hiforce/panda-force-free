@@ -168,7 +168,7 @@ function createBotPanel(t: Translate, workspace: boolean) {
             if (current === epoch && !controller.signal.aborted) context.notice(t("cli.botLoadFailed"));
           });
         }
-      }, 5000);
+      }, 30000);
   }
   return { show, hide };
 }

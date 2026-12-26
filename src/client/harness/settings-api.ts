@@ -29,8 +29,8 @@ export function harnessSettingsApi(t: Translate) {
         AbortSignal.any([signal, AbortSignal.timeout(60000)]),
       );
     },
-    probe(runtime: HarnessRuntimeView) {
-      return request<HarnessCatalog>(`${runtimePath(runtime.id)}/probe`, "POST", {});
+    probe(runtime: HarnessRuntimeView, signal?: AbortSignal) {
+      return request<HarnessCatalog>(`${runtimePath(runtime.id)}/probe`, "POST", {}, signal);
     },
     setEnabled(runtime: HarnessRuntimeView, enabled: boolean) {
       return request<HarnessCatalog>(`${runtimePath(runtime.id)}/enabled`, "PATCH", {

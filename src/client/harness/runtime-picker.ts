@@ -6,7 +6,7 @@ import { createHarnessRuntimeSwitch } from "./runtime-switch.js";
 import { escapeHtml } from "../../shared/html.js";
 import type { HarnessCatalog, HarnessRuntimeView } from "../../shared/harness/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
-import type { NoticesPort } from "../contracts/features.js";
+import type { NoticesPort } from "../contracts/shell-ports.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { setMessageHtml } from "../i18n/index.js";
 import { bindMenuDismiss, mountSessionMenu, restoreSessionMenu } from "../ui/composer-menu.js";

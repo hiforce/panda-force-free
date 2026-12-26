@@ -1,3 +1,4 @@
+import { recover } from "../../../shared/operation-diagnostics.js";
 import type { CreativeAssetPurges } from "./purge.js";
 import type { OriginalObjectStorage, OriginalUploadPlan } from "../../object-storage/originals.js";
 import { documentAuthor } from "../../documents/files/commands.js";
@@ -169,7 +170,8 @@ export class FileCreativeAssets extends FileCreativeAssetReader {
           ["purging", "purged"].includes(existing.asset.state) &&
           existing.asset.purge?.requestedVersion === version
         ) {
-          if (existing.asset.state === "purging") void this.purges!.retry(owner.owned, existing.asset).catch(() => {});
+          if (existing.asset.state === "purging")
+            void this.purges!.retry(owner.owned, existing.asset).catch(recover("creative/assets/service#172"));
           return { ...existing, status: await this.purges!.status(owner.owned, existing.asset) };
         }
         let job: { id: string; operationId: string } | undefined;
@@ -202,7 +204,7 @@ export class FileCreativeAssets extends FileCreativeAssetReader {
             };
           },
         );
-        if (job) void this.purges!.run(job.id).catch(() => {});
+        if (job) void this.purges!.run(job.id).catch(recover("creative/assets/service#205"));
         const current = await owner.coordinator.view(async (view) => ({
           asset: await creativeMetadata(view, project, id, true),
           commit: view.commit,
@@ -210,7 +212,7 @@ export class FileCreativeAssets extends FileCreativeAssetReader {
         if (current.asset.purge?.requestedVersion !== version || !["purging", "purged"].includes(current.asset.state))
           throw new ProjectContentError("conflict");
         if (!job && current.asset.state === "purging")
-          void this.purges!.retry(owner.owned, current.asset).catch(() => {});
+          void this.purges!.retry(owner.owned, current.asset).catch(recover("creative/assets/service#213"));
         return { ...current, status: await this.purges!.status(owner.owned, current.asset) };
       }),
     );
@@ -221,7 +223,8 @@ export class FileCreativeAssets extends FileCreativeAssetReader {
       this.projects.write(project, async (owner) => {
         const asset = await owner.coordinator.view((view) => creativeMetadata(view, project, id, true));
         if (!["purging", "purged"].includes(asset.state)) throw new ProjectContentError("conflict");
-        if (retry && asset.state === "purging") void this.purges!.retry(owner.owned, asset).catch(() => {});
+        if (retry && asset.state === "purging")
+          void this.purges!.retry(owner.owned, asset).catch(recover("creative/assets/service#224"));
         return { asset, status: await this.purges!.status(owner.owned, asset) };
       }),
     );

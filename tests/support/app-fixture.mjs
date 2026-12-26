@@ -274,50 +274,7 @@ const loadedThreads=new Set(${JSON.stringify(sharedApprovals ? [initial[0].id] :
 const queues=new Map();
 const steerableTurns=new Map();
 const applicationThreads=new Set(), applicationDialogs=new Set(), applicationCalls=new Map(), imageThreads=new Set(), chatThreads=new Set(),memoryThreads=new Set();
-function applicationSave(pending){
- const callId='save-'+pending.run;applicationCalls.set(callId,{...pending,kind:'save'});
- send({id:callId,method:'item/tool/call',params:{threadId:pending.thread,turnId:pending.run,callId,tool:'panda_documents_create',arguments:{title:'Generated handbook',body:{schema:1,format:'richtext',document:{type:'doc',content:[{type:'heading',attrs:{level:2},content:[{type:'text',text:'A useful result'}]},{type:'paragraph',content:[{type:'text',text:pending.choice?.text||'An editable document from an answered task.'}]}]}},...(pending.choice?.projectId?{archiveTo:{projectId:pending.choice.projectId}}:{}),...(pending.choice?.fileDirectory?{fileDirectory:pending.choice.fileDirectory}:{})}}});
-}
-const knowledgeThreads=new Map(),knowledgeCalls=new Map();
-function knowledgeCall(pending,tool,args){
- const id='knowledge-'+(++count);knowledgeCalls.set(id,pending);
- setTimeout(()=>send({id,method:'item/tool/call',params:{threadId:pending.thread,turnId:pending.run,callId:id,tool,arguments:args}}),15);
-}
-function knowledgeFinish(pending){send({method:'turn/completed',params:{threadId:pending.thread,turn:{id:pending.run,status:'completed'}}});}
-const goalDb=${goals.length > 0} ? new Database(${JSON.stringify(goalPath)}) : null;
-function goalResult(id){
-  const row=goalDb?.query('SELECT * FROM thread_goals WHERE thread_id=?').get(id);
-  return row ? {threadId:row.thread_id,objective:row.objective,status:row.status,tokenBudget:row.token_budget,tokensUsed:row.tokens_used,timeUsedSeconds:row.time_used_seconds,createdAt:row.created_at_ms,updatedAt:row.updated_at_ms} : null;
-}
-let sharedSocket;const peerContext=new AsyncLocalStorage();
-const send=value=>{const socket=peerContext.getStore()||sharedSocket;if(socket)socket.send(JSON.stringify(value));else process.stdout.write(JSON.stringify(value)+'\\n')};
-setInterval(()=>{if(existsSync(${JSON.stringify(serverRequest)})){const request=JSON.parse(readFileSync(${JSON.stringify(serverRequest)},'utf8'));unlinkSync(${JSON.stringify(serverRequest)});send(request)}},50).unref();
-const handleLine=line=>{
-  const m=JSON.parse(line),p=m.params||{};
-  if(!m.method&&('result' in m||'error' in m)){
-    const knowledge=knowledgeCalls.get(m.id);
-    if(knowledge){knowledgeCalls.delete(m.id);
-      if(m.result?.success!==true){knowledgeFinish(knowledge);return;}
-      let value;try{value=JSON.parse(m.result.contentItems[0].text);}catch{knowledgeFinish(knowledge);return;}
-      if(knowledge.stage==='source'){
-        knowledge.source=(knowledge.source||'')+value.text;
-        if(value.next!==null)knowledgeCall(knowledge,'panda_knowledge_context',{id:knowledge.manifest.sources[0].id,start:value.next});
-        else{const source=knowledge.manifest.sources[0];knowledge.stage='draft';knowledgeCall(knowledge,'panda_knowledge_draft',{schema:1,title:'Reviewed storage knowledge',summary:'Saved source guidance for reliable indexing.',claims:[{id:'claim-1',kind:'source',text:knowledge.source.trim(),evidence:[{sourceId:source.id,version:source.version,quote:knowledge.source.slice(0,Math.min(300,knowledge.source.length)),start:0}]}],uncertainties:[]});}
-      }else if(knowledge.stage==='review-source'){
-        if(value.next!==null)knowledgeCall(knowledge,'panda_knowledge_review_source',{id:knowledge.manifest.sources[knowledge.sourceIndex].id,start:value.next});
-        else if(++knowledge.sourceIndex<knowledge.manifest.sources.length)knowledgeCall(knowledge,'panda_knowledge_review_source',{id:knowledge.manifest.sources[knowledge.sourceIndex].id,start:0});
-        else{knowledge.stage='review-draft';knowledge.text='';knowledgeCall(knowledge,'panda_knowledge_review_draft',{start:0});}
-      }else if(knowledge.stage==='review-draft'){
-        knowledge.text+=value.text;
-        if(value.next!==null)knowledgeCall(knowledge,'panda_knowledge_review_draft',{start:value.next});
-        else{const draft=JSON.parse(knowledge.text);knowledge.stage='review-decision';knowledgeCall(knowledge,'panda_knowledge_review_decision',{schema:1,verdict:'approve',summary:'The complete draft follows its saved source context.',checks:{faithfulness:true,coverage:true,separation:true,clarity:true,contradictions:true},claims:draft.claims.map(claim=>({id:claim.id,supported:true,reason:'The selected saved source supports this claim.'})),issues:[]});}
-      }else knowledgeFinish(knowledge);
-      return;
-    }
-    const pending=applicationCalls.get(m.id);
-    if(pending){applicationCalls.delete(m.id);
-      if(pending.kind==='memory-context'&&m.result?.success){
-        const context=JSON.parse(m.result.contentItems[0].text),callId='memory-submit-'+pending.run;
+function memoryEntries(context){
         const source=context.sources.find(({user})=>user.includes('seventy-two hours')||user.includes('twenty-four hours'));
         const value=source?.user.includes('seventy-two hours')?'seventy-two hours':'twenty-four hours';
         const translated=context.language?.tag==='es-MX'?{title:'Duración de la caché',value:'Veinticuatro horas'}:
@@ -394,6 +351,53 @@ const handleLine=line=>{
         }
         const visit=context.sources.find(({user})=>user==='Last Sunday I visited Juniper Cove. I loved walking the coastal trail there.');
         if(visit)entries.push({key:'user-place-preference-juniper-cove',title:'Juniper Cove',scope:'project',value:'Enjoyed the coastal trail at Juniper Cove on a visit last Sunday.',sourceId:visit.id,quote:visit.user});
+  return entries;
+}
+function applicationSave(pending){
+ const callId='save-'+pending.run;applicationCalls.set(callId,{...pending,kind:'save'});
+ send({id:callId,method:'item/tool/call',params:{threadId:pending.thread,turnId:pending.run,callId,tool:'panda_documents_create',arguments:{title:'Generated handbook',body:{schema:1,format:'richtext',document:{type:'doc',content:[{type:'heading',attrs:{level:2},content:[{type:'text',text:'A useful result'}]},{type:'paragraph',content:[{type:'text',text:pending.choice?.text||'An editable document from an answered task.'}]}]}},...(pending.choice?.projectId?{archiveTo:{projectId:pending.choice.projectId}}:{}),...(pending.choice?.fileDirectory?{fileDirectory:pending.choice.fileDirectory}:{})}}});
+}
+const knowledgeThreads=new Map(),knowledgeCalls=new Map();
+function knowledgeCall(pending,tool,args){
+ const id='knowledge-'+(++count);knowledgeCalls.set(id,pending);
+ setTimeout(()=>send({id,method:'item/tool/call',params:{threadId:pending.thread,turnId:pending.run,callId:id,tool,arguments:args}}),15);
+}
+function knowledgeFinish(pending){send({method:'turn/completed',params:{threadId:pending.thread,turn:{id:pending.run,status:'completed'}}});}
+const goalDb=${goals.length > 0} ? new Database(${JSON.stringify(goalPath)}) : null;
+function goalResult(id){
+  const row=goalDb?.query('SELECT * FROM thread_goals WHERE thread_id=?').get(id);
+  return row ? {threadId:row.thread_id,objective:row.objective,status:row.status,tokenBudget:row.token_budget,tokensUsed:row.tokens_used,timeUsedSeconds:row.time_used_seconds,createdAt:row.created_at_ms,updatedAt:row.updated_at_ms} : null;
+}
+let sharedSocket;const peerContext=new AsyncLocalStorage();
+const send=value=>{const socket=peerContext.getStore()||sharedSocket;if(socket)socket.send(JSON.stringify(value));else process.stdout.write(JSON.stringify(value)+'\\n')};
+setInterval(()=>{if(existsSync(${JSON.stringify(serverRequest)})){const request=JSON.parse(readFileSync(${JSON.stringify(serverRequest)},'utf8'));unlinkSync(${JSON.stringify(serverRequest)});send(request)}},50).unref();
+const handleLine=line=>{
+  const m=JSON.parse(line),p=m.params||{};
+  if(!m.method&&('result' in m||'error' in m)){
+    const knowledge=knowledgeCalls.get(m.id);
+    if(knowledge){knowledgeCalls.delete(m.id);
+      if(m.result?.success!==true){knowledgeFinish(knowledge);return;}
+      let value;try{value=JSON.parse(m.result.contentItems[0].text);}catch{knowledgeFinish(knowledge);return;}
+      if(knowledge.stage==='source'){
+        knowledge.source=(knowledge.source||'')+value.text;
+        if(value.next!==null)knowledgeCall(knowledge,'panda_knowledge_context',{id:knowledge.manifest.sources[0].id,start:value.next});
+        else{const source=knowledge.manifest.sources[0];knowledge.stage='draft';knowledgeCall(knowledge,'panda_knowledge_draft',{schema:1,title:'Reviewed storage knowledge',summary:'Saved source guidance for reliable indexing.',claims:[{id:'claim-1',kind:'source',text:knowledge.source.trim(),evidence:[{sourceId:source.id,version:source.version,quote:knowledge.source.slice(0,Math.min(300,knowledge.source.length)),start:0}]}],uncertainties:[]});}
+      }else if(knowledge.stage==='review-source'){
+        if(value.next!==null)knowledgeCall(knowledge,'panda_knowledge_review_source',{id:knowledge.manifest.sources[knowledge.sourceIndex].id,start:value.next});
+        else if(++knowledge.sourceIndex<knowledge.manifest.sources.length)knowledgeCall(knowledge,'panda_knowledge_review_source',{id:knowledge.manifest.sources[knowledge.sourceIndex].id,start:0});
+        else{knowledge.stage='review-draft';knowledge.text='';knowledgeCall(knowledge,'panda_knowledge_review_draft',{start:0});}
+      }else if(knowledge.stage==='review-draft'){
+        knowledge.text+=value.text;
+        if(value.next!==null)knowledgeCall(knowledge,'panda_knowledge_review_draft',{start:value.next});
+        else{const draft=JSON.parse(knowledge.text);knowledge.stage='review-decision';knowledgeCall(knowledge,'panda_knowledge_review_decision',{schema:1,verdict:'approve',summary:'The complete draft follows its saved source context.',checks:{faithfulness:true,coverage:true,separation:true,clarity:true,contradictions:true},claims:draft.claims.map(claim=>({id:claim.id,supported:true,reason:'The selected saved source supports this claim.'})),issues:[]});}
+      }else knowledgeFinish(knowledge);
+      return;
+    }
+    const pending=applicationCalls.get(m.id);
+    if(pending){applicationCalls.delete(m.id);
+      if(pending.kind==='memory-context'&&m.result?.success){
+        const context=JSON.parse(m.result.contentItems[0].text),callId='memory-submit-'+pending.run;
+        const entries=memoryEntries(context);
         applicationCalls.set(callId,{...pending,kind:'memory-submit'});
         setTimeout(()=>send({id:callId,method:'item/tool/call',params:{threadId:pending.thread,turnId:pending.run,callId,tool:'panda_memory_submit',arguments:{entries}}}),2000);
       }else if(pending.kind==='question'){
@@ -532,6 +536,17 @@ const handleLine=line=>{
       start(command);
       send({method:'item/commandExecution/outputDelta',params:{threadId:p.threadId,turnId:turn.id,itemId:command.id,delta:'progress-check'}});
       complete({...command,aggregatedOutput:'progress-check',exitCode:0,status:'completed'});
+      return;
+    }
+    if(${applicationMemory}&&p.input?.[0]?.text?.startsWith('{"sources":[{')&&p.input[0].text.includes('"existing":')){
+      const context=JSON.parse(p.input[0].text),run=result.turn.id;
+      for(const source of context.sources)source.user=source.user.replace(/^[0-9]+[|]/gm,'');
+      const text=JSON.stringify({entries:memoryEntries(context)});
+      send({id:m.id,result:{turn:{...result.turn,status:'inProgress'}}});
+      setTimeout(()=>{
+        send({method:'item/completed',params:{threadId:p.threadId,turnId:run,item:{id:'memory-'+run,type:'agentMessage',text}}});
+        send({method:'turn/completed',params:{threadId:p.threadId,turn:{id:run,status:'completed'}}});
+      },100);
       return;
     }
     if(${applicationMemory}&&p.input?.[0]?.text?.startsWith('{"key":')&&p.input[0].text.includes('"variants":')){

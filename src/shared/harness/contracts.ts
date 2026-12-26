@@ -144,13 +144,18 @@ export interface HarnessAttachment {
   checksum?: string;
   url?: string;
 }
+export type HarnessPlanStep = { step: string; status: "pending" | "inProgress" | "completed" };
+
 /** Runtime-neutral progress shown in the conversation timeline. */
 export type HarnessActivity =
   | { kind: "reasoning" }
   | { kind: "commentary" }
+  | { kind: "plan"; steps: HarnessPlanStep[] }
   | { kind: "command"; command: string; exitCode?: number }
   | { kind: "files"; paths: string[] }
   | { kind: "tool"; name: string; server?: string };
+
+export type HarnessToolKind = "read" | "search" | "execute" | "edit";
 
 export interface HarnessMessage {
   id: string;
@@ -160,7 +165,9 @@ export interface HarnessMessage {
   clientId?: string;
   steered?: true;
   replySeq?: number;
+  replyPart?: string;
   activity?: HarnessActivity;
+  toolKind?: HarnessToolKind;
   runtimeId: string;
   model: string | null;
   text: string;
@@ -218,7 +225,7 @@ export interface HarnessRun {
 }
 export type HarnessHistoryEvent = (
   | { type: "message"; seq: number; message: HarnessMessage }
-  | { type: "text"; seq: number; messageId: string; text: string; activity?: HarnessActivity }
+  | { type: "text"; seq: number; messageId: string; text: string; replyPart?: string; activity?: HarnessActivity }
   | {
       type: "status";
       seq: number;
@@ -300,6 +307,12 @@ export interface HarnessHistoryPage {
 }
 
 export class HarnessPromptError extends HarnessError {
+  static beforeDispatch(error: unknown, status?: number) {
+    if (error instanceof HarnessPromptError && error.dispatched) return error;
+    return error instanceof HarnessError
+      ? new HarnessPromptError(error.code, false, status ?? error.status)
+      : new HarnessPromptError("unavailable", false, status ?? 503);
+  }
   constructor(
     code: HarnessErrorCode,
     readonly dispatched: boolean,
@@ -307,4 +320,12 @@ export class HarnessPromptError extends HarnessError {
   ) {
     super(code, status);
   }
+}
+
+/** A confirmed pre-dispatch failure is safe to report as rejected even if a send was being prepared. */
+export function harnessPromptFailure(error: unknown, started: boolean) {
+  const uncertain = error instanceof HarnessPromptError ? error.dispatched : started;
+  const code: HarnessErrorCode =
+    error instanceof HarnessError ? error.code : uncertain ? "deliveryUncertain" : "unavailable";
+  return { uncertain, code };
 }

@@ -18,6 +18,15 @@ export class CreationConversationHistory {
     signal: AbortSignal,
     older = false,
   ) {
+    if (page.details) {
+      signal.throwIfAborted();
+      for (const task of page.details) {
+        if (!page.ids.includes(task.id) || task.projectId !== current.projectId)
+          throw new Error("Invalid creation round");
+        cache.set(task.id, { task, at: Date.now() });
+      }
+      page = { ...page, details: undefined };
+    }
     const wanted = page.ids.filter(
       (id) =>
         id !== current.id &&

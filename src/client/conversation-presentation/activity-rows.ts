@@ -5,7 +5,12 @@ import { commandText, summarizeActivity } from "../../shared/engine/codex-activi
 import type { MessageId } from "../../shared/i18n/messages.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { storage } from "../core/storage.js";
-import { activityIconName, activityRowPresentation, type ActivityItem } from "./activity-presentation.js";
+import {
+  activityIconName,
+  activityRowPresentation,
+  isToolActivity,
+  type ActivityItem,
+} from "./activity-presentation.js";
 
 type ActivityData = ReturnType<typeof summarizeActivity>;
 
@@ -21,7 +26,7 @@ export function createActivityRowRenderer({
   shortPath(value: string): string;
   renderActivityOutput(out: HTMLElement, item: ActivityItem, data: ActivityData): void;
 }) {
-  const icons = { chevron: codexIcon("chevronRight", "activity-chevron"), terminal: codexIcon("terminal") };
+  const icons = { chevron: codexIcon("chevronRight", "activity-chevron") };
   function activityItemExpansionKey(row: HTMLElement) {
     const threadId = thread(),
       turnId = closestElement("[data-turn-id]", row)?.dataset.turnId,
@@ -98,10 +103,16 @@ export function createActivityRowRenderer({
     row.dataset.expansionInitialized = "true";
     row.dataset.activityWasActive = String(data.active);
     row.className = `activity-item ${command ? "command-activity " : ""}${reasoning ? "reasoning-activity " : ""}${imageView ? "image-activity " : ""}${fileChange ? "file-change-activity " : ""}${data.active ? "active" : "settled"} ${data.tone}`;
-    if (command) {
+    const tool = isToolActivity(item) || data.category === "plan";
+    row.classList.toggle("tool-activity", tool);
+    if (tool) {
+      const detail = data.detail === "tool" ? "" : shortPath(data.detail);
+      const icon = codexIcon(activityIconName(item, data) || "wrench");
+      const label = command ? messageHtml(...commandRowMessage(item, data, expanded)) : messageHtml(data.labelKey);
+      const preview = !command && detail ? ` <span class="activity-detail">${escapeHtml(detail)}</span>` : "";
       setMessageHtml(
         row,
-        `<span class="activity-command-icon">${icons.terminal}</span><div class="activity-copy"><div class="activity-name ${data.active ? "loading-shimmer" : ""}">${messageHtml(...commandRowMessage(item, data, expanded))}</div></div><span class="activity-command-chevron">${icons.chevron}</span>`,
+        `<span class="activity-command-icon activity-motion">${icon}</span><div class="activity-copy"><div class="activity-name${data.active ? " loading-shimmer" : ""}"><span class="activity-label">${label}</span>${preview}</div></div>${expandable ? `<span class="activity-command-chevron">${icons.chevron}</span>` : ""}`,
       );
     } else if (reasoning) {
       setMessageHtml(
@@ -151,7 +162,7 @@ export function createActivityRowRenderer({
           }
         }
       : null;
-    if (!command && !reasoning) {
+    if (!reasoning && !tool) {
       if (data.active) mountMotion(row);
       else {
         const holder = findElement(".activity-motion", row);

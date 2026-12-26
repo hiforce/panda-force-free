@@ -1,3 +1,4 @@
+import { retryLockConflict } from "../database/retry-transaction.js";
 import { SQL } from "bun";
 import { createHash } from "node:crypto";
 import { BotError } from "../../shared/bots/contracts.js";
@@ -16,16 +17,7 @@ export class MySQLBotContext {
     }
   }
   async transaction<T>(work: (sql: SQL) => Promise<T>): Promise<T> {
-    return this.operation(async () => {
-      for (let attempt = 0; ; attempt++)
-        try {
-          return (await this.pool.begin(work)) as T;
-        } catch (error) {
-          const errno = error && typeof error === "object" && "errno" in error ? Number(error.errno) : 0;
-          if (attempt >= 2 || ![1213, 1205].includes(errno)) throw error;
-          await Bun.sleep(20 * (attempt + 1));
-        }
-    });
+    return this.operation(() => retryLockConflict(async () => (await this.pool.begin(work)) as T));
   }
   async lock(sql: SQL, name: string) {
     name = name === "queue" ? name : "owner:" + digest(name);
@@ -39,3 +31,12 @@ export const duplicateBotRecord = (error: unknown) =>
   typeof error === "object" &&
   (("errno" in error && error.errno === 1062) ||
     ("code" in error && ["ER_DUP_ENTRY", "ERR_MYSQL_DUPLICATE_ENTRY"].includes(String(error.code))));
+
+export const deletedProfileKey = (owner: string, id: string) => "deleted-owner:" + digest(JSON.stringify([owner, id]));
+export async function profileDeleted(sql: SQL, owner: string, id: string) {
+  return (
+    (
+      await sql`SELECT name FROM panda_force_bot_control WHERE name=${deletedProfileKey(owner, id)} OR (name=${"deleted-profile:" + id} AND BINARY value=${owner})`
+    ).length > 0
+  );
+}

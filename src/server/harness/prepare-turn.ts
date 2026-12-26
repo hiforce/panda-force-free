@@ -1,3 +1,4 @@
+import { recover } from "../../shared/operation-diagnostics.js";
 import { createHash, randomUUID } from "node:crypto";
 import { HarnessError, type HarnessHistoryEvent } from "../../shared/harness/contracts.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
@@ -65,9 +66,11 @@ export async function prepareHarnessTurn(
     const runtime = selectedRuntime;
     const memory = options.memory;
     const userSeq = conversation.lastSeq + 1;
-    const scoped = await memory?.sources.recallScope(conversation).catch(() => null);
+    const scoped = await memory?.sources.recallScope(conversation).catch(recover("harness/prepare-turn#68", null));
     const activeMemory =
-      scoped && memory && (await memory.sources.acceptsTurn(conversation.id, userSeq, tx).catch(() => false))
+      scoped &&
+      memory &&
+      (await memory.sources.acceptsTurn(conversation.id, userSeq, tx).catch(recover("harness/prepare-turn#70", false)))
         ? scoped
         : null;
     const memoryOrganization =

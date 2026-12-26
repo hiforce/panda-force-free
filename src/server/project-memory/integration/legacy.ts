@@ -16,6 +16,9 @@ import type { MemoryArchiveAuthorize } from "../portability.js";
 import { extractMemoryClaims, memoryControlPattern, visibleNativeMemoryText } from "../rules.js";
 import type { NativeMemoryJournal } from "../native-journal.js";
 import type { ProjectMemory } from "../service.js";
+type LegacyMemory = {
+  writer: Pick<ProjectMemory["writer"], "legacyRecords" | "saveLegacy">;
+};
 
 const batchSize = 8;
 const reservedContext = /<\/?panda_(?:attachment_workspace|session_skills)\b/u;
@@ -47,7 +50,7 @@ function parseConventions(input: unknown): MemoryManualConvention[] {
 }
 
 export function legacyMemoryRoute(options: {
-  memory: ProjectMemory;
+  memory: LegacyMemory;
   journal: NativeMemoryJournal;
   principal(context: RouteContext): ConversationPrincipal;
   authorize: MemoryArchiveAuthorize;
@@ -74,7 +77,7 @@ export function legacyMemoryRoute(options: {
       if (
         native.id !== id ||
         !native.cwd ||
-        !options.directory.remember(native) ||
+        !(await options.directory.admit(native)) ||
         !options.directory.allowsPath(native.cwd)
       )
         throw new HarnessError("notFound", 404);

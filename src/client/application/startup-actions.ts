@@ -1,3 +1,4 @@
+import { needsSessions, routeEvent } from "../core/route-demand.js";
 import { errorMessage } from "../../shared/errors.js";
 import type { createLifecycle } from "../core/lifecycle.js";
 import { storage, STORAGE_KEYS } from "../core/storage.js";
@@ -46,13 +47,27 @@ export function createWorkspaceBoot({
       viewUpdates.request("workbench");
       return;
     }
-    void sidebarPort.loadProjectVisibility().catch(() => {});
-    // Let the first sidebar and history render before pruning IndexedDB.
-    lifecycle.timeout(() => repositoriesPort.pruneConversationCaches(), 3000);
-    lifecycle.interval(() => repositoriesPort.pruneConversationCaches(), 60_000);
-    void navigationPort.restoreCachedStartup(storage.get(STORAGE_KEYS.activeThread), () => true);
-    transportPort.connect();
-    modelsPort.loadModels();
+    let connected = false;
+    function activate() {
+      if (connected || !needsSessions()) return;
+      connected = true;
+      void sidebarPort.loadProjectVisibility().catch(() => {});
+      // Let the first sidebar and history render before pruning IndexedDB.
+      lifecycle.timeout(() => repositoriesPort.pruneConversationCaches(), 3000);
+      lifecycle.interval(() => repositoriesPort.pruneConversationCaches(), 60_000);
+      void navigationPort.restoreCachedStartup(storage.get(STORAGE_KEYS.activeThread), () => true);
+      transportPort.connect();
+      modelsPort.loadModels();
+    }
+    lifecycle.on(window, routeEvent, activate);
+    activate();
+    if (!connected) {
+      workspacePreparation.complete("connection");
+      workspacePreparation.complete("sessions");
+      workspacePreparation.complete("models");
+      workspacePreparation.complete("permissions");
+      workspacePreparation.complete("projects");
+    }
     await configurationReadiness.ready;
   };
 }

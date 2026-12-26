@@ -1,3 +1,4 @@
+import { serveStaticAsset } from "./static-assets.js";
 import { extname, resolve } from "node:path";
 import { resolveSafeRegularFile } from "../security/path-utils.js";
 import type { Route } from "./router.js";
@@ -25,6 +26,13 @@ export function assetsRoutes({ appRoot, mime }: { appRoot: string; mime: Record<
       if (!file) {
         res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
         res.end("Not found");
+        return;
+      }
+      if (
+        url.searchParams.has("v") &&
+        (url.pathname === "/vendor/katex/katex.min.css" || url.pathname === "/vendor/xterm/xterm.css")
+      ) {
+        serveStaticAsset(req, res, file, mime[".css"] || "text/css");
         return;
       }
       await streamResponseFile(

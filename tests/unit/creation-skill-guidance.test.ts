@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { creationSkillPolicy, creationSkillText } from "../../src/server/creation/skill-guidance.js";
+import { creationSkillPolicy, creationSkillText } from "../../src/server/creation/integration/skill-guidance.js";
 import { builtinEssentialsPack } from "../../src/server/skills/builtin/essentials.js";
 
 test("visual guides follow the current output without changing captured guidance or user packages", async () => {

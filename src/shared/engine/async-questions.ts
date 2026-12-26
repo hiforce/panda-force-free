@@ -71,18 +71,28 @@ export function isAsyncQuestionReply(item: unknown) {
 export function retireAnsweredAsyncQuestions<Turn extends { items?: readonly DataView<EngineItem>[] }>(
   turns: readonly Turn[],
 ) {
-  const result = turns.map((turn) => ({ ...turn, items: [...(turn.items || [])] }));
-  const pending: { turn: (typeof result)[number]; index: number }[] = [];
-  for (const turn of result) {
-    for (let index = 0; index < turn.items.length; index++) {
-      const item = turn.items[index];
+  const result = turns.map((turn) =>
+    turn.items
+      ? (turn as Turn & { items: readonly DataView<EngineItem>[] })
+      : { ...turn, items: [] as DataView<EngineItem>[] },
+  );
+  const pending: { turnIndex: number; index: number }[] = [];
+  const copies = new Map<number, DataView<EngineItem>[]>();
+  for (const [turnIndex, turn] of result.entries()) {
+    for (const [index, item] of turn.items.entries()) {
       if (isAsyncQuestionReply(item)) {
         for (const question of pending) {
-          const previous = question.turn.items[question.index];
-          question.turn.items[question.index] = { ...previous, questionState: "earlier" };
+          const position = question.turnIndex;
+          let items = copies.get(position);
+          if (!items) {
+            items = [...result[position].items];
+            copies.set(position, items);
+            result[position] = { ...result[position], items };
+          }
+          items[question.index] = { ...items[question.index], questionState: "earlier" };
         }
         pending.length = 0;
-      } else if (item.questionState !== "earlier" && readAsyncQuestions(item)) pending.push({ turn, index });
+      } else if (item.questionState !== "earlier" && readAsyncQuestions(item)) pending.push({ turnIndex, index });
     }
   }
   return result;

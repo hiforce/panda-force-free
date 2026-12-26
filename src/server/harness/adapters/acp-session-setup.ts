@@ -29,7 +29,7 @@ export interface AcpSessionOptions {
   effortId: string;
   modelForPrompt?(model: string): string;
   permissionModeId?: string;
-  permissionMode: "ask" | "always-approve";
+  permissionMode: "ask" | "always-approve" | "full-access";
   permissionModes: HarnessPermissionMode[];
   nativeModes?: Readonly<Partial<Record<HarnessPermissionMode, string>>>;
   checkAuthStatus?: boolean;
@@ -110,6 +110,8 @@ export class AcpSessionSetup {
   private defaultModel: string | null = null;
   private permissionMode: HarnessPermissionMode = "ask";
   private readonly permissionModeId: string;
+  memoryTools?: HarnessOpenOptions["memoryTools"];
+  private memoryTransport?: "http" | "acp";
   readonly mcpServerId = randomUUID();
   private steering: AcpSteeringMode = null;
 
@@ -156,18 +158,10 @@ export class AcpSessionSetup {
         throw new HarnessError("capabilityUnavailable", 409);
       this.info.protocol = "acp/1";
       const capabilities = record(result.agentCapabilities);
-      if (!this.settings.application) {
-        if (supportsExplicitActiveSteering(result, this.settings)) this.steering = "extension";
-        else if (this.settings.queuedSteering?.supports(record(result.agentInfo))) this.steering = "queued";
-        else if (this.settings.supportsConcurrentPromptSteering?.(record(result.agentInfo)))
-          this.steering = "concurrentPrompt";
-      }
-      const prompts = record(capabilities.promptCapabilities);
-      if (
-        (this.settings.application || "remoteEndpoint" in this.launch) &&
-        record(capabilities.mcpCapabilities)[this.settings.applicationTransport ?? "acp"] !== true
-      )
-        throw new HarnessError("capabilityUnavailable", 409);
+      const negotiation = negotiate(result, capabilities, this.settings, this.launch);
+      this.memoryTransport = negotiation.memoryTransport;
+      this.steering = negotiation.steering;
+      const prompts = negotiation.prompts;
       if (this.settings.checkAuthStatus) {
         if (!("status" in record(capabilities.auth))) throw new HarnessError("invalidProtocol", 503);
         const { state } = record(await this.transport.request("auth/status"));
@@ -196,24 +190,26 @@ export class AcpSessionSetup {
     )
       throw new HarnessError("capabilityUnavailable", 409);
     await this.initialize();
+    const connection = await sessionTools(this.settings, this.mcpServerId, this.memoryTransport, options);
+    this.memoryTools = connection.tools;
     const method = id ? this.restoreMethod : "session/new";
     if (!method) throw new HarnessError("capabilityUnavailable", 409);
     const result = record(
       await this.transport.request(method, {
         cwd: "remoteWorkspace" in this.launch ? this.launch.remoteWorkspace : cwd,
-        mcpServers:
-          !application || application.scope === "project-memory"
-            ? []
-            : this.settings.applicationTransport === "http"
-              ? [application.mcpServer]
-              : [{ type: "acp", name: application.mcpServer.name, serverId: this.mcpServerId }],
+        mcpServers: connection.servers,
         ...(this.settings.applicationMeta ? { _meta: this.settings.applicationMeta } : {}),
         ...(id ? { sessionId: id } : {}),
       }),
     );
     const nativeId = text(result.sessionId) || id;
     if (!nativeId || (id && id !== nativeId)) throw new HarnessError("invalidProtocol", 503);
-    this.session = { id: nativeId, cwd, info: this.info };
+    this.session = {
+      id: nativeId,
+      cwd,
+      info: this.info,
+      ...connection.channel,
+    };
     this.updateOptions(result.configOptions);
     this.permissionMode = permissionMode;
     if (model) await this.select("model", model);
@@ -247,25 +243,6 @@ export class AcpSessionSetup {
     return this.options.find((entry) => entry.id === id);
   }
 
-  private optionEntries(option: Record<string, unknown> | undefined) {
-    return (Array.isArray(option?.options) ? option.options : []).flatMap((item) => {
-      const entry = record(item);
-      return Array.isArray(entry.options) ? entry.options.map(record) : [entry];
-    });
-  }
-
-  private choices(option: Record<string, unknown> | undefined) {
-    return this.optionEntries(option)
-      .filter((entry) => text(entry.value) && text(entry.name))
-      .map((entry) => ({ id: text(entry.value), name: text(entry.name) }));
-  }
-
-  private modelChoices(option: Record<string, unknown> | undefined) {
-    return this.optionEntries(option)
-      .filter((entry) => text(entry.value) && text(entry.name))
-      .map((entry) => ({ id: text(entry.value), name: text(entry.name), ...modelLimits(entry) }));
-  }
-
   private updateOptions(value: unknown) {
     if (!Array.isArray(value)) return;
     this.options = value.map(record);
@@ -274,13 +251,13 @@ export class AcpSessionSetup {
     const currentModel = text(models?.currentValue) || null;
     this.defaultModel ??= currentModel;
     this.info.currentModel = currentModel;
-    const offered = this.modelChoices(models);
+    const offered = modelChoices(models);
     const current = offered.find((model) => model.id === currentModel);
     if (current) {
       this.discoveredModels.set(current.id, {
         ...current,
         isDefault: current.id === this.defaultModel,
-        efforts: this.choices(thinking),
+        efforts: choices(thinking),
         defaultEffort: text(thinking?.currentValue) || null,
       });
     }
@@ -290,7 +267,7 @@ export class AcpSessionSetup {
     );
     this.info.capabilities.models = this.info.models.length > 0;
     if (this.settings.nativeModes) {
-      const offeredModes = new Set(this.choices(this.option(this.permissionModeId)).map((choice) => choice.id));
+      const offeredModes = new Set(choices(this.option(this.permissionModeId)).map((choice) => choice.id));
       this.info.capabilities.permissionModes = this.settings.permissionModes.filter((mode) =>
         offeredModes.has(this.settings.nativeModes![mode]!),
       );
@@ -321,8 +298,7 @@ export class AcpSessionSetup {
   private async select(configId: string, value: string) {
     const option = this.option(configId);
     if (option?.currentValue === value) return;
-    if (!this.choices(option).some((choice) => choice.id === value))
-      throw new HarnessError("capabilityUnavailable", 409);
+    if (!choices(option).some((choice) => choice.id === value)) throw new HarnessError("capabilityUnavailable", 409);
     const result = record(
       await this.transport
         .request("session/set_config_option", {
@@ -339,4 +315,74 @@ export class AcpSessionSetup {
     this.updateOptions(result.configOptions);
     if (this.option(configId)?.currentValue !== value) throw new HarnessError("capabilityUnavailable", 409);
   }
+}
+
+async function sessionTools(
+  settings: AcpSessionOptions,
+  serverId: string,
+  transport: "acp" | "http" | undefined,
+  options: HarnessOpenOptions,
+) {
+  const application = settings.application;
+  const memory = application ? undefined : options.memoryTools;
+  const tools = transport === "acp" ? memory : undefined;
+  const http = transport === "http" ? await memory?.http() : undefined;
+  const channel = tools || http ? { memoryChannel: transport } : {};
+  const servers = application
+    ? application.scope === "project-memory"
+      ? []
+      : settings.applicationTransport === "http"
+        ? [application.mcpServer]
+        : [{ type: "acp", name: application.mcpServer.name, serverId }]
+    : tools
+      ? [{ type: "acp", name: "panda", serverId }]
+      : http
+        ? [http]
+        : [];
+  return { tools, channel, servers };
+}
+
+function optionEntries(option: Record<string, unknown> | undefined) {
+  return (Array.isArray(option?.options) ? option.options : []).flatMap((item) => {
+    const entry = record(item);
+    return Array.isArray(entry.options) ? entry.options.map(record) : [entry];
+  });
+}
+
+function choices(option: Record<string, unknown> | undefined) {
+  return optionEntries(option)
+    .filter((entry) => text(entry.value) && text(entry.name))
+    .map((entry) => ({ id: text(entry.value), name: text(entry.name) }));
+}
+
+function modelChoices(option: Record<string, unknown> | undefined) {
+  return optionEntries(option)
+    .filter((entry) => text(entry.value) && text(entry.name))
+    .map((entry) => ({ id: text(entry.value), name: text(entry.name), ...modelLimits(entry) }));
+}
+
+function negotiate(
+  result: Record<string, unknown>,
+  capabilities: Record<string, unknown>,
+  settings: AcpSessionOptions,
+  launch: AcpLaunchOptions,
+) {
+  let memoryTransport: "http" | "acp" | undefined;
+  let steering: AcpSteeringMode = null;
+  const transports = record(capabilities.mcpCapabilities);
+  if (transports.acp === true) memoryTransport = "acp";
+  else if (transports.http === true && "command" in launch) memoryTransport = "http";
+  if (!settings.application) {
+    if (supportsExplicitActiveSteering(result, settings)) steering = "extension";
+    else if (settings.queuedSteering?.supports(record(result.agentInfo))) steering = "queued";
+    else if (settings.supportsConcurrentPromptSteering?.(record(result.agentInfo))) steering = "concurrentPrompt";
+  }
+  const prompts = record(capabilities.promptCapabilities);
+  if (
+    (settings.application || "remoteEndpoint" in launch) &&
+    record(capabilities.mcpCapabilities)[settings.applicationTransport ?? "acp"] !== true
+  )
+    throw new HarnessError("capabilityUnavailable", 409);
+
+  return { memoryTransport, steering, prompts };
 }

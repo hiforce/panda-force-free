@@ -7,7 +7,7 @@ import type { CreationSessionTimeline } from "./session-timeline.js";
 import type { CreationSessionState } from "./session-state.js";
 import {
   readCreationSessionSnapshot,
-  removeCreationActivitySnapshot,
+  revokeCreationSnapshot,
   removeCreationSessionSnapshot,
 } from "./session-snapshots.js";
 
@@ -31,12 +31,11 @@ export class CreationSessionPresentation {
   readFailed(error: unknown) {
     this.options.timeline.readFailed(error);
     if (error instanceof CreationApiError && [401, 403, 404].includes(error.status)) {
+      revokeCreationSnapshot(this.options.identity, this.state.route, this.state.task);
       this.state.task = undefined;
       this.options.timeline.clearReadContents();
       this.state.previous.clear();
       this.state.discardConversationHistory();
-      removeCreationSessionSnapshot(this.options.identity, this.state.route);
-      removeCreationActivitySnapshot(this.options.identity);
       this.options.timeline.renderActions();
       this.options.bridge.clear();
       this.options.timeline.resetReadContents(document.querySelector<HTMLElement>("#conversation")!, false);

@@ -53,27 +53,13 @@ function waitForImage<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
   });
 }
-/** Native rendering owns no public URL or document identity. Durable dispatch is reconciled before any retry. */
-export class NativeImageRenderer {
-  private readonly pending = new Map<string, { signature: string; work: Promise<ImageRenderResult> }>();
+class NativeImageReadiness {
   private readiness: { at: number; value: boolean } | undefined;
   private probing: Promise<boolean> | undefined;
   constructor(
-    private readonly journal: ImageRenderJournal,
     private readonly options: Options,
-    private readonly factory: CodexTransportFactory = createCodexBridge,
-  ) {
-    if (
-      !isAbsolute(options.scratchRoot) ||
-      resolve(options.scratchRoot) !== options.scratchRoot ||
-      dirname(options.scratchRoot) === options.scratchRoot ||
-      !Number.isSafeInteger(options.timeoutMs ?? 360000) ||
-      (options.timeoutMs ?? 360000) < 1000 ||
-      (options.timeoutMs ?? 360000) > 600000
-    )
-      throw new ImageRenderError("invalidInput");
-    registerApplicationRoot(options.scratchRoot);
-  }
+    private readonly factory: CodexTransportFactory,
+  ) {}
   available(): Promise<boolean> {
     if (this.readiness && Date.now() - this.readiness.at < 30000) return Promise.resolve(this.readiness.value);
     return (this.probing ??= this.probe()
@@ -124,7 +110,7 @@ export class NativeImageRenderer {
       transport.terminate();
     }
   }
-  private async prepareLocalRoot() {
+  async prepareLocalRoot() {
     if (this.options.connection.mode === "shared") return;
     await mkdir(this.options.scratchRoot, { recursive: true, mode: 0o700 });
     const info = await lstat(this.options.scratchRoot);
@@ -134,6 +120,32 @@ export class NativeImageRenderer {
       (await realpath(this.options.scratchRoot)) !== this.options.scratchRoot
     )
       throw new ImageRenderError("unavailable");
+  }
+}
+
+/** Native rendering owns no public URL or document identity. Durable dispatch is reconciled before any retry. */
+export class NativeImageRenderer {
+  private readonly pending = new Map<string, { signature: string; work: Promise<ImageRenderResult> }>();
+  private readonly readiness: NativeImageReadiness;
+  constructor(
+    private readonly journal: ImageRenderJournal,
+    private readonly options: Options,
+    private readonly factory: CodexTransportFactory = createCodexBridge,
+  ) {
+    if (
+      !isAbsolute(options.scratchRoot) ||
+      resolve(options.scratchRoot) !== options.scratchRoot ||
+      dirname(options.scratchRoot) === options.scratchRoot ||
+      !Number.isSafeInteger(options.timeoutMs ?? 360000) ||
+      (options.timeoutMs ?? 360000) < 1000 ||
+      (options.timeoutMs ?? 360000) > 600000
+    )
+      throw new ImageRenderError("invalidInput");
+    registerApplicationRoot(options.scratchRoot);
+    this.readiness = new NativeImageReadiness(options, factory);
+  }
+  available() {
+    return this.readiness.available();
   }
   async render(value: ImageRenderRequest, callbacks: Callbacks) {
     callbacks.signal.throwIfAborted();
@@ -154,7 +166,7 @@ export class NativeImageRenderer {
     return { ...result, bytes: Buffer.from(result.bytes) };
   }
   private async execute(intent: ImageRenderIntent, input: ImageRenderRequest, callbacks: Callbacks) {
-    await this.prepareLocalRoot();
+    await this.readiness.prepareLocalRoot();
     await this.journal.insert(intent, "intent", intent);
     const saved = await this.journal.receipt(intent);
     if (saved) return saved;

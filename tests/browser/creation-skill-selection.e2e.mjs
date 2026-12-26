@@ -55,7 +55,7 @@ for (const [engine, width, locale, theme] of [
         selected: review.selected,
       },
     });
-    const r = await context.request.get(app.base + "/api/personal/document-creations/options"),
+    const r = await context.request.get(app.base + "/api/document-creations/options"),
       options = await r.json();
     assert.equal(options.state, "ready");
     let workspace = await (await context.request.get(app.base + "/api/skill-workspace")).json();
@@ -107,8 +107,12 @@ for (const [engine, width, locale, theme] of [
       await route.continue();
     });
     await page.locator("#prompt").fill("A brief with optional skills.");
-    await page.goto(app.base + "/documents?project=personal");
-    await page.locator('.documents-heading [data-authoring-action="new-ai"]').click();
+    const projectCatalog = await (await context.request.get(app.base + "/api/projects")).json();
+    const code = "skills-" + width;
+    const created = await post("/api/projects", { name: "Skill selection", code, revision: projectCatalog.revision });
+    const project = created.projects.find((item) => item.code === code);
+    await page.goto(app.base + "/documents?project=" + project.id);
+    await page.locator('[data-authoring-action="new-ai"]:visible').first().click();
     const dialog = page.locator(".creation-dialog[open]");
     await dialog.locator("[data-creation-submit]:enabled").waitFor();
     await dialog.locator('[name="prompt"]').fill("A brief with optional skills.");
@@ -145,10 +149,9 @@ for (const [engine, width, locale, theme] of [
     if (await parentNotice.isVisible())
       assert.match(await parentNotice.innerText(), locale === "en" ? /unfinished brief has been restored/ : /已恢复/);
     assert.equal(await dialog.locator(".creation-skill-options").count(), 0);
-    const browserBox = await picker.boundingBox(),
-      parentBox = await dialog.boundingBox();
-    assert.ok(width > 700 ? browserBox.width > parentBox.width + 150 : Math.abs(browserBox.width - width) < 1);
-    assert.ok(browserBox.height > 850);
+    const browserBox = await picker.boundingBox();
+    assert.ok(browserBox.width <= width && browserBox.width >= Math.min(720, width - 48));
+    assert.ok(browserBox.height >= 800 && browserBox.height <= 1050);
     assert.equal(await picker.evaluate((node) => node.matches(":modal")), true);
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => !!document.activeElement.closest(".creation-skill-browser")), true);
@@ -210,10 +213,15 @@ for (const [engine, width, locale, theme] of [
     await picker.locator('[data-skill-category="all"]').click();
     assert.ok((await cards.count()) >= 18);
     assert.equal(await cards.locator(".template-cover").count(), await cards.count());
-    const columns = await picker
-      .locator(".creation-skill-options")
-      .evaluate((root) => getComputedStyle(root).gridTemplateColumns.split(" ").length);
-    assert.ok(width > 700 ? columns >= 5 : columns === 2);
+    assert.equal(
+      await picker
+        .locator(".creation-skill-options")
+        .evaluate(
+          (root) => getComputedStyle(root).flexDirection === "column" && root.scrollWidth <= root.clientWidth + 1,
+        ),
+      true,
+    );
+    assert.equal(await cards.locator(".creation-skill-option-copy small").count(), await cards.count());
     assert.equal(
       await cards.evaluateAll((items) =>
         items.every((card) => {
@@ -249,7 +257,7 @@ for (const [engine, width, locale, theme] of [
       await prd.locator(".creation-skill-option-title").innerText(),
       locale === "en" ? "Software PRD" : "软件需求 PRD",
     );
-    assert.equal(await prd.locator("small").innerText(), "v1.0.0");
+    assert.equal(await prd.locator("footer small").innerText(), "v1.0.0");
     assert.equal(await prd.locator("p").count(), 0);
     const art = await prd.locator(".template-cover-image").getAttribute("src");
     await prd.locator('[data-skill-action="details"]').click();
@@ -334,20 +342,20 @@ for (const [engine, width, locale, theme] of [
     await page.screenshot({ path: `${out}/selected-${width}.png` });
     await dialog.locator("[data-creation-close]").click();
     await page.reload();
-    await page.locator('.documents-heading [data-authoring-action="new-ai"]').click();
+    await page.locator('[data-authoring-action="new-ai"]:visible').first().click();
     await dialog.locator('[data-selected-skill="blog-outline"]').waitFor();
     assert.equal(await dialog.locator(".creation-skill").count(), 2);
     while (await dialog.locator('[data-skill-action="remove"]').count())
       await dialog.locator('[data-skill-action="remove"]').first().click();
     await dialog.locator("[data-creation-close]").click();
-    await page.locator('.documents-heading [data-authoring-action="new-ai"]').click();
+    await page.locator('[data-authoring-action="new-ai"]:visible').first().click();
     await dialog.locator(".creation-skill-empty").waitFor();
     assert.equal(await dialog.locator(".creation-skill").count(), 0);
     await dialog.locator("[data-creation-close]").click();
     await page.evaluate(
-      ({ base, chosen }) => {
+      ({ base, chosen, projectId }) => {
         const key = Object.keys(localStorage).find(
-          (k) => k.startsWith("panda-force-creation:") && k.includes('"personal"'),
+          (k) => k.startsWith("panda-force-creation:") && k.includes(projectId),
         );
         if (!key) throw new Error("Missing creation draft");
         const draft = JSON.parse(localStorage.getItem(key));
@@ -358,6 +366,7 @@ for (const [engine, width, locale, theme] of [
         localStorage.setItem(key, JSON.stringify(draft));
       },
       {
+        projectId: project.id,
         base: options.defaultWorkflow,
         chosen: {
           packageId: pack.pack.manifest.id,
@@ -369,13 +378,13 @@ for (const [engine, width, locale, theme] of [
       },
     );
     await page.reload();
-    await page.locator('.documents-heading [data-authoring-action="new-ai"]').click();
+    await page.locator('[data-authoring-action="new-ai"]:visible').first().click();
     await dialog.locator('[data-selected-skill="brand-voice"]').waitFor();
     assert.equal(await dialog.locator(".creation-skill").count(), 1);
     assert.equal(await dialog.locator('[name="prompt"]').inputValue(), "Legacy brief");
     await dialog.locator('[data-skill-action="remove"]').click();
     const submitted = page.waitForResponse(
-      (r) => r.url().endsWith("/api/personal/document-creations") && r.request().method() === "POST",
+      (r) => r.url().endsWith("/api/document-creations") && r.request().method() === "POST",
     );
     await dialog.locator("[data-creation-submit]:enabled").click();
     const accepted = await submitted;

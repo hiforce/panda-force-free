@@ -23,6 +23,7 @@ export function assembleSynchronization({
     if (document.hidden) return;
     if (!conversationVisible()) {
       parked = active.activeThreadId();
+      summary.reset();
       if (
         surfaceChange &&
         (document.body.dataset.workbenchPage === "tasks" ||

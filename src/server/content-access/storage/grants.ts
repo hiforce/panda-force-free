@@ -1,13 +1,8 @@
+import { validateGrantChange } from "../contracts.js";
 import type { Database } from "bun:sqlite";
 import type { ContentAccessGrant, ContentAccessPersistence } from "./ports.js";
 import { creatorFromProjectReceipt } from "./creation-receipt.js";
-import {
-  ContentAccessError,
-  contentAccessOwner,
-  contentAccessProject,
-  type ContentAccessRole,
-  type LegacyProjectOwnership,
-} from "../contracts.js";
+import { ContentAccessError, type ContentAccessRole, type LegacyProjectOwnership } from "../contracts.js";
 
 export function createSQLiteContentAccessPersistence(db: Database): ContentAccessPersistence {
   const store = new ContentAccessStore(db);
@@ -171,15 +166,7 @@ export class ContentAccessStore {
     now: number,
     record = false,
   ) {
-    contentAccessOwner(actor);
-    contentAccessOwner(owner);
-    contentAccessProject(project);
-    if (
-      project === "personal" ||
-      ![null, "reader", "contributor", "blocked"].includes(role) ||
-      !Number.isSafeInteger(revision)
-    )
-      throw new ContentAccessError("invalidInput");
+    validateGrantChange(actor, owner, project, role, revision, now);
     return this.db
       .transaction(() => {
         if (this.revision() !== revision) throw new ContentAccessError("conflict");

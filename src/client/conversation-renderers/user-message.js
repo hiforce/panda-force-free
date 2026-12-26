@@ -5,7 +5,7 @@ import { findElement, requireElement } from "../core/dom.js";
 import { attachmentDisplayUrl } from "../../shared/attachment-urls.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { attachmentsFromInput, composerInputKey, composerTextFromInput } from "../../shared/engine/composer-input.js";
-import { renderItemImages } from "../conversation-presentation/markdown.js";
+import { renderItemImages } from "../conversation-presentation/markdown-core.js";
 import { setConversationContent } from "../conversation-presentation/content.js";
 import { sessionSkillsFromInput } from "../../shared/session-skills.js";
 import { bindSessionSkillLabel } from "../conversation-presentation/skill-labels.js";

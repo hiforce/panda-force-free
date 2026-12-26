@@ -1,4 +1,4 @@
-import type { TimingPort, TurnTiming } from "../contracts/features.js";
+import type { TimingPort, TurnTiming } from "../contracts/conversation-ports.js";
 import type { FeatureOptions } from "./ports.js";
 import { localizeAttribute, localizeText } from "../i18n/index.js";
 import { findElement, findElements } from "../core/dom.js";

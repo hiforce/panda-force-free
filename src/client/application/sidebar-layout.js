@@ -1,5 +1,6 @@
 // @ts-check
 
+import { routeEvent } from "../core/route-demand.js";
 import { storage, STORAGE_KEYS } from "../core/storage.js";
 import { codexIcon } from "../core/codex-icons.js";
 import { setMessageHtml } from "../i18n/index.js";
@@ -34,6 +35,7 @@ export function assembleSidebarLayout({ viewUpdates, $, noticesPort, t, settings
     if (changed) scrollPositions[sidebarTab] = panel(sidebarTab).scrollTop;
     sidebarTab = next;
     syncSidebarSections();
+    if (changed) window.dispatchEvent(new Event(routeEvent));
     if (changed) panel(next).scrollTop = scrollPositions[next];
     if (focus) (next === "menu" ? $("#sidebarMenuTab") : $("#sidebarSessionsTab")).focus({ preventScroll: true });
   }

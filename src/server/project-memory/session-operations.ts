@@ -3,8 +3,16 @@ import { HarnessError } from "../../shared/harness/contracts.js";
 import type { ConversationPrincipal, OwnedMemoryConversation } from "../conversation-history/memory.js";
 import type { RecordStore } from "../storage-records/contracts.js";
 import type { ProjectMemory } from "./service.js";
+type SessionMemory = {
+  sources: Pick<ProjectMemory["sources"], "requireScope" | "sessionPolicy" | "source">;
+  policies: Pick<ProjectMemory["policies"], "policy">;
+  sourceChanges: Pick<ProjectMemory["sourceChanges"], "configureSource" | "removalImpact">;
+  organization: Pick<ProjectMemory["organization"], "backfills" | "contributions" | "retryFailed">;
+  receipts: Pick<ProjectMemory["receipts"], "recalls">;
+  wake(): void;
+};
 
-export function memorySessionOperations(memory: ProjectMemory, metadata: RecordStore, owned: OwnedMemoryConversation) {
+export function memorySessionOperations(memory: SessionMemory, metadata: RecordStore, owned: OwnedMemoryConversation) {
   return {
     async settings(principal: ConversationPrincipal, id: string, expectedProject?: string) {
       const conversation = await memory.sources.requireScope(await owned(principal, id, undefined, true));

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   HarnessError,
   HarnessPromptError,
+  harnessPromptFailure,
   type HarnessPingResult,
   type HarnessRuntime,
 } from "../../shared/harness/contracts.js";
@@ -116,11 +117,8 @@ export class HarnessDiagnostics {
       if (completed.stopReason !== "complete" || !reply.trim()) return result("uncertain", "deliveryUncertain");
       return result("complete");
     } catch (error) {
-      const uncertain = error instanceof HarnessPromptError ? error.dispatched : dispatched;
-      return result(
-        uncertain ? "uncertain" : "error",
-        error instanceof HarnessError ? error.code : uncertain ? "deliveryUncertain" : "unavailable",
-      );
+      const { uncertain, code } = harnessPromptFailure(error, dispatched);
+      return result(uncertain ? "uncertain" : "error", code);
     } finally {
       if (timer) clearTimeout(timer);
       await agent?.close().catch(() => {});

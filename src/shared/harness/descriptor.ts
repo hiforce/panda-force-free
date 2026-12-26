@@ -1,9 +1,16 @@
+import { HARNESS_PERMISSION_MESSAGE_IDS, type HarnessPermissionMessageId } from "./permission-messages.js";
+export { HARNESS_PERMISSION_MESSAGE_IDS, type HarnessPermissionMessageId } from "./permission-messages.js";
 import { isRecord } from "../records.js";
 
 export const HARNESS_KIND_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 
+/** Compatibility identity for stored creation profiles predating runtime selection. */
+export const LEGACY_RUNTIME_ID = "codex";
+export function isPrimaryRuntime(runtime: { id: string; profileId: string }) {
+  return runtime.id === LEGACY_RUNTIME_ID && runtime.profileId === LEGACY_RUNTIME_ID;
+}
 export const BUILTIN_HARNESS_KINDS = [
-  "codex",
+  LEGACY_RUNTIME_ID,
   "grok-build",
   "zcode",
   "antigravity",
@@ -51,28 +58,6 @@ export const HARNESS_GLYPHS = [
   "plug",
 ] as const;
 export type HarnessGlyph = (typeof HARNESS_GLYPHS)[number];
-
-/** Reviewed i18n message keys that a Harness descriptor may reference for permission UI presentation. */
-export const HARNESS_PERMISSION_MESSAGE_IDS = [
-  "harness.permissionAsk",
-  "harness.permissionAskDescription",
-  "harness.permissionClaudeEdit",
-  "harness.permissionClaudeEditDescription",
-  "harness.permissionAcceptEditsDescription",
-  "harness.permissionClaudePlan",
-  "harness.permissionClaudePlanDescription",
-  "harness.permissionAlways",
-  "harness.permissionAlwaysDescription",
-  "harness.permissionClaudeAuto",
-  "harness.permissionClaudeAutoDescription",
-  "harness.permissionClaudeDeny",
-  "harness.permissionClaudeDenyDescription",
-  "harness.permissionClaudeNotOffered",
-  "harness.permissionClaudeFullRestricted",
-  "common.fullAccess",
-  "common.unrestrictedAccessToTheInternetAndAnyFileOnYour",
-] as const;
-export type HarnessPermissionMessageId = (typeof HARNESS_PERMISSION_MESSAGE_IDS)[number];
 
 export interface HarnessPermissionPresentation {
   /** When true, display all standard permission modes with disabled reasons instead of hiding unoffered modes. */

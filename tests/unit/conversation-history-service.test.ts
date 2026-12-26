@@ -1,3 +1,4 @@
+import { changedTurns, equalSnapshot } from "../../src/client/conversation-history/changes.js";
 import { test, expect } from "bun:test";
 import { createConversationHistory } from "../../src/server/conversation/history.js";
 import { mergeConversationHistory } from "../../src/client/conversation-history/merge.js";
@@ -160,4 +161,22 @@ test("reconnect isolates in-flight history and keeps joining the new read", asyn
   expect((await joined).history.totalItems).toBe(2);
   expect((await service.read({ threadId: "A" })).history.totalItems).toBe(2);
   expect(reads).toBe(2);
+});
+
+test("one streamed update reuses the rest of a long history and detects equal-length edits", () => {
+  const turns = Array.from({ length: 1000 }, (_, i) => ({
+    id: String(i),
+    status: "completed",
+    items: [{ id: "body", type: "agentMessage", text: "first" }],
+  }));
+  const updated = { id: "999", status: "completed", items: [{ id: "body", type: "agentMessage", text: "other" }] };
+  const merged = mergeConversationHistory(
+    { id: "A", turns },
+    { thread: { id: "A" }, history: { mode: "delta", turns: [updated], removedItemIds: [] } },
+  );
+  expect(merged.turns.slice(0, -1).every((turn, i) => turn === turns[i])).toBe(true);
+  expect(changedTurns(turns, merged.turns)).toEqual([updated]);
+  expect(changedTurns(merged.turns, structuredClone(merged.turns))).toEqual([]);
+  expect(equalSnapshot({ a: null, b: [] }, { b: [], a: null })).toBe(true);
+  expect(equalSnapshot({ a: null }, { b: null })).toBe(false);
 });

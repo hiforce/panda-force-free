@@ -1,6 +1,7 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { BotNavigationItem } from "../../shared/bots/workspace.js";
 import { escapeHtml as e } from "../../shared/html.js";
+import { listen, onVisible, onRelease } from "../core/view-life.js";
 import { botRequest } from "./api.js";
 import { messageHtml, setMessageHtml } from "../i18n/index.js";
 import { botAvatarHtml } from "./avatar.js";
@@ -23,6 +24,11 @@ export function createBotNavigation(
     failed = false,
     revision = 0,
     refetch = false;
+  onRelease(() => {
+    host = null;
+    controller?.abort();
+    refetch = false;
+  });
   function owned() {
     const current = readIdentity();
     return current.key === identity && current.canUseBots;
@@ -92,11 +98,11 @@ export function createBotNavigation(
     revision++;
     void load(true);
   };
-  window.addEventListener("panda-bots-changed", changed);
-  window.addEventListener("focus", () => {
+  listen(window, "panda-bots-changed", changed);
+  listen(window, "focus", () => {
     if (host?.isConnected) void load();
   });
-  document.addEventListener("visibilitychange", () => {
+  onVisible(() => {
     if (!document.hidden && host?.isConnected) void load();
   });
   return {

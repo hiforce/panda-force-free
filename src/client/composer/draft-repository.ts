@@ -13,6 +13,51 @@ interface ComposerDraftPorts {
   migrateLegacyGlobalDraft?(): boolean;
 }
 
+function decodeDraft(value: unknown): ComposerDraft | undefined {
+  if (!isRecord(value) || typeof value.text !== "string") return;
+  const mentions = Array.isArray(value.mentions)
+    ? value.mentions.flatMap((m: unknown) =>
+        isRecord(m) && typeof m.id === "string" && typeof m.title === "string"
+          ? [{ ...m, id: m.id, title: m.title }]
+          : [],
+      )
+    : [];
+  const attachments = Array.isArray(value.attachments)
+    ? value.attachments.flatMap((a: unknown, i: number) =>
+        isRecord(a) && typeof a.name === "string" && typeof a.status === "string"
+          ? [
+              {
+                ...a,
+                name: a.name,
+                status: a.status,
+                id: typeof a.id === "string" ? a.id : "legacy-" + i,
+                kind: typeof a.kind === "string" ? a.kind : "file",
+              },
+            ]
+          : [],
+      )
+    : [];
+  const skills = Array.isArray(value.skills)
+    ? value.skills.filter(
+        (s: unknown): s is NonNullable<ComposerDraft["skills"]>[number] =>
+          isRecord(s) &&
+          typeof s.id === "string" &&
+          typeof s.packageId === "string" &&
+          typeof s.version === "string" &&
+          typeof s.digest === "string" &&
+          isRecord(s.parameters) &&
+          Object.values(s.parameters).every((v) => ["boolean", "string", "number"].includes(typeof v)),
+      )
+    : undefined;
+  return {
+    ...value,
+    text: value.text,
+    mentions,
+    attachments,
+    skills,
+    creationSkillsVersion: value.creationSkillsVersion === 1 ? 1 : undefined,
+  };
+}
 function readStoredDrafts() {
   const drafts = new Map<string, ComposerDraft>();
   try {
@@ -20,7 +65,8 @@ function readStoredDrafts() {
     if (isRecord(value))
       for (const [key, draft] of Object.entries(value)) {
         // Keep legacy draft fields and attachment metadata for the active composer.
-        if (isRecord(draft)) drafts.set(key, draft as unknown as ComposerDraft);
+        const decoded = decodeDraft(draft);
+        if (decoded) drafts.set(key, decoded);
       }
   } catch {
     // Invalid browser storage must not block opening the composer.

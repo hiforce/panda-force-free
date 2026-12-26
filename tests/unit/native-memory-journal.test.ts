@@ -10,7 +10,7 @@ import { SQLiteHarnessMetadata } from "../../src/server/harness/storage/sqlite.j
 import { JsonlHarnessHistory } from "../../src/server/harness/storage/history.js";
 import { NativeMemoryJournal, type NativeMemoryJournalEvent } from "../../src/server/project-memory/native-journal.js";
 import { nativeMemoryKind } from "../../src/server/project-memory/records.js";
-import { ProjectMemory } from "../../src/server/project-memory/service.js";
+import { createProjectMemory } from "../../src/server/project-memory/service.js";
 import { memoryFixtureOrganizer, memoryFixturePolicy } from "../support/memory-organization.js";
 
 test("native memory journals completed turns from the enabled interval and resumes after restart", async () => {
@@ -19,18 +19,15 @@ test("native memory journals completed turns from the enabled interval and resum
   let now = Date.now();
   const history = new JsonlHarnessHistory(directory, () => now);
   const destination = { owner: "owner", id: "native-thread", projectId: "atlas", cwd: directory };
-  const memory = new ProjectMemory(
+  const memory = createProjectMemory({
     metadata,
     history,
-    async () => {},
-    undefined,
-    () => now,
-    undefined,
-    memoryFixtureOrganizer,
-    undefined,
-    undefined,
-    async (id) => (id === destination.id ? { projectId: destination.projectId, checkpoint: null } : null),
-  );
+    authorize: async () => {},
+    now: () => now,
+    models: memoryFixtureOrganizer,
+    legacyMembership: async (id) =>
+      id === destination.id ? { projectId: destination.projectId, checkpoint: null } : null,
+  });
   let journal = new NativeMemoryJournal(metadata, history, memory, () => now);
   const cause = (method: "turn/started" | "turn/completed", turnId: string, text?: string) => {
     now++;
@@ -141,21 +138,18 @@ test("native memory enforces current contribute authorization, purges pending on
   const audits: NativeMemoryJournalEvent[] = [];
   const history = new JsonlHarnessHistory(directory, () => now);
   const destination = { owner: "owner", id: "native-auth-thread", projectId: "atlas", cwd: directory };
-  const memory = new ProjectMemory(
+  const memory = createProjectMemory({
     metadata,
     history,
-    async (_source, access) => {
+    authorize: async (_source, access) => {
       authorizationCalls++;
       if (denied && access === "contribute") throw new HarnessError("forbidden", 403);
     },
-    undefined,
-    () => now,
-    undefined,
-    memoryFixtureOrganizer,
-    undefined,
-    undefined,
-    async (id) => (id === destination.id ? { projectId: destination.projectId, checkpoint: null } : null),
-  );
+    now: () => now,
+    models: memoryFixtureOrganizer,
+    legacyMembership: async (id) =>
+      id === destination.id ? { projectId: destination.projectId, checkpoint: null } : null,
+  });
   let journal = new NativeMemoryJournal(
     metadata,
     history,
@@ -326,14 +320,12 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
   const { owner, projectId } = destination;
   let final = "The array uses RAID 6.";
   const seen: string[] = [];
-  const memory = new ProjectMemory(
+  const memory = createProjectMemory({
     metadata,
     history,
-    async () => {},
-    undefined,
-    () => now,
-    undefined,
-    {
+    authorize: async () => {},
+    now: () => now,
+    models: {
       ...memoryFixtureOrganizer,
       async organize(_owner, _selection, context) {
         const cli = organizationCli({ ...context, job: "c".repeat(32) });
@@ -378,10 +370,8 @@ test("project opt-in accepts cited final conclusions only and preserves user-onl
         return cli.result()!;
       },
     },
-    undefined,
-    undefined,
-    async (id) => (id === destination.id ? { projectId, checkpoint: null } : null),
-  );
+    legacyMembership: async (id) => (id === destination.id ? { projectId, checkpoint: null } : null),
+  });
   let journal = new NativeMemoryJournal(metadata, history, memory, () => now);
   async function turn(id: string, question = "Summarize the result?") {
     for (const method of ["turn/started", "turn/completed"] as const) {

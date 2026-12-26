@@ -69,29 +69,56 @@ export function grokImageRenderer(
   profile: { command: string; accountHome: string; credentialSocket?: string },
   environment: NodeJS.ProcessEnv,
 ): ApplicationImageRenderer {
+  async function probe() {
+    const args = ["--no-auto-update", "--version"],
+      env = { PATH: environment.PATH, GROK_DISABLE_AUTOUPDATER: "1" },
+      relay = nativeProcessLaunchSocket();
+    const stdout = relay
+      ? (
+          await captureNativeProcess(
+            relay,
+            { command: profile.command, args, env, cwd: await nativeProcessScratch() },
+            Buffer.alloc(0),
+            2048,
+            AbortSignal.timeout(3500),
+          )
+        ).toString("utf8")
+      : (await execute(profile.command, args, { env, timeout: 3500, maxBuffer: 2048 })).stdout;
+    const version = /^grok (\d+\.\d+\.\d+)(?: \([a-f0-9]+\))?$/i.exec(stdout.trim())?.[1];
+    if (!version) throw new HarnessError("invalidProtocol", 503);
+    return version;
+  }
+  let version: string | undefined,
+    until = 0,
+    pending: Promise<string> | undefined;
+  function versionRead() {
+    if (!pending && Date.now() >= until) {
+      pending = probe()
+        .then(
+          (value) => {
+            until = Date.now() + 300000;
+            version = value;
+            return value;
+          },
+          (error) => {
+            until = Date.now() + 15000;
+            version = undefined;
+            throw error;
+          },
+        )
+        .finally(() => {
+          pending = undefined;
+        });
+      void pending.catch(() => console.warn("[grok] image capability probe failed"));
+    }
+    if (version) return Promise.resolve(version);
+    return pending ?? Promise.reject(new HarnessError("unavailable", 503));
+  }
   return {
     provider: "grok-build",
     maxReferences: 0,
     maxReferenceBytes: 0,
-    async version() {
-      const args = ["--no-auto-update", "--version"],
-        env = { PATH: environment.PATH, GROK_DISABLE_AUTOUPDATER: "1" },
-        relay = nativeProcessLaunchSocket();
-      const stdout = relay
-        ? (
-            await captureNativeProcess(
-              relay,
-              { command: profile.command, args, env, cwd: await nativeProcessScratch() },
-              Buffer.alloc(0),
-              2048,
-              AbortSignal.timeout(3500),
-            )
-          ).toString("utf8")
-        : (await execute(profile.command, args, { env, timeout: 3500, maxBuffer: 2048 })).stdout;
-      const version = /^grok (\d+\.\d+\.\d+)(?: \([a-f0-9]+\))?$/i.exec(stdout.trim())?.[1];
-      if (!version) throw new HarnessError("invalidProtocol", 503);
-      return version;
-    },
+    version: versionRead,
     async render(prompt, references, signal) {
       if (references.length) throw new HarnessError("invalidInput");
       const execution = AbortSignal.any([signal, AbortSignal.timeout(360_000)]);

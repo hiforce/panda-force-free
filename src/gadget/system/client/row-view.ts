@@ -29,9 +29,11 @@ export function rowGadget(
         context = next;
         const ticket = ++epoch;
         let rows: GadgetRow[];
-        if (options.projection && !next.capability<ProjectionCapability>(options.projection).ready()) {
+        const source = options.projection ? next.capability<ProjectionCapability>(options.projection) : null;
+        if (source && !source.ready()) {
           setMessageHtml(root, `<p class="gadget-empty" role="status">${e(gt(next.t, "loading"))}</p>`);
-          return;
+          await source.load();
+          if (next.signal.aborted || ticket !== epoch) return;
         }
         rows = (await next.data("summary")) as GadgetRow[];
         if (next.signal.aborted || ticket !== epoch) return;

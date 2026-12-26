@@ -1,3 +1,4 @@
+import { onVisible } from "../core/view-life.js";
 import { creationUpdateGeneration } from "../../shared/creation/contracts.js";
 import type { RuntimeSelection } from "../../shared/engine/runtime-selection.js";
 import type { HarnessRuntimeView } from "../../shared/harness/contracts.js";
@@ -169,6 +170,12 @@ export class CreationSessionWorkspace implements CreationSessionDomain {
       if (!this.state.pending) this.commands.warmDestination();
       this.landing.show(route.key, this.preferences.key);
     } else {
+      onVisible(
+        () => void this.refresh(),
+        3000,
+        this.state.historyController.signal,
+        () => clearTimeout(this.state.timer),
+      );
       this.timeline.openTask(root);
       this.presentation.restoreSnapshot();
       void this.refresh();

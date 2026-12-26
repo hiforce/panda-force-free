@@ -52,6 +52,20 @@ export function createHarnessObservation(ports: ObservationPorts) {
     if (current()) ports.sync();
   }
 
+  function accept(id: string, snapshot: HarnessSnapshot) {
+    const showing = () => !stopped && ports.currentId() === id;
+    if (!showing() || !ports.visible()) return;
+    failedReads = 0;
+    failedId = "";
+    ports.recovered?.();
+    const signature = `${id}:${snapshot.cursor}:${snapshot.canSteer === true}`;
+    if (signature !== lastSignature) {
+      // Handlers can update the active thread in place while applying this batch.
+      publish(id, snapshot, showing);
+      if (showing()) lastSignature = signature;
+    }
+    if (showing()) ports.render(snapshot);
+  }
   async function poll() {
     if (stopped) return;
     const id = ports.currentId();
@@ -62,16 +76,7 @@ export function createHarnessObservation(ports: ObservationPorts) {
       if (!id || !ports.visible()) return;
       const snapshot = await ports.read(id);
       if (!current()) return;
-      failedReads = 0;
-      failedId = "";
-      ports.recovered?.();
-      const signature = `${id}:${snapshot.cursor}:${snapshot.canSteer === true}`;
-      if (signature !== lastSignature) {
-        // Handlers can update the active thread in place while applying this batch.
-        publish(id, snapshot, showing);
-        if (showing()) lastSignature = signature;
-      }
-      if (showing()) ports.render(snapshot);
+      accept(id, snapshot);
     } catch (error) {
       if (current()) {
         if (failedId !== id) {
@@ -87,6 +92,7 @@ export function createHarnessObservation(ports: ObservationPorts) {
   }
 
   return {
+    accept,
     start: poll,
     invalidate() {
       epoch++;

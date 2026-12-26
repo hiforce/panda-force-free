@@ -73,6 +73,7 @@ try {
         }, locale);
         const page = await context.newPage(),
           errors = [];
+        await page.clock.install();
         page.setDefaultTimeout(20000);
         page.on("pageerror", (error) => errors.push(error.message));
         const permissionRow = page.locator('[data-composer-setting="permissions"]');
@@ -260,6 +261,8 @@ try {
             return fetchFromPage(input, options);
           };
         }, id);
+        // Idle snapshots stay fresh for 30 seconds. Exercise the next network read without sleeping.
+        await page.clock.fastForward(31000);
         await page.waitForFunction(() => window.__harnessPollingSignal instanceof AbortSignal);
         assert.deepEqual(
           await page.evaluate(() => {

@@ -63,7 +63,8 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.clock.install();
-  await page.goto(base, { waitUntil: "networkidle" });
+  // Session transport starts on demand. The workbench landing page does not open it.
+  await page.goto(base + "/new", { waitUntil: "networkidle" });
   await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.connected);
   await page.evaluate(
     ({ first, second, third, unchanged }) => {
@@ -506,7 +507,9 @@ try {
 
 async function verifyIdleSync(page) {
   const count = () =>
-    page.evaluate(() => window.__historyCalls.filter((call) => call.method === "host/thread/history" && call.params.compact).length);
+    page.evaluate(
+      () => window.__historyCalls.filter((call) => call.method === "host/thread/history" && call.params.compact).length,
+    );
   const initial = await count();
   await page.clock.fastForward(31000);
   assert.equal(await count(), initial + 1);

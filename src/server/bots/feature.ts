@@ -131,6 +131,7 @@ export function createBotFeature(options: {
       const queue = await store.queue(owner, botQueueQuery(new URLSearchParams("limit=25")));
       return { counts: queue.counts ?? {}, total: queue.total };
     },
+    refreshSessions: "refreshSessions" in store ? store.refreshSessions?.bind(store) : undefined,
     isSession: (id: string) => store.hasSession(id),
     start: () => {
       worker.start();

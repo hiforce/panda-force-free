@@ -2,7 +2,7 @@ import type { DataView } from "../../shared/data-view.js";
 import type { ComposerDraft } from "../contracts/repositories.js";
 import type { StateMutations } from "../contracts/mutations.js";
 import type { ApplicationState } from "../contracts/state.js";
-import type { UploadsPort, SuggestionsPort } from "../contracts/features.js";
+import type { UploadsPort, SuggestionsPort } from "../contracts/composer-ports.js";
 
 /** Callers retain scope, acknowledgement and empty-input guards; recovery never submits input. */
 export function restoreComposerInput(

@@ -35,8 +35,38 @@ try {
         errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.setDefaultTimeout(15000);
-      await page.goto(app.base + "/workspace");
-      await page.waitForTimeout(1500);
+      const catalog = await (await context.request.get(app.base + "/api/projects")).json();
+      if (!catalog.projects.length) {
+        const created = await context.request.post(app.base + "/api/projects", {
+          headers: { Origin: app.base },
+          data: {
+            name: "Workbench sample",
+            code: "sample",
+            revision: catalog.revision,
+            operationId: crypto.randomUUID(),
+          },
+        });
+        assert.ok(created.ok());
+      }
+      const gate = Promise.withResolvers();
+      await page.route("**/api/gadgets/layout", async (route) => {
+        await gate.promise;
+        await route.continue();
+      });
+      const reads = [];
+      page.on("request", (req) => {
+        const path = new URL(req.url()).pathname;
+        reads.push(path === "/api/rpc" ? req.postDataJSON().method : path);
+      });
+      await page.goto(app.base + "/workspace", { waitUntil: "domcontentloaded" });
+      await page.locator(".gadget-layout-placeholder").waitFor();
+      assert.equal(await page.locator(".gadget-empty-canvas, .gadget-instance").count(), 0);
+      gate.resolve();
+      await page.locator('[data-gadget-type-id="system.projects"] .gadget-row').first().waitFor();
+      await page.locator('[data-gadget-type-id="system.recent"] .gadget-row').first().waitFor();
+      assert.equal(await page.locator(".gadget-layout-placeholder").count(), 0);
+      for (const key of ["/api/projects", "thread/list"]) assert.equal(reads.filter((r) => r === key).length, 1, key);
+      assert(!reads.includes("model/list"));
       await page.screenshot({ path: `${out}/debug-${locale}-${width}.png` });
       await writeFile(
         `${out}/debug-${locale}.json`,

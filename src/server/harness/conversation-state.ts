@@ -53,7 +53,9 @@ export interface Execution {
   work: Promise<void> | null;
   agent: HarnessAgent | null;
   native: HarnessNativeSession | null;
+  turnCapabilities?: import("../../shared/harness/contracts.js").HarnessCapabilities;
   pending: string;
+  replyPart?: { key: string; id: string };
   flush: Promise<void>;
   timer: ReturnType<typeof setTimeout> | null;
   heartbeat: ReturnType<typeof setInterval> | null;

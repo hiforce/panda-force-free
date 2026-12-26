@@ -3,7 +3,7 @@ import type { HarnessRuntimeView } from "../../shared/harness/contracts.js";
 import { errorCode } from "../../shared/errors.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { HarnessCreationWorkspace } from "../contracts/harness.js";
-import type { ComposerPort } from "../contracts/features.js";
+import type { ComposerPort } from "../contracts/composer-ports.js";
 import type { HarnessSnapshot } from "./api.js";
 
 interface Selection {

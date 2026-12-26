@@ -1,3 +1,4 @@
+import { listen, onRelease, onVisible } from "../core/view-life.js";
 import { harnessId } from "../../shared/engine/session-reference.js";
 import type {
   SessionInspectorTab,
@@ -212,21 +213,23 @@ class SessionWorkspaceController {
         },
         true,
       );
-    document.addEventListener("click", (event) => this.click(event));
+    listen(document, "click", (event) => this.click(event));
     for (const key of ["change", "input", "submit"] as const)
-      document.addEventListener(key, (event) => {
+      listen(document, key, (event) => {
         if (this.owns(event.target)) this.tools[key](event);
       });
     const refresh = () => this.refresh();
     this.inspector.bind(refresh);
     for (const dialog of this.dialogs) bindBackdropDismissal(dialog);
-    this.options.i18n.subscribe(() => {
-      refresh();
-      if (requireElement("#sessionToolsDialog").open) this.tools.manager();
-    });
-    document.addEventListener("visibilitychange", refresh);
-    addEventListener("pagehide", () => this.overview.stopClock());
-    addEventListener("pageshow", refresh);
+    onRelease(
+      this.options.i18n.subscribe(() => {
+        refresh();
+        if (requireElement("#sessionToolsDialog").open) this.tools.manager();
+      }),
+    );
+    onVisible(refresh, 3000, undefined, refresh);
+    listen(window, "pagehide", () => this.overview.stopClock());
+    listen(window, "pageshow", refresh);
     refresh();
   }
 }

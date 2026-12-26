@@ -90,7 +90,7 @@ function applicationCliAccess(options: ApplicationCliOptions) {
   };
   const cliNativeRead = async (id: string) => {
     const thread = await threadHub.getThreadMetadata(id);
-    if (!directoryPolicy.remember(thread)) throw new DocumentError("notFound", 404);
+    if (!(await directoryPolicy.admit(thread))) throw new DocumentError("notFound", 404);
     return thread as SessionSummary;
   };
   const cliNativeDiscovery = createSessionDiscovery({

@@ -1,3 +1,5 @@
+import { retryLockConflict } from "../database/retry-transaction.js";
+import { recover, reportFailure } from "../../shared/operation-diagnostics.js";
 import type { MemorySearchSnapshot } from "../conversation-history/memory.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryIndexStatus } from "../../shared/project-memory/contracts.js";
@@ -49,7 +51,25 @@ async function write(
   );
 }
 
+class MemoryIndexKeys {
+  private readonly prefix: string;
+  constructor(collection: "conventions" | "materials" | "associations") {
+    this.prefix =
+      collection === "associations" ? "memory-association" : collection === "materials" ? "memory-material" : "memory";
+  }
+  kind(tier: Tier) {
+    return this.prefix + "-index:" + tier;
+  }
+  retirementKind(tier: Tier) {
+    return this.prefix + "-retire:" + tier;
+  }
+  anchor(scope: Scope, tier: Tier) {
+    return this.kind(tier) + ":" + namespace(scope.owner, scope.project);
+  }
+}
 export class ProjectMemorySearch {
+  private readonly keys: MemoryIndexKeys;
+  private readonly reader: MemoryIndexReader;
   private readonly tiers: Tier[];
   private readonly working = new Map<Tier, Promise<void>>();
   private readonly stopping = new AbortController();
@@ -59,34 +79,16 @@ export class ProjectMemorySearch {
     private readonly providers: MemorySearchProviders,
     private readonly snapshot: (owner: string, project: string, salt: string) => Promise<SearchDocument[]>,
     private readonly now: () => number = Date.now,
-    private readonly collection: "conventions" | "materials" | "associations" = "conventions",
+    collection: "conventions" | "materials" | "associations" = "conventions",
   ) {
+    this.keys = new MemoryIndexKeys(collection);
+    this.reader = new MemoryIndexReader(metadata, providers, now, this.stopping.signal, this.keys, {
+      wake: () => this.wake(),
+      postpone: this.postpone.bind(this),
+      invalidate: this.invalidate.bind(this),
+      ensure: this.ensure.bind(this),
+    });
     this.tiers = providers.external ? ["local", "elasticsearch"] : ["local"];
-  }
-
-  private kind(tier: Tier) {
-    if (this.collection === "associations") return "memory-association-index:" + tier;
-    return (this.collection === "materials" ? "memory-material-index:" : "memory-index:") + tier;
-  }
-
-  private retirementKind(tier: Tier) {
-    if (this.collection === "associations") return "memory-association-retire:" + tier;
-    return (this.collection === "materials" ? "memory-material-retire:" : "memory-retire:") + tier;
-  }
-
-  private anchor(scope: Scope, tier: Tier) {
-    return this.kind(tier) + ":" + namespace(scope.owner, scope.project);
-  }
-
-  private async provider(tier: Tier, connection = this.providers.external) {
-    const value =
-      tier === "local"
-        ? this.providers.local
-        : connection
-          ? await this.providers.resolveExternal?.(connection)
-          : undefined;
-    if (!value || value.id !== tier) throw new Error("Project memory search provider unavailable");
-    return value;
   }
 
   private async retirement(tx: RecordTransaction, bucket: string, resource: Resource) {
@@ -95,17 +97,17 @@ export class ProjectMemorySearch {
       await write(
         tx,
         null,
-        { id, kind: this.retirementKind(resource.tier), owner: bucket },
+        { id, kind: this.keys.retirementKind(resource.tier), owner: bucket },
         resource,
         this.now() + retirementGrace,
       );
   }
 
   async dirty(tx: RecordTransaction, owner: string, project: string, createOnly = false) {
-    const local = decode<IndexState>(await tx.get(this.anchor({ owner, project }, "local")));
+    const local = decode<IndexState>(await tx.get(this.keys.anchor({ owner, project }, "local")));
     const salt = local?.salt ?? randomUUID();
     for (const tier of this.tiers) {
-      const id = this.anchor({ owner, project }, tier);
+      const id = this.keys.anchor({ owner, project }, tier);
       const row = await tx.get(id);
       if (row && createOnly) continue;
       const previous = decode<IndexState>(row);
@@ -120,7 +122,7 @@ export class ProjectMemorySearch {
       await write(
         tx,
         row,
-        { id, kind: this.kind(tier), owner: namespace(owner, project) },
+        { id, kind: this.keys.kind(tier), owner: namespace(owner, project) },
         state,
         Math.max(this.now(), state.attempt?.expires ?? 0),
       );
@@ -141,7 +143,7 @@ export class ProjectMemorySearch {
   async ensure(owner: string, project: string, rebuild = false) {
     const scope = { owner, project };
     if (!this.providers.external) {
-      const old = await this.metadata.read(this.anchor(scope, "elasticsearch"));
+      const old = await this.metadata.read(this.keys.anchor(scope, "elasticsearch"));
       if (old) {
         await this.removeExternal(old);
         this.wake();
@@ -149,7 +151,9 @@ export class ProjectMemorySearch {
     }
     if (
       rebuild ||
-      (await Promise.all(this.tiers.map((tier) => this.metadata.read(this.anchor(scope, tier))))).some((row) => !row)
+      (await Promise.all(this.tiers.map((tier) => this.metadata.read(this.keys.anchor(scope, tier))))).some(
+        (row) => !row,
+      )
     ) {
       await this.metadata.transaction((tx) => this.dirty(tx, owner, project, !rebuild));
       this.wake();
@@ -163,7 +167,7 @@ export class ProjectMemorySearch {
         this.working.set(
           tier,
           this.process(tier)
-            .catch(() => {})
+            .catch(recover("project-memory/search-index#166"))
             .finally(() => {
               this.working.delete(tier);
             }),
@@ -173,27 +177,6 @@ export class ProjectMemorySearch {
   async close() {
     this.stopping.abort();
     await Promise.all(this.working.values());
-  }
-
-  private async retire(tier: Tier, rows: StoredRecord[]) {
-    for (const row of rows) {
-      const resource = decode<Resource>(row)!;
-      try {
-        const provider = await this.provider(tier, resource.connection);
-        if (resource.fingerprint !== provider.fingerprint() && !provider.canRetire?.(resource.fingerprint))
-          throw new Error("Previously configured provider unavailable");
-        await provider.drop({ name: resource.name, provider: tier }, this.stopping.signal);
-        await this.metadata.transaction(async (tx) => {
-          if ((await tx.get(row.id))?.revision === row.revision) await tx.remove(row.id, row.revision);
-        });
-      } catch {
-        // Retry asynchronously and let other scopes' deletion requests proceed.
-        await this.metadata.transaction(async (tx) => {
-          if ((await tx.get(row.id))?.revision === row.revision)
-            await write(tx, row, row, resource, this.now() + 30_000);
-        });
-      }
-    }
   }
 
   private async postpone(row: StoredRecord) {
@@ -223,15 +206,15 @@ export class ProjectMemorySearch {
 
   async process(tier: Tier) {
     const [jobs, retired] = await Promise.all([
-      this.metadata.list(this.kind(tier), undefined, { limit: 1, oldestFirst: true, updatedThrough: this.now() }),
-      this.metadata.list(this.retirementKind(tier), undefined, {
+      this.metadata.list(this.keys.kind(tier), undefined, { limit: 1, oldestFirst: true, updatedThrough: this.now() }),
+      this.metadata.list(this.keys.retirementKind(tier), undefined, {
         limit: 4,
         oldestFirst: true,
         updatedThrough: this.now(),
       }),
     ]);
     const [row] = jobs;
-    await this.retire(tier, retired);
+    await retireIndexes(tier, retired, this.metadata, this.providers, this.stopping.signal, this.now);
     if (!row) return;
     if (tier === "elasticsearch" && !this.providers.external) {
       await this.removeExternal(row);
@@ -239,8 +222,9 @@ export class ProjectMemorySearch {
     }
     let provider: TextIndexProvider;
     try {
-      provider = await this.provider(tier);
-    } catch {
+      provider = await resolveProvider(this.providers, tier);
+    } catch (error) {
+      reportFailure("project-memory/search-index#243", error);
       await this.postpone(row);
       return;
     }
@@ -285,7 +269,10 @@ export class ProjectMemorySearch {
     if (!claimed) return;
     let ref: IndexReference | undefined;
     try {
-      const documents = await this.snapshot(state.owner, state.project, state.salt);
+      const documents = await retryLockConflict(
+        () => this.snapshot(state.owner, state.project, state.salt),
+        this.stopping.signal,
+      );
       if (documents.length > SEARCH_LIMITS.documents) throw new Error("Project memory index document limit");
       const signal = AbortSignal.any([this.stopping.signal, AbortSignal.timeout(buildTimeout)]);
       const candidate = await provider.build(attempt.name, documents, analyzer, signal);
@@ -293,7 +280,8 @@ export class ProjectMemorySearch {
         throw new IndexIntegrityError("unverified");
       if (provider.id === "local") await provider.audit(candidate, analyzer, signal);
       ref = candidate;
-    } catch {
+    } catch (error) {
+      reportFailure("project-memory/search-index#296", error);
       // A previously verified generation can still supply opaque candidates checked against SQL.
     }
     await this.metadata.transaction(async (tx) => {
@@ -324,6 +312,56 @@ export class ProjectMemorySearch {
     });
   }
 
+  lookup(owner: string, project: string, text: string, waitMs?: number) {
+    return this.reader.lookup(owner, project, text, waitMs);
+  }
+  status(owner: string, project: string) {
+    return this.reader.status(owner, project);
+  }
+}
+
+async function retireIndexes(
+  tier: Tier,
+  rows: StoredRecord[],
+  metadata: RecordStore,
+  providers: MemorySearchProviders,
+  signal: AbortSignal,
+  now: () => number,
+) {
+  for (const row of rows) {
+    const resource = decode<Resource>(row)!;
+    try {
+      const provider = await resolveProvider(providers, tier, resource.connection);
+      if (resource.fingerprint !== provider.fingerprint() && !provider.canRetire?.(resource.fingerprint))
+        throw new Error("Previously configured provider unavailable");
+      await provider.drop({ name: resource.name, provider: tier }, signal);
+      await metadata.transaction(async (tx) => {
+        if ((await tx.get(row.id))?.revision === row.revision) await tx.remove(row.id, row.revision);
+      });
+    } catch (error) {
+      reportFailure("project-memory/search-index#189", error);
+      // Retry asynchronously and let other scopes' deletion requests proceed.
+      await metadata.transaction(async (tx) => {
+        if ((await tx.get(row.id))?.revision === row.revision) await write(tx, row, row, resource, now() + 30_000);
+      });
+    }
+  }
+}
+
+class MemoryIndexReader {
+  constructor(
+    private readonly metadata: Pick<RecordStore, "read" | "list">,
+    private readonly providers: MemorySearchProviders,
+    private readonly now: () => number,
+    private readonly signal: AbortSignal,
+    private readonly keys: { anchor(scope: Scope, tier: Tier): string; retirementKind(tier: Tier): string },
+    private readonly maintenance: {
+      ensure(owner: string, project: string): Promise<void>;
+      invalidate(row: StoredRecord, index: Published): Promise<void>;
+      postpone(row: StoredRecord): Promise<void>;
+      wake(): void;
+    },
+  ) {}
   private async candidates(
     row: StoredRecord | null,
     index: Published | undefined,
@@ -332,10 +370,10 @@ export class ProjectMemorySearch {
   ): Promise<SearchCandidate[] | null> {
     if (!row || !index || signal.aborted) return null;
     try {
-      const provider = await this.provider(index.tier);
+      const provider = await resolveProvider(this.providers, index.tier);
       if (provider.fingerprint() !== index.fingerprint) {
-        await this.invalidate(row, index);
-        this.wake();
+        await this.maintenance.invalidate(row, index);
+        this.maintenance.wake();
         return null;
       }
       return (await provider.query(index.ref, query, analyzer, 96, signal, { match: "any" })).filter(
@@ -343,20 +381,20 @@ export class ProjectMemorySearch {
       );
     } catch (error) {
       if (error instanceof IndexIntegrityError) {
-        await this.invalidate(row, index);
-        this.wake();
+        await this.maintenance.invalidate(row, index);
+        this.maintenance.wake();
       } else if (index.tier === "elasticsearch" && row.updatedAt > this.now() + 60_000) {
-        await this.postpone(row);
+        await this.maintenance.postpone(row);
       }
       return null;
     }
   }
 
   async lookup(owner: string, project: string, text: string, waitMs = 500): Promise<MemorySearchSnapshot> {
-    await this.ensure(owner, project);
+    await this.maintenance.ensure(owner, project);
     const scope = { owner, project };
-    const signal = AbortSignal.any([this.stopping.signal, AbortSignal.timeout(waitMs)]);
-    const row = await this.metadata.read(this.anchor(scope, "local"));
+    const signal = AbortSignal.any([this.signal, AbortSignal.timeout(waitMs)]);
+    const row = await this.metadata.read(this.keys.anchor(scope, "local"));
     const local = decode<IndexState>(row);
     const scopedHits = await this.candidates(row, local?.published, text.slice(0, 800), signal);
     if (!scopedHits || !local) return { hits: new Map(), available: false };
@@ -367,7 +405,7 @@ export class ProjectMemorySearch {
 
     // External providers receive known, authorized projection terms, never a user's raw prompt or search string.
     const approvedTerms = [...new Set(scopedHits.map(({ title }) => title))].join(" ").slice(0, 800);
-    const externalRow = await this.metadata.read(this.anchor(scope, "elasticsearch"));
+    const externalRow = await this.metadata.read(this.keys.anchor(scope, "elasticsearch"));
     const external = decode<IndexState>(externalRow);
     const remote = approvedTerms
       ? await this.candidates(externalRow, external?.published, approvedTerms, signal)
@@ -384,14 +422,14 @@ export class ProjectMemorySearch {
   }
 
   async status(owner: string, project: string): Promise<MemoryIndexStatus> {
-    await this.ensure(owner, project);
+    await this.maintenance.ensure(owner, project);
     const scope = { owner, project };
     const bucket = namespace(owner, project);
     const [local, external, ...retired] = await Promise.all([
-      this.metadata.read(this.anchor(scope, "local")).then((row) => decode<IndexState>(row)),
-      this.metadata.read(this.anchor(scope, "elasticsearch")).then((row) => decode<IndexState>(row)),
+      this.metadata.read(this.keys.anchor(scope, "local")).then((row) => decode<IndexState>(row)),
+      this.metadata.read(this.keys.anchor(scope, "elasticsearch")).then((row) => decode<IndexState>(row)),
       ...(["local", "elasticsearch"] as const).map((tier) =>
-        this.metadata.list(this.retirementKind(tier), bucket, { limit: 1 }),
+        this.metadata.list(this.keys.retirementKind(tier), bucket, { limit: 1 }),
       ),
     ]);
     const ready = (state: IndexState | null) =>
@@ -409,4 +447,11 @@ export class ProjectMemorySearch {
         [local, external].some((state) => !!state?.published && state.published.revision !== state.revision),
     };
   }
+}
+
+async function resolveProvider(providers: MemorySearchProviders, tier: Tier, connection = providers.external) {
+  const value =
+    tier === "local" ? providers.local : connection ? await providers.resolveExternal?.(connection) : undefined;
+  if (!value || value.id !== tier) throw new Error("Project memory search provider unavailable");
+  return value;
 }

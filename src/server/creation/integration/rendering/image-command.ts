@@ -1,3 +1,4 @@
+import { LEGACY_RUNTIME_ID } from "../../../../shared/harness/descriptor.js";
 import sharp from "sharp";
 import { stableJson } from "../../../../shared/stable-json.js";
 import type { ApplicationToolCall, ApplicationToolResult } from "../../../../shared/engine/application-tools.js";
@@ -196,7 +197,10 @@ export async function renderCreationImage(
     ),
     slot: args.slot,
     prompt: args.prompt,
-    profile: source.primary && profile.media ? { id: "codex", engineId: "codex", ...profile.media } : profile,
+    profile:
+      source.primary && profile.media
+        ? { id: LEGACY_RUNTIME_ID, engineId: LEGACY_RUNTIME_ID, ...profile.media }
+        : profile,
     images,
   };
   const intent = await imageRenderIntent(request);
@@ -207,7 +211,7 @@ export async function renderCreationImage(
     !nativeReceipt &&
     (!profile.model ||
       (!source.primary && !source.application) ||
-      !(await source.nativeImage(task.owner, profile.runtimeId ?? "codex", profile.model)))
+      !(await source.nativeImage(task.owner, profile.runtimeId ?? LEGACY_RUNTIME_ID, profile.model)))
   )
     throw new ImageRenderError("unavailable");
 

@@ -237,6 +237,7 @@ export interface PublicAccount {
   email?: string;
 }
 export interface WorkspaceConfiguration {
+  initialChoiceRequired?: boolean;
   engine?: import("./primitives.js").EngineDescriptor;
   home: string;
   defaultCwd: string;

@@ -1,50 +1,25 @@
 import type { SQL } from "bun";
 import { createHash } from "node:crypto";
 import { CliError } from "../../../shared/cli/contracts.js";
-import type { CliCredentialStore, CliClientRecord, CliKeyRecord } from "./ports.js";
-import { storedCliClient, storedCliKey, serializeCliProjects } from "./records.js";
+import type { CliCredentialStore } from "./ports.js";
+import { credentialPair, checkGrantOwner, credentialError, serializeCliProjects } from "./records.js";
 import { mysqlInteger } from "../../database/mysql-model.js";
 
-const nullableTime = (v: unknown) => (v === null ? null : mysqlInteger(v));
-type Pair = { client: CliClientRecord; key: CliKeyRecord };
-function pair(row: Record<string, unknown>): Pair {
-  const client = storedCliClient({
-    id: String(row.cId),
-    owner: String(row.cOwner),
-    name: String(row.cName),
-    kind: row.cKind as CliClientRecord["kind"],
-    createdAt: mysqlInteger(row.cCreatedAt),
-    revokedAt: nullableTime(row.cRevokedAt),
-  });
-  return {
-    client,
-    key: storedCliKey({
-      ...row,
-      createdAt: mysqlInteger(row.createdAt),
-      expiresAt: mysqlInteger(row.expiresAt),
-      revokedAt: nullableTime(row.revokedAt),
-      lastUsedAt: nullableTime(row.lastUsedAt),
-    }),
-  };
-}
 const projection =
-  "SELECT c.id cId,c.owner cOwner,c.name cName,c.kind cKind,c.createdAt cCreatedAt,c.revokedAt cRevokedAt,k.* FROM panda_force_cli_keys k JOIN panda_force_cli_clients c ON c.id=k.clientId";
+  "SELECT c.id cId,c.owner cOwner,c.name cName,c.kind cKind,c.createdAt cCreatedAt,c.revokedAt cRevokedAt,k.* FROM panda_force_cli_keys k LEFT JOIN panda_force_cli_clients c ON c.id=k.clientId";
 export function openMySQLCliCredentialStore(pool: SQL): { store: CliCredentialStore; close(): void } {
   const protect = async <T>(work: () => Promise<T>) => {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof CliError) throw error;
-      const failure = new CliError("unavailable", 503);
-      failure.cause = error;
-      throw failure;
+      throw credentialError(error);
     }
   };
   const store: CliCredentialStore = {
     issue: (client, key) =>
       protect(() =>
         pool.begin(async (sql) => {
-          if (client.owner !== key.owner || client.id !== key.clientId) throw new CliError("invalidInput");
+          checkGrantOwner(client, key);
           const lock = createHash("sha256").update(client.owner).digest("hex");
           await sql`INSERT INTO panda_force_cli_control(id) VALUES(${lock}) ON DUPLICATE KEY UPDATE id=VALUES(id)`;
           if (
@@ -62,12 +37,12 @@ export function openMySQLCliCredentialStore(pool: SQL): { store: CliCredentialSt
     find: (keyId) =>
       protect(async () => {
         const rows = await pool.unsafe(projection + " WHERE k.keyId=?", [keyId]);
-        return rows[0] ? pair(rows[0]) : null;
+        return rows[0] ? credentialPair(rows[0], mysqlInteger) : null;
       }),
     list: (owner) =>
       protect(async () =>
         (await pool.unsafe(projection + " WHERE k.owner=? ORDER BY k.createdAt DESC,k.keyId", [owner])).map(
-          (r: Record<string, unknown>) => pair(r),
+          (r: Record<string, unknown>) => credentialPair(r, mysqlInteger),
         ),
       ),
     touch: (keyId, now) =>

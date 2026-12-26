@@ -1,7 +1,7 @@
 import type { ComposerAttachment } from "../../shared/data-contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import { isMessageId } from "../../shared/i18n/message-id.js";
-import type { ImagesPort, NoticesPort } from "../contracts/features.js";
+import type { ImagesPort, NoticesPort } from "../contracts/shell-ports.js";
 import type { StateReader, StateWriter } from "../contracts/ownership.js";
 import type { DomLookup } from "../contracts/platform.js";
 import { errorText } from "../i18n/index.js";
@@ -16,7 +16,7 @@ import {
   filesFromClipboard,
   readAttachmentReceipt,
 } from "./attachments.js";
-import { localImageUrl } from "../conversation-presentation/markdown.js";
+import { localImageUrl } from "../conversation-presentation/markdown-core.js";
 import { creationSessionRoute } from "../navigation/creation-session-route.js";
 interface ComposerUploadOptions {
   $: DomLookup;

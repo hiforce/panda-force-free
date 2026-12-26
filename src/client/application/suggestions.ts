@@ -16,7 +16,7 @@ import { applyComposerSuggestion, getComposerAutocomplete } from "../composer/su
 import { slashCommandCatalog } from "./command-catalog.js";
 
 import type { AutocompleteState, Suggestion } from "../../shared/data-contracts.js";
-import type { CommandsPort, SuggestionsPort } from "../contracts/features.js";
+import type { CommandsPort, SuggestionsPort } from "../contracts/composer-ports.js";
 import type { FeatureOptions } from "./ports.js";
 
 type SuggestionsOptions = FeatureOptions<

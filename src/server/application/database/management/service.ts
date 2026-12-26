@@ -70,7 +70,6 @@ export class DatabaseManagementService {
         current: { driver: current.driver },
         readiness: { ready: false, modules: [], issues: [] },
       };
-    await this.options.state.pruneExpiredPlans();
     const pending = await this.options.state.read<{ operationId: string }>("", "pending");
     const operation =
       pending && databaseIdentifier(pending.operationId)

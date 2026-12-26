@@ -10,6 +10,20 @@ import { assembleSessionFeatures } from "./session-features.js";
 import { assembleSessionFoundation } from "./session-foundation.js";
 import { assembleEnvironment } from "../application/environment.js";
 
+// Connect UI actions only once all feature constructors have returned.
+function action<T = void>() {
+  let run: ((arg: T) => void) | undefined;
+  return {
+    bind(fn: (arg: T) => void) {
+      if (run) throw Error("Duplicate action binding");
+      run = fn;
+    },
+    invoke(arg: T) {
+      if (!run) throw Error("Action invoked during assembly");
+      run(arg);
+    },
+  };
+}
 // Composition root. Read/write grants are supplied per feature.
 export function startApplication() {
   applyMemberEntry();
@@ -17,15 +31,16 @@ export function startApplication() {
   const activeCreation = creationSession.current;
   const environment: ApplicationPorts["environment"] = Object.freeze(assembleEnvironment());
   const foundation = assembleSessionFoundation(environment);
-  const session = assembleSessionFeatures(environment, foundation, activeCreation, () =>
-    interaction.workspace.openFolderPicker(),
-  );
+  const folder = action(),
+    settingsAction = action(),
+    workbenchRoute = action<string>();
+  const session = assembleSessionFeatures(environment, foundation, activeCreation, folder.invoke);
   const interaction: ReturnType<typeof composeConversationInteraction> = composeConversationInteraction({
     environment,
     foundation,
     session,
     activeCreation,
-    openModelSettings: () => chrome.sessionWorkspace.openSettings("model"),
+    openModelSettings: settingsAction.invoke,
     restoreSidebar: () => foundation.repositories.restoreSidebar(),
   });
   const lifecycle = composeWorkspaceLifecycle({
@@ -33,7 +48,7 @@ export function startApplication() {
     foundation,
     session,
     interaction,
-    navigateWorkbench: (path) => chrome.workbench.workbench.navigate(path),
+    navigateWorkbench: workbenchRoute.invoke,
   });
   const chrome: ReturnType<typeof composeWorkspaceChrome> = composeWorkspaceChrome({
     environment,
@@ -50,6 +65,9 @@ export function startApplication() {
   const { connection, sidebar, startup } = lifecycle;
   const { workbench, sessionWorkspace, bindings, localization, diagnostics, workbenchChrome, composerInteractions } =
     chrome;
+  folder.bind(() => workspace.openFolderPicker());
+  settingsAction.bind(() => sessionWorkspace.openSettings("model"));
+  workbenchRoute.bind((path) => workbench.workbench.navigate(path));
   assembleHarnessSession({
     environment,
     transport,
@@ -58,6 +76,7 @@ export function startApplication() {
     navigation,
     models,
     notices,
+    wakeConversation: () => interaction.synchronization.scheduleActiveThreadSync(0),
     emit: (message) => connection.handle(message),
   });
   assembleApplicationProjections({

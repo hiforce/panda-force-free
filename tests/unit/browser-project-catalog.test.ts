@@ -312,3 +312,21 @@ test("failed, older and authoritative catalog reads do not conflate assignment s
   expect(catalog.sessionProject(threadId)).toEqual({ project: null, projectReadMessage: undefined });
   expect(catalog.get(project.id)).toBeUndefined();
 });
+
+test("a partial live summary keeps the project title until the renamed summary arrives", () => {
+  const thread = {
+    id: "harness:00000000-0000-4000-8000-000000000001",
+    name: "",
+    status: { type: "active" },
+    preview: "Original question",
+  };
+  const catalog = createProjectCatalog({ state: { threads: [thread] } });
+  catalog.apply({
+    ...snapshot,
+    assignments: [{ id: thread.id, projectId: project.id, name: "代码质量审查", cwd: "", updatedAt: 1 }],
+  });
+  expect(catalog.sessions()[0]).toMatchObject({ name: "代码质量审查", status: { type: "active" } });
+  expect(thread.name).toBe("");
+  thread.name = "最新标题";
+  expect(catalog.sessions()[0]?.name).toBe("最新标题");
+});

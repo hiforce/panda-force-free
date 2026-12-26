@@ -77,7 +77,7 @@ export function cliWorkspaceCommands(options: {
         const workspace = await authorize(owner, project, signal);
         const path = workspacePath(args.path, true);
         try {
-          const result = listWorkspaceEntries(workspace, path, { allowedRoots: options.roots });
+          const result = await listWorkspaceEntries(workspace, path, { allowedRoots: options.roots });
           if (result.path !== path) throw new CliError("notFound", 404);
           await authorize(owner, project, signal);
           return { path, entries: result.entries, truncated: result.truncated };

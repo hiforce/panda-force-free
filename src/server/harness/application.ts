@@ -2,7 +2,7 @@ import { chargeTarget } from "./guarded-agent.js";
 import { HarnessError } from "../../shared/harness/contracts.js";
 import type { ApplicationRuntimePort } from "../engines/application-tools/runtime-port.js";
 import { createApplicationCatalog, type HarnessApplicationCatalogOptions } from "./application-catalog.js";
-import { createApplicationEngine, type HarnessApplicationEngineOptions } from "./application-engine.js";
+import type { HarnessApplicationEngineOptions } from "./application-engine.js";
 
 /** Resolve every application selection against the same installed runtime registry used by conversations. */
 export function applicationRuntimes(
@@ -10,7 +10,7 @@ export function applicationRuntimes(
 ): ApplicationRuntimePort {
   const { registry } = options;
   const catalog = createApplicationCatalog(options);
-  const create = createApplicationEngine(options, catalog.resolve);
+  const create = registry.bindApplication(options, catalog.resolve);
   const gate = registry.admission;
   return {
     ...catalog,

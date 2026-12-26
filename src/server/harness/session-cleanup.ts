@@ -1,3 +1,4 @@
+import { recover } from "../../shared/operation-diagnostics.js";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ApplicationSessionDeleteReceiptStatus,
@@ -603,7 +604,9 @@ export async function forgetApplicationSession(params: ForgetApplicationSessionP
     }
   } catch (error) {
     if (cleanupId)
-      await markReceiptUncertain(params.metadata, params.owner, cleanupId, prepared.lease, now()).catch(() => {});
+      await markReceiptUncertain(params.metadata, params.owner, cleanupId, prepared.lease, now()).catch(
+        recover("harness/session-cleanup#606"),
+      );
     throw error;
   }
 

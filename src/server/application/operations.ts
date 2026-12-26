@@ -76,7 +76,8 @@ export async function createApplicationOperations({
         registry,
         systemGadgetPorts({
           snapshot: () => catalog.snapshot(),
-          sessions: () => request("thread/list", { limit: 20 }),
+          sessions: async () =>
+            directoryPolicy.list("thread/list", await request("thread/list", { limit: 20 }), async () => null),
           visible: (session) => directoryPolicy.remember(session),
           projectAccess: (owner, id) => contentAccess.require(owner, id, "read").then(() => {}),
           skills: async (owner, limit) => {
@@ -109,7 +110,10 @@ export async function createApplicationOperations({
       (!!authState.administrator || databaseAdministrators.has(publicationOwner(authState, context))),
     requestRestart,
   });
-  directoryPolicy.protectSessions((id, session) => botFeature.isSession(id) || isApplicationSession(id, session));
+  directoryPolicy.protectSessions(
+    (id, session) => botFeature.isSession(id) || isApplicationSession(id, session),
+    botFeature.refreshSessions,
+  );
 
   return { botFeature, gadgetFeature, databaseManagement };
 }

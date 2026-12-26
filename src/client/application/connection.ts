@@ -2,7 +2,7 @@ import { createBridgeError } from "../../shared/bridge-errors.js";
 import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { isRecord } from "../../shared/records.js";
 import { projectVisibilityState } from "../../shared/project-visibility.js";
-import type { ConnectionPort } from "../contracts/features.js";
+import type { ConnectionPort } from "../contracts/runtime-ports.js";
 import type { FeatureOptions } from "./ports.js";
 
 type ConnectionOptions = FeatureOptions<

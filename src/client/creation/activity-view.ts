@@ -1,0 +1,265 @@
+import type { CreationTaskView } from "../../shared/creation/contracts.js";
+import type { Translate } from "../../shared/i18n/messages.js";
+import { escapeHtml as e } from "../../shared/html.js";
+import { setMessageHtml, messageHtml, messageAttributes, localizeText, localizeAttribute } from "../i18n/index.js";
+import { codexIcon } from "../core/codex-icons.js";
+import type { ActivityTask } from "./activity-model.js";
+import type { CreationHistoryControl } from "./history-control.js";
+import { ActivityRows } from "./activity-rows.js";
+import { creationRecordTitle, creationRecordView } from "./record-view.js";
+import { creationStateMessage } from "./state.js";
+export const creationActive = (task: CreationTaskView) =>
+  !task.failure && ["queued", "running", "committing"].includes(task.state);
+
+export class CreationActivityView {
+  private filter = "all";
+  private query = "";
+  private expanded = false;
+  private readonly rows = new ActivityRows();
+  private locale = "";
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly t: Translate,
+    private readonly history: CreationHistoryControl,
+    private readonly projects: () => { id: string; name: string }[],
+    private readonly navigate: (path: string) => void,
+    private readonly options: { limit?: number; presentation?: "list" | "sidebar" },
+    private readonly activity: { readTasks(): readonly ActivityTask[]; refresh(): Promise<void> },
+  ) {}
+  invalidate() {
+    this.rows.clear();
+  }
+  show() {
+    const language = document.documentElement.lang;
+    if (this.locale === language) return;
+    this.locale = language;
+    this.layout();
+    this.invalidate();
+    this.render();
+  }
+  private layout() {
+    const t = this.t;
+    setMessageHtml(
+      this.host,
+      `<div class="creation-activity-toolbar"><div class="creation-activity-filters" role="group" ${messageAttributes("aria-label", "creation.activityFilter", {}, t)}>${(["all", "active", "completed", "attention"] as const).map((key) => `<button type="button" data-activity-filter="${key}" aria-pressed="${this.filter === key}" ${key === "attention" ? messageAttributes("aria-label", "creation.filterAttention", {}, t) + " " + messageAttributes("title", "creation.filterAttention", {}, t) : ""}>${key === "attention" ? codexIcon("circleAlert") : messageHtml(({ all: "creation.filterAll", active: "creation.filterActive", completed: "creation.filterCompleted" } as const)[key], {}, t)}</button>`).join("")}</div><div class="creation-activity-tools"><button type="button" data-activity-search-toggle aria-expanded="${!!this.query}" ${messageAttributes("aria-label", "creation.searchTasks", {}, t)} ${messageAttributes("title", "creation.searchTasks", {}, t)}>${codexIcon("search")}</button><button type="button" data-activity-refresh ${messageAttributes("aria-label", "creation.refresh", {}, t)} ${messageAttributes("title", "creation.refresh", {}, t)}>${codexIcon("refreshCw")}</button><button type="button" data-history-clear-all ${messageAttributes("aria-label", "creation.clearHistory", {}, t)} ${messageAttributes("title", "creation.clearHistory", {}, t)}>${codexIcon("trash")}</button></div></div><div class="creation-activity-search wb-form" ${this.query ? "" : "hidden"}><label class="wb-field"><span class="sr-only">${messageHtml("creation.searchTasks", {}, t)}</span><input type="search" data-activity-search ${messageAttributes("placeholder", "creation.searchTasks", {}, t)} value="${e(this.query)}"></label></div><p role="status" data-activity-status>${messageHtml("creation.activityLoading", {}, t)}</p><div data-activity-list></div><button type="button" class="creation-activity-more" data-activity-more hidden>${messageHtml("creation.showMoreTasks", {}, t)}${codexIcon("chevronDown")}</button>`,
+    );
+    if (this.options.presentation) this.host.dataset.presentation = this.options.presentation;
+    if (this.options.presentation === "sidebar") {
+      const filters = this.host.querySelector<HTMLElement>(".creation-activity-filters")!;
+      const details = document.createElement("details"),
+        summary = document.createElement("summary");
+      details.className = "creation-record-filter-menu";
+      setMessageHtml(
+        summary,
+        `${codexIcon("slidersHorizontal")}<span class="creation-record-filter-label">${messageHtml("creation.activityFilter", {}, t)}</span>${codexIcon("chevronDown")}`,
+      );
+      localizeAttribute(summary, "aria-label", "creation.activityFilter", {}, t);
+      filters.before(details);
+      details.append(summary, filters);
+      for (const button of filters.querySelectorAll<HTMLButtonElement>("button")) {
+        const key = button.dataset.activityFilter;
+        localizeText(
+          button,
+          key === "active"
+            ? "creation.filterActive"
+            : key === "completed"
+              ? "creation.filterCompleted"
+              : key === "attention"
+                ? "creation.filterAttention"
+                : "creation.filterAll",
+          {},
+          t,
+        );
+        button.addEventListener("click", () => {
+          details.open = false;
+          summary.focus();
+        });
+      }
+    }
+    this.host.querySelector<HTMLButtonElement>("[data-history-clear-all]")!.onclick = () =>
+      void this.history.clear(undefined, () => this.historyFocus());
+    this.paintHistory();
+    this.host.querySelector<HTMLButtonElement>("[data-activity-refresh]")!.onclick = () => void this.activity.refresh();
+    const input = this.host.querySelector<HTMLInputElement>("input")!,
+      toggle = this.host.querySelector<HTMLButtonElement>("[data-activity-search-toggle]")!,
+      search = this.host.querySelector<HTMLElement>(".creation-activity-search")!;
+    toggle.onclick = () => {
+      search.hidden = !search.hidden;
+      toggle.setAttribute("aria-expanded", String(!search.hidden));
+      if (!search.hidden) input.focus();
+    };
+    input.oninput = () => {
+      this.query = input.value;
+      this.render();
+    };
+    input.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        search.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.focus();
+      }
+    };
+    this.host.querySelector<HTMLButtonElement>("[data-activity-more]")!.onclick = () => {
+      this.expanded = !this.expanded;
+      this.render();
+    };
+    this.host.querySelectorAll<HTMLButtonElement>("[data-activity-filter]").forEach(
+      (button) =>
+        (button.onclick = () => {
+          this.filter = button.dataset.activityFilter!;
+          const summary = this.host.querySelector(".creation-record-filter-menu summary");
+          if (summary) {
+            const key =
+              this.filter === "active"
+                ? "creation.filterActive"
+                : this.filter === "completed"
+                  ? "creation.filterCompleted"
+                  : this.filter === "attention"
+                    ? "creation.filterAttention"
+                    : "creation.filterAll";
+            setMessageHtml(
+              summary,
+              `${codexIcon("slidersHorizontal")}<span class="creation-record-filter-label">${messageHtml(key, {}, this.t)}</span>${codexIcon("chevronDown")}`,
+            );
+            localizeAttribute(summary, "aria-label", key, {}, this.t);
+          }
+          this.host
+            .querySelectorAll<HTMLElement>("[data-activity-filter]")
+            .forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.activityFilter === this.filter)));
+          this.render();
+        }),
+    );
+    this.host.querySelector<HTMLElement>("[data-activity-list]")!.onclick = (event) => {
+      const remove =
+        event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-history-clear]") : null;
+      if (remove) {
+        event.preventDefault();
+        event.stopPropagation();
+        void this.history.clear(
+          { id: remove.dataset.historyClear!, scope: remove.dataset.scope as ActivityTask["scope"] },
+          () =>
+            this.host.querySelector(`[data-history-clear="${CSS.escape(remove.dataset.historyClear!)}"]`) ||
+            this.historyFocus(),
+        );
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-activity-task]") : null;
+      if (!row) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.navigate(this.path(row.dataset.activityTask!, row.dataset.scope!));
+    };
+  }
+  private historyFocus() {
+    const button = this.host.querySelector<HTMLElement>("[data-history-clear-all]");
+    return button?.getClientRects().length ? button : document.querySelector<HTMLElement>("#prompt");
+  }
+  paintHistory() {
+    this.host.dataset.historyPending = String(this.history.resuming);
+    this.host.dataset.historyBusy = String(this.history.waiting);
+    const button = this.host.querySelector<HTMLButtonElement>("[data-history-clear-all]"),
+      notice = this.history.notice;
+    if (button) {
+      const key = this.history.waiting
+        ? "creation.clearingHistory"
+        : this.history.resuming
+          ? "creation.retryClearHistory"
+          : "creation.clearHistory";
+      button.disabled = this.history.waiting;
+      localizeAttribute(button, "aria-label", key, {}, this.t);
+      localizeAttribute(button, "title", key, {}, this.t);
+      setMessageHtml(button, codexIcon(this.history.resuming ? "refreshCw" : "trash"));
+    }
+    if (notice) {
+      const status = this.host.querySelector<HTMLElement>("[data-activity-status]");
+      if (status) {
+        localizeText(status, notice, {}, this.t);
+        status.hidden = false;
+        status.dataset.error = String(this.history.error && !this.history.waiting);
+      }
+    }
+  }
+  private path(id: string, scope: string) {
+    return (
+      "/creation/" +
+      encodeURIComponent(id) +
+      "?" +
+      new URLSearchParams({ creationScope: scope, from: location.pathname === "/workspace" ? "workspace" : "create" })
+    );
+  }
+  render() {
+    const tasks = this.activity.readTasks();
+    const list = this.host.querySelector<HTMLElement>("[data-activity-list]");
+    if (!list) return;
+    this.host.dataset.empty = String(!tasks.length);
+    this.host.dataset.expanded = String(this.expanded);
+    const query = this.query.trim().toLocaleLowerCase(),
+      matches = tasks.filter(
+        ({ task }) =>
+          (!query ||
+            [task.prompt, task.creation?.prompt, task.document?.title, task.artifact?.title].some((value) =>
+              value?.toLocaleLowerCase().includes(query),
+            )) &&
+          (this.filter === "all" ||
+            (this.filter === "active"
+              ? creationActive(task)
+              : this.filter === "completed"
+                ? task.state === "succeeded" || task.state === "replied"
+                : Boolean(task.failure) || ["failed", "cancelled"].includes(task.state))),
+      ),
+      limit = this.options.limit ?? 4,
+      shown = this.expanded ? matches : matches.slice(0, limit);
+    const projects = new Map(this.projects().map((p) => [p.id, p.name]));
+    this.rows.update(
+      list,
+      shown.map(({ task, scope }) => {
+        const destination =
+          scope === "personal"
+            ? this.t("creation.personalDestination")
+            : projects.get(task.projectId) || this.t("creation.projectDestination");
+        const state = this.t(creationStateMessage(task)),
+          href = this.path(task.id, scope);
+        return {
+          key: scope + ":" + task.id,
+          fields: [
+            href,
+            destination,
+            state,
+            task.state,
+            task.failure,
+            task.creation?.rounds,
+            task.createdAt,
+            creationActive(task) ? undefined : task.updatedAt,
+            !!task.artifact,
+            task.creation?.prompt || task.prompt,
+            creationRecordTitle(task),
+            this.locale,
+            this.history.blocked,
+          ],
+          html: () =>
+            `${
+              this.options.presentation
+                ? creationRecordView(task, href, scope, destination, state, this.locale || "en", this.t)
+                : `<a class="creation-activity-row" href="${e(href)}" data-activity-task="${e(task.id)}" data-scope="${scope}" data-state="${task.state}"><span class="creation-activity-icon">${codexIcon("file")}</span><span class="creation-activity-copy"><strong title="${e(task.creation?.prompt || task.prompt)}">${e(task.creation?.prompt || task.prompt)}</strong><span class="creation-activity-meta"><small>${e(destination)}</small><time>${e(new Intl.DateTimeFormat(this.locale || "en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(task.createdAt))}</time></span><span class="creation-activity-state"><i></i>${e(state)}${task.creation && task.creation.rounds > 1 ? " · " + e(this.t("creation.roundCount", { count: task.creation.rounds })) : ""}</span></span>${codexIcon("chevronRight")}</a>`
+            }<button type="button" class="creation-history-remove" data-history-clear="${e(task.id)}" data-scope="${scope}" ${messageAttributes("title", "creation.clearRecord", {}, this.t)} aria-label="${e(this.t("creation.clearRecord") + ": " + creationRecordTitle(task))}" ${this.history.blocked ? "disabled" : ""}>${codexIcon("trash")}</button>`,
+        };
+      }),
+      this.t(this.query || this.filter !== "all" ? "creation.noTaskMatches" : "creation.empty"),
+    );
+    const more = this.host.querySelector<HTMLButtonElement>("[data-activity-more]")!;
+    more.hidden = matches.length <= limit;
+    more.setAttribute("aria-expanded", String(this.expanded));
+    const label = this.expanded ? "creation.showFewerTasks" : "creation.showMoreTasks";
+    if (more.dataset.label === label) return;
+    more.dataset.label = label;
+    setMessageHtml(
+      more,
+      `<span class="creation-record-more-label">${messageHtml(label, {}, this.t)}</span>${codexIcon(this.expanded ? "chevronUp" : "chevronDown")}`,
+    );
+    localizeAttribute(more, "aria-label", label, {}, this.t);
+    localizeAttribute(more, "title", label, {}, this.t);
+  }
+}
