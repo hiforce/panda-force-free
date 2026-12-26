@@ -51,7 +51,10 @@ function addDialog(catalog: ProjectGitCatalog, t: Translate, m: Label, save: (in
     `<header><h2 id="repo-title">${m("connectors.projectAddRepository")}</h2></header>
  <form class="wb-form"><div class="remote-editor-body">
  <label class="wb-field"><span>${m("connectors.repoAddress")}</span><input data-url required maxlength="2048" spellcheck="false" autocomplete="off"></label>
- <label class="wb-field"><span>${m("connectors.repoCredential")}</span><select data-credential required><option value="container-ssh" selected>${m("connectors.useContainerKey")}</option>${catalog.connectors.filter((c) => !c.localKeyBinding).map((c) => `<option value="${e(c.id)}" data-i18n-ignore>${e(c.name)}</option>`).join("")}</select></label>
+ <label class="wb-field"><span>${m("connectors.repoCredential")}</span><select data-credential required><option value="container-ssh" selected>${m("connectors.useContainerKey")}</option>${catalog.connectors
+   .filter((c) => !c.localKeyBinding)
+   .map((c) => `<option value="${e(c.id)}" data-i18n-ignore>${e(c.name)}</option>`)
+   .join("")}</select></label>
  <div data-container-option hidden><div data-container-key></div><p class="wb-help">${m("connectors.keyRepoHint")}</p></div>
  <div><a href="/settings/credentials#git" target="_blank" rel="noopener">${m("connectors.manageGit")}</a></div>
  <label class="wb-choice"><input type="checkbox" data-auto checked><span>${m("connectors.repoAuto")}</span></label>

@@ -20,9 +20,11 @@ export class DocumentSpaceSnapshots extends DocumentSnapshotWorkflow<"sync"> imp
       record: (id) => service.documents.record(id),
       revision: (id, revisionId) => service.documents.revision(id, revisionId),
       volume: ({ documentId, revisionId }) =>
-        db.query<{ bytes: number }, [string, string]>(
-          "SELECT length(CAST(r.content AS BLOB))+coalesce(length(CAST(b.body AS BLOB)),0) AS bytes FROM document_revisions r LEFT JOIN document_rich_revisions b ON b.revisionId=r.id WHERE r.documentId=? AND r.id=?",
-        ).get(documentId, revisionId),
+        db
+          .query<{ bytes: number }, [string, string]>(
+            "SELECT length(CAST(r.content AS BLOB))+coalesce(length(CAST(b.body AS BLOB)),0) AS bytes FROM document_revisions r LEFT JOIN document_rich_revisions b ON b.revisionId=r.id WHERE r.documentId=? AND r.id=?",
+          )
+          .get(documentId, revisionId),
       resolve: (placement) => placements.resolve(placement),
     });
   }

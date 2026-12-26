@@ -69,7 +69,11 @@ function publicationImages(value: SocialPayload | ArticlePublishPayload) {
   return media;
 }
 
-function requirePublicationContent(kind: SocialWorkflowKind, value: SocialPayload | ArticlePublishPayload, media: PublicationImage[]) {
+function requirePublicationContent(
+  kind: SocialWorkflowKind,
+  value: SocialPayload | ArticlePublishPayload,
+  media: PublicationImage[],
+) {
   if (kind === "x-article-publish") {
     if (!("articleId" in value) || !/^[0-9]{1,19}$/.test(value.articleId) || typeof value.draftJobId !== "string")
       throw new DeliveryError("invalidInput");

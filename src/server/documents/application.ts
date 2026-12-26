@@ -13,8 +13,7 @@ import type {
 import { text } from "./validation.js";
 
 type DocumentOperations = AwaitableOperations<
-  Pick<DocumentQueries, "space" | "listSpaces" | "detail" | "listDocuments"> &
-    Omit<DocumentCommands, "importImages">
+  Pick<DocumentQueries, "space" | "listSpaces" | "detail" | "listDocuments"> & Omit<DocumentCommands, "importImages">
 > & {
   themes: MetadataStore<SiteThemeCatalog>;
   sources: { inspect: DocumentQueries["inspectSource"] };

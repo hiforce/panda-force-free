@@ -29,7 +29,7 @@ try {
       page.on("pageerror", (error) => errors.push(error.message));
       let failed = false,
         imports = 0;
-      await page.route("**/document-rich-runtime.bundle.js", async (route) => {
+      await page.route("**/document-rich-runtime.bundle.js*", async (route) => {
         if (route.request().resourceType() === "script") {
           imports++;
           if (!failed) {

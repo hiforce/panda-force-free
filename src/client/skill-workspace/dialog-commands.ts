@@ -104,8 +104,7 @@ export function dialogAction(
   }
   if (data.skillsEditCategory) {
     const category = snapshot.categories.find((entry) => entry.id === data.skillsEditCategory);
-    if (category)
-      return { kind: "page", mode: { kind: "edit", id: category.id, name: { ...category.name } } };
+    if (category) return { kind: "page", mode: { kind: "edit", id: category.id, name: { ...category.name } } };
     return;
   }
   if (data.skillsDeleteCategory) return { kind: "page", mode: { kind: "delete", id: data.skillsDeleteCategory } };

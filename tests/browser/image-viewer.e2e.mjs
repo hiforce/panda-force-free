@@ -406,7 +406,11 @@ try {
     throw new Error("Encoded image download changed its filename or original bytes");
   if (!readFileSync(imageB).equals(png)) throw new Error("Downloading changed the original image");
   await page.locator("#closeImageViewer").click();
-  await page.waitForFunction(() => document.querySelector("#imageViewerDownload").hidden && !document.querySelector("#imageViewerDownload").hasAttribute("href"));
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#imageViewerDownload").hidden &&
+      !document.querySelector("#imageViewerDownload").hasAttribute("href"),
+  );
   if (errors.length) throw new Error(`Browser errors: ${errors.join("; ")}`);
   console.log(
     JSON.stringify(

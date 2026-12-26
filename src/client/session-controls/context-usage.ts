@@ -15,11 +15,7 @@ function contextUsageValue(tokenUsage: DataView<TokenUsage> | undefined) {
     : null;
 }
 
-export function renderContextUsage(
-  indicator: HTMLElement,
-  tokenUsage: DataView<TokenUsage> | undefined,
-  t: Translate,
-) {
+export function renderContextUsage(indicator: HTMLElement, tokenUsage: DataView<TokenUsage> | undefined, t: Translate) {
   const usage = contextUsageValue(tokenUsage);
   if (!usage) {
     indicator.hidden = true;

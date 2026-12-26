@@ -133,19 +133,29 @@ for (const [engine, width, locale, theme] of [
       assert.ok(extra);
       await manage("pins");
       await dialog.locator('[data-skills-pin-category="research"]').check();
-      await page.waitForFunction(() => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false");
+      await page.waitForFunction(
+        () => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false",
+      );
       const index = (await read()).pins.findIndex((p) => p.kind === "category" && p.id === "research");
       assert.ok(index > 0);
       await dialog.locator(`[data-skills-move="${index}"][data-direction="-1"]`).click();
-      await page.waitForFunction(
-        () => document.querySelector('[data-skills-pin="category:research"]')?.contains(document.activeElement),
+      await page.waitForFunction(() =>
+        document.querySelector('[data-skills-pin="category:research"]')?.contains(document.activeElement),
       );
       const reordered = (await read()).pins;
       assert.equal(reordered[index - 1].id, "research");
-      assert.deepEqual(reordered.filter((p) => p.kind === "skill"), skillsBefore);
+      assert.deepEqual(
+        reordered.filter((p) => p.kind === "skill"),
+        skillsBefore,
+      );
       await dialog.locator(`[data-skills-pin=${JSON.stringify("skill:" + extra.key)}] [data-skills-unpin]`).click();
-      await page.waitForFunction(() => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false");
-      assert.deepEqual((await read()).pins.filter((p) => p.kind === "skill"), [pinned]);
+      await page.waitForFunction(
+        () => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false",
+      );
+      assert.deepEqual(
+        (await read()).pins.filter((p) => p.kind === "skill"),
+        [pinned],
+      );
       await dialog.locator('header [data-skills-action="close"]').click();
     }
     await card.locator(".template-card").click();
@@ -206,7 +216,9 @@ for (const [engine, width, locale, theme] of [
         await manage("pins");
         await dialog.locator(".skills-pin-list").waitFor();
         releaseAssignment.resolve();
-        await page.waitForFunction(() => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false");
+        await page.waitForFunction(
+          () => document.querySelector("#skillWorkspaceDialog")?.getAttribute("aria-busy") === "false",
+        );
         assert.equal(await dialog.locator(".skills-pin-list").isVisible(), true);
         await dialog.locator('header [data-skills-action="close"]').click();
       } finally {

@@ -1,7 +1,11 @@
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { ManagedTemplate } from "../../shared/templates/catalog.js";
 import { templateInSection } from "../../shared/templates/sections.js";
-import { assignedSkillCategories, skillPinId, type SkillWorkspaceSnapshot } from "../../shared/skill-workspace/model.js";
+import {
+  assignedSkillCategories,
+  skillPinId,
+  type SkillWorkspaceSnapshot,
+} from "../../shared/skill-workspace/model.js";
 import { escapeHtml as e } from "../../shared/html.js";
 import { messageHtml as m, messageAttributes as a } from "../i18n/index.js";
 import { codexIcon } from "../core/codex-icons.js";

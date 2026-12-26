@@ -477,7 +477,7 @@ test.skipIf(!enabled)(
       try {
         const selected = (await capture()).documents[0];
         expect(selected?.revision.id).toBe(latest.revision.id);
-        expect(selected?.placement).toEqual({id: placed.id, version: updated.version});
+        expect(selected?.placement).toEqual({ id: placed.id, version: updated.version });
       } finally {
         feature.placements.resolve = originalResolve;
       }

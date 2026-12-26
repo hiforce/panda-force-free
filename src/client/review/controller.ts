@@ -9,7 +9,14 @@ import { isRecord } from "../../shared/records.js";
 import { requireElement } from "../core/dom.js";
 import { requestJson } from "../core/http-json.js";
 import { httpErrorText } from "../i18n/errors.js";
-import { getBrowserI18n, localizeAttribute, localizeText, messageHtml, setMessageHtml, setOpaqueText } from "../i18n/index.js";
+import {
+  getBrowserI18n,
+  localizeAttribute,
+  localizeText,
+  messageHtml,
+  setMessageHtml,
+  setOpaqueText,
+} from "../i18n/index.js";
 import {
   createReviewPreferences,
   parseUnifiedDiff,

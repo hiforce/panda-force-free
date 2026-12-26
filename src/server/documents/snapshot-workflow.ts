@@ -91,7 +91,9 @@ export class DocumentSnapshotWorkflow<M extends StorageMode> {
       }),
     );
     return this.session.step(prepare, () =>
-      this.session.step(this.assertVolume(revisions, selected, limits.bytes), () => this.collect(space, records, selected)),
+      this.session.step(this.assertVolume(revisions, selected, limits.bytes), () =>
+        this.collect(space, records, selected),
+      ),
     );
   }
 
@@ -131,11 +133,14 @@ export class DocumentSnapshotWorkflow<M extends StorageMode> {
   }
 
   private placement(placement: DocumentPlacement) {
-    const resolved = metadataFailure(() => this.rows.resolve(placement), (error) => {
-      if (error instanceof DocumentError && error.code === "notFound")
-        throw new DocumentError("placementSourceUnavailable", 409);
-      throw error;
-    });
+    const resolved = metadataFailure(
+      () => this.rows.resolve(placement),
+      (error) => {
+        if (error instanceof DocumentError && error.code === "notFound")
+          throw new DocumentError("placementSourceUnavailable", 409);
+        throw error;
+      },
+    );
     return this.session.step(resolved, (selection): SpaceDocumentSelection => ({
       ...selection,
       path: placement.path,

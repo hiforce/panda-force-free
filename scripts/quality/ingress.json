@@ -22,9 +22,7 @@
     "router method: \"GET\" path: \"/api/events\"",
     "router method: [\"GET\", \"POST\"] path: \"/api/projects/visibility\""
   ],
-  "application/content.ts": [
-    "path /api/chat-materials"
-  ],
+  "application/content.ts": ["path /api/chat-materials"],
   "application/database/maintenance.ts": [
     "listener createServer",
     "path /api/",
@@ -33,20 +31,14 @@
     "path /health/liveness",
     "path /health/startup"
   ],
-  "application/database/management/host-recovery.ts": [
-    "path /api/system/database/host-recovery"
-  ],
+  "application/database/management/host-recovery.ts": ["path /api/system/database/host-recovery"],
   "application/database/management/routes.ts": [
     "match /^\\/api\\/system\\/database\\/operations\\/([^/]+)(?:\\/(retry|cancel))?$/",
     "path /api/system/database",
     "router method: [\"GET\", \"POST\"] path: (path) => path === root || path.startsWith(root + \"/\")"
   ],
-  "application/database/migration/coordinator.ts": [
-    "listener registry.upgrade"
-  ],
-  "application/database/provider.ts": [
-    "listener registry.upgrade"
-  ],
+  "application/database/migration/coordinator.ts": ["listener registry.upgrade"],
+  "application/database/provider.ts": ["listener registry.upgrade"],
   "application/engine-image-routes.ts": [
     "path /api/images/engine",
     "router method: \"GET\" path: \"/api/images/engine\""
@@ -92,9 +84,7 @@
     "router method: \"GET\" path: \"/api/projects/history\"",
     "router method: \"POST\" path: \"/api/projects/assign\""
   ],
-  "application/security-http.ts": [
-    "path /api/security-center"
-  ],
+  "application/security-http.ts": ["path /api/security-center"],
   "application/workspace-attachment-routes.ts": [
     "path /api/attachments",
     "path /api/attachments/read",
@@ -224,9 +214,7 @@
     "path /api/bots/retention",
     "router method: [\"GET\", \"POST\", \"PATCH\", \"DELETE\"] path: (path) => path === \"/api/bots\" || path.startsWith(\"/api/bots/\")"
   ],
-  "bots/database.ts": [
-    "listener createBotDatabaseRegistry().upgrade"
-  ],
+  "bots/database.ts": ["listener createBotDatabaseRegistry().upgrade"],
   "bots/external-tasks.ts": [
     "match /^\\/api\\/v1\\/bots\\/([a-z][a-z0-9_-]{1,63})\\/tasks(?:\\/(delete|[a-f0-9-]+)(?:\\/(cancel))?)?$/",
     "path /api/v1/bots/"
@@ -253,19 +241,13 @@
     "path /api/bots/workspace",
     "router method: [\"GET\", \"POST\"] path: (path) => path === \"/api/bots/workspace\" || path === \"/api/bots/navigation\" || chatPath.test(path)"
   ],
-  "bridge/browser-connections.ts": [
-    "listener server.on"
-  ],
-  "builds/adapters/http-executor.ts": [
-    "path /health"
-  ],
+  "bridge/browser-connections.ts": ["listener server.on"],
+  "builds/adapters/http-executor.ts": ["path /health"],
   "builds/integration/references.ts": [
     "match /^\\/api\\/document-assets\\/content\\?id=([a-f0-9-]{36})$/",
     "path /api/document-assets/"
   ],
-  "builds/integration/rich-project-images.ts": [
-    "path /api/document-assets/"
-  ],
+  "builds/integration/rich-project-images.ts": ["path /api/document-assets/"],
   "builds/integration/routes.ts": [
     "match /^\\/api\\/site-builds\\/preview\\/([^/]+)\\/(.*)$/",
     "path /api/site-builds",
@@ -361,18 +343,13 @@
     "router method: \"GET\" path: \"/api/content-access\"",
     "router method: [\"GET\", \"PUT\"] path: \"/api/content-access/grants\""
   ],
-  "content-sources/routes.ts": [
-    "path /api/content-sources",
-    "router method: \"GET\" path: \"/api/content-sources\""
-  ],
+  "content-sources/routes.ts": ["path /api/content-sources", "router method: \"GET\" path: \"/api/content-sources\""],
   "creation/integration/material-files.ts": [
     "path /api/creation-materials",
     "router method: \"POST\" path: prefix",
     "router method: [\"GET\", \"HEAD\"] path: prefix + \"/original\""
   ],
-  "creation/integration/media-executors/broker.ts": [
-    "listener createServer"
-  ],
+  "creation/integration/media-executors/broker.ts": ["listener createServer"],
   "creation/integration/media-executors/routes.ts": [
     "path /api/personal/creation-media-cli",
     "path /api/personal/creation-media-credentials",
@@ -405,12 +382,8 @@
     "router method: \"POST\" path: \"/api/document-creations/notifications/read\"",
     "router method: [\"GET\", \"POST\"] path: \"/api/document-creations\""
   ],
-  "creation/messages/service.ts": [
-    "path /api/creation-materials/original?id="
-  ],
-  "creation/task-details.ts": [
-    "path /api/creation-materials/original?id="
-  ],
+  "creation/messages/service.ts": ["path /api/creation-materials/original?id="],
+  "creation/task-details.ts": ["path /api/creation-materials/original?id="],
   "creative/assets/routes.ts": [
     "path /api/creative-assets",
     "path /api/creative-assets/availability",
@@ -445,10 +418,7 @@
     "router method: \"POST\" path: \"/api/creative-assets/bundle-inspection\"",
     "router method: \"POST\" path: \"/api/creative-assets/import-bundle\""
   ],
-  "creative/copy.ts": [
-    "path /api/personal/copy",
-    "router method: \"POST\" path: \"/api/personal/copy\""
-  ],
+  "creative/copy.ts": ["path /api/personal/copy", "router method: \"POST\" path: \"/api/personal/copy\""],
   "database/recover.ts": [
     "path /api/system/database/host-recovery",
     "path /api/system/database/maintenance",
@@ -499,9 +469,7 @@
     "router method: \"POST\" path: `/api/social-publications/recovery/${action}`",
     "router method: [\"GET\", \"POST\"] path: \"/api/social-publications\""
   ],
-  "delivery/social/payload.ts": [
-    "path /api/document-assets/content?id="
-  ],
+  "delivery/social/payload.ts": ["path /api/document-assets/content?id="],
   "documents/asset-routes.ts": [
     "path /api/project-documents/assets",
     "path /api/project-documents/assets/content",
@@ -520,12 +488,8 @@
     "router method: \"POST\" path: \"/api/project-documents/checkpoints\" + (action === \"restore\" ? \"/restore\" : \"\")",
     "router method: [\"GET\", \"PUT\", \"DELETE\"] path: \"/api/project-documents/editor\""
   ],
-  "documents/files/creation-content.ts": [
-    "path /api/document-assets/content?id="
-  ],
-  "documents/ingestion/images.ts": [
-    "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/i"
-  ],
+  "documents/files/creation-content.ts": ["path /api/document-assets/content?id="],
+  "documents/ingestion/images.ts": ["match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/i"],
   "documents/integration/authorized-legacy-routes.ts": [
     "path /api/document-assets",
     "path /api/document-assets/content",
@@ -675,31 +639,14 @@
     "path /api/gadgets/layout",
     "router method: [\"GET\", \"POST\", \"PUT\"] path: (p) => p === \"/api/gadgets\" || p.startsWith(\"/api/gadgets/\")"
   ],
-  "gadget/service.ts": [
-    "listener this.upgrade"
-  ],
-  "harness/application-cli.ts": [
-    "listener createServer"
-  ],
-  "harness/application-mcp.ts": [
-    "listener createServer"
-  ],
-  "harness/auth/broker.ts": [
-    "listener createServer",
-    "path /health"
-  ],
-  "harness/host.ts": [
-    "listener createServer"
-  ],
-  "harness/materials.ts": [
-    "path /api/chat-materials/original?id="
-  ],
-  "harness/model-gateway.ts": [
-    "listener Bun.serve"
-  ],
-  "harness/process-worker.ts": [
-    "listener createServer"
-  ],
+  "gadget/service.ts": ["listener this.upgrade"],
+  "harness/application-cli.ts": ["listener createServer"],
+  "harness/application-mcp.ts": ["listener createServer"],
+  "harness/auth/broker.ts": ["listener createServer", "path /health"],
+  "harness/host.ts": ["listener createServer"],
+  "harness/materials.ts": ["path /api/chat-materials/original?id="],
+  "harness/model-gateway.ts": ["listener Bun.serve"],
+  "harness/process-worker.ts": ["listener createServer"],
   "harness/routes.ts": [
     "match /^\\/api\\/harness-runtimes(?:\\/[^/]+(?:\\/(?:probe|ping|enabled))?)?$/",
     "path /api/harness-runtimes/operations/preview",
@@ -743,9 +690,7 @@
     "router method: [\"GET\", \"POST\"] path: \"/api/knowledge/tasks\"",
     "router method: [\"GET\", \"PUT\"] path: \"/api/knowledge/review-policy\""
   ],
-  "misc/profile.ts": [
-    "path /api/account/avatar"
-  ],
+  "misc/profile.ts": ["path /api/account/avatar"],
   "notifications/routes.ts": [
     "path /api/notifications",
     "path /api/notifications/read",
@@ -816,9 +761,7 @@
     "router method: \"PUT\" path: \"/api/document-packages/exports/state\"",
     "router method: \"PUT\" path: \"/api/document-packages/state\""
   ],
-  "plugins/integration/site-sample-routes.ts": [
-    "path /api/site-samples"
-  ],
+  "plugins/integration/site-sample-routes.ts": ["path /api/site-samples"],
   "plugins/integration/source-theme-routes.ts": [
     "path /api/document-packages/from-source",
     "router method: \"POST\" path: \"/api/document-packages/from-source\""
@@ -839,9 +782,7 @@
     "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/",
     "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/"
   ],
-  "publishing/content/render.ts": [
-    "match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/"
-  ],
+  "publishing/content/render.ts": ["match /^\\/api\\/document-assets\\/content\\?id=[a-f0-9-]{36}$/"],
   "publishing/content/walk.ts": [
     "match /^\\/api\\/document-assets\\/content\\?id=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i"
   ],
@@ -887,10 +828,7 @@
     "path /api/search/vector-storage/check",
     "router method path"
   ],
-  "search/providers/embeddings.ts": [
-    "path /api/embed",
-    "path /api/tags"
-  ],
+  "search/providers/embeddings.ts": ["path /api/embed", "path /api/tags"],
   "skill-workspace/routes.ts": [
     "path /api/skill-workspace",
     "path /api/skill-workspace/commands",
@@ -931,12 +869,8 @@
     "router method: \"GET\" path: \"/api/skill-packs\"",
     "router method: \"GET\" path: \"/api/skills\""
   ],
-  "system-connectors/git-http-transport.ts": [
-    "listener Bun.serve"
-  ],
-  "system-connectors/git-ssh-transport.ts": [
-    "listener createServer"
-  ],
+  "system-connectors/git-http-transport.ts": ["listener Bun.serve"],
+  "system-connectors/git-ssh-transport.ts": ["listener createServer"],
   "system-connectors/git-workspace-routes.ts": [
     "router method: [\"GET\", \"POST\", \"DELETE\"] path: (path) => path === root || path === root + \"/inspect\" || new RegExp(\"^\" + root + \"/[a-f0-9]{64}$\").test(path)"
   ],
@@ -976,9 +910,7 @@
     "router method: \"GET\" path: \"/api/templates/images/content\"",
     "router method: \"POST\" path: \"/api/template-drafts/images\""
   ],
-  "templates/integration/native-build-feature.ts": [
-    "path /api/templates/native/samples"
-  ],
+  "templates/integration/native-build-feature.ts": ["path /api/templates/native/samples"],
   "templates/integration/native-routes.ts": [
     "path /api/templates/native",
     "path /api/templates/native/",
@@ -1027,12 +959,6 @@
     "path /api/templates/from-source/",
     "router method: \"POST\" path: `/api/templates/from-source/${action}`"
   ],
-  "terminal/worker-main.ts": [
-    "listener createServer",
-    "listener server.on",
-    "path /health/readiness"
-  ],
-  "workspace/engine-images.ts": [
-    "path /api/images/engine?token="
-  ]
+  "terminal/worker-main.ts": ["listener createServer", "listener server.on", "path /health/readiness"],
+  "workspace/engine-images.ts": ["path /api/images/engine?token="]
 }

@@ -195,7 +195,13 @@ export class OriginalStorageConfiguration {
     if (input.action === "credentials") {
       const old = current.profiles.find((profile) => profile.id === input.profileId);
       if (!old || old.credentialRevision !== input.credentialRevision) return conflict();
-      reference = await this.profileFiles.stageCredentials(old, old.credentialRevision + 1, input, input.credentials, signature);
+      reference = await this.profileFiles.stageCredentials(
+        old,
+        old.credentialRevision + 1,
+        input,
+        input.credentials,
+        signature,
+      );
     } else {
       next.mode = input.mode;
       next.kinds = input.kinds;

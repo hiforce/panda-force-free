@@ -35,7 +35,7 @@ try {
       releaseRuntime = resolve;
     });
     if (engine === chromium)
-      await page.route("**/document-rich-runtime.bundle.js", async (route) => {
+      await page.route("**/document-rich-runtime.bundle.js*", async (route) => {
         runtimeRequests.push(route.request().resourceType());
         if (route.request().resourceType() === "script") await runtimeGate;
         await route.continue();
@@ -71,7 +71,7 @@ try {
         await page.screenshot({ path: `${out}/editor-slow-recoverable.png` });
         const imported = page.waitForResponse(
           (response) =>
-            response.url().endsWith("/document-rich-runtime.bundle.js") &&
+            new URL(response.url()).pathname === "/document-rich-runtime.bundle.js" &&
             response.request().resourceType() === "script",
         );
         releaseRuntime();

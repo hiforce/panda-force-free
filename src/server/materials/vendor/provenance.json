@@ -8,10 +8,7 @@
     "entry": "export { getDocumentProxy } from \"unpdf\";",
     "target": "bun",
     "minify": true,
-    "external": [
-      "@napi-rs/canvas",
-      "pdfjs-dist"
-    ],
+    "external": ["@napi-rs/canvas", "pdfjs-dist"],
     "script": "scripts/vendor-pdf-parser.mjs"
   },
   "sha256": "3b6893d6554bbb802cada7a45bc689d173143e948c1f512269145e245972d49a",

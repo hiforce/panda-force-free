@@ -24,16 +24,14 @@ for (const driver of ["sqlite", "mysql"] as const)
             if (!(context.req.method === "GET" ? read : write).has(project)) throw new DocumentError("notFound", 404);
           }),
         );
-        const created = await f
-            .application()
-            .navigation.create("operator:test-user", {
-              id: randomUUID(),
-              projectId: "project-1",
-              treeVersion: 0,
-              parentId: null,
-              title: "Original protected document",
-              locale: "en",
-            }),
+        const created = await f.application().navigation.create("operator:test-user", {
+            id: randomUUID(),
+            projectId: "project-1",
+            treeVersion: 0,
+            parentId: null,
+            title: "Original protected document",
+            locale: "en",
+          }),
           id = created.operation.documentId,
           image = await f.application().assets.upload(
             "operator:test-user",

@@ -25,7 +25,7 @@ try {
       page.on("pageerror", (error) => errors.push(error.message));
       let failedModule = false;
       if (width === 1440)
-        await page.route("**/settings-pages.bundle.js", (route) => {
+        await page.route("**/settings-pages.bundle.js*", (route) => {
           if (failedModule) return route.continue();
           failedModule = true;
           return route.fulfill({ status: 503, body: "Temporarily unavailable" });
@@ -44,7 +44,7 @@ try {
         const gate = new Promise((resolve) => {
           releaseModule = resolve;
         });
-        await page.route("**/settings-pages.bundle.js", async (route) => {
+        await page.route("**/settings-pages.bundle.js*", async (route) => {
           if (!held) {
             held = true;
             await gate;
@@ -52,7 +52,7 @@ try {
           return route.continue();
         });
       }
-      const moduleRequested = width === 390 ? page.waitForRequest("**/settings-pages.bundle.js") : null;
+      const moduleRequested = width === 390 ? page.waitForRequest("**/settings-pages.bundle.js*") : null;
       await page.addInitScript((locale) => {
         if (window === window.top) localStorage.setItem("panda-force-locale", locale);
       }, locale);

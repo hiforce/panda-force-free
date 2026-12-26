@@ -27,9 +27,10 @@ export interface DocumentQueries {
     themes: SiteThemeDescriptor[];
     defaults: { hexo: string; docusaurus: string };
   }>;
-  history(id: string, revision?: string | null): Promise<
-    { revision: DocumentRevision } | { revisions: Omit<DocumentRevision, "content">[] }
-  >;
+  history(
+    id: string,
+    revision?: string | null,
+  ): Promise<{ revision: DocumentRevision } | { revisions: Omit<DocumentRevision, "content">[] }>;
 }
 export interface DocumentCommands {
   createSpace(value: unknown): Promise<DocumentSpace>;
@@ -66,7 +67,5 @@ export interface DocumentApplicationPort {
 
 /** Only adapter inputs accept native synchronous operations; public application ports always await. */
 export type AwaitableOperations<T> = {
-  [K in keyof T]: T[K] extends (...args: infer A) => infer R
-    ? (...args: A) => Awaited<R> | Promise<Awaited<R>>
-    : never;
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Awaited<R> | Promise<Awaited<R>> : never;
 };

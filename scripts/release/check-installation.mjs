@@ -29,23 +29,25 @@ export function checkInstallation(root = process.cwd()) {
     inputDigest(resolve(root, "scripts/build/creative-tools")), "Creative inputs differ from the release bases");
   const condaLockPath = "scripts/build/conda-runtime.lock.json";
   const conda = json(condaLockPath);
-  require(
-    conda.distribution === "Miniforge3" &&
-      conda.platform === "linux/amd64" &&
-      conda.release === bases.condaRelease &&
-      conda.condaVersion === bases.condaVersion &&
-      /^[a-f0-9]{64}$/.test(conda.installer.sha256) &&
-      createHash("sha256").update(text(condaLockPath)).digest("hex") === bases.condaLockSha256 &&
-      createHash("sha256").update(text("scripts/build/Dockerfile.conda-bases")).digest("hex") ===
-        bases.condaRecipeSha256,
-    "Conda lock or recipe differs from base metadata",
-  );
+  require(conda.distribution === "Miniforge3" &&
+    conda.platform === "linux/amd64" &&
+    conda.release === bases.condaRelease &&
+    conda.condaVersion === bases.condaVersion &&
+    /^[a-f0-9]{64}$/.test(conda.installer.sha256) &&
+    createHash("sha256").update(text(condaLockPath)).digest("hex") === bases.condaLockSha256 &&
+    createHash("sha256").update(text("scripts/build/Dockerfile.conda-bases")).digest("hex") ===
+      bases.condaRecipeSha256, "Conda lock or recipe differs from base metadata");
   for (const kind of ["build", "runtime"])
     require(new RegExp(`^hiforceai/panda-force-${kind}-base@sha256:[a-f0-9]{64}$`).test(
       bases[kind + "Base"],
     ), "Public base must use an immutable digest");
   checkCiDockerfiles(root);
-  for (const path of ["Dockerfile", "release/community/Dockerfile", "Dockerfile.ci", "release/community/Dockerfile.ci"]) {
+  for (const path of [
+    "Dockerfile",
+    "release/community/Dockerfile",
+    "Dockerfile.ci",
+    "release/community/Dockerfile.ci",
+  ]) {
     for (const [argument, key] of [
       ["BUILD_BASE", "buildBase"],
       ["RUNTIME_BASE", "runtimeBase"],
@@ -64,10 +66,8 @@ export function checkInstallation(root = process.cwd()) {
   require(compose.services["panda-force"].image ===
     `\${PANDA_FORCE_IMAGE:-${image}}`, "Compose application version differs");
   for (const path of ["docker-compose.yml", "release/community/docker-compose.yml"])
-    require(
-      parse(text(path)).services["panda-force"].shm_size === "${PANDA_FORCE_SHM_SIZE:-8g}",
-      `${path}: must default to an overridable 8 GiB shared-memory mount`,
-    );
+    require(parse(text(path)).services["panda-force"].shm_size ===
+      "${PANDA_FORCE_SHM_SIZE:-8g}", `${path}: must default to an overridable 8 GiB shared-memory mount`);
   const grok = parse(text("deploy/harness/docker-compose.grok.yml"));
   require(!grok.services["panda-force"].image, "Grok overlay must inherit the selected application image");
   for (const name of ["grok-auth", "grok-auth-socket-init"])
@@ -168,11 +168,15 @@ export function checkInstallation(root = process.cwd()) {
         for (const container of pod.containers) {
           if (container.env?.some((entry) => entry.name === "PANDA_FORCE_CLUSTER_ROLE" && entry.value === "gateway"))
             continue;
-          require(pod.volumes?.some((volume) => volume.name === "panda-shm" &&
-            volume.emptyDir?.medium === "Memory" && volume.emptyDir?.sizeLimit === "8Gi") &&
+          require(pod.volumes?.some(
+            (volume) =>
+              volume.name === "panda-shm" &&
+              volume.emptyDir?.medium === "Memory" &&
+              volume.emptyDir?.sizeLimit === "8Gi",
+          ) &&
             container.volumeMounts?.some((mount) => mount.name === "panda-shm" && mount.mountPath === "/dev/shm") &&
-            container.resources?.limits?.memory === "16Gi",
-          `${mode}: missing bounded 8 GiB shared memory or compatible memory limit`);
+            container.resources?.limits?.memory ===
+              "16Gi", `${mode}: missing bounded 8 GiB shared memory or compatible memory limit`);
         }
       }
     }
@@ -182,7 +186,10 @@ export function checkInstallation(root = process.cwd()) {
       text(path).includes("Grok Build"), `${path}: incomplete release instructions`);
   for (const name of ["README.md", "README-zh.md"])
     require(text(name) === text("release/community/" + name), `${name}: public template differs`);
-  for (const [readme, notes] of [["README.md", "RELEASE_NOTES.md"], ["README-zh.md", "RELEASE_NOTES-zh.md"]]) {
+  for (const [readme, notes] of [
+    ["README.md", "RELEASE_NOTES.md"],
+    ["README-zh.md", "RELEASE_NOTES-zh.md"],
+  ]) {
     require(text(readme).includes(`./${notes}`), `${readme}: link to the release notes`);
     require(!/^> \*\*PandaForce \d+\.\d+\.\d+\*\*/m.test(text(readme)), `${readme}: move release history to ${notes}`);
     require(text(notes) === text("release/community/" + notes), `${notes}: public template differs`);

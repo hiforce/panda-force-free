@@ -11,7 +11,10 @@ export interface MySQLDocumentSpaceSnapshotPort {
   capture(spaceId: string, locale: string, limits: SpaceSnapshotLimits): Promise<DocumentSpaceSnapshot>;
 }
 
-export class MySQLDocumentSpaceSnapshots extends DocumentSnapshotWorkflow<"async"> implements MySQLDocumentSpaceSnapshotPort {
+export class MySQLDocumentSpaceSnapshots
+  extends DocumentSnapshotWorkflow<"async">
+  implements MySQLDocumentSpaceSnapshotPort
+{
   constructor(db: MySQLDocumentSession, service: MySQLDocumentService, placements: MySQLDocumentPlacements) {
     super(new StorageSession("async", { transaction: (work) => db.snapshot(work) }, "document snapshot"), {
       space: (id) => service.space(id),

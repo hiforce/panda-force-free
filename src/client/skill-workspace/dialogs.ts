@@ -208,7 +208,8 @@ class SkillWorkspaceDialogs {
       this.receipt = undefined;
       if (this.mode === receipt.mode && this.dialog.open) this.apply(receipt.after);
     } catch {
-      if (this.receipt === receipt && receipt?.operationId !== this.client.pending?.operationId) this.receipt = undefined;
+      if (this.receipt === receipt && receipt?.operationId !== this.client.pending?.operationId)
+        this.receipt = undefined;
       this.sync();
     }
   }

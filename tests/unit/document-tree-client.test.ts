@@ -207,7 +207,9 @@ test("a callback from a closed session cannot clear a different command created 
 test("an old receipt clears only the reopened matching command and waits for a current authoritative read", async () => {
   const { stored, recovery } = memory();
   const reads: { signal: AbortSignal; deliver: (value: ProjectDocumentTree) => void }[] = [];
-  let command!: FrozenTreeCommand, acknowledge!: (value: DocumentTreeMutation) => void, writes = 0;
+  let command!: FrozenTreeCommand,
+    acknowledge!: (value: DocumentTreeMutation) => void,
+    writes = 0;
   const api: DocumentTreePort = {
     read: (_project, signal) =>
       new Promise((deliver) => {

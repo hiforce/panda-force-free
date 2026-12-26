@@ -151,7 +151,7 @@ try {
         await page.locator("#math-check .katex-display .katex").waitFor({ state: "attached" });
         assert.equal(await page.locator("#math-check .katex").count(), 2);
         assert.equal(bundles.filter((name) => name === "/conversation-math.bundle.js").length, 1);
-        if (width < 768) await page.route("**/workbench-documents.bundle.js", (route) => route.abort(), { times: 1 });
+        if (width < 768) await page.route("**/workbench-documents.bundle.js*", (route) => route.abort(), { times: 1 });
         await page.goto(app.base + "/documents?project=" + project.id);
         if (width < 768) {
           const retry = page.locator("[data-surface-retry]");

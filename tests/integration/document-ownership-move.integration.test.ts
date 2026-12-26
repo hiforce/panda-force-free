@@ -290,16 +290,14 @@ test("a personal ownership scope cannot select another principal's namespace", a
   f.grants.add("personal");
   f.grants.add("project-2");
   try {
-    const created = await f
-        .application()
-        .navigation.create("owner", {
-          id: randomUUID(),
-          projectId: "personal",
-          treeVersion: 0,
-          parentId: null,
-          title: "Private original",
-          locale: "en",
-        }),
+    const created = await f.application().navigation.create("owner", {
+        id: randomUUID(),
+        projectId: "personal",
+        treeVersion: 0,
+        parentId: null,
+        title: "Private original",
+        locale: "en",
+      }),
       id = created.operation.documentId,
       s = services(f),
       snapshot = await s.source.capture("personal", id),

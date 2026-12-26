@@ -126,7 +126,7 @@ try {
         moduleObserved = new Promise((resolve) => {
           observeModule = resolve;
         });
-      await page.route("**/knowledge.bundle.js", async (route) => {
+      await page.route("**/knowledge.bundle.js*", async (route) => {
         observeModule();
         await moduleGate;
         return route.continue();
@@ -140,7 +140,7 @@ try {
         await import("/knowledge.bundle.js");
       });
       assert.equal(await page.locator(".knowledge-panel[open]").count(), 0);
-      await page.unroute("**/knowledge.bundle.js");
+      await page.unroute("**/knowledge.bundle.js*");
       if (width < 700 && !(await page.locator(".document-workspace-more > summary").isVisible()))
         await page.locator('[data-authoring-action="reader-directory"]:visible').click();
       await page.locator(".document-workspace-more > summary").click();

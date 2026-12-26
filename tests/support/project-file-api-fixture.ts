@@ -4,10 +4,7 @@ import { resolve } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createFileContentServices,
-  type CreativeOriginalStorage,
-} from "../../src/server/application/file-content.js";
+import { createFileContentServices, type CreativeOriginalStorage } from "../../src/server/application/file-content.js";
 import { DocumentError } from "../../src/server/documents/errors.js";
 import { createRouter } from "../../src/server/http/router.js";
 import { respondJson } from "../../src/server/http/respond.js";

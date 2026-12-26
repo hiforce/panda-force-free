@@ -75,7 +75,7 @@ try {
       assert.equal(runtimeRequests, 0, "The ordinary workspace must not download the editor runtime");
       let releaseRuntime;
       const runtimeGate = new Promise((resolve) => (releaseRuntime = resolve));
-      const runtimePattern = "**/document-rich-runtime.bundle.js";
+      const runtimePattern = "**/document-rich-runtime.bundle.js*";
       await page.route(runtimePattern, async (route) => {
         await runtimeGate;
         await route.continue();

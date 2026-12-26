@@ -67,7 +67,12 @@ try {
         const { revision } = await api("/api/projects");
         const { projects } = await api("/api/projects", { name: code, code, revision });
         const project = projects.find((item) => item.code === code);
-        const seeded = await api(paths.create, { id: crypto.randomUUID(), projectId: project.id, treeVersion: 0, title });
+        const seeded = await api(paths.create, {
+          id: crypto.randomUUID(),
+          projectId: project.id,
+          treeVersion: 0,
+          title,
+        });
         return { project, documentId: seeded.operation.documentId };
       }
       const first = await seedProject("receipt-first-" + engine.name(), "Current reading selection");
@@ -115,7 +120,10 @@ try {
       const retry = page.locator('[data-authoring-action="retry-tree"]:visible');
       await retry.waitFor();
       if (!options.isMobile) {
-        const replayFailure = page.waitForEvent("requestfailed", (request) => new URL(request.url()).pathname === paths.create);
+        const replayFailure = page.waitForEvent(
+          "requestfailed",
+          (request) => new URL(request.url()).pathname === paths.create,
+        );
         await retry.click();
         await replayFailure;
         await retry.waitFor();

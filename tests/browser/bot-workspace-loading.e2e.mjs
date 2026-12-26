@@ -51,7 +51,12 @@ try {
       assert.deepEqual(unrelated, []);
       assert.equal(settings, 0);
       assert.equal(reads, failures === 2 ? 2 : 1);
-      assert.deepEqual(imports, ["", "?retry=1", "?retry=2"].slice(0, failures + 1));
+      const version = new URLSearchParams(imports[0]).get("v");
+      assert.match(version, /^[a-f0-9]{64}$/);
+      assert.deepEqual(
+        imports,
+        ["", "&retry=1", "&retry=2"].slice(0, failures + 1).map((suffix) => "?v=" + version + suffix),
+      );
       console.log({ width, failures, imports, reads, settings });
     } finally {
       await context.close();
@@ -64,11 +69,11 @@ try {
     page.setDefaultTimeout(10000);
     let release;
     const gate = new Promise((resolve) => (release = resolve));
-    await page.route("**/bots.bundle.js", async (route) => {
+    await page.route("**/bots.bundle.js*", async (route) => {
       await gate;
       await route.continue();
     });
-    const requested = page.waitForRequest("**/bots.bundle.js");
+    const requested = page.waitForRequest("**/bots.bundle.js*");
     await page.goto(app.base + "/bots", { waitUntil: "domcontentloaded" });
     await requested;
     await page.locator("#workspacePreparation").waitFor({ state: "hidden" });

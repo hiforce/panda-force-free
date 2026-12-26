@@ -99,9 +99,9 @@ if (!budgetOnly && !process.env.PANDA_FORCE_CDN_BASE_URL) {
     const source = readFileSync(file, "utf8");
     const body = source
       .replace(
-        /(\bimport\s*\(\s*["']\/)([\w.-]+\.bundle\.js)(\?retry=1)?(?=["'])/g,
+        /(\bimport\s*\(\s*["']\/)([\w.-]+\.bundle\.js)(\?retry=\d+)?(?=["'])/g,
         (original, prefix, child, retry) =>
-          outputs.has(child) ? prefix + child + "?v=" + version(child) + (retry ? "&retry=1" : "") : original,
+          outputs.has(child) ? prefix + child + "?v=" + version(child) + (retry ? "&" + retry.slice(1) : "") : original,
       )
       .replace(/(["'])\/vendor\/(katex\/katex\.min\.css|xterm\/xterm\.css)\1/g, (original, quote, asset) => {
         const path = asset.startsWith("katex/") ? "katex/dist/katex.min.css" : "@xterm/xterm/css/xterm.css";
