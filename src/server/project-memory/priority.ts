@@ -1,4 +1,3 @@
-import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
 import type { MemoryOrganizationEntry } from "../../shared/project-memory/organization.js";
 import type { RecordTransaction } from "../storage-records/contracts.js";
 type MemoryReader = Pick<RecordTransaction, "list">;
@@ -13,18 +12,7 @@ import {
 } from "./records.js";
 import { decode } from "./storage/values.js";
 
-const day = 86_400_000;
-// Bound the freshness bonus so that an old exact match remains retrievable.
-export function memoryPriority(entry: Pick<MemoryEntry, "recordedAt" | "confirmations">, now: number) {
-  if (entry.recordedAt === undefined) return 0;
-  const age = Math.max(0, now - entry.recordedAt) / day;
-  return (0.08 + Math.min(3, entry.confirmations ?? 0) * 0.04) * Math.pow(0.5, age / 90);
-}
-
-export function prioritized(entries: MemoryEntry[], now: number, ranks?: ReadonlyMap<string, number>) {
-  const weight = (entry: MemoryEntry) => ranks?.get(entry.id) ?? memoryPriority(entry, now);
-  return entries.sort((a, b) => weight(b) - weight(a));
-}
+export { memoryPriority, rankMemories as prioritized } from "../../ai-core/index.js";
 
 export function applyConfirmations(groups: Map<string, MemoryEvidence[]>, signals: MemoryEvidence[]) {
   for (const signal of signals) {

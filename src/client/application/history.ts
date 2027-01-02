@@ -1,5 +1,6 @@
 import { localizeText, setMessageHtml } from "../i18n/index.js";
-import { errorMessage } from "../../shared/errors.js";
+import type { RpcResults } from "../contracts/rpc.js";
+import { errorCode, errorMessage } from "../../shared/errors.js";
 import type { HistoryPort } from "../contracts/conversation-ports.js";
 import type { FeatureOptions } from "./ports.js";
 import { findElement } from "../core/dom.js";
@@ -25,6 +26,31 @@ export function assembleHistory({
 >): HistoryPort {
   const INITIAL_CONVERSATION_HISTORY_LIMIT = 20;
   const BACKGROUND_CONVERSATION_HISTORY_LIMIT = 100;
+  // Reconnection, polling and pagination can overlap. Share only identical reads
+  // within the same navigation, never the caller's merge or any turn mutation.
+  const reads = new Map<string, Promise<RpcResults["host/thread/history"]>>();
+  function readPage(params: Record<string, unknown> & { threadId: string; cursor?: string }) {
+    const generation = selection.current;
+    const key = JSON.stringify([generation, params]);
+    const pending = reads.get(key);
+    if (pending) return pending;
+    const fetchPage = () => transportPort.rpc("host/thread/history", params);
+    const request = fetchPage()
+      .catch(async (error: unknown) => {
+        if (errorCode(error) !== "bridge_timeout") throw error;
+        // The transport switches away from a timed-out socket before this retry.
+        if (
+          !selection.isCurrent(generation) ||
+          (params.cursor && !ownsEarlierPage(params.threadId, generation, params.cursor)) ||
+          (typeof document !== "undefined" && document.visibilityState === "hidden")
+        )
+          throw error;
+        return fetchPage();
+      })
+      .finally(() => reads.delete(key));
+    reads.set(key, request);
+    return request;
+  }
   function syncConversationLoadingSurface(loading: boolean) {
     const root = $("#conversation");
     if (!root) return;
@@ -70,7 +96,12 @@ export function assembleHistory({
       return true;
     } catch (error) {
       console.warn("[panda-force] conversation resync failed:", error);
-      noticesPort.addPersistentError(errorMessage(error) || t("errors.couldNotRefreshConversation"));
+      if (!selection.isCurrent(generation) || state.active?.id !== threadId) return false;
+      if (errorCode(error) === "bridge_timeout" && state.active.turns?.length) {
+        // Keep the readable conversation and let the active poller continue.
+        if (typeof document === "undefined" || document.visibilityState !== "hidden")
+          noticesPort.toast(t("errors.couldNotRefreshConversation"));
+      } else noticesPort.addPersistentError(errorMessage(error) || t("errors.couldNotRefreshConversation"));
       return false;
     } finally {
       conversationResyncInFlight = false;
@@ -83,7 +114,7 @@ export function assembleHistory({
     { limit = BACKGROUND_CONVERSATION_HISTORY_LIMIT, getCurrent } = {},
   ) => {
     try {
-      const response = await transportPort.rpc("host/thread/history", {
+      const response = await readPage({
         threadId: id,
         revision: previous?.history?.revision,
         compact: !!previous?.history?.revision && !!previous.turns,
@@ -135,7 +166,7 @@ export function assembleHistory({
       cursor = thread?.history?.nextCursor;
     if (!id || !cursor || !selection.isCurrent(navigationId)) return;
     try {
-      const result = await transportPort.rpc("host/thread/history", {
+      const result = await readPage({
         threadId: id,
         cursor,
         limit: BACKGROUND_CONVERSATION_HISTORY_LIMIT,
@@ -157,16 +188,14 @@ export function assembleHistory({
       generation = selection.current,
       cursor = current.history?.nextCursor;
     if (!cursor) return;
-    const result = await transportPort
-      .rpc("host/thread/history", {
-        threadId: id,
-        cursor,
-        limit: BACKGROUND_CONVERSATION_HISTORY_LIMIT,
-      })
-      .catch((error: unknown) => {
-        if (ownsEarlierPage(id, generation, cursor)) throw error;
-        return null;
-      });
+    const result = await readPage({
+      threadId: id,
+      cursor,
+      limit: BACKGROUND_CONVERSATION_HISTORY_LIMIT,
+    }).catch((error: unknown) => {
+      if (ownsEarlierPage(id, generation, cursor)) throw error;
+      return null;
+    });
     if (!result || !ownsEarlierPage(id, generation, cursor)) return;
     const merged = mergeConversationHistory(state.active, result, { page: true });
     sessions.replaceActive(merged);

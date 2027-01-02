@@ -1,9 +1,8 @@
+import { isReadyAttachment } from "../../shared/harness/attachments.js";
+export { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT, uploadSizeIssue } from "../../shared/harness/attachments.js";
 import type { ComposerAttachment } from "../../shared/data-contracts.js";
 import { isRecord } from "../../shared/records.js";
 import { HttpJsonError, readJsonResponse } from "../core/http-json.js";
-
-export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
-export const ATTACHMENT_MAX_COUNT = 10;
 
 const attachmentExtensions: Readonly<Record<string, string | undefined>> = {
   "image/png": "png",
@@ -12,19 +11,10 @@ const attachmentExtensions: Readonly<Record<string, string | undefined>> = {
   "image/gif": "gif",
 };
 
-const hasLocation = (value: unknown) => typeof value === "string" && value !== "";
-
 export async function readAttachmentReceipt(response: Response, material: boolean): Promise<ComposerAttachment> {
   const result = await readJsonResponse(response);
   const attachment = isRecord(result) ? result.attachment : null;
-  if (
-    !isRecord(attachment) ||
-    attachment.status !== "ready" ||
-    typeof attachment.id !== "string" ||
-    typeof attachment.name !== "string" ||
-    (attachment.kind !== "file" && attachment.kind !== "image") ||
-    !(material ? hasLocation(attachment.materialId) : hasLocation(attachment.url) || hasLocation(attachment.path))
-  )
+  if (!isReadyAttachment(attachment, material ? "material" : "workspace"))
     throw new HttpJsonError(response.status, null, "invalidResponse");
   return {
     ...attachment,

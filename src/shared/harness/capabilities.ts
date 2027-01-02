@@ -12,9 +12,4 @@ export function supportsPermission(capabilities: Modes, mode: HarnessPermissionM
   return mode === "ask" || offeredPermissionModes(capabilities).includes(mode);
 }
 
-export function supportsImageInput(
-  capabilities: Pick<HarnessCapabilities, "imageInput"> | null,
-  model?: { imageInput?: boolean },
-) {
-  return capabilities?.imageInput === true && model?.imageInput !== false;
-}
+export { supportsImageInput } from "../../ai-core/browser.js";

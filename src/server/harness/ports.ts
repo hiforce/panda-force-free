@@ -1,3 +1,4 @@
+import type { AgentEvent } from "../../ai-core/index.js";
 import type { ImageEvidence } from "../conversation-history/ports.js";
 import type {
   HarnessAttachment,
@@ -48,26 +49,10 @@ export interface HarnessNativeSession {
 }
 export type HarnessAgentEmit = (event: HarnessAgentEvent) => Promise<void>;
 
-export type HarnessAgentEvent =
-  | { type: "activity" }
-  | {
-      type: "progress";
-      id: string;
-      activity: import("../../shared/harness/contracts.js").HarnessActivity;
-      status: "running" | "complete" | "error";
-      delta?: string;
-      finalText?: string;
-    }
-  | { type: "text"; text: string; messageId?: string }
-  | {
-      type: "tool";
-      toolKind?: HarnessToolKind;
-      id: string;
-      name: string;
-      status: "running" | "complete" | "error";
-      text?: string;
-    }
-  | { type: "permission"; id: string; title: string; options: Array<{ id: string; name: string; kind: string }> };
+export type HarnessAgentEvent = AgentEvent<
+  import("../../shared/harness/contracts.js").HarnessActivity,
+  HarnessToolKind
+>;
 export interface HarnessPrompt {
   memoryLookup?: (query: string, view?: string, id?: string) => Promise<string>;
   projectId?: string;

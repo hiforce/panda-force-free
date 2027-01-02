@@ -1,3 +1,4 @@
+import { DEFAULT_ATTACHMENT_BYTES, materialTextPage } from "../../../ai-core/index.js";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile, readFile, lstat } from "node:fs/promises";
 import { join, basename, extname } from "node:path";
@@ -55,7 +56,8 @@ export class FileCreationMaterials implements CreationMaterialPort {
     if (JSON.stringify(saved) !== JSON.stringify(material)) throw new CreationError("conflict");
     const path = join(this.ownerRoot(owner), "data", material.id, material.name),
       info = await lstat(path);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 25 * 1024 * 1024) throw new CreationError("notFound");
+    if (!info.isFile() || info.isSymbolicLink() || info.size > DEFAULT_ATTACHMENT_BYTES)
+      throw new CreationError("notFound");
     const bytes = await readFile(path);
     if (digest(bytes) !== material.digest) throw new CreationError("conflict");
     return bytes;
@@ -115,19 +117,18 @@ export class FileCreationMaterials implements CreationMaterialPort {
         }),
       };
     }
-    if (offset > text.length) throw new CreationError("invalidInput");
-    let end = Math.min(offset + 4000, text.length);
-    if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
-    const content = text.slice(offset, end);
+    const page = materialTextPage(text, offset);
+    if (!page) throw new CreationError("invalidInput");
+    const { content, length, nextOffset } = page;
     return {
       success: true,
       text: JSON.stringify({
         name: material.name,
         content,
         offset,
-        length: text.length,
+        length,
         ...(sections === undefined ? {} : { sections }),
-        nextOffset: offset + content.length < text.length ? offset + content.length : null,
+        nextOffset,
       }),
     };
   }

@@ -73,6 +73,10 @@ export interface SessionObservation {
 }
 
 export interface SessionHistory {
+  readCompletedTurns?(
+    threadId: string,
+    since: number,
+  ): Promise<Array<{ id: string; startedAt: number; items: unknown[] }>>;
   getThreadMetadata(threadId: string): Promise<SessionMetadata>;
   readConversationHistory(params: HistoryQuery): Promise<unknown>;
   readBrowserThread(params: HistoryQuery & { includeTurns?: boolean }): Promise<unknown>;

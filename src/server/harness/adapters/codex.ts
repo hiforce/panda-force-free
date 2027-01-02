@@ -1,3 +1,4 @@
+import { orderedPromptParts } from "../../../ai-core/index.js";
 import { memoryTool, callMemoryTool } from "../memory-tool.js";
 import { HarnessActivityDeadline } from "./turn-idle-timeout.js";
 import type { ContextOccupancyObservation } from "../../../shared/harness/context-budget.js";
@@ -19,15 +20,18 @@ import { CodexProgress } from "./codex-progress.js";
 import { CodexSessionSetup } from "./codex-session.js";
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments">) {
-  return [
-    ...(input.text ? [{ type: "text", text: input.text }] : []),
-    ...input.attachments.map((attachment) =>
-      attachment.kind === "image"
-        ? { type: "localImage", path: attachment.path }
-        : { type: "text", text: `Attached file: ${attachment.path}` },
-    ),
-  ];
+function nativeInput(input: Pick<HarnessPrompt, "text" | "attachments" | "visualEvidence">) {
+  const result: Array<
+    { type: "text"; text: string } | { type: "localImage"; path: string } | { type: "image"; url: string }
+  > = [];
+  for (const part of orderedPromptParts(input)) {
+    if (part.type === "text") {
+      if (part.text) result.push({ type: "text", text: part.text });
+    } else if (part.type === "image") result.push({ type: "localImage", path: part.attachment.path });
+    else if (part.type === "file") result.push({ type: "text", text: `Attached file: ${part.attachment.path}` });
+    else result.push({ type: "image", url: `data:${part.image.mimeType};base64,${part.image.base64}` });
+  }
+  return result;
 }
 interface CodexTurnContext {
   usage: TokenUsage | null;
@@ -235,13 +239,7 @@ export class CodexHarnessAgent implements HarnessAgent {
       const result = record(
         await this.setup.driver.execute("input.start", {
           threadId: session.id,
-          input: [
-            ...nativeInput(input),
-            ...(input.visualEvidence ?? []).map((item) => ({
-              type: "image",
-              url: `data:${item.mimeType};base64,${item.base64}`,
-            })),
-          ],
+          input: nativeInput(input),
           ...(this.setup.fixedConnectorModel || input.model
             ? { model: this.setup.fixedConnectorModel || input.model }
             : {}),

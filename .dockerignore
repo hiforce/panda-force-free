@@ -54,3 +54,8 @@ public/panda-brand.js
 .build-proof
 public/bots.bundle.js
 public/settings-pages.bundle.js
+
+src/ai-twin
+**/*.private.*
+tsconfig.ai-twin.json
+scripts/internal

@@ -11,6 +11,7 @@ import type { SessionWorkspaceView } from "../contracts/session-workspace.js";
 import { runtimeRequest } from "../runtime-access/request.js";
 import { legacyMemoryControls, managedMemoryControls, SessionMemoryControlView } from "./memory-control-view.js";
 
+import { historyRequest } from "./memory-backfill.js";
 type MemoryScope = "managed" | "legacy" | "private" | "unbound";
 const requestSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(15000)]);
 
@@ -95,6 +96,7 @@ export function createSessionMemoryControl(host: HTMLElement, t: Translate) {
     button.onclick = async () => {
       if (owner.life.signal.aborted || !owner.flight.beginSave()) return;
       stopPolling();
+      host.querySelector<HTMLSelectElement>("[data-history-choice] select")!.disabled = true;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       let saved = false;
@@ -113,13 +115,28 @@ export function createSessionMemoryControl(host: HTMLElement, t: Translate) {
     control.render(legacyMemoryControls(value));
     if (!value.canSave) return;
     const { automatic } = value;
+    control.history(
+      !automatic.enabled && !automatic.paused && automatic.revision === 0 && automatic.organizerEnabled,
+      true,
+      automatic.paused ? null : automatic.task,
+    );
+    stopPolling();
+    if (automatic.task?.state === "queued" || automatic.task?.state === "running")
+      polling = window.setTimeout(() => {
+        if (!owner.life.signal.aborted) void refresh();
+      }, 2000);
     const signal = owner.life.signal;
     bindSave(owner, control.main, async () => {
+      const choice = historyRequest(host);
       const next = await request<MemoryLegacySessionView>(
         owner.path,
         "PATCH",
-        { revision: automatic.revision, enabled: !automatic.enabled || automatic.paused },
-        requestSignal(signal),
+        {
+          revision: automatic.revision,
+          enabled: !automatic.enabled || automatic.paused,
+          ...(choice.backfillDays ? { ...choice, projectId: project } : {}),
+        },
+        choice.backfillDays ? AbortSignal.any([signal, AbortSignal.timeout(105000)]) : requestSignal(signal),
       );
       if (!signal.aborted) renderLegacy(owner, next);
     });
@@ -132,11 +149,15 @@ export function createSessionMemoryControl(host: HTMLElement, t: Translate) {
     const enabling = !source.paused && !write;
     const signal = owner.life.signal;
     control.render(managedMemoryControls(value, write, pending));
+    control.history(enabling && !!value.policy.model?.enabled, false, write && !source.paused ? backfill.task : null);
     bindSave(owner, enabling ? control.main : control.secondary, async () => {
       const next = await request<MemorySourcePolicy>(
         owner.path + "/memory-policy",
         "PATCH",
-        { revision: source.revision, ...(enabling ? { write: true } : { paused: !source.paused }) },
+        {
+          revision: source.revision,
+          ...(enabling ? { write: true, ...historyRequest(host) } : { paused: !source.paused }),
+        },
         requestSignal(signal),
       );
       if (!signal.aborted) renderManaged(owner, { ...value, source: next });

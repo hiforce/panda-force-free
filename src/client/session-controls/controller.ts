@@ -165,7 +165,7 @@ export function createSessionControls({
         ? modelDisplay(model, true)
         : t(state.modelLoadStatus === "error" ? "common.modelLoadFailedRetry" : "common.loadingModels"),
     );
-    setOpaqueText($("#effortLabel"), reasoningLabel($("#effortSelect").value));
+    setOpaqueText($("#effortLabel"), state.models.length ? reasoningLabel($("#effortSelect").value) : "");
     syncModelDescription();
     onSettingsChanged();
   }

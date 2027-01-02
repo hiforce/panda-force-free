@@ -5,7 +5,6 @@ import type { ProjectSessionBinding } from "../conversation-history/session-memb
 import {
   HarnessError,
   isHarnessPermissionMode,
-  type HarnessConversation,
   type HarnessHistoryEvent,
   type HarnessRun,
   type HarnessPermissionMode,
@@ -96,24 +95,52 @@ export class HarnessConversationStore {
       throw new HarnessError("capabilityUnavailable", 409);
     return value;
   }
+  async summaries(visible: StoredConversation[]) {
+    // Older conversations only have a run reference. Resolve authorized rows in bounded batches.
+    const metadata = this.options.metadata;
+    const missing = visible.filter((c) => !c.selection && (c.activeRunId || c.lastRunId));
+    for (let i = 0; i < missing.length; i += 256) {
+      const batch = missing.slice(i, i + 256);
+      const owner = batch[0]!.owner;
+      const keys = batch.map((c) => runKey((c.activeRunId || c.lastRunId)!));
+      const rows = metadata.readMany
+        ? await metadata.readMany("run", owner, keys)
+        : await Promise.all(keys.map((k) => metadata.read(k)));
+      const runs = new Map(rows.map((row) => [row?.id, row]));
+      for (const conversation of batch) {
+        const id = conversation.activeRunId || conversation.lastRunId!;
+        const row = runs.get(runKey(id));
+        if (!row || row.kind !== "run" || row.owner !== conversation.owner) continue;
+        const run = decode<HarnessRun>(row);
+        if (
+          run?.id === id &&
+          run.owner === conversation.owner &&
+          run.conversationId === conversation.id &&
+          run.runtimeId === conversation.runtimeId
+        )
+          conversation.selection = { model: run.model, effort: run.effort };
+      }
+    }
+    return visible.map(conversationView);
+  }
   async list(principal: HarnessPrincipal) {
     const values = (await this.options.metadata.list("conversation", principal.owner)).map((row) =>
       decode<StoredConversation>(row)!,
     );
-    const result: Array<Omit<HarnessConversation, "owner" | "historyBytes">> = [];
+    const result: StoredConversation[] = [];
     const projects = new Map<string, Promise<void>>();
     for (const value of values) {
       if (value.archivedAt != null || value.owner !== principal.owner) continue;
       try {
         await this.options.authorize(principal, value, projects);
-        result.push(conversationView(value));
+        result.push(value);
       } catch (error) {
         if (error instanceof HarnessError && [403, 404].includes(error.status)) continue;
         reportFailure("conversation.authorize", error);
         throw error;
       }
     }
-    return result;
+    return this.summaries(result);
   }
   async detachProject<T>(
     principal: HarnessPrincipal,
@@ -164,6 +191,7 @@ export class HarnessConversationStore {
       const conversation = await this.owned(principal, id, tx);
       if (conversation.activeRunId) throw new HarnessError("busy", 409);
       if (conversation.revision !== revision) throw new HarnessError("conflict", 409);
+      if (conversation.runtimeId !== runtimeId) delete conversation.selection;
       conversation.runtimeId = runtimeId;
       conversation.permissionMode = "ask";
       await this.write(tx, conversation);

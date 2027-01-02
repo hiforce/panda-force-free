@@ -1,3 +1,4 @@
+import { validHarnessAttachments, storedHarnessAttachment } from "../../shared/harness/attachments.js";
 import { validateTurnAttachments } from "./turn-capabilities.js";
 import { randomUUID } from "node:crypto";
 import { needsAttachmentWorkspace, stripAttachmentWorkspaceContext } from "../../shared/attachment-workspace.js";
@@ -37,8 +38,7 @@ export async function steerHarnessTurn(
     Buffer.byteLength(input.text) > 256 * 1024 ||
     (!input.text.trim() && !attachmentIds.length) ||
     (input.clientId !== undefined && !/^[a-zA-Z0-9:._-]{1,128}$/.test(input.clientId)) ||
-    attachmentIds.length > 20 ||
-    attachmentIds.some((id) => typeof id !== "string" || id.length > 512)
+    !validHarnessAttachments(attachmentIds)
   )
     throw new HarnessError("invalidInput");
   const selected = await ports.records.owned(principal, id);
@@ -93,7 +93,7 @@ export async function steerHarnessTurn(
             runtimeId: current.runtimeId,
             model: current.model,
             text: input.text,
-            attachments: attachments.map(({ path: _path, ...view }) => view),
+            attachments: attachments.map(storedHarnessAttachment),
             status: "complete",
             createdAt: ports.records.now(),
           },

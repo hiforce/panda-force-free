@@ -551,3 +551,31 @@ test("a loaded reply from a superseded connection cannot trigger a rejoin", asyn
   await previous;
   expect(calls).toEqual(["thread/resume"]);
 });
+
+test("opt-in history reads completed turns in range and pages past tools", async () => {
+  const hub = createThreadHub({
+    sharedMode: true,
+    defaultSessionsRoot: tmpdir(),
+    reviewDiffs: new ReviewDiffStore(),
+    request: async (method, params) => {
+      if (method === "thread/turns/list")
+        return {
+          data: ["completed", "interrupted", "inProgress", "failed", "completed"].map((status, i) => ({
+            id: String(i),
+            status,
+            startedAt: i === 4 ? 1 : 1700000000,
+          })),
+        };
+      if (method !== "thread/items/list") throw Error("unexpected request");
+      const { turnId, cursor } = params as { turnId: string; cursor?: string };
+      expect(turnId).toBe("0");
+      return {
+        data: [{ turnId, item: { type: cursor ? "userMessage" : "commandExecution", id: cursor ? "user" : "tool" } }],
+        nextCursor: cursor ? null : "prev",
+      };
+    },
+  });
+  expect(await hub.readCompletedTurns("t", 1699999999000)).toEqual([
+    { id: "0", startedAt: 1700000000000, items: [{ type: "userMessage", id: "user" }] },
+  ]);
+});

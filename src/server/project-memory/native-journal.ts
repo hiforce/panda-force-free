@@ -17,7 +17,7 @@ import type { ProjectMemory } from "./service.js";
 type JournalMemory = {
   sources: Pick<ProjectMemory["sources"], "authorize" | "scope" | "source">;
   policies: Pick<ProjectMemory["policies"], "policy">;
-  organization: Pick<ProjectMemory["organization"], "contributions" | "organizationBoundary" | "queue">;
+  organization: Pick<ProjectMemory["organization"], "contributions" | "organizationBoundary" | "queue" | "backfills">;
   sourceChanges: Pick<ProjectMemory["sourceChanges"], "configureSource">;
   wake(): void;
 };
@@ -140,6 +140,39 @@ async function appendTurnHistory(
   source.historyBytes = await history.append(source.owner, source.id, source.historyBytes, events);
 }
 
+type InitialHistory = { days: 7 | 30; turns: { id: string; startedAt: number; items: unknown[] }[] };
+async function stageCompletedTurns(
+  tx: RecordTransaction,
+  history: ConversationHistory,
+  source: NativeSource,
+  backfill: InitialHistory,
+) {
+  const id = source.id;
+  for (const turn of backfill.turns) {
+    if (
+      !itemIdPattern.test(turn.id) ||
+      !Number.isSafeInteger(turn.startedAt) ||
+      turn.startedAt < source.enabledAt - backfill.days * 86400000 ||
+      turn.startedAt > source.enabledAt
+    )
+      continue;
+    const run = nativeMemoryIdentity("native-memory-turn", id, turn.id);
+    if (await tx.get("run:" + run)) continue;
+    const parts = turn.items.map(item).filter((part) => part !== undefined);
+    const user = parts.filter((p) => p.role === "user");
+    if (user.length)
+      await appendTurnHistory(
+        tx,
+        history,
+        source,
+        run,
+        turn.startedAt,
+        user,
+        parts.findLast((p) => p.role === "assistant"),
+      );
+  }
+}
+
 export class NativeMemoryJournal {
   private readonly inflight = new Map<string, Promise<void>>();
   private readonly recentAudits = new Map<string, number>();
@@ -181,12 +214,21 @@ export class NativeMemoryJournal {
       revision: config.revision,
       enabled: !!source && config.write === true,
       paused: config.pausedAfterSeq !== undefined,
+      task: source
+        ? (
+            await this.memory.organization.backfills.view({
+              owner: destination.owner,
+              id,
+              projectId: destination.projectId,
+            })
+          ).task
+        : null,
       organizerEnabled: policy.model.enabled,
       contributed: contributions?.entries.length ?? 0,
     };
   }
 
-  async configure(destination: Destination, revision: number, enabled: boolean) {
+  async configure(destination: Destination, revision: number, enabled: boolean, backfill?: InitialHistory) {
     const id = nativeMemorySourceId(destination.id),
       key = nativeMemoryKey(id);
     await this.metadata.transaction(async (tx) => {
@@ -205,6 +247,8 @@ export class NativeMemoryJournal {
         revision: 0,
         enabledAt: this.now(),
       };
+      if (backfill && (previous || !enabled || revision !== 0 || config.generation !== 0))
+        throw new HarnessError("conflict", 409);
       if (enabled) await this.memory.sources.authorize(source, "contribute");
       if (previous && (config.pausedAfterSeq === undefined) === enabled) return;
       if (!previous && !enabled) return;
@@ -216,7 +260,18 @@ export class NativeMemoryJournal {
       });
       delete source.pending;
       if (enabled) source.enabledAt = this.now();
+      if (backfill) {
+        const policy = await this.memory.policies.policy(destination.owner, destination.projectId, tx);
+        if (!policy.model.enabled || !policy.model.selection) throw new HarnessError("conflict", 409);
+        await stageCompletedTurns(tx, this.history, source, backfill);
+      }
       await save(tx, key, nativeMemoryKind, source.owner, source);
+      if (backfill)
+        await this.memory.organization.backfills.start(
+          { owner: source.owner, id, projectId: destination.projectId },
+          { days: backfill.days, requestId: crypto.randomUUID() },
+          tx,
+        );
     });
     return this.view(destination);
   }

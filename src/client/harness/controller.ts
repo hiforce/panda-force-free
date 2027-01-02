@@ -78,7 +78,7 @@ export function createHarnessController(options: {
     harnessPresentation(value, (code) => t(code as Extract<MessageId, `harness.error${string}`>));
   const current = () => harnessId(state.active?.id);
   const context = () => state.active?.id || `new:${state.newSessionProjectId || "personal"}`;
-  const runtime = () => selectConversationRuntime(catalogs.read("conversation"), state.active?.id, selected, snapshots);
+  const runtime = () => selectConversationRuntime(catalogs.read("conversation"), state.active, selected, snapshots);
   const managed = () =>
     isManagedConversationControls({ activeThreadId: state.active?.id, selectedRuntimeId: selected });
   const permissions = new HarnessPermissionPreferences(t, {

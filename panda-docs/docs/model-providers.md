@@ -79,7 +79,7 @@ spec:
     fsGroup: 1000
   containers:
     - name: panda-force
-      image: hiforceai/panda-force:0.2.33
+      image: hiforceai/panda-force:0.2.34
       env:
         - name: CODEX_HOME
           value: /home/codex/.codex

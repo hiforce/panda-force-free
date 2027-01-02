@@ -1,3 +1,4 @@
+import { orderedPromptParts } from "../../../ai-core/index.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -119,13 +120,23 @@ export async function acpPrompt(
   input: Pick<HarnessPrompt, "text" | "attachments" | "visualEvidence">,
   capabilities: HarnessCapabilities,
 ) {
-  const prompt: Array<Record<string, unknown>> = [{ type: "text", text: input.text }];
-  for (const attachment of input.attachments) {
-    if (attachment.kind === "image" && capabilities.imageInput) {
+  const prompt: Array<Record<string, unknown>> = [];
+  for (const part of orderedPromptParts(input)) {
+    if (part.type === "text") {
+      prompt.push({ type: "text", text: part.text });
+      continue;
+    }
+    if (part.type === "evidence") {
+      if (capabilities.imageInput)
+        prompt.push({ type: "image", mimeType: part.image.mimeType, data: part.image.base64 });
+      continue;
+    }
+    const attachment = part.attachment;
+    if (part.type === "image" && capabilities.imageInput) {
       if (attachment.bytes > 2 * 1024 * 1024) throw new HarnessError("invalidInput", 413);
       const data = await readFile(attachment.path);
       prompt.push({ type: "image", mimeType: attachment.mimeType, data: data.toString("base64") });
-    } else if (capabilities.fileInput) {
+    } else if (part.type === "file" && capabilities.fileInput) {
       prompt.push({
         type: "resource_link",
         uri: pathToFileURL(attachment.path).href,
@@ -134,8 +145,5 @@ export async function acpPrompt(
       });
     } else throw new HarnessError("capabilityUnavailable", 409);
   }
-  if (capabilities.imageInput)
-    for (const item of input.visualEvidence ?? [])
-      prompt.push({ type: "image", mimeType: item.mimeType, data: item.base64 });
   return prompt;
 }

@@ -1,3 +1,4 @@
+import { supportsAttachments } from "../../ai-core/index.js";
 import { supportsPermission, supportsImageInput } from "../../shared/harness/capabilities.js";
 import {
   HarnessPromptError,
@@ -36,7 +37,6 @@ export function validateTurnAttachments(
   capabilities: HarnessCapabilities | undefined,
   attachments: HarnessPrompt["attachments"],
 ) {
-  for (const attachment of attachments)
-    if (!(attachment.kind === "image" ? capabilities?.imageInput : capabilities?.fileInput))
-      throw new HarnessPromptError("capabilityUnavailable", false, 409);
+  if (!supportsAttachments(capabilities, attachments))
+    throw new HarnessPromptError("capabilityUnavailable", false, 409);
 }

@@ -1,3 +1,4 @@
+import { isComposerBatch, distinctMaterialRefs } from "../../ai-core/index.js";
 import { createHash } from "node:crypto";
 import { stableJson } from "../../shared/stable-json.js";
 import { SKILL_LIMITS } from "../../shared/skills/contracts.js";
@@ -97,9 +98,9 @@ export function creationRequest(value: unknown): CreationRequest {
   };
 }
 export function creationAttachments(value: unknown) {
-  if (!Array.isArray(value) || value.length > 10) throw new CreationError("invalidInput");
+  if (!isComposerBatch(value)) throw new CreationError("invalidInput");
   const refs = value.map((entry) => ({ materialId: creationUuid(creationRecord(entry, ["materialId"]).materialId) }));
-  if (new Set(refs.map((ref) => ref.materialId)).size !== refs.length) throw new CreationError("invalidInput");
+  if (!distinctMaterialRefs(refs)) throw new CreationError("invalidInput");
   return refs;
 }
 /** A task slot is stable across concurrent submissions, independent of model-chosen call IDs. */

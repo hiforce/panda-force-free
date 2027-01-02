@@ -78,7 +78,8 @@ for (const [engine, width, locale, thinking] of [
     await writeFile(join(progressDirectory, "answer"), "");
     await page.getByText("Qwen reply", { exact: true }).waitFor();
     await waitFor(async () => (await active.count()) === 0);
-    const settled = page.locator("#conversation .reasoning-activity.settled");
+    // The completed placeholder remains hidden so that delayed deltas can settle the same ID.
+    const settled = page.locator("#conversation .reasoning-activity.settled:visible");
     await settled.waitFor();
     assert.equal(await settled.count(), 1);
     await settled.click();

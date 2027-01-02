@@ -1,6 +1,6 @@
 import { createDocumentCodeBlocks } from "./code-block/extension.js";
 import { Editor, Node, type JSONContent } from "@tiptap/core";
-import { MarkdownManager } from "@tiptap/markdown";
+import { documentKit } from "./document-kit.js";
 import Placeholder from "@tiptap/extension-placeholder";
 import { documentEditorExtensions } from "../../shared/documents/editor-schema.js";
 import { normalizeRichBody, richImageId } from "../../shared/documents/rich-body.js";
@@ -12,7 +12,6 @@ import { runRichCommand, setRichHeading } from "./rich-commands.js";
 import { SelectionToolbar } from "./selection-toolbar.js";
 import { DocumentInsertMenu } from "./insert-menu.js";
 import { DocumentBlockMenu } from "./block-menu.js";
-import { collapseDocumentSelection } from "./rich-selection.js";
 
 /** The lazy editor adapter owns source state; scoped views share commands and own their transient menus. */
 export function createRichDocumentEditor(host: HTMLElement, options: RichEditorOptions): RichEditorPort {
@@ -32,7 +31,7 @@ export function createRichDocumentEditor(host: HTMLElement, options: RichEditorO
         },
       });
     }),
-    markdown = new MarkdownManager({ extensions });
+    { markdown, mount } = documentKit(extensions);
   const shell = document.createElement("div");
   shell.className = "document-rich-shell";
   setMessageHtml(
@@ -60,63 +59,62 @@ export function createRichDocumentEditor(host: HTMLElement, options: RichEditorO
   });
   let editor: Editor,
     toolbar: DocumentRichToolbar | null = null;
-  editor = new Editor({
-    element: shell.querySelector<HTMLElement>(".document-rich-surface")!,
-    extensions: [...extensions, Placeholder.configure({ placeholder: t("documents.richPlaceholder") }), Upload],
-    content: options.body.document,
-    editable,
-    injectCSS: false,
-    autofocus: false,
-    editorProps: {
-      handleKeyDown: collapseDocumentSelection,
-      scrollThreshold: { top: 72, bottom: 16, left: 0, right: 0 },
-      scrollMargin: { top: 72, bottom: 24, left: 16, right: 16 },
-      attributes: {
-        class: "document-rich-content",
-        role: "textbox",
-        "aria-multiline": "true",
-        "aria-label": t("documents.richEditorLabel"),
-        spellcheck: "true",
-        "data-i18n-ignore": "",
-      },
-      handlePaste(_view, event) {
-        const files = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith("image/"));
-        if (!editable) return false;
-        const code = event.clipboardData?.getData("text/plain") || "";
-        if (
-          !files.length &&
-          code.length <= 256 * 1024 &&
-          /^(?:`{3,}|~{3,})[\w+-]*\r?\n[\s\S]*\r?\n(?:`{3,}|~{3,})\s*$/.test(code)
-        ) {
+  editor = mount(
+    {
+      element: shell.querySelector<HTMLElement>(".document-rich-surface")!,
+      content: options.body.document,
+      editable,
+      editorProps: {
+        scrollThreshold: { top: 72, bottom: 16, left: 0, right: 0 },
+        scrollMargin: { top: 72, bottom: 24, left: 16, right: 16 },
+        attributes: {
+          class: "document-rich-content",
+          role: "textbox",
+          "aria-multiline": "true",
+          "aria-label": t("documents.richEditorLabel"),
+          spellcheck: "true",
+          "data-i18n-ignore": "",
+        },
+        handlePaste(_view, event) {
+          const files = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith("image/"));
+          if (!editable) return false;
+          const code = event.clipboardData?.getData("text/plain") || "";
+          if (
+            !files.length &&
+            code.length <= 256 * 1024 &&
+            /^(?:`{3,}|~{3,})[\w+-]*\r?\n[\s\S]*\r?\n(?:`{3,}|~{3,})\s*$/.test(code)
+          ) {
+            event.preventDefault();
+            editor.chain().focus().insertContent(markdown.parse(code)).run();
+            return true;
+          }
+          if (!files.length) return false;
           event.preventDefault();
-          editor.chain().focus().insertContent(markdown.parse(code)).run();
+          for (const file of files) void upload(file);
           return true;
+        },
+        handleDrop(view, event, _slice, moved) {
+          const files = [...(event.dataTransfer?.files || [])].filter((file) => file.type.startsWith("image/"));
+          if (!editable || moved || !files.length) return false;
+          event.preventDefault();
+          const position = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (position) editor.commands.setTextSelection(position.pos);
+          for (const file of files) void upload(file);
+          return true;
+        },
+      },
+      onUpdate() {
+        if (!disposed && editor) {
+          update();
+          options.changed();
         }
-        if (!files.length) return false;
-        event.preventDefault();
-        for (const file of files) void upload(file);
-        return true;
       },
-      handleDrop(view, event, _slice, moved) {
-        const files = [...(event.dataTransfer?.files || [])].filter((file) => file.type.startsWith("image/"));
-        if (!editable || moved || !files.length) return false;
-        event.preventDefault();
-        const position = view.posAtCoords({ left: event.clientX, top: event.clientY });
-        if (position) editor.commands.setTextSelection(position.pos);
-        for (const file of files) void upload(file);
-        return true;
+      onSelectionUpdate() {
+        if (!disposed && editor) update();
       },
     },
-    onUpdate() {
-      if (!disposed && editor) {
-        update();
-        options.changed();
-      }
-    },
-    onSelectionUpdate() {
-      if (!disposed && editor) update();
-    },
-  });
+    [Placeholder.configure({ placeholder: t("documents.richPlaceholder") }), Upload],
+  );
   function update() {
     toolbar?.update(editable, editor.getAttributes("heading").level || 0, (name) => editor.isActive(name));
   }

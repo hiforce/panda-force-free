@@ -70,7 +70,25 @@ for (const [entry, output] of Object.entries(CLIENT_ENTRYPOINTS)) {
     entrypoints: ["src/client/" + entry],
     ...(budgetOnly ? {} : { outdir: "public" }),
     naming: output,
-    plugins: [clientBundleReferences, sharedRuntime(output)],
+    plugins: [
+      clientBundleReferences,
+      sharedRuntime(output),
+      {
+        name: "browser-core-boundary",
+        setup(build) {
+          build.onLoad({ filter: /[\\/]ai-(?:core|twin)[\\/]/ }, ({ path }) => {
+            const file = path.replaceAll("\\", "/");
+            if (
+              !/\/src\/ai-core\/(?:browser|attachments\/(?:input|upload)|context\/budget|conversation\/(?:events|timeline)|internal\/utf8)\.ts$/.test(
+                file,
+              )
+            )
+              throw Error("Non-browser AI dependency: " + file);
+            return undefined;
+          });
+        },
+      },
+    ],
   });
   if (!result.success) throw new AggregateError(result.logs, "Client build failed: " + entry);
   if (limit) {

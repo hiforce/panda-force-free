@@ -1,6 +1,7 @@
+import { groupEvidence, projectEvidence } from "../../ai-core/index.js";
 import { isProjectMemoryScope, type MemoryEntry } from "../../shared/project-memory/contracts.js";
 import type { MemoryEvidence, MemoryOrder, MemoryRecall } from "./records.js";
-import { compareMemoryOrder, entryId, entryVersion } from "./records.js";
+import { entryId, entryVersion } from "./records.js";
 import { memoryEvent } from "./graph/temporal.js";
 import { applyConfirmations } from "./priority.js";
 import { memoryKey } from "./rules.js";
@@ -9,21 +10,7 @@ export function groupMemoryEvidence(
   evidence: readonly MemoryEvidence[],
   replacements: ReadonlyMap<string, MemoryOrder>,
 ): Map<string, MemoryEvidence[]> {
-  const signals: MemoryEvidence[] = [];
-  const groups = new Map<string, MemoryEvidence[]>();
-  for (const row of evidence) {
-    const id = entryId(row.key, row.scope);
-    const replacement = replacements.get(id);
-    if (replacement && row.recordedAt < replacement.recordedAt) continue;
-    if (row.reinforces) {
-      signals.push(row);
-      continue;
-    }
-    const group = groups.get(id);
-    if (group) group.push(row);
-    else groups.set(id, [row]);
-  }
-
+  const { groups, signals } = groupEvidence(evidence, (row) => entryId(row.key, row.scope), replacements);
   applyConfirmations(groups, signals);
   return groups;
 }
@@ -37,8 +24,7 @@ export function describeMemory(
   id: string,
   evidence: readonly MemoryEvidence[],
 ): MemoryEntry & { state: "active" | "conflict" } {
-  const current = [...evidence].sort(compareMemoryOrder);
-  const first = current[0]!;
+  const { current, first, conflict: disputed } = projectEvidence(evidence);
   const title = current.findLast((row) => row.title)?.title ?? (first.episode ? episodeTitle(first.value) : undefined);
   const annotated = current.findLast(({ annotations }) => annotations !== undefined);
   const event = memoryEvent(current);
@@ -48,7 +34,7 @@ export function describeMemory(
     first.sourceRole === "assistant"
       ? value.replace(/^(\[AI \d{4}-\d{2}-\d{2}\] )(?:\[AI \d{4}-\d{2}-\d{2}\] )+/u, "$1")
       : value;
-  const conflict = !event && current.some((row) => row.value !== value);
+  const conflict = !event && disputed;
   const sourceOrder = event?.newestFirst ?? current;
   const packages = [...new Set(current.flatMap((row) => (row.packageId ? [row.packageId] : [])))];
   return {
@@ -80,13 +66,7 @@ export function projectMemories(groups: ReadonlyMap<string, MemoryEvidence[]>): 
   );
 }
 
-export function projectMemoryMatcher(prompt: string) {
-  const query = memoryKey(prompt.replace(/[^\p{L}\p{N}_.-]+/gu, " "));
-  if (!query) return null;
-  const bounded = `-${query}-`;
-  return (value: string) =>
-    /[\u0080-\u{10FFFF}]/u.test(value) ? query.includes(value) : bounded.includes(`-${value}-`);
-}
+export { memoryMatcher as projectMemoryMatcher } from "../../ai-core/index.js";
 
 export function matchesMemoryEntry(entry: Pick<MemoryEntry, "key" | "title">, matches: (value: string) => boolean) {
   return matches(entry.key) || (!!entry.title && matches(memoryKey(entry.title.replace(/[^\p{L}\p{N}_.-]+/gu, " "))));

@@ -1,3 +1,5 @@
+import { memoryKey, memoryCredentialPattern, memoryControlPattern } from "../../ai-core/index.js";
+export { memoryKey, memoryCredentialPattern, memoryControlPattern };
 import type { MemoryGraphEvidence } from "../../shared/project-memory/graph.js";
 import { visibleHarnessText } from "../../shared/harness/text.js";
 
@@ -30,21 +32,9 @@ export interface MemoryClaim {
   preview?: MemoryImagePreview;
 }
 
-export function memoryKey(text: string) {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
-    .trim()
-    .replace(/[\s_.-]+/gu, "-");
-}
-
 // Explicit conventions are accepted only from a standalone authored line.
 const convention =
   /^(Project convention|Replace project convention|项目约定|更新项目约定|項目約定|更新項目約定|專案約定|更新專案約定)(?:\s*\[([\p{L}\p{N}_. -]{1,48})\])?\s*[:：]\s*([\p{L}\p{N}_. -]{1,80})\s*[=＝]\s*(.{1,240})$/imu;
-export const memoryCredentialPattern =
-  /\b(?:password|secret|credential|api.?key|access.?token|private.?key)\b|密码|密碼|凭据|憑證|密钥|金鑰|令牌|-----BEGIN|\bBearer\s|https?:\/\/[^\s/]+:[^\s/]+@/iu;
-export const memoryControlPattern = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
-
 export function verifiedMemoryTitle(value: unknown) {
   return typeof value === "string" &&
     value === value.trim() &&

@@ -24,6 +24,8 @@ function threadSummarySignature(threads: readonly DataView<SessionSummary>[]) {
       thread.lastError,
       thread.model,
       thread.modelProvider,
+      thread.threadSettings?.runtimeContext,
+      thread.threadSettings?.effort,
       thread.reasoningEffort,
     ]),
   );

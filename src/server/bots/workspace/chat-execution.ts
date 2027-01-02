@@ -1,3 +1,4 @@
+import { recentMaterials } from "../../../ai-core/index.js";
 import { memorySessionGuide } from "../../../shared/project-memory/session-guide.js";
 import { mkdir } from "node:fs/promises";
 import { isRecord } from "../../../shared/records.js";
@@ -92,7 +93,6 @@ export async function executeBotChat(
       sessionId,
       bindingId: resumedBindingId,
     } = await resolveChatTarget(engine, bot, row, context);
-    const materials = new Map<string, CreationMaterial>();
     const history = (
       await store.workspace.list<BotChatMessage>(row.owner, "chat-message", {
         botId: bot.id,
@@ -104,10 +104,7 @@ export async function executeBotChat(
       .map((item) => item.data)
       .filter((message) => message.status === "complete")
       .reverse();
-    for (const message of [...history].reverse())
-      for (const material of message.materials ?? []) {
-        if (materials.size < 30) materials.set(material.id, material);
-      }
+    const materials = recentMaterials<CreationMaterial>(history, 30);
     let prompt = user.data.text;
     if (!sessionId) {
       const bounded: Array<{ role: string; text: string }> = [];

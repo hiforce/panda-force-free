@@ -174,6 +174,13 @@ describe("Codex execution state", () => {
     expect(
       summarizeActivity({ type: "imageView", status: "completed", imagePaths: ["/tmp/result.png"] }),
     ).toMatchObject({ label: "Viewed image", detail: "/tmp/result.png", category: "image", active: false });
+    expect(
+      summarizeActivity({
+        type: "imageView",
+        status: "completed",
+        path: "/api/images/engine?token=private&name=view%201.png",
+      }),
+    ).toMatchObject({ label: "Viewed image", detail: "view 1.png" });
   });
 
   test("uses native exploration verbs for file commands", () => {

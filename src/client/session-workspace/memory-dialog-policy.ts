@@ -5,6 +5,7 @@ import { messageHtml, setMessageHtml } from "../i18n/index.js";
 import type { runtimeRequest } from "../runtime-access/request.js";
 import { confirmAction } from "../ui/confirmation-dialog.js";
 
+import { historyChoice, historyRequest } from "./memory-backfill.js";
 export function mountMemoryPolicy({
   settings,
   body,
@@ -45,6 +46,7 @@ export function mountMemoryPolicy({
     `<form class="wb-form" data-session-memory-form>
     ${field("write", "projects.memoryWrite", source.write, policy.write)}
     ${field("recall", "projects.memoryRecall", source.recall, policy.recall)}
+    ${historyChoice(t)}
     <div class="session-memory-actions"><button type="submit" class="wb-button primary">${m("common.save")}</button></div>
   </form>
   <section class="session-memory-withdraw"><p>${m("sessions.memoryWithdrawHint")}</p>
@@ -56,6 +58,13 @@ export function mountMemoryPolicy({
   const revoke = body.querySelector<HTMLButtonElement>("[data-memory-withdraw]")!;
   const selections = [...form.querySelectorAll<HTMLSelectElement>("select")];
   const value = (select: HTMLSelectElement) => (select.value ? select.value === "on" : null);
+  const choice = form.querySelector<HTMLElement>("[data-history-choice]")!;
+  const updateChoice = () => {
+    choice.hidden =
+      !policy.model?.enabled || source.paused || !!(source.write ?? policy.write) || value(selections[0]!) !== true;
+    if (choice.hidden) selections[2]!.value = "";
+  };
+  selections[0]!.onchange = updateChoice;
   const disable = (locked: boolean) => {
     save.disabled = revoke.disabled = locked;
     for (const select of selections) select.disabled = locked;
@@ -99,6 +108,7 @@ export function mountMemoryPolicy({
           write: withdrawing ? source.write : value(selections[0]!),
           recall: withdrawing ? source.recall : value(selections[1]!),
           revoke: withdrawing,
+          ...(withdrawing ? {} : historyRequest(form)),
           ...(impact ? { impactToken: impact.token } : {}),
         },
         signal,
@@ -112,6 +122,7 @@ export function mountMemoryPolicy({
         selections[0]!.value = next.write === null ? "" : next.write ? "on" : "off";
         selections[1]!.value = next.recall === null ? "" : next.recall ? "on" : "off";
       }
+      updateChoice();
       status.textContent = t(withdrawing ? "sessions.memoryWithdrawn" : "projects.memorySaved");
       changed?.();
     } catch (error) {
@@ -122,6 +133,7 @@ export function mountMemoryPolicy({
         );
         if (!fresh || signal.aborted) return;
         Object.assign(source, fresh.source);
+        updateChoice();
         status.textContent = t("sessions.memoryImpactChanged");
       }
     } finally {

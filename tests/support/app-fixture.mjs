@@ -148,7 +148,12 @@ export async function createAppFixture({
       {
         id: "engine-image-turn",
         status: "completed",
-        items: [{ id: "engine-viewed-image", type: "imageView", imagePaths: Object.keys(engineFiles) }],
+        items: Object.keys(engineFiles).map((path, index) => ({
+          id: "engine-viewed-image-" + index,
+          type: "imageView",
+          status: "completed",
+          ...(index % 2 === 0 ? { path: new URL(path, "file:///").href } : { imagePaths: [path] }),
+        })),
       },
     ];
   if (sessionPresentation)

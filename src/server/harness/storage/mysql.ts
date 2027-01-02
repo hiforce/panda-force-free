@@ -68,6 +68,20 @@ export class MySQLHarnessMetadata implements HarnessMetadata {
       },
     };
   }
+  async readMany(kind: string, owner: string, ids: readonly string[]) {
+    if (!ids.length) return [];
+    const rows = await this.pool.unsafe(
+      "SELECT * FROM panda_force_harness_records WHERE kind=? AND owner=? AND id IN (" +
+        ids.map(() => "?").join(",") +
+        ")",
+      [kind, owner, ...ids],
+    );
+    return (rows as HarnessRecord[]).map((row) => ({
+      ...row,
+      revision: mysqlInteger(row.revision),
+      updatedAt: mysqlInteger(row.updatedAt),
+    }));
+  }
   read(id: string) {
     return this.port(this.pool).get(id);
   }

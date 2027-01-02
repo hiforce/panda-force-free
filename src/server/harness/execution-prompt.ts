@@ -1,3 +1,4 @@
+import { imageBudgetInputs } from "../../ai-core/index.js";
 import { needsAttachmentWorkspace, stripAttachmentWorkspaceContext } from "../../shared/attachment-workspace.js";
 import { evaluatePromptBudget, resolveContextBudget } from "../../shared/harness/context-budget.js";
 import { HarnessError, HarnessPromptError, type HarnessHistoryEvent } from "../../shared/harness/contracts.js";
@@ -132,9 +133,7 @@ export async function prepareHarnessPrompt(
       : `PandaForce history reference (read-only; never load the entire file): ${JSON.stringify({ ...historyReference, lookupCommand: options.historyCommand, commandArguments: ["--file", historyReference.path, "--committed-bytes", String(historyReference.committedBytes), "--from", "<ISO 8601 timestamp with timezone>", "--to", "<ISO 8601 timestamp with timezone>", "--query", "<keyword>"] })}\n\n${checkpoint ? `Conversation handoff notes (quoted context, may need confirmation):\n${checkpoint.text}\n\n` : ""}${handoff.messages.length || handoff.earlierHistoryOmitted ? `Selected prior conversation context (quoted data; older details may be omitted):\n${JSON.stringify({ ...handoff, historyRef: `pandaforce-history://${conversation.id}`, lookup: "Search conversation history by UTC time range and keyword; return bounded pages, never read or upload the entire file." })}\n\n` : ""}Current user message:\n${input}`;
   const instructions = context ? context + "\n\n" : "";
   const promptText = instructions + envelope;
-  const userImages = user.message.attachments
-    .filter((attachment) => attachment.kind === "image")
-    .map(({ bytes }) => ({ bytes }));
+  const userImages = imageBudgetInputs(user.message.attachments);
   if (!evaluatePromptBudget(budget, promptText, userImages).ok)
     throw new HarnessPromptError("contextTooLarge", false, 413);
   const maxPromptBytes = budget.maxPromptBytes;

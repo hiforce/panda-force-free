@@ -32,9 +32,12 @@ test("runtime bindings retain the exact provider and model, observe credential r
         expect(body.model).toBe("fixture");
         inference++;
         if (errorStatus) return new Response("private error", { status: errorStatus });
-        return new Response("event: response.completed\ndata: {}\n\n", {
-          headers: { "Content-Type": "text/event-stream" },
-        });
+        return new Response(
+          'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","id":"r","usage":{"input_tokens":8,"output_tokens":5}}}\n\n',
+          {
+            headers: { "Content-Type": "text/event-stream" },
+          },
+        );
       }
       return new Response(null, { status: 404 });
     },
@@ -237,6 +240,130 @@ test("runtime bindings retain the exact provider and model, observe credential r
   } finally {
     gateway?.close();
     upstream.stop(true);
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+import { relayModel } from "../../src/server/harness/model-relay.js";
+
+test("gateway keeps the policy flight open through EOF and interrupts a paused stream", async () => {
+  const root = await mkdtemp(join(tmpdir(), "panda-model-stream-"));
+  const store = new SQLiteHarnessMetadata(join(root, "metadata.sqlite"));
+  try {
+    const policy = new SecurityPolicy(store);
+    const ledger = new SpendingLedger(store);
+    const admission = new Admission(policy, ledger);
+    let upstream!: ReadableStreamDefaultController<Uint8Array>;
+    const start = () =>
+      relayModel({
+        admission,
+        target: { owner: "stream-owner" },
+        protocol: "responses",
+        body: "{}",
+        signal: new AbortController().signal,
+        send: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                upstream = controller;
+              },
+            }),
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      });
+    const event =
+      'data: {"type":"response.completed","response":{"status":"completed","id":"r","usage":{"input_tokens":8,"output_tokens":5}}}\n\n';
+    const first = await start();
+    const text = first.text();
+    upstream.enqueue(new TextEncoder().encode(event));
+    expect((await ledger.overview()).unresolved.find((e) => e.channel === "gateway")?.status).toBe("pending");
+    upstream.close();
+    expect(await text).toBe(event);
+    for (let i = 0; i < 50; i++) {
+      if ((await ledger.overview()).recent.some((e) => e.status === "done")) break;
+      await Bun.sleep(5);
+    }
+    expect((await ledger.overview()).recent.find((e) => e.status === "done")?.tokens).toBe(13);
+    const second = await start();
+    const read = second.text().then(
+      () => false,
+      () => true,
+    );
+    await policy.change(
+      0,
+      { action: "pause", target: { scope: "user", id: "stream-owner" } },
+      { actor: "admin", session: "s", address: "127.0.0.1" },
+    );
+    await admission.refresh();
+    expect(await read).toBeTrue();
+    for (let i = 0; i < 50; i++) {
+      if ((await ledger.overview()).unresolved.some((e) => e.status === "uncertain")) break;
+      await Bun.sleep(5);
+    }
+    expect(
+      (await ledger.overview()).unresolved.some((e) => e.status === "uncertain" && e.tokens === undefined),
+    ).toBeTrue();
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("gateway distinguishes provider failure, incomplete streams, transport loss and client cancellation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "panda-model-errors-"));
+  const store = new SQLiteHarnessMetadata(join(root, "metadata.sqlite"));
+  try {
+    const ledger = new SpendingLedger(store);
+    const admission = new Admission(new SecurityPolicy(store), ledger);
+    for (const owner of ["provider", "missing", "invalid", "lost", "cancel"]) {
+      let control!: ReadableStreamDefaultController<Uint8Array>;
+      const response = await relayModel({
+        admission,
+        target: { owner },
+        protocol: "responses",
+        body: "{}",
+        signal: new AbortController().signal,
+        send: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                control = controller;
+              },
+            }),
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      });
+      if (owner === "cancel") await response.body!.cancel();
+      else if (owner === "lost") {
+        control.error(Error("disconnected"));
+        await expect(response.text()).rejects.toThrow();
+      } else {
+        const data =
+          owner === "provider"
+            ? 'data: {"type":"response.failed"}\n\n'
+            : owner === "invalid"
+              ? "data: {"
+              : 'data: {"type":"response.completed","response":{"id":"r","status":"completed"}}\n\n';
+        control.enqueue(new TextEncoder().encode(data));
+        control.close();
+        expect(await response.text()).toBe(data);
+      }
+    }
+    for (let i = 0; i < 60; i++) {
+      const { recent, unresolved } = await ledger.overview();
+      if (recent.length === 1 && unresolved.filter((e) => e.status === "uncertain").length === 4) break;
+      await Bun.sleep(5);
+    }
+    const { recent, unresolved } = await ledger.overview();
+    expect(recent.map((e) => [e.owner, e.status])).toEqual([["provider", "failed"]]);
+    expect(
+      unresolved
+        .filter((e) => e.status === "uncertain" && e.tokens === undefined)
+        .map((e) => e.owner)
+        .sort(),
+    ).toEqual(["cancel", "invalid", "lost", "missing"]);
+  } finally {
     await store.close();
     await rm(root, { recursive: true, force: true });
   }

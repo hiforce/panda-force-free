@@ -385,3 +385,59 @@ test("job-local line citations preserve exact source bytes across table rows and
   expect(() => cited.expand({ entries: [{ ...item, quote: "@2-4" }] })).toThrow();
   expect(() => cited.expand({ entries: [{ ...item, quote: "@0" }] })).toThrow();
 });
+
+test("managed opt-in commits the backfill with its policy or rolls both back without a checkpoint", async () => {
+  const { memorySessionOperations } = await import("../../src/server/project-memory/session-operations.js");
+  const directory = await mkdtemp(join(tmpdir(), "managed-memory-start-"));
+  const metadata = new SQLiteHarnessMetadata(join(directory, "memory.sqlite"));
+  const id = randomUUID();
+  const conversation = {
+    id,
+    owner,
+    projectId,
+    cwd: directory,
+    historyBytes: 0,
+    lastSeq: 0,
+    archivedAt: null,
+    revision: 0,
+  };
+  let linked = false;
+  const memory = createProjectMemory({
+    metadata,
+    history: new JsonlHarnessHistory(directory, Date.now),
+    authorize: async () => {},
+    assignment: async () => ({ projectId, checkpoint: linked ? { throughSeq: 0, throughBytes: 0 } : null }),
+    models: {
+      resolve: async (_, s) => s,
+      review: async () => {
+        throw Error("unexpected review");
+      },
+      organize: async () => {
+        throw Error("empty history");
+      },
+    },
+  });
+  const ops = memorySessionOperations(memory, metadata, async () => conversation);
+  const principal = { owner, administrator: false };
+  try {
+    await metadata.transaction((tx) => save(tx, "conversation:" + id, "conversation", owner, conversation));
+    await memory.policies.configure(owner, projectId, {
+      revision: 0,
+      write: false,
+      recall: true,
+      model: { enabled: true, selection },
+    });
+    const input = { revision: 0, write: true, revoke: false, backfillDays: 30 as const };
+    await expect(ops.configure(principal, id, input)).rejects.toThrow();
+    expect((await ops.settings(principal, id)).source.revision).toBe(0);
+    linked = true;
+    expect((await ops.configure(principal, id, input)).write).toBe(true);
+    const task = (await memory.organization.backfills.view({ id, owner, projectId })).task!;
+    expect(task.to - task.from).toBe(30 * day);
+    expect(task.state).toBe("complete");
+  } finally {
+    await memory.close();
+    await metadata.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -55,6 +55,66 @@ function rule(id, from, to, reason, checks) {
 
 /** Boundary definitions govern runtime, type and lazy imports. A baseline key retains its published DEP family. */
 const graphRules = [
+  rule("twin.isolation", /^(?!ai-twin\/)/, /^ai-twin\//, "Private extensions cannot enter application modules", {
+    reportDirect: true,
+  }),
+  rule(
+    "twin.dependencies",
+    /^ai-twin\//,
+    /^(?!ai-twin\/|ai-core\/index\.ts$)/,
+    "Extensions can only import the public core root",
+    { reportDirect: true },
+  ),
+  rule(
+    "browser.surface",
+    /^ai-core\/browser\.ts$/,
+    /^(?!ai-core\/(?:attachments\/(?:input|upload)|context\/budget|conversation\/(?:events|timeline)|internal\/utf8)\.ts$)/,
+    "Only browser-safe primitives may be re-exported",
+    { reportDirect: true },
+  ),
+  rule(
+    "ai-core.module",
+    /^ai-core\/(?!(?:index|browser)\.ts$)/,
+    /^ai-core\//,
+    "AI Core modules cannot import the root or undeclared peer modules",
+    {
+      reportDirect: true,
+      when: ({ from, to, kind }) => {
+        const source = from.split("/")[1];
+        const target = to.split("/")[1];
+        if (from === "ai-core/harness/control.ts" && to === "ai-core/memory/candidates.ts") return false;
+        if (from === "ai-core/harness/answer-evidence.ts" && to === "ai-core/context/evidence.ts" && kind === "type")
+          return false;
+        if (source === target && from !== to) return false;
+        if (
+          to === "ai-core/internal/utf8.ts" &&
+          ["context", "conversation", "harness", "memory", "persona"].includes(source)
+        )
+          return false;
+        if (from === "ai-core/harness/recall.ts" && to === "ai-core/conversation/history.ts") return false;
+        if (from === "ai-core/harness/recall.ts" && kind === "type" && to === "ai-core/conversation/events.ts")
+          return false;
+        if (from === "ai-core/context/budget.ts" && to === "ai-core/usage/contracts.ts") return false;
+        if (kind !== "type") return true;
+        if (/^ai-core\/harness\/model\/(decoder|receipt)\.ts$/.test(from) && to === "ai-core/usage/contracts.ts")
+          return false;
+        if (from === "ai-core/conversation/events.ts" && to === "ai-core/attachments/upload.ts") return false;
+        return !(from === "ai-core/harness/progress.ts" && to === "ai-core/conversation/events.ts");
+      },
+    },
+  ),
+  rule(
+    "ai-core.public-api",
+    /^(?!ai-core\/)/,
+    /^ai-core\/(?!(?:index|browser)\.ts$)/,
+    "Product adapters must use the same public entry point as package consumers",
+    {
+      reportDirect: true,
+    },
+  ),
+  rule("ai-core.product-import", /^ai-core\//, /^(?!ai-core\/)/, "AI Core must not depend on product code", {
+    reportDirect: true,
+  }),
   rule(
     "DEP-01.database-feature",
     /^server\/database\//,

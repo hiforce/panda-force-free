@@ -113,6 +113,7 @@ type ActivityItem = Pick<
   | "type"
   | "status"
   | "imagePaths"
+  | "path"
   | "command"
   | "commandActions"
   | "changes"
@@ -215,7 +216,11 @@ export function summarizeActivity(item: Partial<ActivityItem>): ActivitySummary 
     }
   }
   if (item.type === "imageView") {
-    const paths = item.imagePaths || [];
+    const paths = item.imagePaths?.length ? item.imagePaths : item.path ? [item.path] : [];
+    const source = paths[0] ?? "";
+    const detail = source.startsWith("/api/images/engine?")
+      ? (new URLSearchParams(source.slice(source.indexOf("?") + 1)).get("name") ?? "")
+      : source;
     const count = paths.length;
     return {
       label: active ? "Viewing images" : failed ? "Image view failed" : count === 1 ? "Viewed image" : "Viewed images",
@@ -226,7 +231,7 @@ export function summarizeActivity(item: Partial<ActivityItem>): ActivitySummary 
           : count === 1
             ? "common.viewedImage"
             : "common.viewedImages",
-      detail: count === 1 ? paths[0] : count ? `${count} images` : "",
+      detail: count === 1 ? detail : count ? `${count} images` : "",
       category: "image",
       animation: "local-context",
       active,

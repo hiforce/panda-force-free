@@ -23,6 +23,12 @@ docker compose up -d --no-build panda-force
 
 Open [http://localhost:8900](http://localhost:8900).
 
+## v0.2.34
+
+When you turn on project memory for a conversation, you can now choose whether to include earlier completed turns.
+
+This release also improves image previews, reduces duplicate history requests and keeps the selected runtime and model visible when reopening a conversation. The shared AI core is included with separate browser and server entry points.
+
 ## v0.2.33
 
 Assistant shortcuts now appear under Bots with aligned avatars and names, even when you open Create first. The assistant page keeps its heading and list layout while loading. Keyboard navigation and retry actions remain available.

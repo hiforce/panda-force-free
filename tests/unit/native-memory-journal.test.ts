@@ -462,3 +462,53 @@ test("confirmed evidence renews a bounded ranking bonus with a 90 day half-life"
   expect(memoryPriority({ recordedAt: now, confirmations: 1 }, now)).toBeCloseTo(0.12);
   expect(memoryPriority({ recordedAt: now, confirmations: 50 }, now)).toBeCloseTo(0.2);
 });
+
+test("native activation atomically queues only explicitly selected history and never reimports on resume", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "native-opt-in-"));
+  const metadata = new SQLiteHarnessMetadata(join(directory, "memory.sqlite"));
+  const history = new JsonlHarnessHistory(directory, Date.now);
+  const destination = { id: "native-opt", owner: "owner", projectId: "atlas", cwd: directory };
+  const memory = createProjectMemory({
+    metadata,
+    history,
+    authorize: async () => {},
+    models: memoryFixtureOrganizer,
+    legacyMembership: async () => ({ projectId: "atlas", checkpoint: null }),
+  });
+  const journal = new NativeMemoryJournal(metadata, history, memory);
+  const turn = {
+    id: "completed",
+    startedAt: Date.now() - 10000,
+    items: [
+      {
+        type: "userMessage",
+        id: "u",
+        content: [{ type: "text", text: "Project convention: cache window = three days" }],
+      },
+      { type: "agentMessage", id: "comment", phase: "commentary", text: "private commentary" },
+    ],
+  };
+  const input = { days: 7 as const, turns: [turn, turn, { ...turn, id: "old", startedAt: Date.now() - 9 * 86400000 }] };
+  try {
+    await expect(journal.configure(destination, 0, true, input)).rejects.toThrow();
+    expect((await journal.view(destination)).enabled).toBe(false);
+    await memory.policies.configure("owner", "atlas", {
+      revision: 0,
+      write: true,
+      recall: true,
+      model: memoryFixturePolicy,
+    });
+    const state = await journal.configure(destination, 0, true, input);
+    expect(state.task?.state).toBe("queued");
+    const rows = await metadata.list(nativeMemoryKind, "owner");
+    expect(JSON.parse(rows[0]!.data).lastSeq).toBe(1);
+    await journal.configure(destination, state.revision, false);
+    await expect(journal.configure(destination, state.revision + 1, true, input)).rejects.toThrow();
+    expect((await journal.view(destination)).paused).toBe(true);
+  } finally {
+    await journal.close();
+    await memory.close();
+    await metadata.close();
+    await rm(directory, { force: true, recursive: true });
+  }
+});

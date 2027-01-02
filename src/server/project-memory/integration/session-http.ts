@@ -35,6 +35,7 @@ export function memorySessionHttp(memory: ReturnType<typeof memorySessionOperati
         )
           throw new HarnessError("invalidInput");
         return memory.configure(principal, id, {
+          backfillDays: initialDays(input),
           revision: Number(input.revision),
           write: input.write,
           recall: input.recall,
@@ -67,4 +68,14 @@ export function memorySessionHttp(memory: ReturnType<typeof memorySessionOperati
       throw new HarnessError("notFound", 404);
     }
   };
+}
+
+function initialDays(input: Record<string, unknown>) {
+  const days = input.backfillDays;
+  if (
+    days !== undefined &&
+    ((days !== 7 && days !== 30) || input.write !== true || input.revoke || input.paused !== undefined)
+  )
+    throw new HarnessError("invalidInput");
+  return days;
 }

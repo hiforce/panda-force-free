@@ -228,6 +228,11 @@ export function localImportRules(sharedRules) {
       { from: /^server\/search\/resources\//, to: /^server\/search\/(?:storage|providers|integration)\// },
     ),
     edgeRule("shared.portable", "Shared modules cannot depend on a runtime application", {
+      when: ({ from, to }) =>
+        !(
+          to === "ai-core/browser.ts" &&
+          /^shared\/harness\/(?:attachments|capabilities|context-budget|contracts|presentation)\.ts$/.test(from)
+        ),
       from: /^shared(?:\/|$)/,
       to: (to) => to.split("/")[0] !== "shared",
     }),
@@ -1072,6 +1077,7 @@ export const externalImportRules = [
       }),
     ],
   }),
+  edgeRule("ai-core.external-import", "AI Core must be dependency-free", { from: /^ai-(?:core|twin)\// }),
 ];
 
 export const moduleLocationRules = [

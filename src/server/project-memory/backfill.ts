@@ -146,7 +146,11 @@ export class MemoryBackfills {
     });
   }
 
-  async start(destination: Destination, request: BackfillRequest): Promise<MemoryBackfillTask> {
+  async start(
+    destination: Destination,
+    request: BackfillRequest,
+    transaction?: RecordTransaction,
+  ): Promise<MemoryBackfillTask> {
     const { requestId, days, projectionOnly, graphOnly } = request;
     const now = this.now();
     const from = days ? now - days * day : request.from;
@@ -169,7 +173,7 @@ export class MemoryBackfills {
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(requestId)
     )
       throw new HarnessError("invalidInput");
-    return this.metadata.transaction(async (tx) => {
+    const enqueue = async (tx: RecordTransaction) => {
       const scope = await this.scope(destination, tx);
       if (scope.availability === "forbidden") throw new HarnessError("forbidden", 403);
       if (scope.availability !== "available") throw new HarnessError("conflict", 409);
@@ -224,7 +228,8 @@ export class MemoryBackfills {
       };
       await persist(tx, work, row, now);
       return stateOf(work);
-    });
+    };
+    return transaction ? enqueue(transaction) : this.metadata.transaction(enqueue);
   }
 
   async processReady(signal: AbortSignal) {

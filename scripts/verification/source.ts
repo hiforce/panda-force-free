@@ -46,6 +46,7 @@ const files = [
   "tsconfig.strict.json",
   "tsconfig.contracts.json",
   "tsconfig.tooling.json",
+  "tsconfig.ai-core.json",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
 ];

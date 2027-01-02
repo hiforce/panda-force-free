@@ -91,6 +91,10 @@ try {
         window.__historyCalls.push(call);
         let result = { data: [] };
         if (call.method === "host/thread/history") {
+          if (call.params.cursor && window.__timeoutCursor) {
+            window.__timeoutCursor = false;
+            return Response.json({ type: "rpc/error", id: call.id, code: "bridge_timeout", error: "History timeout" });
+          }
           if (window.__failHistory)
             return Response.json({ type: "rpc/error", id: call.id, error: "History fixture unavailable" });
           if (call.params.threadId === "other")
@@ -226,9 +230,11 @@ try {
   assert.equal(await page.locator(".activity-item").count(), 199, "A failed request keeps the existing history");
   await page.evaluate(() => {
     window.__failHistory = false;
+    window.__timeoutCursor = true;
   });
   await page.locator(".load-older").click();
   await page.waitForFunction(() => document.querySelectorAll(".activity-item").length === 248);
+  assert.equal(await page.evaluate(() => window.__timeoutCursor), false);
   assert.equal(await page.locator(".activity-item").count(), 248);
   assert.equal(await page.locator(".user-message").textContent(), "Original prompt");
   assert.equal(await page.locator(".load-older").count(), 0);
@@ -248,6 +254,7 @@ try {
     await window.__cachedOpen;
     window.__holdHistory = false;
   });
+  assert.equal(await page.evaluate(() => window.__timeoutCursor), false);
   assert.equal(await page.locator(".activity-item").count(), 248);
   const calls = await page.evaluate(() => window.__historyCalls);
   assert.equal(

@@ -1,3 +1,4 @@
+import { isComposerBatch } from "../../../ai-core/index.js";
 import { createHash } from "node:crypto";
 import { BotError } from "../../../shared/bots/contracts.js";
 import { isRecord } from "../../../shared/records.js";
@@ -142,7 +143,7 @@ export class BotChatService {
     const text = value.text.trim(),
       attachments = value.attachments ?? [],
       selections = value.selections ?? [];
-    if (!Array.isArray(attachments) || attachments.length > 10 || !Array.isArray(selections) || selections.length > 64)
+    if (!isComposerBatch(attachments) || !Array.isArray(selections) || selections.length > 64)
       throw new BotError("invalidInput");
     const signature = fingerprint(
         attachments.length || selections.length ? stableJson({ text, attachments, selections }) : text,

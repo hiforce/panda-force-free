@@ -1,6 +1,6 @@
 import { memorySessionGuide } from "../../shared/project-memory/session-guide.js";
 import { randomUUID } from "node:crypto";
-import { memoryResults } from "./memory-tool.js";
+import { memoryResults, projectEvidence } from "./memory-tool.js";
 import { evaluatePromptBudget } from "../../shared/harness/context-budget.js";
 import { HarnessPromptError } from "../../shared/harness/contracts.js";
 import type { MemoryRecall } from "../conversation-history/memory.js";
@@ -146,7 +146,15 @@ export async function stageHarnessDispatch(
             )
               throw new HarnessPromptError("conflict", false, 409);
             const { found, text } = memoryResults(
-              await memory.retrieval.recall(tx, conversation, query, [], prepared),
+              await projectEvidence(
+                principal.owner,
+                current.memoryProjectId,
+                run.id,
+                query,
+                async () =>
+                  current.memoryProjectId === conversation.projectId && conversation.id === run.conversationId,
+                () => memory.retrieval.recall(tx, conversation, query, [], prepared),
+              ),
               view,
               id,
             );

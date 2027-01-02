@@ -18,6 +18,7 @@ export interface RecordTransaction {
   remove(id: string, expectedRevision: number): Promise<void>;
 }
 export interface RecordStore {
+  readMany?(kind: string, owner: string, ids: readonly string[]): Promise<StoredRecord[]>;
   read(id: string): Promise<StoredRecord | null>;
   list(kind: string, owner?: string, page?: RecordList): Promise<StoredRecord[]>;
   transaction<T>(work: (transaction: RecordTransaction) => Promise<T>): Promise<T>;

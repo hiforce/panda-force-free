@@ -1,7 +1,7 @@
 import { isRetainedConversationItem, retainInteractionFocus } from "../conversation-interactions/history-projection.js";
 import { retireAnsweredAsyncQuestions } from "../../shared/engine/async-questions.js";
 import { localizeText, messageHtml, setMessageHtml } from "../i18n/index.js";
-import { errorMessage } from "../../shared/errors.js";
+import { errorCode, errorMessage } from "../../shared/errors.js";
 import { closestElement } from "../core/dom.js";
 
 import { pandaInterfaceMark } from "../startup/panda-brand.js";
@@ -72,6 +72,11 @@ function createEarlierPageLoader(options: TimelineOptions, renderThread: Timelin
           await renderThread(earlier, earlier.turns?.length || 0);
       } catch (error) {
         if (!selection.isCurrent(generation) || state.active?.id !== thread.id) return;
+        if (errorCode(error) === "bridge_timeout") {
+          // A latest-page refresh cannot recover the requested older cursor.
+          noticesPort.toast(t("errors.couldNotRefreshConversation"));
+          return;
+        }
         if (await historyPort.resyncActiveConversation()) return;
         if (selection.isCurrent(generation) && state.active?.id === thread.id)
           noticesPort.addPersistentError(errorMessage(error));

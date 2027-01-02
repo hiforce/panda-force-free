@@ -1,3 +1,4 @@
+import { validHarnessAttachments, storedHarnessAttachment } from "../../shared/harness/attachments.js";
 import { recover } from "../../shared/operation-diagnostics.js";
 import { createHash, randomUUID } from "node:crypto";
 import { HarnessError, type HarnessHistoryEvent } from "../../shared/harness/contracts.js";
@@ -48,8 +49,7 @@ export async function prepareHarnessTurn(
     )
     .digest("hex");
   const attachmentIds = input.attachmentIds ?? [];
-  if (attachmentIds.length > 20 || attachmentIds.some((id) => typeof id !== "string" || id.length > 512))
-    throw new HarnessError("invalidInput");
+  if (!validHarnessAttachments(attachmentIds)) throw new HarnessError("invalidInput");
   const selected = await records.owned(principal, id);
   const attachments = await options.attachments(principal, attachmentIds, selected);
   const selectedRuntime = await options.registry.require(principal, selected.runtimeId);
@@ -96,7 +96,7 @@ export async function prepareHarnessTurn(
       createdAt: records.now(),
       updatedAt: records.now(),
     };
-    const metadata = attachments.map(({ path: _path, ...view }) => view);
+    const metadata = attachments.map(storedHarnessAttachment);
     const messages: HarnessHistoryEvent[] = (["user", "assistant"] as const).map((role) => {
       const seq = ++conversation.lastSeq;
       return {
@@ -118,6 +118,7 @@ export async function prepareHarnessTurn(
       };
     });
     conversation.activeRunId = value.id;
+    conversation.selection = { model: value.model, effort: value.effort };
     if (!conversation.title) conversation.title = visibleHarnessText(input.text).split("\n")[0]!.slice(0, 100);
     await records.write(tx, conversation, messages);
     await save(tx, runKey(value.id), "run", principal.owner, value);

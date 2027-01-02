@@ -9,8 +9,10 @@ const original = await sharp(new URL("../../public/assets/panda-icon.png", impor
   .resize(900, 600, { fit: "contain", background: "#0d2034" })
   .png()
   .toBuffer();
-const path = "/tmp/engine-only-viewed-image.png";
-const app = await createAppFixture({ engineFiles: { [path]: original.toString("base64") } });
+const paths = Array.from({ length: 8 }, (_, i) => "/tmp/engine-only-viewed-image 图 " + i + ".png");
+const app = await createAppFixture({
+  engineFiles: Object.fromEntries(paths.map((path) => [path, original.toString("base64")])),
+});
 const records = [];
 try {
   for (const [engine, width] of [
@@ -58,6 +60,13 @@ try {
         );
         throw error;
       }
+      const previews = page.locator('.activity-image-grid img[src^="/api/images/engine?"]');
+      assert.equal(await previews.count(), paths.length);
+      for (const img of await previews.all()) {
+        await img.scrollIntoViewIfNeeded();
+        await img.evaluate((el) => el.decode());
+        assert.equal(await img.evaluate((el) => el.naturalWidth), 640);
+      }
       const source = await image.getAttribute("src");
       assert(source.includes("thumbnail=1"));
       const response = await context.request.get(app.base + source.replace("&thumbnail=1", ""));
@@ -77,6 +86,7 @@ try {
         [...document.querySelectorAll(".activity-image-grid img")].some((image) => image.naturalWidth === 640),
       );
       await page.screenshot({ path: `${out}/history-${width}.png` });
+      assert.ok(!(await page.locator("body").innerText()).includes("/api/images/engine?token="));
       assert.deepEqual(errors, []);
       records.push({
         width,

@@ -343,3 +343,69 @@ test("idle history backs off and live push uses a slower fallback than polling a
   expect(historyRefreshDelay(true, true, false, true)).toBeLessThan(2000);
   expect(historyRefreshDelay(true, true, false, false)).toBeLessThan(2000);
 });
+
+test("concurrent recovery shares one history retry and does not cache subsequent reads", async () => {
+  const calls: string[] = [];
+  const history = assembleHistory({
+    selection: { current: 1, isCurrent: (n) => n === 1 },
+    transportPort: {
+      rpc: async (method) => {
+        calls.push(method);
+        if (calls.length === 1) throw Object.assign(Error("timeout"), { code: "bridge_timeout" });
+        return { thread: { id: "A" }, history: { mode: "snapshot", turns: [] } };
+      },
+    },
+  });
+  const result = await Promise.all([history.readConversation("A"), history.readConversation("A")]);
+  expect(result.map((r) => r.id)).toEqual(["A", "A"]);
+  expect(calls).toEqual(["host/thread/history", "host/thread/history"]);
+  await history.readConversation("A");
+  expect(calls.length).toBe(3);
+});
+
+test("history timeout cannot retry or surface an error on a different conversation", async () => {
+  const gate = Promise.withResolvers();
+  let requests = 0;
+  const selection = { current: 1, isCurrent: (n) => n === selection.current };
+  const notices: string[] = [];
+  const history = assembleHistory({
+    selection,
+    state: { active: { id: "A", turns: [{ id: "a" }] } },
+    $: () => null,
+    noticesPort: { toast: (s) => notices.push(s), addPersistentError: (s) => notices.push(s) },
+    transportPort: {
+      rpc: async () => {
+        requests++;
+        await gate.promise;
+        throw Object.assign(Error("timeout"), { code: "bridge_timeout" });
+      },
+    },
+  });
+  const pending = history.resyncActiveConversation();
+  selection.current++;
+  gate.resolve();
+  expect(await pending).toBe(false);
+  expect(requests).toBe(1);
+  expect(notices).toEqual([]);
+});
+
+test("a sustained history timeout leaves existing messages readable without a persistent task error", async () => {
+  let requests = 0;
+  const notices: string[] = [];
+  const history = assembleHistory({
+    selection: { current: 1, isCurrent: () => true },
+    state: { active: { id: "A", turns: [{ id: "a" }] } },
+    $: () => null,
+    t: (id) => id,
+    noticesPort: { toast: (s) => notices.push(s), addPersistentError: () => notices.push("persistent") },
+    transportPort: {
+      rpc: async () => {
+        requests++;
+        throw Object.assign(Error("timeout"), { code: "bridge_timeout" });
+      },
+    },
+  });
+  expect(await history.resyncActiveConversation()).toBe(false);
+  expect(requests).toBe(2);
+  expect(notices).toEqual(["errors.couldNotRefreshConversation"]);
+});

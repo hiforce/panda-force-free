@@ -4,6 +4,19 @@ import { codexIcon } from "../core/codex-icons.js";
 import type { runtimeRequest } from "../runtime-access/request.js";
 import { messageAttributes, messageHtml, setMessageHtml } from "../i18n/index.js";
 
+export function historyChoice(t: Translate) {
+  return `<label class="wb-field" data-history-choice hidden><span>${messageHtml("sessions.memoryIncludePast", {}, t)}</span>
+  <select name="backfillDays">
+    <option value="">${messageHtml("sessions.memoryFutureOnly", {}, t)}</option>
+    <option value="7">${messageHtml("sessions.memoryBackfillDays", { days: 7 }, t)}</option>
+    <option value="30">${messageHtml("sessions.memoryBackfillDays", { days: 30 }, t)}</option>
+  </select></label>`;
+}
+export function historyRequest(host: HTMLElement) {
+  const field = host.querySelector<HTMLElement>("[data-history-choice]");
+  const days = field && !field.hidden ? Number(field.querySelector("select")?.value) : 0;
+  return days === 7 || days === 30 ? { backfillDays: days } : {};
+}
 const dayMs = 86_400_000;
 
 export function mountMemoryBackfill(
@@ -85,20 +98,7 @@ export function mountMemoryBackfill(
       announce(t(availableText[availability]));
       return;
     }
-    const percent = task ? new Intl.NumberFormat(document.documentElement.lang).format(task.progress) : "";
-    announce(
-      !task
-        ? ""
-        : task.state === "complete"
-          ? t("sessions.memoryBackfillComplete", { count: task.added })
-          : task.state === "stopped"
-            ? t("sessions.memoryBackfillStopped")
-            : task.state === "failed"
-              ? t("sessions.memoryBackfillFailed")
-              : task.state === "queued" && task.progress === 0
-                ? t("sessions.memoryBackfillQueued")
-                : t("sessions.memoryBackfillRunning", { percent }),
-    );
+    announce(backfillStatus(task, t));
   }
 
   async function load() {
@@ -160,4 +160,19 @@ export function mountMemoryBackfill(
   };
   reload.onclick = () => void load();
   host.ontoggle = () => (host.open ? void load() : clearTimer());
+}
+
+export function backfillStatus(task: MemoryBackfillTask | null, t: Translate) {
+  const percent = task ? new Intl.NumberFormat(document.documentElement.lang).format(task.progress) : "";
+  return !task
+    ? ""
+    : task.state === "complete"
+      ? t("sessions.memoryBackfillComplete", { count: task.added })
+      : task.state === "stopped"
+        ? t("sessions.memoryBackfillStopped")
+        : task.state === "failed"
+          ? t("sessions.memoryBackfillFailed")
+          : task.state === "queued" && task.progress === 0
+            ? t("sessions.memoryBackfillQueued")
+            : t("sessions.memoryBackfillRunning", { percent });
 }

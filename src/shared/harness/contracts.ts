@@ -1,3 +1,4 @@
+import type { InputAttachment, TimelineMessage, TimelineEvent, TurnStatus } from "../../ai-core/browser.js";
 import type { TokenUsage } from "../engine/types.js";
 import type {
   HarnessConnectionSource,
@@ -135,12 +136,7 @@ export interface HarnessPingResult {
   elapsedMs: number;
   error?: HarnessErrorCode;
 }
-export interface HarnessAttachment {
-  id: string;
-  name: string;
-  kind: "image" | "file";
-  mimeType: string;
-  bytes: number;
+export interface HarnessAttachment extends InputAttachment {
   checksum?: string;
   url?: string;
 }
@@ -157,27 +153,15 @@ export type HarnessActivity =
 
 export type HarnessToolKind = "read" | "search" | "execute" | "edit";
 
-export interface HarnessMessage {
-  id: string;
-  seq: number;
-  runId: string;
-  role: "user" | "assistant" | "tool";
-  clientId?: string;
-  steered?: true;
-  replySeq?: number;
-  replyPart?: string;
-  activity?: HarnessActivity;
-  toolKind?: HarnessToolKind;
-  runtimeId: string;
-  model: string | null;
-  text: string;
-  attachments: HarnessAttachment[];
-  status: "running" | "complete" | "cancelled" | "error" | "uncertain";
-  createdAt: number;
-  error?: HarnessErrorCode;
-  sourceTimestampKnown?: boolean;
+export interface HarnessTimeline {
+  activity: HarnessActivity;
+  attachment: HarnessAttachment;
+  error: HarnessErrorCode;
+  toolKind: HarnessToolKind;
 }
+export type HarnessMessage = TimelineMessage<HarnessTimeline>;
 export interface HarnessConversation {
+  selection?: Pick<HarnessRun, "model" | "effort">;
   id: string;
   owner: string;
   projectId: string | null;
@@ -201,8 +185,7 @@ export interface HarnessBinding {
   synchronizedSeq: number;
   configurationRevision: number;
 }
-export type HarnessRunStatus =
-  "prepared" | "dispatching" | "running" | "complete" | "cancelled" | "error" | "uncertain";
+export type HarnessRunStatus = TurnStatus;
 export interface HarnessRun {
   id: string;
   conversationId: string;
@@ -223,19 +206,7 @@ export interface HarnessRun {
   updatedAt: number;
   error?: HarnessErrorCode;
 }
-export type HarnessHistoryEvent = (
-  | { type: "message"; seq: number; message: HarnessMessage }
-  | { type: "text"; seq: number; messageId: string; text: string; replyPart?: string; activity?: HarnessActivity }
-  | {
-      type: "status";
-      seq: number;
-      messageId: string;
-      status: HarnessMessage["status"];
-      messageRole?: "assistant" | "tool";
-      error?: HarnessErrorCode;
-      activity?: HarnessActivity;
-    }
-) & { runtimeId?: string; runId?: string };
+export type HarnessHistoryEvent = TimelineEvent<HarnessTimeline>;
 export interface HarnessConversationSnapshot {
   conversation: Omit<HarnessConversation, "owner" | "historyBytes">;
   messages: HarnessMessage[];

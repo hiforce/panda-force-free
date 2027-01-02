@@ -75,7 +75,7 @@
       "methods": 5,
       "dependencies": 3,
       "fields": 0,
-      "complexity": 32
+      "complexity": 31
     },
     "[\"server/bridge/browser-connections.ts\",[\"FunctionDeclaration\",\"installBrowserConnections\",1]]": {
       "lines": 191,

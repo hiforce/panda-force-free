@@ -1,3 +1,4 @@
+import { appendReplyDelta } from "../../ai-core/index.js";
 import { randomUUID } from "node:crypto";
 import { runKey, type Execution } from "./conversation-state.js";
 import type { HarnessConversationStore } from "./conversation-store.js";
@@ -23,6 +24,10 @@ export class HarnessTurnStream {
         this.records.now(),
       );
       if (!progress) return;
+      if (!progress.events.length) {
+        execution.tools.set(event.id, progress.entry);
+        return;
+      }
       current.status = "running";
       current.thinking = false;
       conversation.lastSeq = progress.lastSeq;
@@ -48,23 +53,20 @@ export class HarnessTurnStream {
       return;
     }
     if (event.type === "text") {
-      if (!event.text) return;
-      // Preserve contiguous provider message boundaries across timer and byte-based flushes.
-      if (event.messageId && execution.replyPart?.key !== event.messageId) {
-        await this.flush(execution);
-        execution.replyPart = { key: event.messageId, id: randomUUID() };
-      }
-      execution.pending += event.text;
-      if (Buffer.byteLength(execution.pending) >= 16384) await this.flush(execution);
-      else if (!execution.timer)
-        execution.timer = setTimeout(() => {
-          execution.timer = null;
-          void this.flush(execution).catch(() => {
-            execution.cancelled = true;
-            void execution.agent?.close();
-          });
-        }, 100);
-      return;
+      return appendReplyDelta(execution, event, {
+        flush: () => this.flush(execution),
+        newId: () => randomUUID(),
+        schedule: (delay) => {
+          if (execution.timer) return;
+          execution.timer = setTimeout(() => {
+            execution.timer = null;
+            void this.flush(execution).catch(() => {
+              execution.cancelled = true;
+              void execution.agent?.close();
+            });
+          }, delay);
+        },
+      });
     }
     if (event.type === "permission") {
       const publicId = randomUUID();

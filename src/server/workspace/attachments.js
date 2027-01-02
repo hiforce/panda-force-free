@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 
-export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
+import { ATTACHMENT_MAX_BYTES } from "../../shared/harness/attachments.js";
+export { ATTACHMENT_MAX_BYTES };
 const imageTypes = new Map([
   [".png", "image/png"],
   [".jpg", "image/jpeg"],

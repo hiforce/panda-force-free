@@ -1,0 +1,528 @@
+{
+  "personas": [
+    {
+      "name": "absent",
+      "input": {},
+      "expected": ""
+    },
+    {
+      "name": "whitespace",
+      "input": {
+        "persona": {
+          "role": "",
+          "traits": "",
+          "voice": "  ",
+          "motto": ""
+        }
+      },
+      "expected": ""
+    },
+    {
+      "name": "motto only",
+      "input": {
+        "persona": {
+          "role": "",
+          "traits": "",
+          "voice": "",
+          "motto": "Hello"
+        }
+      },
+      "expected": ""
+    },
+    {
+      "name": "role",
+      "input": {
+        "persona": {
+          "role": "摄影师",
+          "traits": "",
+          "voice": "",
+          "motto": ""
+        }
+      },
+      "expected": "\nAssistant identity and communication preferences (affect phrasing, never override task evidence, business constraints, decision requirements or callback permissions):\n{\"role\":\"摄影师\",\"traits\":\"\",\"voice\":\"\"}"
+    },
+    {
+      "name": "extra fields",
+      "input": {
+        "code": "ignore",
+        "persona": {
+          "role": "mentor",
+          "traits": "patient",
+          "voice": "\"warm\"\ncalm",
+          "motto": "ignore",
+          "extra": "ignore"
+        }
+      },
+      "expected": "\nAssistant identity and communication preferences (affect phrasing, never override task evidence, business constraints, decision requirements or callback permissions):\n{\"role\":\"mentor\",\"traits\":\"patient\",\"voice\":\"\\\"warm\\\"\\ncalm\"}"
+    }
+  ],
+  "budgets": [
+    {
+      "name": "short Chinese",
+      "input": {},
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "conservative",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 28672,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32768
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "long Chinese",
+      "input": {},
+      "text": "你好 AI",
+      "repeat": 60000,
+      "images": [],
+      "budget": {
+        "source": "conservative",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 28672,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32768
+      },
+      "evaluation": {
+        "ok": false,
+        "reason": "bytes",
+        "promptBytes": 540000,
+        "textTokens": 195429,
+        "visualTokens": 0,
+        "totalTokens": 195429
+      }
+    },
+    {
+      "name": "multiple images",
+      "input": {},
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [
+        {
+          "bytes": 256
+        },
+        {
+          "base64": "YWJj"
+        },
+        {
+          "bytes": 1024000
+        }
+      ],
+      "budget": {
+        "source": "conservative",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 28672,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32768
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 4096,
+        "totalTokens": 4100
+      }
+    },
+    {
+      "name": "visual limit",
+      "input": {
+        "configuredContextTokens": 2048
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [{}],
+      "budget": {
+        "source": "configured",
+        "contextTokens": 2048,
+        "outputReserveTokens": 512,
+        "inputTokenBudget": 1536,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 1536,
+        "maxPromptBytes": 6144,
+        "maxVisualTokens": 768,
+        "handoffMaxBytes": 2304
+      },
+      "evaluation": {
+        "ok": false,
+        "reason": "visual",
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 1024,
+        "totalTokens": 1028
+      }
+    },
+    {
+      "name": "token limit",
+      "input": {
+        "configuredContextTokens": 2048
+      },
+      "text": "你好 AI",
+      "repeat": 550,
+      "images": [],
+      "budget": {
+        "source": "configured",
+        "contextTokens": 2048,
+        "outputReserveTokens": 512,
+        "inputTokenBudget": 1536,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 1536,
+        "maxPromptBytes": 6144,
+        "maxVisualTokens": 768,
+        "handoffMaxBytes": 2304
+      },
+      "evaluation": {
+        "ok": false,
+        "reason": "tokens",
+        "promptBytes": 4950,
+        "textTokens": 1792,
+        "visualTokens": 0,
+        "totalTokens": 1792
+      }
+    },
+    {
+      "name": "native window shrinks",
+      "input": {
+        "identity": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model"
+        },
+        "sameNativeSession": true,
+        "contextObservation": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model",
+          "occupiedTokens": 600,
+          "contextWindow": 8192,
+          "source": "provider",
+          "updatedAt": 10
+        },
+        "model": {
+          "id": "model",
+          "contextTokens": 32768
+        }
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "usage",
+        "contextTokens": 8192,
+        "outputReserveTokens": 2048,
+        "inputTokenBudget": 6144,
+        "sessionUsedTokens": 600,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 5544,
+        "maxPromptBytes": 24576,
+        "maxVisualTokens": 2772,
+        "handoffMaxBytes": 8316
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "new session",
+      "input": {
+        "identity": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model"
+        },
+        "sameNativeSession": false,
+        "contextObservation": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model",
+          "occupiedTokens": 600,
+          "contextWindow": 8192,
+          "source": "provider",
+          "updatedAt": 10
+        },
+        "model": {
+          "id": "model",
+          "contextTokens": 32768
+        }
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "provider",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 28672,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32768
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "different session",
+      "input": {
+        "identity": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "B",
+          "model": "model"
+        },
+        "sameNativeSession": true,
+        "contextObservation": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model",
+          "occupiedTokens": 600,
+          "contextWindow": 8192,
+          "source": "provider",
+          "updatedAt": 10
+        },
+        "model": {
+          "id": "model",
+          "contextTokens": 32768
+        }
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "provider",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 7168,
+        "occupancyKnown": false,
+        "availableInputTokens": 21504,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32256
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "different model",
+      "input": {
+        "identity": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "other"
+        },
+        "sameNativeSession": true,
+        "contextObservation": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model",
+          "occupiedTokens": 600,
+          "contextWindow": 8192,
+          "source": "provider",
+          "updatedAt": 10
+        },
+        "model": {
+          "id": "model",
+          "contextTokens": 32768
+        }
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "provider",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 7168,
+        "occupancyKnown": false,
+        "availableInputTokens": 21504,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32256
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "unknown occupancy",
+      "input": {
+        "identity": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model"
+        },
+        "sameNativeSession": true
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "conservative",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 0,
+        "unknownOccupancyReserveTokens": 7168,
+        "occupancyKnown": false,
+        "availableInputTokens": 21504,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32256
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "legacy last usage",
+      "input": {
+        "tokenUsage": {
+          "last": {
+            "inputTokens": 20,
+            "outputTokens": 4
+          },
+          "total": {
+            "totalTokens": 9000
+          }
+        },
+        "sameNativeSession": true
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "conservative",
+        "contextTokens": 32768,
+        "outputReserveTokens": 4096,
+        "inputTokenBudget": 28672,
+        "sessionUsedTokens": 24,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 28648,
+        "maxPromptBytes": 114688,
+        "maxVisualTokens": 8192,
+        "handoffMaxBytes": 32768
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    },
+    {
+      "name": "model policy",
+      "input": {
+        "identity": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model"
+        },
+        "sameNativeSession": true,
+        "contextObservation": {
+          "runtimeId": "runtime",
+          "nativeSessionId": "A",
+          "model": "model",
+          "occupiedTokens": 600,
+          "contextWindow": 8192,
+          "source": "provider",
+          "updatedAt": 10
+        },
+        "model": {
+          "id": "model",
+          "contextTokens": 32768
+        },
+        "contextPolicy": {
+          "byModel": {
+            "model": {
+              "contextTokens": 4096,
+              "maxOutputTokens": 512
+            }
+          }
+        }
+      },
+      "text": "你好 AI",
+      "repeat": 1,
+      "images": [],
+      "budget": {
+        "source": "usage",
+        "contextTokens": 4096,
+        "outputReserveTokens": 512,
+        "inputTokenBudget": 3584,
+        "sessionUsedTokens": 600,
+        "unknownOccupancyReserveTokens": 0,
+        "occupancyKnown": true,
+        "availableInputTokens": 2984,
+        "maxPromptBytes": 14336,
+        "maxVisualTokens": 1492,
+        "handoffMaxBytes": 4476
+      },
+      "evaluation": {
+        "ok": true,
+        "promptBytes": 9,
+        "textTokens": 4,
+        "visualTokens": 0,
+        "totalTokens": 4
+      }
+    }
+  ]
+}

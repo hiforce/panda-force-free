@@ -126,6 +126,7 @@ export interface MemoryRemovalImpact {
 }
 
 export interface MemorySourceConfiguration {
+  backfillDays?: 7 | 30;
   revision: number;
   write?: boolean | null;
   recall?: boolean | null;
@@ -166,7 +167,14 @@ export interface MemoryManualConvention {
 
 export interface MemoryLegacySessionView {
   canSave: boolean;
-  automatic: { revision: number; enabled: boolean; paused: boolean; organizerEnabled: boolean; contributed: number };
+  automatic: {
+    task?: MemoryBackfillTask | null;
+    revision: number;
+    enabled: boolean;
+    paused: boolean;
+    organizerEnabled: boolean;
+    contributed: number;
+  };
   entries: MemoryManualConvention[];
 }
 

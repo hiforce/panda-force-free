@@ -6587,6 +6587,9 @@ test("B2 client: legacy Codex browser adapter keeps native thread recovery/usage
   expect(legacySessionModelContext(`harness:${managedId}`, snapshots)).toBe("harness:grok-local");
   expect(defaultConversationRuntimeId("", catalog)).toBe("codex");
 
+  const summary = { id: `harness:${managedId}`, threadSettings: { runtimeContext: "harness:grok-local" } };
+  expect(selectConversationRuntime(catalog, summary, "codex", { get: () => undefined })?.id).toBe("grok-local");
+  expect(selectConversationRuntime(catalog, { id: summary.id }, "codex", { get: () => undefined })).toBeUndefined();
   // Cold-start consistency before catalog loads (selectedRuntimeId=""): neither controls nor model sync treats empty selection as non-Codex.
   expect(isManagedConversationControls({ activeThreadId: undefined, selectedRuntimeId: "" })).toBe(false);
   expect(isManagedModelSync({ activeThreadId: undefined, selectedRuntimeId: "", memoryModeSelected: false })).toBe(

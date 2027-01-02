@@ -140,7 +140,7 @@ export class HarnessConversations {
     return this.records.detachProject(principal, id, project, detach);
   }
   async summary(principal: HarnessPrincipal, id: string) {
-    return harnessSummary(await this.records.owned(principal, id));
+    return harnessSummary((await this.records.summaries([await this.records.owned(principal, id)]))[0]!);
   }
   withAssignmentCheckpoints<T>(
     principal: HarnessPrincipal,

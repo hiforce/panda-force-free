@@ -47,12 +47,16 @@ try {
   const page = await context.newPage(),
     errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(base, { waitUntil: "networkidle" });
+  // The landing page defers session transport until a conversation route opens.
+  await page.goto(base + "/task/old-alpha", { waitUntil: "networkidle" });
+  await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.active?.id === "old-alpha");
   await page.waitForFunction(() => globalThis.__pandaForceDebug?.state.config.defaultCwd);
   await page.evaluate(() => {
     const api = globalThis.__pandaForceDebug;
-    window.__attachmentReceive = api.state.ws.onmessage;
-    api.state.ws.onmessage = null;
+    const channel = api.state.ws ?? api.state.events;
+    if (!channel?.onmessage) throw Error("no receive on " + api.state.transport);
+    window.__attachmentReceive = channel.onmessage;
+    channel.onmessage = null;
     api.state.events?.close();
     api.mutations.set("transport", "sse");
     api.startNewTask();
@@ -263,6 +267,7 @@ try {
   await page.waitForFunction(
     () =>
       document.querySelector("#prompt").value === "" &&
+      document.querySelector("#sendButton").dataset.submitMode !== "sending" &&
       globalThis.__pandaForceDebug.state.composerAttachments.length === 0,
   );
   await page.keyboard.press("ArrowUp");
@@ -271,6 +276,7 @@ try {
     api.syncTurnSnapshot({ id: "running-attachment-turn", status: "inProgress", items: [] });
     window.__attachmentFail = true;
   });
+  await page.locator('#sendButton[data-submit-mode="steer"]:enabled').waitFor();
   assert.equal(await page.locator("#sendButton").getAttribute("data-submit-mode"), "steer");
   await page.click("#sendButton");
   await page.waitForFunction(() => globalThis.__pandaForceDebug.state.composerAttachments.length === 1);

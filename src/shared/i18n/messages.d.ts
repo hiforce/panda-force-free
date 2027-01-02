@@ -4469,8 +4469,10 @@ export interface MessageParameters {
   "sessions.memoryEnableAction": {  };
   "sessions.memoryFailed": { "count": number };
   "sessions.memoryFollowsProject": {  };
+  "sessions.memoryFutureOnly": {  };
   "sessions.memoryImpactChanged": {  };
   "sessions.memoryImpactUnavailable": {  };
+  "sessions.memoryIncludePast": {  };
   "sessions.memoryInheritOff": {  };
   "sessions.memoryInheritOn": {  };
   "sessions.memoryInspectorEmpty": {  };
@@ -4499,6 +4501,7 @@ export interface MessageParameters {
   "sessions.memoryMode": {  };
   "sessions.memoryModePrivate": {  };
   "sessions.memoryModeStandard": {  };
+  "sessions.memoryNativeRange": {  };
   "sessions.memoryNativeStartsNow": {  };
   "sessions.memoryNoContribution": {  };
   "sessions.memoryNoRecall": {  };

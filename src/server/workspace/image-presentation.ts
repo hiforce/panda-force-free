@@ -1,4 +1,5 @@
 import { isRecord } from "../../shared/records.js";
+import { ENGINE_IMAGE_PREFIX } from "./engine-images.js";
 import { resolveLocalImage } from "./images.js";
 
 type ImagePresentationOptions = NonNullable<Parameters<typeof resolveLocalImage>[1]> & {
@@ -18,17 +19,25 @@ export function createLocalImagePresenter({ engineReference, ...options }: Image
     }
     if (!isRecord(value)) return value;
     let result = value;
-    if (value.type === "imageView" && Array.isArray(value.imagePaths) && engineReference) {
-      const originalPaths: readonly unknown[] = value.imagePaths;
-      const imagePaths = originalPaths.map((path) => {
+    if (value.type === "imageView" && engineReference) {
+      const reference = (path: unknown) => {
+        if (typeof path !== "string" || path.startsWith(ENGINE_IMAGE_PREFIX)) return path;
         try {
           resolveLocalImage(path, options);
           return path;
         } catch {
           return engineReference(path, value.id) || path;
         }
-      });
-      if (imagePaths.some((path, index) => path !== originalPaths[index])) result = { ...value, imagePaths };
+      };
+      if (typeof value.path === "string") {
+        const path = reference(value.path);
+        if (path !== value.path) result = { ...value, path };
+      }
+      if (Array.isArray(value.imagePaths)) {
+        const originalPaths: readonly unknown[] = value.imagePaths;
+        const imagePaths = originalPaths.map(reference);
+        if (imagePaths.some((path, index) => path !== originalPaths[index])) result = { ...result, imagePaths };
+      }
     }
     if (value.type === "imageGeneration" && typeof value.savedPath === "string" && typeof value.result === "string") {
       try {

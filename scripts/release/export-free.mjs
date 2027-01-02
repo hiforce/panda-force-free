@@ -21,7 +21,7 @@ export const COMMUNITY_TEMPLATE_FILES = [
 /** Select reusable application inputs; approval remains an explicit file inventory. */
 export function isPublicSourcePath(path) {
   if (
-    /^(?:docs\/|scripts\/internal\/|tests\/ops\/)/.test(path) ||
+    /^(?:src\/ai-twin\/|docs\/|scripts\/internal\/|tests\/ops\/)/.test(path) ||
     path === "tests/unit/nj-build-dependencies.test.ts" ||
     /^(?:deploy\/panda-force\/|scripts\/build\/spark-cdn-)/.test(path) ||
     path === "tests/unit/spark-cdn-build.test.ts" ||
@@ -32,7 +32,7 @@ export function isPublicSourcePath(path) {
     /^(?:src|plugins|tests|patches|scripts|panda-docs|release\/community|public|LICENSES|deploy|examples)\//.test(
       path,
     ) ||
-    /^(?:package\.json|bun\.lock|eslint\.config\.mjs|prettier\.config\.mjs|tsconfig(?:\.(?:strict|contracts|tooling))?\.json|docker-compose(?:\.[a-z-]+)*\.yml)$/.test(
+    /^(?:package\.json|bun\.lock|eslint\.config\.mjs|prettier\.config\.mjs|tsconfig(?:\.(?:strict|contracts|tooling|ai-core))?\.json|docker-compose(?:\.[a-z-]+)*\.yml)$/.test(
       path,
     )
   );
@@ -109,7 +109,10 @@ export function exportFree({ source = process.cwd(), ref = "HEAD", destination, 
     let bytes = git(source, ["show", commit + ":" + item.source]);
     if (path === "package.json") {
       const pkg = JSON.parse(bytes);
-      if (pkg.scripts) delete pkg.scripts["test:ops"];
+      if (pkg.scripts) {
+        delete pkg.scripts["test:ops"];
+        delete pkg.scripts["check:ai-twin"];
+      }
       pkg.name = "panda-force-free";
       if (edition) pkg.version = edition.version;
       pkg.private = true;

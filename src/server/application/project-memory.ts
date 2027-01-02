@@ -29,7 +29,7 @@ import { createProjectMemory } from "../project-memory/service.js";
 export interface ProjectMemoryFeatureOptions {
   metadata: RecordStore;
   history: ConversationHistory;
-  nativeHistory: Pick<SessionHistory, "getThreadMetadata">;
+  nativeHistory: Pick<SessionHistory, "getThreadMetadata" | "readCompletedTurns">;
   directoryPolicy: ProjectDirectoryPolicy;
   authorizeProject: MemoryArchiveAuthorize;
   sessionMembership(id: string): Promise<ProjectSessionMembership | null>;

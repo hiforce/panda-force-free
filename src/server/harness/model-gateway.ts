@@ -1,3 +1,5 @@
+import { modelPath } from "../../ai-core/index.js";
+import { gatewayFailure as failure, relayModel } from "./model-relay.js";
 import type { ChargeTarget } from "../security/control/admission.js";
 import type { HarnessAgent } from "./ports.js";
 import { ControlFailure } from "../security/control/validation.js";
@@ -9,8 +11,6 @@ import { isRecord } from "../../shared/records.js";
 import type { ModelConnectionResolver } from "./model-connections.js";
 
 const maximumRequest = 32 * 1024 * 1024;
-const failure = (status: number) => Response.json({ error: { message: "Model connection unavailable" } }, { status });
-
 /**
  * A private, single-runtime inference endpoint. The native agent sees only a revocable, random
  * session capability, never the upstream credential. This is not a general-purpose HTTP proxy.
@@ -42,7 +42,7 @@ export async function openModelGateway(
       const supplied = Buffer.from(request.headers.get("authorization") ?? "");
       if (supplied.length !== authorization.length || !timingSafeEqual(supplied, authorization)) return failure(401);
       const url = new URL(request.url);
-      const route = protocol === "responses" ? "/v1/responses" : "/v1/chat/completions";
+      const route = "/v1" + modelPath(protocol);
       if (
         url.search ||
         (!(request.method === "GET" && url.pathname === "/v1/models") &&
@@ -58,39 +58,16 @@ export async function openModelGateway(
         if (Buffer.byteLength(raw) > maximumRequest) return failure(413);
         const body: unknown = JSON.parse(raw);
         if (!isRecord(body) || body.model !== model) return failure(400);
-        const upstream = current.configuration.settings.baseUrl + route.slice(3);
-        const meter = { channel: "gateway" as const, detached: true, failed: false };
-        const forward = async (signal: AbortSignal) => {
-          const result = await send(upstream, {
-            method: "POST",
-            headers: {
-              Authorization: "Bearer " + current.credentials.apiKey,
-              "Content-Type": "application/json",
-              Accept: "text/event-stream, application/json",
-            },
-            body: raw,
-            redirect: "error",
-            signal,
-          });
-          const type = result.headers.get("content-type") ?? "";
-          if (!result.ok || !/^(application\/json|text\/event-stream)(?:;|$)/i.test(type)) {
-            meter.failed = true;
-            await result.body?.cancel().catch(() => {});
-            return failure(result.status >= 400 && result.status < 600 ? result.status : 502);
-          }
-          return result;
-        };
-        const signal = AbortSignal.any([request.signal, lifetime.signal]);
-        const response = connections.admission
-          ? await connections.admission.run(target, signal, forward, meter)
-          : await forward(signal);
-        if (meter.failed) return response;
-        const contentType = response.headers.get("content-type")!;
-        return new Response(response.body, {
-          status: response.status,
-          headers: {
-            "Content-Type": contentType,
-            "Cache-Control": "no-store",
+        return await relayModel({
+          admission: connections.admission,
+          target,
+          signal: AbortSignal.any([request.signal, lifetime.signal]),
+          protocol,
+          body: raw,
+          send: (path, init) => {
+            const headers = new Headers(init.headers);
+            headers.set("Authorization", "Bearer " + current.credentials.apiKey);
+            return send(current.configuration.settings.baseUrl + path, { ...init, headers });
           },
         });
       } catch (error) {

@@ -1,5 +1,5 @@
 import type { MemoryEntry } from "../../shared/project-memory/contracts.js";
-import { isRecord } from "../../shared/records.js";
+import { memoryQuery, memoryViews, scopedMemory } from "../../ai-core/index.js";
 import type { HarnessPrompt } from "./ports.js";
 
 export const memoryTool = {
@@ -10,7 +10,7 @@ export const memoryTool = {
     type: "object",
     properties: {
       query: { type: "string", minLength: 1, maxLength: 320 },
-      view: { type: "string", enum: ["search", "topics", "get", "sources", "related"] },
+      view: { type: "string", enum: [...memoryViews] },
       id: { type: "string", maxLength: 256 },
     },
     required: ["query"],
@@ -19,20 +19,8 @@ export const memoryTool = {
 };
 export type MemoryLookup = NonNullable<HarnessPrompt["memoryLookup"]>;
 export function callMemoryTool(lookup: MemoryLookup, args: unknown) {
-  if (!isRecord(args) || Object.keys(args).some((k) => !["query", "view", "id"].includes(k)))
-    throw Error("Invalid memory request");
-  const { query, view = "search", id } = args;
-  if (
-    typeof query !== "string" ||
-    !query.trim() ||
-    query.length > 320 ||
-    typeof view !== "string" ||
-    !memoryTool.inputSchema.properties.view.enum.includes(view) ||
-    (id !== undefined && (typeof id !== "string" || !id || id.length > 256)) ||
-    ((view === "get" || view === "sources") && !id)
-  )
-    throw Error("Invalid memory request");
-  return lookup(query.trim(), view, id);
+  const { query, view, id } = memoryQuery(args);
+  return lookup(query, view, id);
 }
 
 // Detail reads are restricted to results of a fresh authorized query, never a global id lookup.
@@ -61,4 +49,28 @@ export function memoryResults<T extends MemoryEntry>(matches: T[], view: string,
     if (detail || found.length === 4) break;
   }
   return { found, text: JSON.stringify({ evidence }) };
+}
+
+// Bind the already-authorized transaction to one project and turn. Team publications
+// retain their origin but are read through the receiving project's grant.
+export async function projectEvidence<T extends MemoryEntry & { projectId: string }>(
+  actor: string,
+  project: string,
+  revision: string,
+  query: string,
+  accepts: () => Promise<boolean>,
+  retrieve: () => Promise<T[]>,
+) {
+  const port = scopedMemory<T>({ kind: "project", id: project, actor, revision }, accepts, {
+    async retrieve(scope) {
+      return (await retrieve()).map((value) => ({
+        scope: value.team ? scope : { ...scope, id: value.projectId },
+        value,
+        id: value.id,
+        revision: value.version ?? scope.revision,
+        sources: value.sources.map((s) => s.messageId),
+      }));
+    },
+  });
+  return (await port.retrieve(query)).map((row) => row.value);
 }

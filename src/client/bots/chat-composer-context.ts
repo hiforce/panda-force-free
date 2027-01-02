@@ -10,7 +10,7 @@ import { createComposerContexts } from "../composer/message-composer-contexts.js
 import { composerSkillButton } from "../composer/composer-skill-button.js";
 import { CreationSkills } from "../creation/skills.js";
 import {
-  ATTACHMENT_MAX_BYTES,
+  uploadSizeIssue,
   ATTACHMENT_MAX_COUNT,
   filesFromClipboard,
   readAttachmentReceipt,
@@ -97,7 +97,7 @@ export function createBotComposerContext(
     render();
     try {
       const file = await load();
-      if (!file.size || file.size > ATTACHMENT_MAX_BYTES) throw new Error("size");
+      if (uploadSizeIssue(file.size)) throw new Error("size");
       const response = await request("/api/chat-materials?" + new URLSearchParams({ name: file.name }), {
           method: "POST",
           headers: { "content-type": "application/octet-stream" },
@@ -128,7 +128,7 @@ export function createBotComposerContext(
   }
   function files(values: FileList | File[] | null) {
     for (const file of Array.from(values ?? [])) {
-      if (!file.size || file.size > ATTACHMENT_MAX_BYTES) {
+      if (uploadSizeIssue(file.size)) {
         context.notice(t(file.size ? "composer.eachAttachmentMustBe25MibOrSmaller" : "errors.cannotUploadAnEmptyFile"));
         continue;
       }

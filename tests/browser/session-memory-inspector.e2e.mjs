@@ -162,11 +162,22 @@ try {
           model: { enabled: true, selection: { runtimeId: "codex", model: "gpt-fixture", effort: "medium" } },
         });
         await waitFor(async () => (await api(p + "/memory")).index.state === "ready");
+        await page.reload();
+        await page.locator("#prompt").waitFor();
+        if (!(await card.isVisible())) await open.first().click();
+        const choice = card.locator("[name=backfillDays]");
+        await choice.waitFor();
+        assert.equal(await choice.inputValue(), "");
+        await choice.selectOption("7");
+        assert.match(await card.locator("[data-memory-control-hint]").innerText(), /20/);
+        await choice.selectOption("");
         const enabled = page.waitForResponse(
           (res) => new URL(res.url()).pathname === legacy && res.request().method() === "PATCH",
         );
         await enable.click();
         assert.equal((await enabled).status(), 200);
+        assert.equal((await enabled).request().postDataJSON().backfillDays, undefined);
+        await choice.waitFor({ state: "hidden" });
         assert.equal((await api(legacy)).automatic.enabled, true);
         assert.equal((await api(legacy)).automatic.contributed, 0);
         const sendNative = async (text) => {

@@ -891,6 +891,37 @@ async function fixture(
     release: () => release?.(),
   };
 }
+test("legacy summaries recover a matching run without writing back or crossing runtime boundaries", async () => {
+  const f = await fixture();
+  const { id } = (await f.conversations.create(administrator, { runtimeId: "grok-build" })).conversation;
+  const key = "conversation:" + id;
+  const stored = decode<StoredConversation>(await f.metadata.read(key))!;
+  const runId = randomUUID();
+  stored.lastRunId = runId;
+  delete stored.selection;
+  const run = {
+    id: runId,
+    owner: stored.owner,
+    conversationId: id,
+    runtimeId: stored.runtimeId,
+    model: "fixture-model",
+    effort: "high",
+  };
+  await f.metadata.transaction(async (tx) => {
+    await save(tx, key, "conversation", stored.owner, stored);
+    await save(tx, "run:" + runId, "run", stored.owner, run);
+  });
+  const before = await f.metadata.read(key);
+  expect((await f.conversations.list(administrator))[0]?.selection).toEqual({ model: run.model, effort: run.effort });
+  expect((await f.conversations.summary(administrator, id)).threadSettings).toMatchObject({
+    runtimeContext: "harness:grok-build",
+    model: run.model,
+    effort: run.effort,
+  });
+  expect(await f.metadata.read(key)).toEqual(before);
+  await f.metadata.transaction((tx) => save(tx, "run:" + runId, "run", stored.owner, { ...run, runtimeId: "codex" }));
+  expect((await f.conversations.summary(administrator, id)).model).toBeUndefined();
+});
 for (const late of ["success", "failure"] as const)
   test(`late runtime ${late} cannot change the capability catalog of a newer configuration`, async () => {
     const opening = Promise.withResolvers<void>();

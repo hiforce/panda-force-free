@@ -22,6 +22,7 @@ const files = [
   "tsconfig.strict.json",
   "tsconfig.contracts.json",
   "tsconfig.tooling.json",
+  "tsconfig.ai-core.json",
   "eslint.config.mjs",
   "prettier.config.mjs",
   ...["src", "scripts", "tests"].flatMap(walk),

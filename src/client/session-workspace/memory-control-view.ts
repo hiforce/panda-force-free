@@ -3,6 +3,8 @@ import type { MemoryLegacySessionView, MemorySessionSummary } from "../../shared
 import { codexIcon } from "../core/codex-icons.js";
 import { localizeAttribute, localizeText, messageHtml, setMessageHtml } from "../i18n/index.js";
 
+import { historyChoice, backfillStatus } from "./memory-backfill.js";
+import type { MemoryBackfillTask } from "../../shared/project-memory/contracts.js";
 type Button = { label: MessageId; icon: string; action?: string };
 type Status = { label: MessageId; description?: MessageId; tone?: "active" | "paused" };
 type Controls = Status & {
@@ -29,7 +31,7 @@ export function legacyMemoryControls({ automatic, canSave, entries }: MemoryLega
         : "sessions.memoryOrganizerOff"
       : "sessions.memoryInspectorOff";
   const description =
-    running && !automatic.organizerEnabled
+    !automatic.paused && !automatic.organizerEnabled
       ? "sessions.memoryOrganizerHint"
       : automatic.paused
         ? "sessions.memoryPausedHint"
@@ -58,7 +60,7 @@ function managedStatus(view: MemorySessionSummary, write: boolean, pending: bool
     const recall = source.recall ?? policy.recall;
     return {
       label: recall ? "sessions.memoryInspectorRecallOnly" : "sessions.memoryInspectorOff",
-      description: "sessions.memoryInspectorOffHint",
+      description: policy.model?.enabled ? "sessions.memoryInspectorOffHint" : "sessions.memoryOrganizerHint",
       tone: recall ? "active" : undefined,
     };
   }
@@ -112,15 +114,50 @@ export class SessionMemoryControlView {
       manual: host.querySelector<HTMLElement>("[data-memory-manual-count]")!,
       settings: host.querySelector<HTMLButtonElement>("[data-memory-control-settings]")!,
     };
+    const wrapper = document.createElement("div");
+    setMessageHtml(wrapper, historyChoice(t));
+    this.elements.hint.after(wrapper.firstElementChild!);
     this.main = host.querySelector<HTMLButtonElement>("[data-memory-control-main]")!;
     this.secondary = host.querySelector<HTMLButtonElement>("[data-memory-control-button]")!;
   }
 
+  history(enabled: boolean, native: boolean, task?: MemoryBackfillTask | null) {
+    const field = this.host.querySelector<HTMLElement>("[data-history-choice]")!;
+    const select = field.querySelector("select")!;
+    field.hidden = !enabled;
+    select.disabled = false;
+    const hint = this.elements.hint;
+    const showHint = () => {
+      if (enabled) {
+        hint.hidden = false;
+        localizeText(
+          hint,
+          select.value
+            ? native
+              ? "sessions.memoryNativeRange"
+              : "sessions.memoryBackfillHint"
+            : "sessions.memoryNativeStartsNow",
+          undefined,
+          this.t,
+        );
+      }
+    };
+    select.onchange = showHint;
+    if (!enabled) select.value = "";
+    if (enabled) showHint();
+    else if (task) {
+      hint.hidden = false;
+      hint.textContent = backfillStatus(task, this.t);
+    }
+  }
+
   setVisible(visible: boolean) {
+    this.host.querySelector<HTMLSelectElement>("[data-history-choice] select")!.value = "";
     this.host.hidden = !visible;
   }
 
   render(controls: Controls) {
+    this.host.querySelector<HTMLElement>("[data-history-choice]")!.hidden = true;
     const { status, hint, manual, settings } = this.elements;
     localizeText(status, controls.label, undefined, this.t);
     status.dataset.tone = controls.tone ?? "";

@@ -17,13 +17,16 @@ export interface LegacySelectionInput {
 /** Resolves the active Harness runtime view across managed conversations, legacy native threads, and new drafts. */
 export function selectConversationRuntime(
   catalog: HarnessCatalog | null,
-  threadId: string | undefined,
+  thread: string | { id: string; threadSettings?: { runtimeContext?: string } } | null | undefined,
   selected: string,
   snapshots: Pick<HarnessSnapshotReads, "get">,
 ): HarnessRuntimeView | undefined {
+  const threadId = typeof thread === "string" ? thread : thread?.id;
+  const summaryContext = typeof thread === "string" ? undefined : thread?.threadSettings?.runtimeContext;
   const id = harnessId(threadId);
   const runtimeId = id
-    ? snapshots.get(id)?.conversation.runtimeId
+    ? (snapshots.get(id)?.conversation.runtimeId ??
+      (summaryContext?.startsWith("harness:") ? summaryContext.slice(8) : undefined))
     : threadId
       ? LEGACY_CODEX_RUNTIME_ID
       : selected || catalog?.defaultRuntimeId;

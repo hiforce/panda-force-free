@@ -75,3 +75,99 @@ test("image capabilities reject non-images, symbolic links and expired reference
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("native file URLs and single-image events share the same scoped cache as path arrays", async () => {
+  const cache = new EngineImages(
+    "/unused",
+    ["/tmp"],
+    async () => {
+      throw Error("unexpected read");
+    },
+    () => 1000,
+  );
+  const present = createLocalImagePresenter({
+    allowedRoots: [],
+    engineReference: (path, id) => cache.reference(path, id),
+  });
+  const item = { type: "imageView", id: "v", path: "file:///tmp/%E5%9B%BE%201.png" };
+  const address = cache.reference("/tmp/图 1.png", "v");
+  expect(address).toBeTruthy();
+  const result = present(item);
+  expect(result.path).toBe(address);
+  expect(present(result)).toBe(result);
+  expect(present({ type: "imageView", id: "v", imagePaths: [item.path] }).imagePaths).toEqual([address]);
+  for (const path of [
+    "file://other/tmp/a.png",
+    "file:///tmp/%00.png",
+    "file:///tmp/../other/a.png",
+    "file:///tmp/%ZZ",
+    "file:///tmp/a.png?q=1",
+    "https://example.org/a.png",
+  ])
+    expect(cache.reference(path, "v")).toBeNull();
+});
+
+test("eight simultaneous views queue behind four readers, coalesce duplicates and recover from failure", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "image-burst-"));
+  const bytes = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#abc" } })
+    .png()
+    .toBuffer();
+  let active = 0,
+    peak = 0,
+    reads = 0;
+  const cache = new EngineImages(dir, ["/tmp"], async (method, { path }) => {
+    if (method === "fs/getMetadata") return { isFile: true, isSymlink: false, sizeBytes: bytes.length };
+    reads++;
+    peak = Math.max(peak, ++active);
+    await Bun.sleep(8);
+    active--;
+    if (path === "/tmp/failure.png") throw Error("fixture failure");
+    return { dataBase64: bytes.toString("base64") };
+  });
+  try {
+    const ids = Array.from({ length: 8 }, (_, i) => token(cache.reference("/tmp/" + i + ".png", "v" + i)!));
+    const failed = cache.image(token(cache.reference("/tmp/failure.png", "bad")!)).catch(() => null);
+    const responses = await Promise.all([...ids, ...ids].map((id) => cache.image(id)));
+    expect(await failed).toBeNull();
+    expect(peak).toBe(4);
+    expect(reads).toBe(9);
+    expect(responses.every((r) => r.bytes.equals(bytes))).toBe(true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("completion captures a private preview before the first browser read without preloading history", async () => {
+  const { createApplicationEngineImages } = await import("../../src/server/application/native-engine.js");
+  const dir = await mkdtemp(join(tmpdir(), "image-capture-"));
+  const bytes = await sharp({ create: { width: 12, height: 10, channels: 3, background: "#abc" } })
+    .png()
+    .toBuffer();
+  const captured = Promise.withResolvers<void>();
+  let available = true,
+    reads = 0;
+  const { engineImages, presentBrowserData } = createApplicationEngineImages(
+    { stateRoot: dir, defaultCwd: dir, homeDir: dir, imageRoots: ["/private-engine"], allowExternalDirectories: false },
+    { auth: { authState: { secret: "test" } } },
+    async (method) => {
+      if (!available) throw Error("removed");
+      reads++;
+      if (method === "fs/getMetadata") return { isFile: true, isSymlink: false, sizeBytes: bytes.length };
+      captured.resolve();
+      return { dataBase64: bytes.toString("base64") };
+    },
+  );
+  try {
+    const item = { id: "event-view", type: "imageView", path: "file:///private-engine/captured.png" };
+    const history = presentBrowserData({ history: { turns: [{ items: [item] }] } });
+    expect(reads).toBe(0);
+    const live = presentBrowserData({ method: "item/completed", params: { item } });
+    expect(live.params.item.path).toBe(history.history.turns[0].items[0].path);
+    await captured.promise;
+    available = false;
+    expect((await engineImages.image(token(live.params.item.path))).bytes).toEqual(bytes);
+    expect(reads).toBe(2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

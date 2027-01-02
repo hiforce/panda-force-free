@@ -4,6 +4,7 @@ import { parseWorkbenchRoute } from "../navigation/workbench-route.js";
 import type { HarnessRuntimeCatalogs } from "./runtime-catalogs.js";
 import { createHarnessRuntimeSwitch } from "./runtime-switch.js";
 import { escapeHtml } from "../../shared/html.js";
+import { harnessId } from "../../shared/engine/session-reference.js";
 import type { HarnessCatalog, HarnessRuntimeView } from "../../shared/harness/contracts.js";
 import type { Translate } from "../../shared/i18n/messages.js";
 import type { NoticesPort } from "../contracts/shell-ports.js";
@@ -18,6 +19,7 @@ interface PickerView {
   scope: HarnessCatalogScope;
   catalog: HarnessCatalog | null;
   runtimeId?: string | null;
+  pending?: boolean;
   switchingId: string;
   busy: boolean;
   blocked: boolean;
@@ -37,6 +39,7 @@ export function createHarnessRuntimePicker(options: {
   loadCreation(): Promise<void>;
 }) {
   const { t, trigger, notices } = options;
+  const model = document.querySelector<HTMLButtonElement>("#modelButton");
   const lifetime = new AbortController();
   const panel = document.createElement("div");
   panel.className = "harness-menu composer-panel";
@@ -76,15 +79,20 @@ export function createHarnessRuntimePicker(options: {
     if (!panel.hidden) render();
   }
   function sync() {
-    const { visible, busy, blocked, catalog, runtimeId, switchingId } = read();
+    const { visible, busy, blocked, catalog, runtimeId, switchingId, pending } = read();
     const value = catalog?.runtimes.find((entry) => entry.id === (runtimeId || catalog.defaultRuntimeId));
     const switching = catalog?.runtimes.find((entry) => entry.id === switchingId);
-    const label =
-      busy && switching ? `${switching.name} · ${t("harness.switching")}` : (value?.name ?? t("harness.select"));
+    const label = pending
+      ? t("common.loading")
+      : busy && switching
+        ? `${switching.name} · ${t("harness.switching")}`
+        : (value?.name ?? t("harness.select"));
     trigger.hidden = !visible;
     if (!visible && !panel.hidden) close();
-    trigger.disabled = busy || blocked;
-    trigger.setAttribute("aria-busy", String(busy));
+    trigger.disabled = busy || blocked || !!pending;
+    if (pending && !panel.hidden) close();
+    if (model) model.hidden = !!pending;
+    trigger.setAttribute("aria-busy", String(busy || !!pending));
     trigger.title = t("harness.select");
     trigger.setAttribute("aria-label", `${t("harness.select")} · ${label}`);
     setMessageHtml(
@@ -302,6 +310,11 @@ export function createHarnessRuntimeControls(
         runtimeId,
         busy: Boolean(switchingId),
         switchingId,
+        pending:
+          scope === "conversation" &&
+          route.page === "task" &&
+          !!harnessId(route.id) &&
+          (value.active?.id !== route.id || !runtimeId),
         blocked: running,
         visible: value.creationKey
           ? value.creation?.key === value.creationKey

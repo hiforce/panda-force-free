@@ -78,6 +78,15 @@ export class SQLiteHarnessMetadata implements HarnessMetadata {
       },
     };
   }
+  async readMany(kind: string, owner: string, ids: readonly string[]) {
+    if (this.closed) throw new HarnessError("unavailable", 503);
+    if (!ids.length) return [];
+    return this.db
+      .query<HarnessRecord, string[]>(
+        "SELECT * FROM harness_records WHERE kind=? AND owner=? AND id IN (" + ids.map(() => "?").join(",") + ")",
+      )
+      .all(kind, owner, ...ids);
+  }
   read(id: string) {
     if (this.closed) return Promise.reject(new HarnessError("unavailable", 503));
     return this.transactionPort().get(id);

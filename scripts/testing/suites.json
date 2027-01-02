@@ -1,5 +1,6 @@
 {
   "browser": [
+    "browser/compact-document.e2e.mjs",
     "browser/core-page-content.e2e.mjs",
     "browser/page-request-budgets.e2e.mjs",
     "browser/account-usage.e2e.mjs",

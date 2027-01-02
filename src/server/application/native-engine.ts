@@ -1,10 +1,11 @@
 import { join } from "node:path";
+import { reportDiagnostic } from "../../shared/diagnostics.js";
 import { isRecord } from "../../shared/records.js";
 import { resolveAppServerConnection } from "../bridge/app-server-connection.js";
 import { createInstalledEngine } from "../engines/installed.js";
 import { nativeProcessLaunchSocket, nativeProcessScratch, nativeProcessSocket } from "../engines/native-process.js";
 import { ReviewDiffStore } from "../review/state.js";
-import { EngineImages } from "../workspace/engine-images.js";
+import { ENGINE_IMAGE_PREFIX, EngineImages } from "../workspace/engine-images.js";
 import { createLocalImagePresenter } from "../workspace/image-presentation.js";
 import type { ApplicationPlatform } from "./platform.js";
 import type { ApplicationConfig } from "./types.js";
@@ -37,7 +38,21 @@ export function createApplicationEngineImages(
     engineReference: (path: unknown, id: unknown) => engineImages.reference(path, id),
   });
   function presentBrowserData<T>(value: T): T {
-    return present(attachmentStorage ? attachmentStorage.present(value) : value);
+    const projected = present(attachmentStorage ? attachmentStorage.present(value) : value);
+    // Capture engine-only previews while the tool still owns its temporary files.
+    // Avoid re-reading an entire thread on history refresh or blocking live delivery.
+    if (isRecord(projected) && projected.method === "item/completed" && isRecord(projected.params)) {
+      const item = projected.params.item;
+      if (isRecord(item) && item.type === "imageView") {
+        const paths = [item.path, ...(Array.isArray(item.imagePaths) ? item.imagePaths : [])];
+        for (const path of new Set(paths)) {
+          if (typeof path !== "string" || !path.startsWith(ENGINE_IMAGE_PREFIX)) continue;
+          const token = new URLSearchParams(path.slice(path.indexOf("?") + 1)).get("token");
+          if (token) void engineImages.image(token).catch((error) => reportDiagnostic("images.capture", error));
+        }
+      }
+    }
+    return projected;
   }
   return { engineImages, presentBrowserData };
 }

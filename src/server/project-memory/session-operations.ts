@@ -32,9 +32,19 @@ export function memorySessionOperations(memory: SessionMemory, metadata: RecordS
         const conversation = await memory.sources.requireScope(await owned(principal, id, tx, input.revoke), tx);
         if (expectedProject !== undefined && conversation.projectId !== expectedProject)
           throw new HarnessError("notFound", 404);
-        return memory.sourceChanges.configureSource(tx, conversation, input);
+        const updated = await memory.sourceChanges.configureSource(tx, conversation, input);
+        if (input.backfillDays) {
+          if (input.write !== true || input.revoke || input.paused !== undefined || updated.paused)
+            throw new HarnessError("invalidInput");
+          await memory.organization.backfills.start(
+            { owner: conversation.owner, id: conversation.id, projectId: conversation.projectId },
+            { days: input.backfillDays, requestId: crypto.randomUUID() },
+            tx,
+          );
+        }
+        return updated;
       });
-      if (input.revoke) memory.wake();
+      if (input.revoke || input.backfillDays) memory.wake();
       return result;
     },
     async removalImpact(principal: ConversationPrincipal, id: string) {

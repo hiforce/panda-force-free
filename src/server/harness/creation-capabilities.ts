@@ -1,3 +1,4 @@
+import { modelCapabilities, supportsMedia } from "../../ai-core/index.js";
 import { supportsImageInput } from "../../shared/harness/capabilities.js";
 import { modelPolicy } from "./model-capabilities.js";
 import type { HarnessCreationCapabilities } from "../../shared/creation/media-executors.js";
@@ -77,7 +78,12 @@ export async function harnessCreationCapabilities(
     image?.orchestratorModel === "runtime-catalog" &&
     runtime.models.some((available) => !model || available.id === model);
   const result = image && applicationTools && catalogModel ? await probe?.().catch(() => false) : false;
-  const nativeImage = image !== null && result === (image.version ?? true);
+  const modelFeatures = modelCapabilities({
+    tools: applicationTools,
+    input: supportsImageInput(runtime.capabilities, found) ? ["image"] : [],
+    output: image !== null && result === (image.version ?? true) ? ["image"] : [],
+  });
+  const nativeImage = image !== null && supportsMedia(modelFeatures, [], ["image"]);
   return {
     catalogVersion: directory.version,
     reviewedOn: directory.reviewedOn,
@@ -88,7 +94,7 @@ export async function harnessCreationCapabilities(
       policy.imageInput !== false &&
       entry.imageUnderstanding &&
       runtime.creationImageUnderstanding !== false &&
-      supportsImageInput(runtime.capabilities, found),
+      supportsMedia(modelFeatures, ["image"], []),
     imageEditing: nativeImage && image.editing,
     nativeImage,
     nativeImageStatus: nativeImage ? "available" : image ? "unverified" : "unsupported",

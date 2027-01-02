@@ -18,6 +18,13 @@ export default [
     ],
   },
   js.configs.recommended,
+  {
+    files: ["src/ai-core/**/*.ts"],
+    rules: {
+      complexity: ["error", 15],
+      "max-lines-per-function": ["error", { max: 85, skipBlankLines: true, skipComments: true }],
+    },
+  },
   { files: ["**/*.ts"], languageOptions: { parser: tseslint.parser } },
   {
     files: ["src/**/*.{js,ts}", "scripts/**/*.{mjs,ts}", "tests/**/*.{mjs,ts}", "*.mjs"],

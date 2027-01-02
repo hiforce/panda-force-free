@@ -103,7 +103,28 @@ for (const [engine, width, locale, hint] of [
       if (request.url() === `${conversations}/${id}/runs`) actions.push("send");
       if (request.url() === `${conversations}/${id}/cancel`) actions.push("stop");
     });
+    const delayed = Promise.withResolvers();
+    const requested = page.waitForRequest(conversations + "/" + id);
+    await page.route(
+      conversations + "/" + id,
+      async (route) => {
+        await delayed.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await page.goto(app.base + "/task/" + encodeURIComponent("harness:" + id));
+    await requested;
+    try {
+      await page.locator("#harnessButton:visible").waitFor({ timeout: 5000 });
+      assert.doesNotMatch(await page.locator("#harnessButton").innerText(), /Codex/i);
+      if (await page.locator("#modelButton").isVisible())
+        assert.doesNotMatch(await page.locator("#modelLabel").innerText(), /GPT|Codex|Astra/i);
+    } finally {
+      delayed.resolve();
+    }
+    await page.locator("#harnessButton:visible").filter({ hasText: "Antigravity" }).waitFor();
+    await page.locator("#modelButton:not([hidden])").waitFor({ state: "attached", timeout: 5000 });
     const prompt = page.locator("#prompt");
     const button = page.locator("#sendButton");
     const waiting = page.locator("#composerTurnWait");
@@ -114,11 +135,20 @@ for (const [engine, width, locale, hint] of [
         return snapshot.run?.status === status;
       });
 
+    await page
+      .locator("#modelLabel")
+      .filter({ hasText: /gemini/i })
+      .waitFor({ state: "attached" });
+    await page.locator("#workspacePreparation").waitFor({ state: "hidden" });
     await prompt.fill("antigravity.approval");
+    await mode("send");
     await button.click();
     const approve = page.locator('[data-harness-permission][data-harness-option="yes"]');
-    await approve.waitFor();
+    await approve.waitFor({ timeout: 15000 });
     await mode("stop");
+    const listed = async () =>
+      (await (await context.request.get(conversations)).json()).conversations.find((row) => row.id === id);
+    assert.equal((await listed()).selection.model, "gemini-fixture");
     await prompt.fill("Follow up once the reply finishes.");
     await waiting.waitFor();
     assert.match(await waiting.textContent(), new RegExp(hint));
@@ -133,9 +163,17 @@ for (const [engine, width, locale, hint] of [
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     await approve.click();
     await serverStatus("complete");
+    assert.equal((await listed()).selection.model, "gemini-fixture");
     await mode("send");
     await waiting.waitFor({ state: "hidden" });
     assert.equal(await prompt.inputValue(), "Follow up once the reply finishes.");
+    if (width >= 768) {
+      const list = await context.newPage();
+      await list.goto(app.base + "/tasks");
+      const cell = list.locator(`[data-wb="task"][data-id="harness:${id}"] .wb-task-model`);
+      await cell.filter({ hasText: "gemini-fixture" }).waitFor({ timeout: 10000 });
+      await list.close();
+    }
     await prompt.press("Enter");
     await page.getByText("Antigravity reply (high).", { exact: true }).first().waitFor();
     await mode("send");

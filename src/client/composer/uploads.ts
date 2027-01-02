@@ -10,12 +10,7 @@ import { request as fetch } from "../core/http-client.js";
 import { HttpJsonError } from "../core/http-json.js";
 import { renderComposerAttachmentTray } from "./attachment-view.js";
 import { attachmentDisplayUrl } from "../../shared/attachment-urls.js";
-import {
-  ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_MAX_COUNT,
-  filesFromClipboard,
-  readAttachmentReceipt,
-} from "./attachments.js";
+import { uploadSizeIssue, ATTACHMENT_MAX_COUNT, filesFromClipboard, readAttachmentReceipt } from "./attachments.js";
 import { localImageUrl } from "../conversation-presentation/markdown-core.js";
 import { creationSessionRoute } from "../navigation/creation-session-route.js";
 interface ComposerUploadOptions {
@@ -98,8 +93,11 @@ export function createComposerUploads({
     void (async () => {
       try {
         const file = await load();
-        if (file.size > ATTACHMENT_MAX_BYTES) throw new Error("composer.eachAttachmentMustBe25MibOrSmaller");
-        if (!file.size) throw new Error("errors.cannotUploadAnEmptyFile");
+        const issue = uploadSizeIssue(file.size);
+        if (issue)
+          throw new Error(
+            issue === "empty" ? "errors.cannotUploadAnEmptyFile" : "composer.eachAttachmentMustBe25MibOrSmaller",
+          );
         const query = new URLSearchParams({ name: file.name, ...(creation || managed ? {} : destination) });
         const response = await fetch(
           `${creation ? "/api/creation-materials" : managed ? "/api/chat-materials" : "/api/attachments"}?${query}`,
@@ -124,12 +122,11 @@ export function createComposerUploads({
   }
   function uploadComposerFiles(files: ArrayLike<File> | null) {
     for (const file of Array.from(files || [])) {
-      if (file.size > ATTACHMENT_MAX_BYTES) {
-        addPersistentError(t("composer.eachAttachmentMustBe25MibOrSmaller"));
-        continue;
-      }
-      if (!file.size) {
-        addPersistentError(t("errors.cannotUploadAnEmptyFile"));
+      const issue = uploadSizeIssue(file.size);
+      if (issue) {
+        addPersistentError(
+          t(issue === "empty" ? "errors.cannotUploadAnEmptyFile" : "composer.eachAttachmentMustBe25MibOrSmaller"),
+        );
         continue;
       }
       if (state.composerAttachments.length >= ATTACHMENT_MAX_COUNT) {

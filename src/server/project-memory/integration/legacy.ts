@@ -55,7 +55,7 @@ export function legacyMemoryRoute(options: {
   principal(context: RouteContext): ConversationPrincipal;
   authorize: MemoryArchiveAuthorize;
   membership(id: string): Promise<ProjectSessionMembership | null>;
-  history: Pick<SessionHistory, "getThreadMetadata">;
+  history: Pick<SessionHistory, "getThreadMetadata" | "readCompletedTurns">;
   readSource(id: string, cwd: string): Promise<{ history: Array<Pick<HarnessMessage, "role" | "text">> }>;
   directory: ProjectDirectoryPolicy;
 }): Route {
@@ -99,7 +99,8 @@ export function legacyMemoryRoute(options: {
         const input = await readJsonBody(req, 1024);
         if (!Number.isSafeInteger(input.revision) || Number(input.revision) < 0 || typeof input.enabled !== "boolean")
           throw new HarnessError("invalidInput");
-        await options.journal.configure(destination, Number(input.revision), input.enabled);
+        const backfill = await initialHistory(input, options.history, id, projectId);
+        await options.journal.configure(destination, Number(input.revision), input.enabled, backfill);
       }
       if (req.method === "POST") {
         if (!canSave || !matchesCookieMutationOrigin(req)) throw new HarnessError("forbidden", 403);
@@ -149,4 +150,18 @@ export function legacyMemoryRoute(options: {
       respondHarnessRouteError(context, known);
     },
   };
+}
+
+async function initialHistory(
+  input: Record<string, unknown>,
+  history: Pick<SessionHistory, "readCompletedTurns">,
+  id: string,
+  projectId: string,
+) {
+  const days = input.backfillDays;
+  if (days === undefined) return;
+  if ((days !== 7 && days !== 30) || !input.enabled || input.revision !== 0 || input.projectId !== projectId)
+    throw new HarnessError("invalidInput");
+  if (!history.readCompletedTurns) throw new HarnessError("unavailable", 503);
+  return { days, turns: await history.readCompletedTurns(id, Date.now() - days * 86400000) } as const;
 }

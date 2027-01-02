@@ -220,6 +220,40 @@ export function createThreadHub({
       };
     },
     getThreadMetadata,
+    async readCompletedTurns(threadId: string, since: number) {
+      assertThreadId(threadId);
+      const revision = metadata.revision;
+      const page = resultPage(
+        await request("thread/turns/list", { threadId, limit: 20, sortDirection: "desc", itemsView: "notLoaded" }),
+        nativeTurn,
+      );
+      const turns: Array<{ id: string; startedAt: number; items: unknown[] }> = [];
+      let budget = 2000;
+      const deadline = performance.now() + 90000;
+      for (const turn of page.data.slice(0, 20).reverse()) {
+        if (turn.status !== "completed") continue;
+        const time = "startedAt" in turn ? turn.startedAt : null;
+        const startedAt = typeof time === "number" ? Math.round(time < 1e11 ? time * 1000 : time) : NaN;
+        if (!Number.isSafeInteger(startedAt)) throw new Error("Missing turn timestamp");
+        if (startedAt < since) continue;
+        const items: unknown[] = [];
+        let cursor: string | null = null;
+        do {
+          metadata.assertCurrent(revision);
+          if (budget <= 0 || performance.now() > deadline) throw new Error("History read limit exceeded");
+          const part = await readNativeItemPage(request, { threadId, turnId: turn.id, cursor: cursor ?? undefined });
+          budget -= Math.max(1, part.data.length);
+          for (const record of part.data) {
+            if (record.turnId !== turn.id) throw new Error("Unexpected turn");
+            if (record.item.type === "userMessage" || record.item.type === "agentMessage") items.push(record.item);
+          }
+          cursor = part.nextCursor;
+        } while (cursor);
+        turns.push({ id: turn.id, startedAt, items: items.reverse() });
+      }
+      metadata.assertCurrent(revision);
+      return turns;
+    },
     readConversationHistory,
     readBrowserThread,
     readBrowserTurns,

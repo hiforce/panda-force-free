@@ -1,10 +1,13 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { inside } from "../security/path-utils.js";
 import { rasterImageType } from "../security/raster-image.js";
 import { LOCAL_IMAGE_MAX_BYTES, resolveLocalImage } from "./images.js";
 import { createImageThumbnailCache } from "./image-thumbnails.js";
+
+export const ENGINE_IMAGE_PREFIX = "/api/images/engine?token=";
 
 type Read = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 /** Only native viewed-image references can issue a signed, read-only image capability. */
@@ -12,6 +15,8 @@ export class EngineImages {
   private readonly secret: Buffer;
   private readonly pending = new Map<string, Promise<Buffer>>();
   private readonly thumbnail = createImageThumbnailCache();
+  private readonly waiting: (() => void)[] = [];
+  private active = 0;
   private lastPrune = 0;
   constructor(
     private readonly root: string,
@@ -27,6 +32,17 @@ export class EngineImages {
       : randomBytes(32);
   }
   reference(path: unknown, view: unknown) {
+    // Native imageView events may contain a file URI, including escaped Unicode.
+    if (typeof path === "string" && /^file:/i.test(path)) {
+      try {
+        const url = new URL(path);
+        if (/%(?![0-9a-f]{2})/i.test(url.pathname) || url.host || url.search || url.hash || !/^file:\/\//i.test(path))
+          return null;
+        path = fileURLToPath(url);
+      } catch {
+        return null;
+      }
+    }
     if (
       typeof path !== "string" ||
       !isAbsolute(path) ||
@@ -43,9 +59,7 @@ export class EngineImages {
       JSON.stringify({ path: normalized, view, expires: Math.ceil(this.now() / 3600000) * 3600000 + 7 * 86400000 }),
     ).toString("base64url");
     const signature = createHmac("sha256", this.secret).update(payload).digest("base64url");
-    return (
-      "/api/images/engine?token=" + payload + "." + signature + "&name=" + encodeURIComponent(basename(normalized))
-    );
+    return ENGINE_IMAGE_PREFIX + payload + "." + signature + "&name=" + encodeURIComponent(basename(normalized));
   }
   private verify(token: string) {
     if (token.length > 16384) throw Error("Invalid image reference");
@@ -72,6 +86,8 @@ export class EngineImages {
       if (info.isFile() && info.size <= LOCAL_IMAGE_MAX_BYTES) return await readFile(target);
     } catch {}
     const metadata = (await this.read("fs/getMetadata", { path })) as { isFile?: boolean; isSymlink?: boolean };
+    if ("sizeBytes" in metadata && typeof metadata.sizeBytes === "number" && metadata.sizeBytes > LOCAL_IMAGE_MAX_BYTES)
+      throw Error("Image too large");
     if (!metadata.isFile || metadata.isSymlink) throw Error("Image unavailable");
     const result = (await this.read("fs/readFile", { path })) as { dataBase64?: unknown };
     if (
@@ -108,12 +124,23 @@ export class EngineImages {
         await unlink(entry.path).catch(() => {});
     }
   }
+  private async queuedContent(path: string, key: string) {
+    if (this.active >= 4) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    else this.active++;
+    try {
+      return await this.content(path, key);
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    }
+  }
   async image(token: string, thumbnail = false) {
     const { path, key } = this.verify(token);
     let pending = this.pending.get(key);
     if (!pending) {
-      if (this.pending.size >= 4) throw Object.assign(Error("Image queue is full"), { status: 503 });
-      pending = this.content(path, key);
+      if (this.pending.size >= 32) throw Object.assign(Error("Image queue is full"), { status: 503 });
+      pending = this.queuedContent(path, key);
       this.pending.set(key, pending);
     }
     let bytes: Buffer;
