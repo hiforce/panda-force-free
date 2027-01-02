@@ -10,6 +10,7 @@ await createDirectory(output, { recursive: true });
 const app = await createAppFixture({
   startupTimeoutMs: 60000,
   completedTurnNotifications: true,
+  applicationMemory: true,
   extraEnvironment({ dir }) {
     const accountHome = join(dir, "grok-account");
     mkdirSync(accountHome, { recursive: true });
@@ -105,28 +106,25 @@ try {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       if (await page.locator("#sessionActionsDialog").isVisible()) await page.keyboard.press("Escape");
-      await api(memory + "-policy", "PATCH", { revision: 0, write: true, recall: true });
+      await api(memory + "-policy", "PATCH", {
+        revision: 0,
+        write: true,
+        recall: true,
+        model: { enabled: true, selection: { runtimeId: "codex", model: "gpt-fixture", effort: "medium" } },
+      });
       dialog = await open();
       section = dialog.locator("[data-memory-backfill]");
       assert.equal(await section.locator("summary").textContent(), await localized("sessions.memoryBackfill"));
       await section.locator("summary").click();
       const form = section.locator("form");
       await form.waitFor();
-      const today = await form.locator('[name="through"]').getAttribute("max");
-      assert(today);
-      await form.locator('[name="from"]').fill(today);
-      await form.locator('[name="through"]').fill(today);
+      const period = form.locator('[name="days"]');
+      assert.equal(await period.inputValue(), "7");
+      await period.selectOption("30");
       const submit = form.locator('button[type="submit"]');
       if (width < 600) {
-        const rects = await form.locator("input").evaluateAll((items) =>
-          items.map((item) => {
-            const r = item.getBoundingClientRect();
-            return { top: r.top, left: r.left, height: r.height, width: r.width };
-          }),
-        );
-        assert(rects[1].top > rects[0].top);
-        assert.equal(rects[0].left, rects[1].left);
-        assert(rects.every((r) => r.height >= 44));
+        const rect = await period.boundingBox();
+        assert(rect && rect.height >= 44);
       }
       assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
       await page.screenshot({ path: join(output, "history-range-" + locale + ".png") });
@@ -135,14 +133,16 @@ try {
         const submissions = [];
         await page.route("**/memory-backfill", async (route) => {
           if (route.request().method() !== "POST") return route.continue();
-          submissions.push(route.request().postDataJSON().requestId);
+          const { requestId, from, to } = route.request().postDataJSON();
+          assert.equal(to - from, 30 * 86400000);
+          submissions.push(requestId);
           if (submissions.length !== 1) return route.continue();
           await route.fetch();
           return route.abort();
         });
         await submit.click();
         await section.getByText(await localized("harness.errorUnavailable"), { exact: true }).waitFor();
-        assert.equal(await form.locator('[name="from"]').inputValue(), today);
+        assert.equal(await period.inputValue(), "30");
         await submit.click();
         await waitFor(() => submissions.length === 2);
         assert.equal(submissions[0], submissions[1]);
@@ -171,7 +171,7 @@ try {
         section = dialog.locator("[data-memory-backfill]");
         await section.locator("summary").click();
         await section.locator(".session-memory-backfill-progress:not([hidden])").waitFor();
-        assert.equal(await section.locator('[name="from"]').inputValue(), today);
+        assert.equal(await section.locator('[name="days"]').inputValue(), "30");
       }
       await waitFor(async () => (await api(backfill)).task?.state === "complete");
       await dialog.locator("[data-memory-contribution-results]").getByText("Monday morning", { exact: true }).waitFor();
@@ -236,7 +236,7 @@ try {
     }
   }
   console.log(
-    "Explicit rules-only history scans, recovered submissions and original citations passed on desktop and H5.",
+    "Explicit model-assisted history scans, recovered submissions and original citations passed on desktop and H5.",
   );
 } finally {
   await app.dispose();

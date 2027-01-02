@@ -24845,8 +24845,8 @@
     },
     {
       "path": "tests/browser/project-memory-backfill.e2e.mjs",
-      "bytes": 11415,
-      "sha256": "82af2928c6f692b69292f7b90f6aee69c72c3fdf7a16f08112f9bbe982dc8df0",
+      "bytes": 11261,
+      "sha256": "6f7440c07032953a1a2d3ff26667e91bb551252a421e99e881478db7f80041c4",
       "mode": "100644"
     },
     {
@@ -30484,5 +30484,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "87bdd3741c296215ab2fdb53699235284b5aa2a70d7d85ed571fc0a10b05a645"
+  "contentSha256": "306cfb1db76b9735f27c50ad380f7bd5f0394ac329f43c14010c1fd647089687"
 }
