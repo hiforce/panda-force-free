@@ -23885,8 +23885,8 @@
     },
     {
       "path": "tests/browser/compact-document.e2e.mjs",
-      "bytes": 4044,
-      "sha256": "2b82f120ba91355c11b63724acaaac9eeeceb587df8e63d1eaf088a05e62e38c",
+      "bytes": 4093,
+      "sha256": "2de5d5a7099835c0f6027f057e78a434094eda207dca89a563c3be05ecbd41d4",
       "mode": "100644"
     },
     {
@@ -30484,5 +30484,5 @@
       "mode": "100644"
     }
   ],
-  "contentSha256": "d1a6f5b22d64691d708c4d1d49f90e9f2ede09d1dbee090e6a01c3a8b0938996"
+  "contentSha256": "87bdd3741c296215ab2fdb53699235284b5aa2a70d7d85ed571fc0a10b05a645"
 }

@@ -1,3 +1,4 @@
+import "../../scripts/build/compact-editor.mjs";
 import { chromium } from "playwright";
 import fs from "node:fs";
 import assert from "node:assert/strict";
